@@ -4,7 +4,7 @@ import type { TypeEntry } from "../api/types";
 import type { CapabilityStore } from "../lib/capabilities";
 import { completeType, filterTypes } from "../lib/type-expr";
 import { rangeForLine } from "../lib/c-line";
-import { applyNumberFormats } from "../lib/number-dom";
+import { applyNumberFormats, numberKeyAt } from "../lib/number-dom";
 import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { followRectIntoView } from "../lib/follow";
@@ -550,7 +550,7 @@ export function PtmlView({
       const literalToken = node.closest<HTMLElement>('[data-token="c.constant"]');
       if (literalToken && numberStore) {
         const text = literalToken.getAttribute("data-number-text") ?? literalToken.textContent ?? "";
-        const key = literalToken.getAttribute("data-number-key") ?? "";
+        const key = numberKeyAt(container, literalToken, functionId ?? "");
         if (text.length > 0) {
           event.preventDefault();
           event.stopPropagation();

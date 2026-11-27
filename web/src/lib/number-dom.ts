@@ -42,6 +42,14 @@ export function applyNumberFormats(
   operands: Record<string, string> | null | undefined,
 ): AppliedToken[] {
   const tokens = [...host.querySelectorAll<HTMLElement>('[data-token="c.constant"]')];
+  // Rien à faire quand aucun format n'est choisi et qu'aucun littéral ne porte
+  // de suffixe : sur un C de 1,5 Mo (des milliers de jetons), ce parcours
+  // coûtait cher à chaque rendu pour aucun effet visible.
+  if (tokens.length === 0) return [];
+  const hasStored = operands !== null && operands !== undefined && Object.keys(operands).length > 0;
+  const hasSuffix = tokens.some((token) => /\d(?:[uU]?[lL]{1,2}|[lL]{1,2}[uU]|[uU])\b/.test(token.textContent ?? ""));
+  if (!hasStored && !hasSuffix) return [];
+
   const occurrences = new Map<string, number>();
   const applied: AppliedToken[] = [];
   for (const token of tokens) {
@@ -98,4 +106,27 @@ export function renderCLiteral(
     tooltip: literalTooltip(literal),
     format,
   };
+}
+
+/**
+ * Clé d'un jeton au moment du clic droit : le littéral est identifié par son
+ * adresse d'instruction, à défaut par son rang parmi les littéraux identiques
+ * du document. Calculée à la demande, pour ne rien payer au rendu.
+ */
+export function numberKeyAt(host: HTMLElement, token: HTMLElement, functionId: string): string {
+  const existing = token.getAttribute("data-number-key");
+  if (existing) return existing;
+  const text = token.getAttribute("data-number-text") ?? token.textContent ?? "";
+  const tokens = [...host.querySelectorAll<HTMLElement>('[data-token="c.constant"]')];
+  let occurrence = 0;
+  for (const candidate of tokens) {
+    if ((candidate.getAttribute("data-number-text") ?? candidate.textContent ?? "") === text) occurrence += 1;
+    if (candidate === token) break;
+  }
+  return cNumberKey({
+    functionId,
+    value: text,
+    instruction: instructionAddressOf(token),
+    occurrence: Math.max(1, occurrence),
+  });
 }

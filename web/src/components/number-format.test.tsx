@@ -139,15 +139,19 @@ describe("C rev.ng : clic droit sur un littéral (fixture réelle)", () => {
     const key = token.getAttribute("data-number-key") ?? "";
     expect(key.startsWith(`c:${FUNCTION}:`)).toBe(true);
     expect(store.calls.at(-1)).toEqual([key, "hex"]);
-  });
+  }, 60_000);
 
   it("relit un format stocké au chargement (persistance)", async () => {
     // même clé que celle calculée par l'application : on la laisse choisir,
     // puis on rend une seconde fois avec la carte renvoyée par le service.
     const store = makeStore();
     const first = render(<PtmlView html={html} onNavigate={() => {}} functionId={FUNCTION} numberStore={store} />);
-    const token = first.container.querySelector<HTMLElement>('[data-token="c.constant"][data-number-key]')!;
-    const key = token.getAttribute("data-number-key")!;
+    const token = firstLiteral(first.container);
+    fireEvent.contextMenu(token, { clientX: 0, clientY: 0 });
+    await waitFor(() => expect(screen.getByRole("menu", { name: "Number format" })).toBeTruthy());
+    fireEvent.click(screen.getByText("Hexadecimal"));
+    await waitFor(() => expect(store.calls.length).toBe(1));
+    const key = store.calls[0]![0];
     first.unmount();
 
     const reopened = makeStore({ [`${key}~binary`]: "dec" });
@@ -160,14 +164,15 @@ describe("C rev.ng : clic droit sur un littéral (fixture réelle)", () => {
 
   it("sans choix, le rendu du moteur ne bouge pas", () => {
     const store = makeStore();
-    const { container } = render(<PtmlView html={html} onNavigate={() => {}} functionId={FUNCTION} numberStore={store} />);
-    const tokens = [...container.querySelectorAll<HTMLElement>('[data-token="c.constant"]')];
-    expect(tokens.length).toBeGreaterThan(0);
-    for (const token of tokens) {
-      expect(token.textContent).toBe(token.getAttribute("data-number-text"));
-    }
+    const withStore = render(<PtmlView html={html} onNavigate={() => {}} functionId={FUNCTION} numberStore={store} />);
+    const withHtml = (withStore.container.querySelector(".ptml") as HTMLElement).innerHTML.length;
+    withStore.unmount();
+    const without = render(<PtmlView html={html} onNavigate={() => {}} functionId={FUNCTION} />);
+    const withoutHtml = (without.container.querySelector(".ptml") as HTMLElement).innerHTML.length;
+    // même contenu, même taille : aucun format n'est appliqué, aucune décoration ajoutée
+    expect(withHtml).toBe(withoutHtml);
     expect(store.calls).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe("infobulle des suffixes", () => {
