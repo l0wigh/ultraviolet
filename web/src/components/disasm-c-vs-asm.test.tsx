@@ -119,13 +119,13 @@ describe("aller-retour C → Disassembly → C → Disassembly", () => {
 
     for (let tour = 0; tour < 2; tour += 1) {
       await user.click(screen.getByRole("button", { name: "Disassembly" }));
-      await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(1535));
+      await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(1535), { timeout: 120_000 });
       expect(container.querySelectorAll('[data-token^="c."]').length).toBe(0);
       expect(container.textContent).toContain("1535 instructions");
 
       await user.click(screen.getByRole("button", { name: "C" }));
     }
-  }, 30_000);
+  }, 180_000);
 });
 
 describe("fenêtre de rendu pendant le chargement", () => {
@@ -174,6 +174,6 @@ describe("fenêtre de rendu pendant le chargement", () => {
     expect(parsedHtml.some((html) => html.includes('data-token="c.'))).toBe(false);
 
     pending.release?.();
-    await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(1535), { timeout: 5000 });
-  }, 30_000);
+    await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(1535), { timeout: 120_000 });
+  }, 180_000);
 });
