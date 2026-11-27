@@ -1,0 +1,99 @@
+/**
+ * Formats de nombres choisis par l'utilisateur, partagés par le C (rev.ng et
+ * Rizin) et le désassemblage.
+ *
+ * La carte `operands` vient de `/api/uv/display` (stockée par projet, hors
+ * undo). Le service n'accepte que `hex`, `dec`, `char` et `null` : les formats
+ * `binary` et `signed` voyagent donc dans la clé (voir `lib/number.ts`).
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  formatFor,
+  parseLiteral,
+  storeNumberFormat,
+  type NumberFormat,
+  type NumericLiteral,
+} from "../lib/number";
+
+export interface DisplayStore {
+  display(signal?: AbortSignal): Promise<{ operands: Record<string, string> }>;
+  setDisplay(key: string, format: "hex" | "dec" | "char" | null): Promise<{ operands: Record<string, string> }>;
+}
+
+export interface NumberMenuState {
+  literal: NumericLiteral;
+  current: NumberFormat | null;
+  baseKey: string;
+  x: number;
+  y: number;
+}
+
+export interface NumberFormats {
+  operands: Record<string, string>;
+  formatOf: (baseKey: string) => NumberFormat | null;
+  /** Ouvre le menu pour un littéral ; sans effet si le texte n'est pas un nombre. */
+  open: (baseKey: string, text: string, x: number, y: number) => void;
+  menu: NumberMenuState | null;
+  close: () => void;
+  pick: (format: NumberFormat | null) => Promise<void>;
+}
+
+export function useNumberFormats(store: DisplayStore | null | undefined): NumberFormats {
+  const [operands, setOperands] = useState<Record<string, string>>({});
+  const [menu, setMenu] = useState<NumberMenuState | null>(null);
+
+  useEffect(() => {
+    if (!store) return;
+    const controller = new AbortController();
+    store
+      .display(controller.signal)
+      .then((state) => {
+        if (!controller.signal.aborted) setOperands(state.operands ?? {});
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [store]);
+
+  const formatOf = useCallback((baseKey: string) => formatFor(operands, baseKey), [operands]);
+
+  const open = useCallback(
+    (baseKey: string, text: string, x: number, y: number) => {
+      const literal = parseLiteral(text);
+      if (!literal) return;
+      setMenu({ literal, current: formatFor(operands, baseKey), baseKey, x, y });
+    },
+    [operands],
+  );
+
+  const close = useCallback(() => setMenu(null), []);
+
+  const pick = useCallback(
+    async (format: NumberFormat | null) => {
+      if (!menu || !store) return;
+      const stored = storeNumberFormat(menu.baseKey, format);
+      const previous = operands;
+      // Optimiste : le littéral change tout de suite, puis on adopte l'état du service.
+      const next = { ...operands };
+      if (stored.format === null) {
+        for (const key of Object.keys(next)) {
+          if (key === stored.key || key.startsWith(`${stored.key}~`)) delete next[key];
+        }
+      } else {
+        next[stored.key] = stored.format;
+      }
+      setOperands(next);
+      try {
+        const state = await store.setDisplay(stored.key, stored.format);
+        setOperands(state.operands ?? {});
+      } catch {
+        setOperands(previous);
+      }
+    },
+    [menu, operands, store],
+  );
+
+  return useMemo(
+    () => ({ operands, formatOf, open, menu, close, pick }),
+    [operands, formatOf, open, menu, close, pick],
+  );
+}

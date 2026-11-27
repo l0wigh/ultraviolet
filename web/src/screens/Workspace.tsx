@@ -843,6 +843,7 @@ export function Workspace({
                         editBusy={editBusy}
                         functionId={current.id}
                         syncLine={syncLines[0] ?? null}
+                        numberStore={disasm}
                         onLineClick={(line) => {
                           setCLine(line);
                           setSyncAddresses(syncMap?.addressesByLine.get(line) ?? []);
@@ -940,6 +941,7 @@ export function Workspace({
                 onEdit={demo ? undefined : applyEdit}
                 editBusy={editBusy}
                 focusLine={focusLine}
+                numberStore={disasm}
                 capabilities={capabilities}
                 loadTypes={demo ? undefined : async () => (await service.getTypes()).types}
                 loadCurrent={demo ? undefined : (target) => service.getCurrentValue(target)}

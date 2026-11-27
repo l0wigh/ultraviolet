@@ -4,6 +4,9 @@ import type { TypeEntry } from "../api/types";
 import type { CapabilityStore } from "../lib/capabilities";
 import { completeType, filterTypes } from "../lib/type-expr";
 import { rangeForLine } from "../lib/c-line";
+import { applyNumberFormats } from "../lib/number-dom";
+import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
+import { NumberFormatMenu } from "./NumberFormatMenu";
 import { followRectIntoView } from "../lib/follow";
 import { clearSyncHighlight, setSyncHighlight } from "../lib/highlight";
 
@@ -48,6 +51,11 @@ interface Props {
   onLineClick?: (line: number) => void;
   /** Ligne C à surligner « en face » d'une instruction sélectionnée. */
   syncLine?: number | null;
+  /**
+   * Formats de nombres choisis (clic droit sur un littéral). Absent : les
+   * littéraux gardent le rendu du moteur, seule l'infobulle des suffixes reste.
+   */
+  numberStore?: DisplayStore;
   /**
    * Fonction attendue : si le document reçu appartient à une autre fonction, il
    * n'est pas affiché (défense en profondeur contre un artefact périmé).
@@ -238,8 +246,10 @@ export function PtmlView({
   onLineClick,
   syncLine,
   functionId,
+  numberStore,
 }: Props) {
   const local = useRef<HTMLDivElement | null>(null);
+  const numbers = useNumberFormats(numberStore);
   const host = hostRef ?? local;
   const report = useMemo(() => sanitizePtml(html), [html]);
   /** Ce document est-il bien celui de la fonction attendue ? */
@@ -288,6 +298,16 @@ export function PtmlView({
     setMenu(null);
     setEditor(null);
   }, [report.html]);
+
+  /**
+   * Littéraux numériques : clé stable, infobulle des suffixes, et rendu du
+   * format choisi (le texte du moteur, lui, n'est pas modifié).
+   */
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    applyNumberFormats(element, functionId ?? "", numbers.operands);
+  }, [report.html, numbers.operands, functionId, host]);
 
   /**
    * Ligne C suivie (split view) : on construit un `Range` sur les nœuds de
@@ -522,9 +542,24 @@ export function PtmlView({
   const onContextMenu = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
       const container = host.current;
-      if (!container || !onEdit) return;
+      if (!container) return;
       const node = event.target as HTMLElement;
       if (!node) return;
+
+      // Un littéral numérique a son propre menu (format d'affichage).
+      const literalToken = node.closest<HTMLElement>('[data-token="c.constant"]');
+      if (literalToken && numberStore) {
+        const text = literalToken.getAttribute("data-number-text") ?? literalToken.textContent ?? "";
+        const key = literalToken.getAttribute("data-number-key") ?? "";
+        if (text.length > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          numbers.open(key, text, event.clientX, event.clientY);
+          return;
+        }
+      }
+
+      if (!onEdit) return;
 
       const chain = resolveChain(node, container);
       const line = nearestFor(chain, "comment") ? null : instructionOnLine(node, container);
@@ -640,6 +675,17 @@ export function PtmlView({
         // Contenu déjà nettoyé par sanitizePtml (liste blanche de balises et d'attributs).
         dangerouslySetInnerHTML={{ __html: report.html }}
       />
+
+      {numbers.menu ? (
+        <NumberFormatMenu
+          literal={numbers.menu.literal}
+          current={numbers.menu.current}
+          x={numbers.menu.x}
+          y={numbers.menu.y}
+          onPick={(format) => void numbers.pick(format)}
+          onClose={numbers.close}
+        />
+      ) : null}
 
       {menu ? (
         <div
