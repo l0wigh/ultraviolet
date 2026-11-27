@@ -1,0 +1,103 @@
+# Ultraviolet — bloc A « Désassembleur façon IDA » : contrat service ↔ interface
+
+Rédigé par le superviseur le 2026-11-26, sur décision de Thomas. Thomas passe beaucoup de temps dans le désassemblage et
+veut une expérience proche de celle d'IDA Pro, **au clavier**. Ce document fait foi pour les deux agents ; tout écart
+passe par le superviseur. `CONTRACT-read.md`, `CONTRACT-edit.md`, `CONTRACT-hex.md` et `CONTRACT-types.md` restent
+valables.
+
+## Hors périmètre
+- La vue en graphe (bloc C, reporté).
+- La synchronisation du désassemblage et du C, le split view et la touche Tab (bloc B, qui viendra ensuite).
+- La vue linéaire de tout le binaire : on reste sur une fonction à la fois.
+
+## Comportement attendu (onglet Disassembly)
+
+### 1. Ligne sélectionnée et clavier (demande expresse de Thomas)
+- Une **ligne d'instruction sélectionnée** est toujours visible : fond surligné et barre à gauche. Elle part de
+  la première instruction à l'ouverture, ou de l'adresse cible après un saut.
+- **↑ / ↓** : instruction précédente ou suivante. **Page↑ / Page↓** : une page. **Début / Fin** : première ou dernière
+  instruction de la fonction. Les lignes qui ne sont pas des instructions (libellés, lignes vides) sont sautées.
+- Le défilement **suit la sélection** : elle ne sort jamais de l'écran, avec une marge de 3 lignes.
+- Un clic simple sélectionne la ligne. Toutes les touches ci-dessous agissent sur la **ligne sélectionnée** et, si un
+  opérande ou un nom a été cliqué, sur **cet élément**.
+- Les raccourcis sont **inactifs** quand le focus est dans un champ de saisie (rename, commentaire, recherche, palette).
+
+### 2. Raccourcis
+| Touche | Action |
+|---|---|
+| **G** | « Jump to address » : petit champ qui accepte une adresse (`0x404870`, `404870`) ou un nom de fonction ou de symbole, avec autocomplétion. Si l'adresse tombe dans une fonction, on ouvre cette fonction et l'instruction est sélectionnée. Sinon, message « Address not in any function » (le hex viewer s'ouvre sur l'adresse si elle est dans un segment). |
+| **Entrée**, **double-clic** | Suivre la cible de l'élément (appel, saut, référence à une donnée). |
+| **Échap** | Retour arrière, comme Alt+← (sauf si un champ ou un menu est ouvert : Échap le ferme alors). |
+| **Ctrl+Entrée** | Avancer, comme Alt+→. |
+| **X** | Liste « Xrefs to … » de l'élément cliqué, ou à défaut de l'adresse de l'instruction sélectionnée : type (`call`, `jump`, `data`), fonction, adresse de l'instruction, texte de l'instruction. Navigation ↑/↓ dans la liste, Entrée pour y aller, Échap pour fermer. |
+| **N** | Renommer (existant). |
+| **Y** | Changer le type (existant). |
+| **;** | Commentaire **en bout de ligne** (voir §4). |
+| **H** | Opérande immédiat sélectionné : bascule hexadécimal ↔ décimal. |
+| **R** | Opérande immédiat sélectionné : affichage en caractère (`'A'`, ou `'AB'` pour plusieurs octets imprimables). Une nouvelle pression revient à l'hexadécimal. |
+<!-- Marque-pages (Ctrl+M, Alt+M) retirés le 2026-11-26 sur décision de Thomas. -->
+
+### 3. Surbrillance des occurrences
+Un clic sur un registre, un nom, un opérande ou un mnémonique surligne **toutes ses occurrences** dans la fonction
+affichée (comme IDA). Pour les registres, on compare le texte : `rax` ne surligne pas `eax`. Échap ou un clic dans le
+vide retire la surbrillance.
+
+### 4. Commentaire en bout de ligne (demande expresse de Thomas)
+- **;** ouvre un champ **sur la ligne même**, à l'endroit où s'affiche le commentaire, prérempli s'il en existe déjà un. Entrée
+  valide, Échap annule, un texte vide supprime le commentaire (sémantique de `comment` avec `value: ""` déjà existante).
+- Affichage : `; texte` dans une **colonne fixe alignée**, avec un padding large. Tous les commentaires de la fonction
+  commencent à la même colonne : la colonne de début est la longueur de l'instruction la plus longue de la fonction,
+  plus 4 caractères, avec au minimum 48 caractères. Une instruction plus longue que la colonne pousse son propre
+  commentaire juste après elle, sans décaler les autres. Couleur atténuée, police monospace.
+- Le commentaire de rev.ng (rendu natif du PTML) n'est **plus affiché en double** : c'est l'interface qui l'affiche,
+  à partir de la valeur du service.
+- Persistance, undo et redo : inchangés (`/api/uv/edits`, action `comment` sur `/instruction/…`).
+
+### 5. Colonne d'adresses et octets
+- Chaque instruction est préfixée par `segment:adresse`, au format IDA (`.text:0000000000404870`) : nom de section si
+  connu, sinon nom du segment.
+- Option **« Show opcode bytes »** (désactivée par défaut, mémorisée) : les octets de l'instruction en hexadécimal,
+  dans une colonne de largeur fixe (8 octets maximum, puis `…`).
+
+## Service — nouvelles routes (projet actif seulement ; sinon `409 no-active-project`)
+| Méthode | Route | Réponse |
+|---|---|---|
+| GET | `/api/uv/disasm/lines?function=<id>` | `{ epoch, function, lines: DisasmLine[] }` |
+| GET | `/api/uv/resolve?q=<adresse ou nom>` | `{ q, kind: "function" \| "instruction" \| "data" \| "none", function?, address?, segment?, name? }` |
+| GET | `/api/uv/xrefs/address?address=<0x…>` | `{ epoch, address, refs: AddressRef[] }`, ou `202` si l'index n'est pas prêt |
+| GET/PUT | `/api/uv/display` | `{ operands: Record<string, "hex" \| "dec" \| "char"> }` ; PUT `{ key, format }` (`format: null` revient au défaut) |
+
+```ts
+type DisasmLine = {
+  address: string;          // "0x404870" (instruction)
+  section: string;          // ".text" (ou nom de segment)
+  bytes: string;            // "4889e5" (octets réels, lus dans le binaire via la logique du hex viewer)
+  comment?: string;         // commentaire utilisateur courant
+};
+type AddressRef = {
+  kind: "call" | "jump" | "data";
+  function: string;         // location complète : "/function/0x404d10:Code_x86_64"
+  address: string;          // adresse de l'instruction qui référence
+  text: string;             // texte réel de cette instruction, balises retirées :
+                            // "lea rdi, [rip + offset_to(0x419c8b)]"
+  target?: string;          // facultatif : adresse visée (celle demandée), pour le diagnostic
+};
+```
+- `display`, opérandes : clé `"<adresse instruction>#<index opérande>"`. Affichage seulement, stocké par projet dans
+  `/data/projects/<id>/display.json`. Il ne passe pas par rev.ng, n'entre pas dans l'undo et l'interface fait le rendu.
+- **Marque-pages : fonction retirée le 2026-11-26 sur décision de Thomas** (`/api/uv/bookmarks`, `Bookmark`,
+  `bookmarks.json`, raccourcis Ctrl+M et Alt+M). Ce qui suit ne concerne plus que `display`.
+- `xrefs/address` : construit dans l'index de lecture (incrémenter `INDEX_FORMAT_VERSION`) à partir des cibles
+  `offset_to(…)` et des cibles de saut ou d'appel du PTML de désassemblage. Les adresses qui tombent **au milieu**
+  d'une instruction ou d'une donnée sont rattachées à son début. Rien n'est inventé : si une source n'est pas prouvée,
+  elle est exclue et documentée.
+- L'interface garde le PTML rev.ng pour le rendu des instructions (couleurs, actions) et y **ajoute** colonne
+  d'adresses, octets et commentaires grâce à `lines`, en faisant correspondre l'adresse à l'attribut d'instruction du
+  PTML.
+
+## Hygiène
+- Interface en anglais, `en-US`. Commentaires de code et commits en français, Conventional Commits.
+- Docker (agent service) : image `ultraviolet:backend-disasm`, et son propre conteneur, son propre volume et son propre
+  port `127.0.0.1`. **Jamais** `ultraviolet:local`, `ultraviolet` (7777), `uv-integ` (7778) ni leurs volumes. Tout est
+  supprimé à la fin, image comprise.
+- Agent interface : pas de Docker, `web/` uniquement, aucun serveur laissé en écoute.

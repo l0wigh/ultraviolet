@@ -1,0 +1,7 @@
+# Image rev.ng épinglée pour le spike (bloc revng-spike-1)
+# Récupérée le 2026-11-25 avec : docker pull revng/revng
+# Épingler par digest, jamais par tag : `latest` bouge.
+#
+# Utilisation :
+#   docker pull revng/revng@sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac
+revng/revng@sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac

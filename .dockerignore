@@ -1,0 +1,18 @@
+# Contexte de build de l'image Ultraviolet : ne garder que le nécessaire.
+.git
+.gitignore
+node_modules
+**/node_modules
+web/dist
+**/dist
+
+# Le spike (binaires de test, caches rev.ng, échantillons volumineux) n'entre pas
+# dans l'image : il ne sert qu'au développement et aux mesures.
+spike
+docs/smoke-bloc1.md
+*.log
+
+# Fichiers d'éditeur / OS
+**/.DS_Store
+**/.idea
+**/.vscode

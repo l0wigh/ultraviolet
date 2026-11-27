@@ -1,0 +1,348 @@
+@import "tailwindcss";
+
+/*
+ * Thème — docs/DESIGN.md, avec les corrections demandées :
+ *  - glass-white-04 / glass-white-10 sont des blancs translucides (la charte les donnait opaques) ;
+ *  - tous les interlignes portent une unité (21px, pas 21) ;
+ *  - Inter pour l'UI, Sora pour les titres de l'accueil uniquement, JetBrains Mono pour le code ;
+ *  - #713dff ne sert JAMAIS de couleur de texte (3,7:1) : texte accent = #8562ff ou #b7a4fb ;
+ *  - deux densités : l'accueil garde l'aération de la charte, l'espace de travail est dense.
+ */
+@theme {
+  /* Couleurs */
+  --color-night-violet: #0a0118;
+  --color-void-plum: #0c0616;
+  --color-soft-quartz: #ffffff;
+  --color-muted-steel: #d2d0dd;
+  --color-ash-lilac: #9b96b0;
+  --color-dim-fog: #85808c;
+  --color-ultraviolet-core: #713dff;
+  --color-lilac-beam: #b7a4fb;
+  --color-horizon-glow: #8562ff;
+  --color-glass-white-04: rgb(255 255 255 / 0.04);
+  --color-glass-white-10: rgb(255 255 255 / 0.1);
+  --color-glass-white-02: rgb(255 255 255 / 0.02);
+  --color-overlay-veil: #16092a;
+  --color-deep-fade-veil: #16092a;
+
+  /* Typographie */
+  --font-inter: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sora: "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --text-caption: 14px;
+  --text-caption--line-height: 16px;
+  --text-caption--letter-spacing: -0.28px;
+  --text-body: 16px;
+  --text-body--line-height: 21px;
+  --text-body--letter-spacing: -0.16px;
+  --text-subheading: 18px;
+  --text-subheading--line-height: 28px;
+  --text-subheading--letter-spacing: -0.36px;
+  --text-heading-sm: 24px;
+  --text-heading-sm--line-height: 36px;
+  --text-heading-sm--letter-spacing: -0.48px;
+  --text-heading: 28px;
+  --text-heading--line-height: 48px;
+  --text-heading--letter-spacing: 2.24px;
+  --text-heading-lg: 56px;
+  --text-heading-lg--line-height: 74px;
+  --text-heading-lg--letter-spacing: -1.12px;
+  --text-display: 72px;
+  --text-display--line-height: 80px;
+  --text-display--letter-spacing: -1.44px;
+
+  /* Densité de l'espace de travail (l'accueil garde l'échelle de la charte) */
+  --text-dense-title: 14px;
+  --text-dense-title--line-height: 18px;
+  --text-dense-body: 13px;
+  --text-dense-body--line-height: 18px;
+
+  /* Espacements */
+  --spacing: 4px;
+
+  /* Rayons */
+  --radius-lg: 10px;
+  --radius-2xl: 16px;
+  --radius-full: 999px;
+
+  /* Dégradés signature */
+  --gradient-ultraviolet-horizon: linear-gradient(
+    180deg,
+    rgb(183 164 251 / 0) 0%,
+    rgb(183 164 251 / 0.5) 50%,
+    rgb(133 98 255 / 0.5) 75%,
+    rgb(133 98 255 / 0) 100%
+  );
+  --gradient-violet-beam: linear-gradient(
+    180deg,
+    rgb(183 164 251 / 0) 0%,
+    rgb(183 164 251 / 1) 50%,
+    rgb(133 98 255 / 1) 75%,
+    rgb(133 98 255 / 0) 100%
+  );
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-night-violet);
+    color: var(--color-muted-steel);
+    font-family: var(--font-inter);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    letter-spacing: var(--text-body--letter-spacing);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: rgb(133 98 255 / 0.35);
+    color: var(--color-soft-quartz);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-horizon-glow);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * Halo violet : réservé à l'accueil (champ de lumière) et, dans l'espace de
+ * travail, à l'élément actif — jamais en fond de panneau.
+ */
+@utility halo-hero {
+  position: absolute;
+  inset: auto 0 -30% 0;
+  height: 70%;
+  background: var(--gradient-ultraviolet-horizon);
+  filter: blur(60px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+@utility halo-active {
+  box-shadow:
+    0 0 0 1px rgb(133 98 255 / 0.55),
+    0 0 18px -4px rgb(133 98 255 / 0.65);
+}
+
+/* Coloration syntaxique PTML — mappée sur les `data-token` RÉELS de rev.ng.
+   Inventaire relevé sur le binaire `ls` (258 fonctions) :
+     C   : c.punctuation, c.function_parameter, c.type, c.operator, c.keyword,
+           c.function, c.field, c.variable, c.comment, c.macro, c.constant,
+           c.string_literal, c.goto_label
+     asm : indentation, asm.instruction-address, asm.memory-operand, asm.mnemonic,
+           asm.mnemonic-suffix, asm.helper, asm.register, asm.label,
+           asm.label-indicator, asm.immediate-value
+   Palette dérivée du violet, une seule teinte douce (#8fd4c1) pour les types
+   afin de garder la lecture calme sur de longues listes. */
+.ptml [data-token] {
+  color: var(--color-muted-steel);
+}
+
+/* --- C --- */
+.ptml [data-token="c.keyword"] {
+  color: var(--color-lilac-beam);
+}
+
+.ptml [data-token="c.type"] {
+  color: #8fd4c1;
+}
+
+.ptml [data-token="c.function"],
+.ptml [data-token="c.function_parameter"] {
+  color: var(--color-horizon-glow);
+}
+
+.ptml [data-token="c.field"],
+.ptml [data-token="c.variable"] {
+  color: var(--color-soft-quartz);
+}
+
+.ptml [data-token="c.macro"] {
+  color: #d9c8a8;
+}
+
+.ptml [data-token="c.constant"] {
+  color: #c9a6ff;
+}
+
+.ptml [data-token="c.string_literal"] {
+  color: #d9c8a8;
+}
+
+.ptml [data-token="c.goto_label"] {
+  color: var(--color-ash-lilac);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+
+.ptml [data-token="c.comment"] {
+  color: var(--color-dim-fog);
+  font-style: italic;
+}
+
+.ptml [data-token="c.operator"],
+.ptml [data-token="c.punctuation"] {
+  color: var(--color-ash-lilac);
+}
+
+/* --- Assembleur --- */
+.ptml [data-token="asm.mnemonic"] {
+  color: var(--color-lilac-beam);
+  font-weight: 500;
+}
+
+/* rev.ng coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
+   suffixe doit se lire comme la suite du mnémonique, pas en exposant. */
+.ptml [data-token="asm.mnemonic-suffix"] {
+  color: var(--color-lilac-beam);
+  font-size: inherit;
+  vertical-align: baseline;
+  font-weight: inherit;
+}
+
+.ptml [data-token="asm.register"] {
+  color: #8fd4c1;
+}
+
+.ptml [data-token="asm.immediate-value"] {
+  color: #c9a6ff;
+}
+
+.ptml [data-token="asm.memory-operand"] {
+  color: #d9c8a8;
+}
+
+.ptml [data-token="asm.helper"] {
+  color: var(--color-horizon-glow);
+}
+
+.ptml [data-token="asm.label"] {
+  color: var(--color-soft-quartz);
+  font-weight: 500;
+}
+
+.ptml [data-token="asm.label-indicator"],
+.ptml [data-token="asm.instruction-address"] {
+  color: var(--color-dim-fog);
+}
+
+.ptml [data-token="indentation"] {
+  white-space: pre;
+}
+
+/* --- Références : fonction = navigable, le reste = info-bulle seule --- */
+.ptml [data-action-context-location],
+.ptml [data-location-references] {
+  border-radius: 4px;
+}
+
+.ptml [data-location-references] {
+  cursor: text;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(155 150 176 / 0.35);
+}
+
+/* Seules les cibles réellement cliquables changent de curseur. */
+.ptml [data-action-context-location^="/function/"] {
+  cursor: pointer;
+  text-decoration-color: rgb(133 98 255 / 0.6);
+}
+
+.ptml [data-action-context-location^="/function/"]:hover {
+  background: rgb(133 98 255 / 0.16);
+  color: var(--color-soft-quartz);
+}
+
+/* Les <div> du PTML (c.function, c.function_body, asm.basic-block…) ne sont que
+   des porteurs de portée : en bloc, ils coupent la ligne et laissent seuls les
+   deux espaces d'indentation qui les précèdent. `display: contents` supprime
+   leur boîte ; ce sont les « \n » du texte PTML qui font les lignes, et
+   `white-space: pre` qui les respecte sans replier les longues lignes. */
+/* `:not([data-row])` : la vue désassemblage place ses propres lignes en `div`
+   dans ce conteneur (flex). Elles doivent garder leur boîte, seul le contenu
+   PTML est « transparent ». */
+.ptml div:not([data-row]) {
+  display: contents;
+  white-space: pre;
+}
+
+/* Les lignes du désassembleur sont de vraies boîtes : une instruction par ligne,
+   colonnes alignées. La règle est portée ici (et pas seulement par la classe
+   utilitaire `flex`) pour que le calcul de style dans `.ptml` reste prévisible. */
+/* Les lignes du C Rizin portent `data-c-line` : la règle `display: contents`
+   du PTML ne doit pas les dissoudre (sinon la première ligne vide et les
+   suivantes se retrouvent aplaties dans le conteneur). */
+.ptml div[data-c-line] {
+  display: block;
+  min-height: 1lh;
+}
+
+.ptml div[data-row] {
+  display: flex;
+}
+
+/* Barre d'onglets de la barre latérale : les onglets passent à la ligne au
+   lieu de déborder (la barre peut être étroite). */
+.side-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 2px 4px;
+  min-width: 0;
+}
+
+/* Split view : les deux vues côte à côte, chacune avec son défilement. */
+.split-view {
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  min-height: 0;
+}
+
+.ptml {
+  display: block;
+  /* `pre` : les longues lignes défilent horizontalement au lieu d'être repliées ;
+     ce sont les « \n » du PTML qui font les lignes. */
+  white-space: pre;
+  tab-size: 2;
+}
+
+/* Cible d'un saut interne (label de bloc, instruction, adresse) : surlignage bref */
+.ptml [data-flash] {
+  background: rgb(133 98 255 / 0.28);
+  border-radius: 3px;
+}
+
+/* Une adresse d'instruction désigne l'instruction qui la porte : cliquable */
+.ptml [data-token="asm.instruction-address"] {
+  cursor: pointer;
+}
+
+.ptml [data-token="asm.instruction-address"]:hover {
+  background: rgb(133 98 255 / 0.16);
+  border-radius: 3px;
+}
+
+/* Cible interne (label de bloc) : cliquable quand sa définition est dans la page */
+.ptml [data-location-references^="/basic-block/"],
+.ptml [data-location-references^="/instruction/"] {
+  cursor: pointer;
+  text-decoration-color: rgb(133 98 255 / 0.6);
+}
+
+/* --- split view : ligne C suivie (API CSS Custom Highlight) --- */
+::highlight(ultraviolet-sync-line) {
+  background-color: color-mix(in oklab, var(--color-ultraviolet-core) 30%, transparent);
+}

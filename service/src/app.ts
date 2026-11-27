@@ -1,0 +1,267 @@
+/**
+ * Table de routage HTTP du service.
+ *
+ * Même origine que l'interface : tout ce qui commence par `/api/uv/` est du
+ * service, tout le reste est servi depuis `web/dist` avec retombée sur
+ * `index.html` (le routeur de l'interface gère ses propres chemins).
+ */
+import { extname, join, normalize, resolve, sep } from "node:path";
+import type { UltravioletService } from "./service";
+import { apiError, json } from "./types";
+
+/**
+ * Routes couvertes pour un projet Rizin (contrat `rizin-4`) : le reste répond
+ * `501 not-implemented-for-engine`. `xrefs` et `index/strings` sont couverts
+ * parce que le contrat les demande au **même format** que rev.ng.
+ */
+const RZ_COVERED = new Set([
+	"/api/uv/health",
+	"/api/uv/projects",
+	"/api/uv/index/functions",
+	"/api/uv/index/strings",
+	"/api/uv/index/imports",
+	"/api/uv/index/names",
+	"/api/uv/index/exports",
+	"/api/uv/index/segments",
+	"/api/uv/xrefs",
+	"/api/uv/xrefs/from",
+	"/api/uv/xrefs/address",
+	"/api/uv/callgraph",
+	"/api/uv/binary/info",
+	"/api/uv/binary/bytes",
+	"/api/uv/binary/locate",
+	"/api/uv/resolve",
+	"/api/uv/search",
+	"/api/uv/edits",
+	"/api/uv/edits/current",
+	"/api/uv/edits/undo",
+	"/api/uv/edits/redo",
+	"/api/uv/types",
+	"/api/uv/rz/disasm",
+	"/api/uv/rz/decompile",
+	"/api/uv/rz/rename",
+	"/api/uv/rz/comment",
+]);
+
+const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open))?$/;
+
+const MIME: Record<string, string> = {
+	".html": "text/html; charset=utf-8",
+	".js": "text/javascript; charset=utf-8",
+	".mjs": "text/javascript; charset=utf-8",
+	".css": "text/css; charset=utf-8",
+	".json": "application/json; charset=utf-8",
+	".svg": "image/svg+xml",
+	".png": "image/png",
+	".jpg": "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif": "image/gif",
+	".webp": "image/webp",
+	".ico": "image/x-icon",
+	".woff": "font/woff",
+	".woff2": "font/woff2",
+	".ttf": "font/ttf",
+	".txt": "text/plain; charset=utf-8",
+	".map": "application/json; charset=utf-8",
+	".wasm": "application/wasm",
+};
+
+/** Sert un fichier de `webRoot` ; retombe sur `index.html` pour les chemins de l'interface. */
+async function serveStatic(webRoot: string, pathname: string): Promise<Response> {
+	const root = resolve(webRoot);
+	const relative = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, "");
+	const candidate = resolve(join(root, relative));
+	// Refus de toute sortie de la racine statique (traversée de chemin).
+	if (candidate !== root && !candidate.startsWith(root + sep)) {
+		return apiError("not-found", "Not found", 404);
+	}
+
+	const file = Bun.file(candidate);
+	if (candidate !== root && (await file.exists()) && file.size > 0) {
+		return new Response(file, { headers: { "content-type": MIME[extname(candidate)] ?? "application/octet-stream" } });
+	}
+
+	const index = Bun.file(join(root, "index.html"));
+	if (await index.exists()) {
+		return new Response(index, { headers: { "content-type": "text/html; charset=utf-8" } });
+	}
+	return new Response(
+		"<!doctype html><meta charset=utf-8><title>Ultraviolet</title><h1>Ultraviolet</h1><p>The interface is not built yet (web/dist is empty).</p>",
+		{ status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+	);
+}
+
+export function createApp(service: UltravioletService, webRoot: string) {
+	return {
+		async fetch(request: Request): Promise<Response> {
+			const url = new URL(request.url);
+			const path = url.pathname;
+			const method = request.method;
+
+			// --- relais moteur : préfixe retiré, query conservée
+			if (path === "/api/uv/engine" || path.startsWith("/api/uv/engine/")) {
+				const rest = path.slice("/api/uv/engine".length) || "/";
+				return service.relay(`${rest}${url.search}`, request);
+			}
+
+			// --- API du service
+			if (path === "/api/uv/health") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.health();
+			}
+
+			// --- moteur rizin : seules quelques routes sont couvertes dans ce bloc
+			if (
+				service.activeEngine() === "rizin" &&
+				path.startsWith("/api/uv/") &&
+				!RZ_COVERED.has(path) &&
+				!path.startsWith("/api/uv/projects/")
+			) {
+				return apiError(
+					"not-implemented-for-engine",
+					"Not implemented for the rizin engine in this block.",
+					501,
+				);
+			}
+
+			if (path === "/api/uv/index/status") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.indexStatus();
+			}
+			if (path === "/api/uv/index/functions") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.indexFunctions();
+			}
+			if (path === "/api/uv/index/imports") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.indexImports();
+			}
+			if (path === "/api/uv/index/strings") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.indexStrings();
+			}
+			if (path === "/api/uv/xrefs/from") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.xrefsFrom(url.searchParams.get("function"));
+			}
+			if (path === "/api/uv/callgraph") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.callgraph(url);
+			}
+			if (path === "/api/uv/rz/disasm") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.rzDisasm(url.searchParams.get("function"));
+			}
+			if (path === "/api/uv/rz/decompile") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.rzDecompile(url.searchParams.get("function"));
+			}
+			if (path === "/api/uv/rz/rename") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.rzRename(request);
+			}
+			if (path === "/api/uv/rz/comment") {
+				if (method !== "PUT") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.rzComment(request);
+			}
+			if (path === "/api/uv/index/names") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.indexNames();
+			}
+			if (path === "/api/uv/index/exports") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.indexExports();
+			}
+			if (path === "/api/uv/index/segments") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.indexSegments();
+			}
+			if (path === "/api/uv/disasm/lines") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.disasmLines(url.searchParams.get("function"));
+			}
+			if (path === "/api/uv/resolve") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.resolve(url.searchParams.get("q"));
+			}
+			if (path === "/api/uv/xrefs/address") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.xrefsAddress(url.searchParams.get("address"));
+			}
+			if (path === "/api/uv/display") {
+				if (method === "GET") return service.displayState();
+				if (method === "PUT") return service.setDisplay(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/types") {
+				return service.types();
+			}
+			if (path === "/api/uv/edits/current") {
+				return service.editCurrent(url.searchParams.get("target"));
+			}
+			if (path === "/api/uv/binary/info") {
+				return service.binaryInfo();
+			}
+			if (path === "/api/uv/binary/bytes") {
+				return service.binaryBytes(url.searchParams.get("offset"), url.searchParams.get("length"));
+			}
+			if (path === "/api/uv/binary/locate") {
+				return service.binaryLocate(url.searchParams.get("address"), url.searchParams.get("offset"));
+			}
+			if (path === "/api/uv/xrefs") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.xrefs(url.searchParams.get("target"));
+			}
+			if (path === "/api/uv/search") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.search(url.searchParams.get("q"), url.searchParams.get("limit"));
+			}
+
+			if (path === "/api/uv/edits") {
+				if (method === "GET") return service.editState();
+				if (method === "POST") return service.applyEdit(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+
+			if (path === "/api/uv/edits/undo" || path === "/api/uv/edits/redo") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return path.endsWith("/undo") ? service.undoEdit() : service.redoEdit();
+			}
+
+			if (path === "/api/uv/projects") {
+				if (method === "GET") return service.list();
+				if (method === "POST") return service.create(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+
+			const match = PROJECT_ROUTE.exec(path);
+			if (match) {
+				const id = match[1]!;
+				const action = match[2];
+				if (action === "cancel") {
+					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+					return await service.cancel(id);
+				}
+				if (action === "open") {
+					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+					return service.open(id);
+				}
+				if (method === "GET") return service.get(id);
+				if (method === "DELETE") return service.remove(id);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+
+			if (path.startsWith("/api/")) {
+				return apiError("not-found", "Unknown API route", 404);
+			}
+
+			// --- interface
+			if (method !== "GET" && method !== "HEAD") {
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			return serveStatic(webRoot, path);
+		},
+	};
+}
+
+export { json };

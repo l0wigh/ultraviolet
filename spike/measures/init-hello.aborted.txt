@@ -1,0 +1,22 @@
+# Init de hello AVEC analyse initiale — INTERROMPU volontairement.
+#
+# Commande : ./spike/scripts/init-project.sh hello /hello
+# Début     : 2026-11-25 11:19 UTC
+# Arrêt     : 2026-11-25 11:50 UTC, soit ~30 min 40 s, sans terminer
+#             (pkill -f "project init /hello").
+#
+# Aucune sortie sur stdout/stderr pendant toute la durée : rev.ng n'affiche sa
+# progression qu'en fin d'analyse, ce qui rend l'attente muette côté UI.
+#
+# Traces laissées au point d'arrêt :
+#   revng.yml            2 833 057 octets (encore en cours d'écriture)
+#   cache /root/.cache/revng   294 Mo (SQLite)
+#   RAM conteneur max    1 796 MiB  (voir stats-hello-init.csv)
+#   CPU                  ~100 % d'un coeur, en continu
+#
+# Comparaison : `init --no-initial-auto-analysis` sur le MEME binaire = 1,7 s
+# (voir init-hello-parseonly.txt). Tout le cout est donc dans l'analyse
+# initiale, pas dans le parsing.
+#
+# Le log de cette execution etait vide : ce fichier le remplace et documente
+# les mesures relevees pendant la course (CSV associe).

@@ -1,0 +1,1 @@
+{"analysis": "apply-diff", "epoch": 8, "configuration": {"apply-diff": "---\nChanges:\n  - Path: '/Functions/0x404870:Code_x86_64/Name'\n    Remove: strlen_2\n    Add: spike_renamed_strlen\n...\n"}}

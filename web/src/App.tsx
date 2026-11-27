@@ -1,0 +1,152 @@
+import { useEffect, useMemo, useState } from "react";
+import { Home } from "./screens/Home";
+import { Workspace } from "./screens/Workspace";
+import { useFunctions } from "./lib/useFunctions";
+import { DEMO_PROJECT_ID, useRoute } from "./lib/useRoute";
+import { demoSampleSource, engineSource, isDemoMode, service, type Project } from "./api";
+import { samplesIndexSource, serviceIndexSource } from "./api/indexSource";
+import { samplesIndex } from "./api/samples";
+
+export default function App() {
+  const { route, navigate } = useRoute();
+
+  if (route.name === "home") {
+    return (
+      <Home demo={isDemoMode()} onOpen={(projectId) => navigate({ name: "workspace", projectId, functionId: null })} />
+    );
+  }
+
+  return (
+    <ProjectWorkspace
+      key={route.projectId}
+      projectId={route.projectId}
+      functionId={route.functionId}
+      onHome={() => navigate({ name: "home" })}
+      onSelect={(functionId) =>
+        navigate({ name: "workspace", projectId: route.projectId, functionId })
+      }
+      onReplaceSelection={(functionId) =>
+        navigate({ name: "workspace", projectId: route.projectId, functionId }, { replace: true })
+      }
+    />
+  );
+}
+
+interface ProjectWorkspaceProps {
+  projectId: string;
+  /** Fonction lue dans l'URL (`#/project/<id>/fn/<id-fn>`), ou `null`. */
+  functionId: string | null;
+  onHome: () => void;
+  /** Sélection d'une fonction : nouvelle entrée d'historique. */
+  onSelect: (functionId: string) => void;
+  /** Fonction par défaut : inscrite dans l'URL sans créer d'entrée d'historique. */
+  onReplaceSelection: (functionId: string) => void;
+}
+
+/**
+ * Espace de travail d'un projet.
+ *
+ * Avant toute lecture, on rend le projet actif (`POST /open`) : le service
+ * démarre le daemon dessus et renvoie `engineBase`. C'est aussi ce qui se passe
+ * au rechargement de la page sur `#/project/<id>/fn/<id-fn>` : l'URL suffit à
+ * rouvrir le projet et la fonction.
+ *
+ * En mode démo (`#/demo`, `?demo=1`), aucun appel au service : échantillons.
+ */
+function ProjectWorkspace({
+  projectId,
+  functionId,
+  onHome,
+  onSelect,
+  onReplaceSelection,
+}: ProjectWorkspaceProps) {
+  const demo = projectId === DEMO_PROJECT_ID || isDemoMode();
+  const source = useMemo(() => (demo ? demoSampleSource() : engineSource()), [demo]);
+  const index = useMemo(() => (demo ? samplesIndexSource(samplesIndex) : serviceIndexSource), [demo]);
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [opening, setOpening] = useState(!demo);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (demo) {
+      setOpening(false);
+      return;
+    }
+    const controller = new AbortController();
+    setOpening(true);
+    setFailure(null);
+    (async () => {
+      try {
+        // Ordre imposé : le projet doit être ouvert (moteur relancé dessus)
+        // AVANT toute lecture du modèle.
+        await service.openProject(projectId, controller.signal);
+        if (controller.signal.aborted) return;
+        const detail = await service.getProject(projectId, controller.signal);
+        if (!controller.signal.aborted) setProject(detail);
+      } catch (cause) {
+        if (!controller.signal.aborted) setFailure(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        if (!controller.signal.aborted) setOpening(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [projectId, demo]);
+
+  const { functions, status, error, loading, reload } = useFunctions(source, !opening && !failure);
+
+  // Pas de fonction dans l'URL : on prend la première et on l'inscrit dans l'URL
+  // (remplacement, pour ne pas ajouter une entrée d'historique fantôme).
+  useEffect(() => {
+    if (functionId !== null || functions.length === 0) return;
+    onReplaceSelection(functions[0].id);
+  }, [functionId, functions, onReplaceSelection]);
+
+  if (opening) {
+    return (
+      <main className="flex min-h-full items-center justify-center bg-night-violet">
+        <p className="text-body text-dim-fog" role="status">
+          Opening project…
+        </p>
+      </main>
+    );
+  }
+
+  if (failure) {
+    return (
+      <main className="flex min-h-full items-center justify-center bg-night-violet px-8">
+        <div className="flex max-w-[560px] flex-col gap-4 rounded-2xl border border-red-400/40 bg-red-500/10 p-6">
+          <h1 className="font-sora text-[20px] font-bold text-soft-quartz">This project could not be opened</h1>
+          <p role="alert" className="text-body text-red-200">
+            {failure}
+          </p>
+          <button
+            type="button"
+            onClick={onHome}
+            className="w-fit rounded-full border border-glass-white-10 px-4 py-[5px] text-body text-soft-quartz"
+          >
+            ← Projects
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <Workspace
+      functions={functions}
+      projectId={projectId}
+      engine={project?.engine ?? "revng"}
+      status={status}
+      loading={loading}
+      error={error}
+      selectedId={functionId}
+      source={source}
+      index={index}
+      projectName={demo ? "Demo workspace" : (project?.name ?? projectId)}
+      onSelect={onSelect}
+      onHome={onHome}
+      onFunctionsChanged={reload}
+    />
+  );
+}

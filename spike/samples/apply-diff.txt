@@ -1,0 +1,6 @@
+---
+Changes:
+  - Path: '/Functions/0x404870:Code_x86_64/Name'
+    Remove: strlen_2
+    Add: spike_renamed_strlen
+...

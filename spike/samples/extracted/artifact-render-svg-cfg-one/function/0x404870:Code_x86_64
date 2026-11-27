@@ -1,0 +1,66 @@
+<svg width="674.799988" xmlns="http://www.w3.org/2000/svg" viewBox="-317.40 -50.00 674.80 337.50" height="337.500000"><style>
+@import url('https://fonts.googleapis.com/css2?family=Source+Code+Pro&amp;display=swap');
+
+body {
+  background-color: #ffffff;
+  font-family: 'Source Code Pro', monospace;
+  font-size: 18px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  margin: 0;
+}
+
+.node-body {
+  stroke-width: 2px;
+  stroke: #000000;
+  fill: transparent;
+  pointer-events: none;
+}
+
+.node-contents {
+  border-radius: 5px;
+  background: transparent;
+}
+
+.unconditional-edge {
+  stroke: #000000;
+  stroke-width: 2px;
+}
+.taken-edge {
+  stroke: #008000;
+  stroke-width: 2px;
+}
+.refused-edge {
+  stroke: #800000;
+  stroke-width: 2px;
+}
+
+#unconditional-arrow-head {
+  fill: #000000;
+}
+#taken-arrow-head {
+  fill: #008000;
+}
+#refused-arrow-head {
+  fill: #800000;
+}
+
+div[data-token="call-graph.node-label"],
+div[data-token="call-graph.shallow-node-label"] {
+  padding: 12px;
+}
+
+div[data-scope="asm.basic-block"] {
+  padding: 12px;
+
+  div[data-scope="asm.instruction"] {
+    padding: 2px;
+    padding-left: 2ch;
+  }
+}
+</style><defs><marker orient="auto" markerWidth="8.000000" refX="8.000000" refY="4.000000" markerHeight="8.000000" id="unconditional-arrow-head"><polygon points="0, 8.000000 3.000000, 4.000000 0, 0 8.000000, 4.000000"></polygon></marker><marker orient="auto" markerWidth="8.000000" refX="8.000000" refY="4.000000" markerHeight="8.000000" id="call-arrow-head"><polygon points="0, 8.000000 3.000000, 4.000000 0, 0 8.000000, 4.000000"></polygon></marker><marker orient="auto" markerWidth="8.000000" refX="8.000000" refY="4.000000" markerHeight="8.000000" id="taken-arrow-head"><polygon points="0, 8.000000 3.000000, 4.000000 0, 0 8.000000, 4.000000"></polygon></marker><marker orient="auto" markerWidth="8.000000" refX="8.000000" refY="4.000000" markerHeight="8.000000" id="refused-arrow-head"><polygon points="0, 8.000000 3.000000, 4.000000 0, 0 8.000000, 4.000000"></polygon></marker></defs><path d="M 20.00 54.00 L 20.00 134.00" class="unconditional-edge" marker-end="url(#unconditional-arrow-head)" fill="none"></path><foreignObject width="574.799988" class="node-contents" x="-267.399994" y="134.000000" height="103.500000"><body xmlns="http://www.w3.org/1999/xhtml"><div data-scope="asm.basic-block"><span data-location-definition="/function/0x404870:Code_x86_64" data-token="asm.label" data-action-context-location="/function/0x404870:Code_x86_64">strlen_2</span><span data-token="asm.label-indicator">:</span>
+<span data-location-definition="/instruction/0x404870:Code_x86_64/0x404870:Code_x86_64/0x404870:Code_x86_64"></span><div data-scope="asm.instruction" data-action-context-location="/instruction/0x404870:Code_x86_64/0x404870:Code_x86_64/0x404870:Code_x86_64"><div><span data-token="indentation">  </span><span data-token="asm.mnemonic">endbr64</span>
+</div></div><span data-location-definition="/instruction/0x404870:Code_x86_64/0x404870:Code_x86_64/0x404874:Code_x86_64"></span><div data-scope="asm.instruction" data-action-context-location="/instruction/0x404870:Code_x86_64/0x404870:Code_x86_64/0x404874:Code_x86_64" data-location-references=""><div><span data-token="indentation">  </span>repne  <span data-token="asm.mnemonic">jmp</span> qword ptr <span data-token="asm.memory-operand">[</span><span data-token="asm.register">rip</span> <span data-token="asm.memory-operand">+</span> <span data-token="asm.helper">offset_to(</span><span data-token="asm.immediate-value">0x421d58</span><span data-token="asm.helper">)</span><span data-token="asm.memory-operand">]</span>
+</div></div></div>
+</body></foreignObject><rect width="574.799988" class="node-body" x="-267.399994" y="134.000000" rx="5" ry="5" height="103.500000"></rect><foreignObject width="54.000000" class="node-contents" x="-7.000000" y="0.000000" height="54.000000"><body xmlns="http://www.w3.org/1999/xhtml"></body></foreignObject><rect width="54.000000" class="node-body" x="-7.000000" y="0.000000" rx="5" ry="5" height="54.000000"></rect></svg>

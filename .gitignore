@@ -1,0 +1,16 @@
+node_modules/
+dist/
+spike/work/
+*.log
+
+# Artefact des faux binaires de test (argument `-B`)
+-B.pid
+
+# Binaires de travail : seules les sources sont versionnées.
+# `ls` s'utilise directement depuis /bin/ls ; `hello` se compile :
+#   cc -o spike/bin/hello spike/bin/hello.c
+spike/bin/*
+!spike/bin/*.c
+*.exe
+*.bin
+*.elf

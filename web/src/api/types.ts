@@ -1,0 +1,462 @@
+/**
+ * Contrat de données de l'interface — un seul endroit à changer si le daemon
+ * bouge (risque n°1 du PREPLAN : API non stabilisée).
+ *
+ * Les deux sources (`samples` et `daemon`) implémentent `ProjectSource` et
+ * renvoient exactement ces formes. Les documents PTML sont rendus tels
+ * quels par la couche API : c'est le rendu qui les nettoie, jamais la source.
+ */
+
+export type SourceKind = "samples" | "daemon";
+
+/** Une entrée de la liste des fonctions. */
+export interface FunctionSummary {
+  /** Identifiant stable : sert d'URL et de cible aux `data-action-context-location`. */
+  id: string;
+  /** Nom affiché (rev.ng : `0x404000` sans nom, `spike_renamed_strlen`, `free_2`…). */
+  name: string;
+  /** Adresse telle que rev.ng l'imprime, en hexadécimal. */
+  address: string;
+  /** Taille en octets (0 si inconnue). */
+  size: number;
+  kind: "function" | "thunk" | "imported";
+  /**
+   * Nom de fichier sûr pour la source « échantillons » (l'adresse seule :
+   * `0x404870`). Absent quand aucun fichier n'est embarqué pour cette fonction.
+   * L'`id` reste le chemin rev.ng complet, `:` et `/` compris.
+   */
+  fileId?: string;
+  /**
+   * Relais PLT : quand la fonction ne fait que relayer un import, le service
+   * donne la cible (`/dynamic-function/free`). Ces entrées sont masquées par
+   * défaut dans l'interface (sauf renommage de l'utilisateur).
+   */
+  relayOf?: string;
+}
+
+export type PtmlKind = "c" | "disassembly";
+
+/** Document PTML brut (non nettoyé). */
+export interface PtmlPage {
+  kind: PtmlKind;
+  html: string;
+}
+
+/** Inventaire des `data-token` vus dans un document (diagnostic de la barre d'état). */
+export type TokenInventory = Record<string, number>;
+
+/** État de la source, affiché dans la barre d'état. */
+export interface SourceStatus {
+  kind: SourceKind;
+  label: string;
+  /** Texte court : version du projet, chemin des fixtures, erreur… */
+  detail: string;
+  ok: boolean;
+  /** Nom court du binaire analysé (`ls`). */
+  binary?: string;
+  /** Epoch du modèle rev.ng au moment de la lecture. */
+  epoch?: number;
+}
+
+export interface ProjectSource {
+  readonly status: SourceStatus;
+  listFunctions(signal?: AbortSignal): Promise<FunctionSummary[]>;
+  getPtml(id: string, kind: PtmlKind, signal?: AbortSignal): Promise<PtmlPage>;
+}
+
+/* ------------------------------------------------------------------ *
+ * Contrat du service local (bloc 1) — /api/uv/*
+ * ------------------------------------------------------------------ */
+
+/** Statut d'un projet importé, tel que le service le publie. */
+export type ProjectStatus = "queued" | "analyzing" | "ready" | "failed" | "cancelled";
+
+/**
+ * Un projet = un binaire importé et son analyse. Miroir exact du contrat
+ * `Project` de `briefs/ultraviolet-bloc1-contract.md`.
+ */
+export interface Project {
+  /** Court, sûr pour une URL (`#/project/<id>`). */
+  id: string;
+  /** Nom du fichier importé. */
+  name: string;
+  /** Taille en octets. */
+  size: number;
+  sha256: string;
+  status: ProjectStatus;
+  /** Moteur d'analyse choisi à l'import (`revng` si absent). */
+  engine?: Engine;
+  /** ISO 8601. */
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  /** Durée écoulée (en cours) ou totale. */
+  elapsedMs?: number;
+  /** Limite d'analyse appliquée, en millisecondes. */
+  timeoutMs: number;
+  /** Message anglais quand `status === "failed"`. */
+  error?: string;
+}
+
+/** Corps d'erreur uniforme du service : `{ "error": { code, message } }`. */
+export interface ServiceErrorBody {
+  error: { code: string; message: string };
+}
+
+/* ------------------------------------------------------------------ *
+ * Contrat Édition — /api/uv/edits
+ * ------------------------------------------------------------------ */
+
+/** Actions d'édition de ce bloc : `editType` et `codeSwitch` restent inactifs. */
+export type EditAction = "rename" | "comment" | "retype";
+
+/** Une opération appliquée (ou annulée), telle que le service la décrit. */
+export interface Edit {
+  id: string;
+  action: EditAction;
+  /** Location PTML brute (`data-action-context-location`). */
+  target: string;
+  /** Libellé humain anglais, ex. `Rename strlen_2 → my_strlen`. */
+  label: string;
+  /** Ancienne valeur (`null` = absente). */
+  before: string | null;
+  /** Nouvelle valeur (`null` = absente). */
+  after: string | null;
+  /** ISO 8601. */
+  at: string;
+}
+
+/** Type proposé à l'autocomplétion (`GET /api/uv/types`). */
+export interface TypeEntry {
+  name: string;
+  kind: "primitive" | "struct" | "union" | "enum" | "typedef" | "function";
+  /** Taille en octets, si le service la connaît. */
+  size?: number;
+}
+
+/** Réponse de `GET /api/uv/types`. */
+export interface TypesPayload {
+  epoch: number;
+  types: TypeEntry[];
+}
+
+/** Valeur courante d'une cible, pour préremplir un champ (`GET /api/uv/edits/current`). */
+export interface CurrentValue {
+  target: string;
+  /** Nom courant, si la cible en a un. */
+  name?: string;
+  /** Expression de type courante, si la cible en a une. */
+  type?: string;
+}
+
+/** Historique du projet et epoch du moteur après la dernière opération. */
+export interface EditState {
+  epoch: number;
+  /** Appliquées, la plus récente en dernier. */
+  undo: Edit[];
+  /** Annulées et rétablissables, la prochaine en dernier. */
+  redo: Edit[];
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+/* ------------------------------------------------------------------ *
+ * Contrat Lecture avancée — /api/uv/index/*, xrefs, search
+ * ------------------------------------------------------------------ */
+
+export type IndexState = "idle" | "building" | "ready" | "failed";
+
+/** État de construction de l'index pour l'epoch courante. */
+export interface IndexStatus {
+  epoch: number;
+  state: IndexState;
+  /** Fonctions déjà traitées. */
+  done: number;
+  /** Fonctions à traiter. */
+  total: number;
+  error?: string;
+}
+
+export interface FunctionEntry {
+  /** Location PTML, ex. `/function/0x404870:Code_x86_64`. */
+  id: string;
+  address: string;
+  /** Renseigné si l'entrée est un relais PLT vers cet import. */
+  relayOf?: string;
+  /** Nom courant (renommages inclus). */
+  name: string;
+  size?: number;
+}
+
+export interface ImportEntry {
+  id: string;
+  name: string;
+  library?: string;
+}
+
+export interface StringEntry {
+  address: string;
+  /** Offset dans le fichier (servira au hex viewer). */
+  fileOffset: number;
+  section?: string;
+  encoding: "ascii" | "utf-16le";
+  value: string;
+  length: number;
+}
+
+export interface XrefEntry {
+  /** Location de la fonction utilisatrice (ou appelante). */
+  function: string;
+  name: string;
+  count: number;
+  /**
+   * Lignes du C de la fonction où la cible apparaît (1 = première ligne).
+   * Facultatif : le service ne le renseigne que s'il sait situer la référence.
+   */
+  lines?: number[];
+}
+
+export interface SearchHit {
+  /** Location de la fonction. */
+  function: string;
+  name: string;
+  /** 1 = première ligne du C de la fonction. */
+  line: number;
+  text: string;
+}
+
+/** Réponse d'index : prête, ou en construction (`202`). */
+export type Indexed<T> =
+  | { ready: true; epoch: number; value: T }
+  | { ready: false; status: IndexStatus };
+
+/* --- Hex viewer : binaire, sections, localisation --- */
+
+export interface Section {
+  name: string;
+  fileOffset: number;
+  fileSize: number;
+  /** Adresse virtuelle de chargement, `null` si la section n'est pas chargée. */
+  address: string | null;
+  /** Droits, par exemple "r-x". */
+  flags: string;
+}
+
+export interface Segment {
+  address: string;
+  memorySize: number;
+  fileOffset: number;
+  fileSize: number;
+  flags: string;
+}
+
+export interface BinaryInfo {
+  name: string;
+  size: number;
+  sha256: string;
+  format: string;
+  /** Triées par offset ; vide si le service ne sait pas lire les en-têtes. */
+  sections: Section[];
+  segments: Segment[];
+}
+
+export interface Location {
+  /** `null` si l'adresse n'a aucun octet dans le fichier. */
+  offset: number | null;
+  address: string | null;
+  section: string | null;
+  function: { id: string; name: string } | null;
+  string: { address: string; value: string } | null;
+}
+
+/* --- Désassembleur : lignes, résolution, xrefs d'adresse, affichage, marque-pages --- */
+
+export interface DisasmLine {
+  /** "0x404870" */
+  address: string;
+  /** ".text" (ou nom de segment) */
+  section: string;
+  /** Octets réels de l'instruction, en hexadécimal : "4889e5". */
+  bytes: string;
+  /** Commentaire utilisateur courant. */
+  comment?: string;
+}
+
+export interface DisasmLines {
+  epoch: number;
+  function: string;
+  lines: DisasmLine[];
+}
+
+export interface AddressRef {
+  kind: "call" | "jump" | "data";
+  function: string;
+  address: string;
+  text: string;
+}
+
+export interface AddressXrefs {
+  epoch: number;
+  address: string;
+  refs: AddressRef[];
+}
+
+export type ResolveKind = "function" | "instruction" | "data" | "none";
+
+export interface ResolveResult {
+  q: string;
+  kind: ResolveKind;
+  function?: string;
+  address?: string;
+  segment?: string;
+  name?: string;
+}
+
+export type OperandFormat = "hex" | "dec" | "char";
+
+export interface DisplayState {
+  /** Clé `<adresse instruction>#<index opérande>` → format. */
+  operands: Record<string, OperandFormat>;
+}
+
+
+/* --- Navigation : appels sortants, arbre d'appels, noms, exports, segments --- */
+
+export interface CalleeEntry {
+  /** "/function/0x409fa0:Code_x86_64" ou "/dynamic-function/getenv" */
+  target: string;
+  name: string;
+  kind: "function" | "import";
+  /** Nombre de sites d'appel. */
+  count: number;
+  /** Adresses des instructions d'appel ("0x405596"). */
+  sites: string[];
+  /** Appel via pointeur, si c'est prouvé. */
+  indirect?: boolean;
+}
+
+export interface DataRefEntry {
+  address: string;
+  name?: string;
+  kind: "string" | "data";
+  sites: string[];
+}
+
+export interface XrefsFrom {
+  epoch: number;
+  function: string;
+  callees: CalleeEntry[];
+  data: DataRefEntry[];
+}
+
+export interface CallNode {
+  target: string;
+  name: string;
+  kind: "function" | "import";
+  children?: CallNode[];
+  /** Cycle détecté : nœud marqué ↻ et non déplié. */
+  cycle?: true;
+  /** Profondeur maximale atteinte. */
+  truncated?: true;
+}
+
+export interface CallGraph {
+  epoch: number;
+  root: CallNode;
+}
+
+export interface NameEntry {
+  name: string;
+  address: string;
+  kind: "function" | "import" | "string" | "global" | "label";
+  target: string;
+  /** Nom donné par l'utilisateur (renommage). */
+  renamed: boolean;
+  /** Renseigné si le nom désigne un relais PLT. */
+  relayOf?: string;
+}
+
+export interface ExportEntry {
+  name: string;
+  address: string;
+  target?: string;
+}
+
+export interface SegmentEntry {
+  name: string;
+  /** Adresses virtuelles, `end` exclu. */
+  start: string;
+  end: string;
+  fileOffset?: number;
+  fileSize: number;
+  virtualSize: number;
+  /** Permissions réelles, "r-x"… */
+  perms: string;
+  /** Nombre de fonctions qui commencent dans le segment. */
+  functions: number;
+}
+
+export interface NamesPayload {
+  epoch: number;
+  names: NameEntry[];
+}
+
+export interface ExportsPayload {
+  epoch: number;
+  exports: ExportEntry[];
+}
+
+export interface SegmentsPayload {
+  epoch: number;
+  segments: SegmentEntry[];
+}
+
+/* --- Moteur Rizin (rz-ghidra) --- */
+
+export type Engine = "revng" | "rizin";
+
+export interface RzInstruction {
+  address: string;
+  bytes: string;
+  mnemonic: string;
+  operands: string;
+  kind?: "call" | "jump" | "cjump" | "ret" | "other";
+  /** Adresse visée (espace Ultraviolet). */
+  target?: string;
+  /** Fonction visée, si `target` est le début d'une fonction connue. */
+  targetFunction?: string;
+  /** Jetons colorés fournis par le service (`asm.*`), texte brut sinon. */
+  tokens?: { text: string; token: string }[];
+  /** Commentaire utilisateur. */
+  comment?: string;
+  /** Nom de bloc si l'adresse est une cible de saut. */
+  label?: string;
+}
+
+export interface RzDisasm {
+  function: string;
+  name: string;
+  instructions: RzInstruction[];
+}
+
+export interface RzSpan {
+  line: number;
+  start: number;
+  end: number;
+  /** Nom du jeton PTML (`c.keyword`, `c.type`, …) : mêmes couleurs que rev.ng. */
+  token?: string;
+  kind?: "keyword" | "type" | "function" | "variable" | "constant" | "comment";
+  target?: string;
+}
+
+export interface RzDecompile {
+  function: string;
+  code: string;
+  /** Une entrée par ligne de `code`, adresses liées (triées, sans doublon). */
+  lines: { addresses: string[] }[];
+  /** Avertissements de décompilation (facultatif) : « N warnings » au-dessus du C. */
+  warnings?: string[];
+  /** Jetons du C (`c.*`), à défaut `spans`. */
+  tokens?: { text: string; token: string }[];
+  spans?: RzSpan[];
+}

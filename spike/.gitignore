@@ -1,0 +1,19 @@
+# Caches et artefacts de travail du spike : jamais versionnés.
+# Les projets rev.ng (revng.yml + caches) sont régénérables et volumineux.
+projects/
+# Les mesures brutes restent versionnées en .txt / .csv ; les logs techniques non.
+measures/*.log
+
+# Échantillons volumineux : régénérables par spike/scripts/02-artifacts.sh
+# (tar de tout le binaire = 21 Mo pour emit-c, 16 Mo pour render-svg-cfg).
+samples/artifact-emit-c-all.tar
+samples/artifact-render-svg-cfg-all.tar
+samples/extracted/artifact-emit-c-all/
+samples/extracted/artifact-render-svg-cfg-all/
+samples/artifact-disassemble-all.tar
+samples/extracted/artifact-disassemble-all/
+
+# Captures ponctuelles gardées hors dépôt : ce sont des archives binaires,
+# régénérables avec spike/scripts/02-artifacts.sh (le web lit les .tar, mais
+# public/samples/ est déjà commité).
+samples/artifact-*.tar

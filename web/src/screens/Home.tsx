@@ -1,0 +1,396 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { service, ServiceError, type Project } from "../api";
+import { formatBytes, formatDate, formatDuration, formatLimit } from "../lib/format";
+
+interface Props {
+  /** Ouvre l'espace de travail du projet (le `POST /open` est fait ici). */
+  onOpen: (projectId: string) => void;
+  /** Mode démo : aucun appel au service, échantillons embarqués seulement. */
+  demo?: boolean;
+}
+
+/** Intervalle de suivi d'une analyse en cours. */
+export const POLL_INTERVAL_MS = 2000;
+
+const STATUS_LABEL: Record<Project["status"], string> = {
+  queued: "Queued",
+  analyzing: "Analyzing",
+  ready: "Ready",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+const STATUS_CLASS: Record<Project["status"], string> = {
+  queued: "border-glass-white-10 text-ash-lilac",
+  analyzing: "border-horizon-glow/60 text-lilac-beam",
+  ready: "border-emerald-400/50 text-emerald-300",
+  failed: "border-red-400/50 text-red-300",
+  cancelled: "border-glass-white-10 text-dim-fog",
+};
+
+function isActive(project: Project): boolean {
+  return project.status === "queued" || project.status === "analyzing";
+}
+
+/**
+ * Accueil : les projets importés et l'import d'un binaire.
+ *
+ * Densité de la charte (grands titres Sora, champ de lumière, cartes vitrées).
+ * Le suivi d'une analyse se fait toutes les 2 s et s'arrête dès qu'il n'y a plus
+ * rien en cours ; la durée affichée vient du service (`elapsedMs`), jamais d'un
+ * chronomètre local qui finirait par diverger.
+ */
+export function Home({ onOpen, demo = false }: Props) {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(!demo);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  /** Moteur d'analyse choisi à l'import (`revng` par défaut). */
+  const [engine, setEngine] = useState<"revng" | "rizin">("revng");
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement | null>(null);
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const list = await service.listProjects(signal);
+      if (signal?.aborted) return;
+      setProjects(list);
+      setError(null);
+    } catch (cause) {
+      if (signal?.aborted) return;
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (demo) {
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    return () => controller.abort();
+  }, [demo, refresh]);
+
+  const active = useMemo(() => projects.some(isActive), [projects]);
+
+  // Suivi périodique : uniquement pendant qu'une analyse tourne.
+  useEffect(() => {
+    if (demo || !active) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => void refresh(controller.signal), POLL_INTERVAL_MS);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [active, demo, refresh]);
+
+  const upload = useCallback(
+    async (file: File) => {
+      setUploading(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const project = await service.upload(file, { engine });
+        setNotice(`Imported ${project.name} — analysis queued.`);
+        await refresh();
+      } catch (cause) {
+        if (cause instanceof ServiceError && cause.status === 413) {
+          setError(`File too large — the service refused the upload (HTTP 413). ${cause.message}`);
+        } else {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      } finally {
+        setUploading(false);
+      }
+    },
+    [engine, refresh],
+  );
+
+  const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) void upload(file);
+  };
+
+  const onDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragging(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) void upload(file);
+  };
+
+  const act = async (project: Project, action: "cancel" | "delete" | "open") => {
+    setBusy(project.id);
+    setError(null);
+    setNotice(null);
+    try {
+      if (action === "cancel") await service.cancelProject(project.id);
+      if (action === "delete") await service.deleteProject(project.id);
+      if (action === "open") {
+        // Le `POST /open` est fait par l'écran du projet, une seule fois : le
+        // refaire ici redémarrerait le daemon pour rien.
+        onOpen(project.id);
+        return;
+      }
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(null);
+      setConfirming(null);
+    }
+  };
+
+  return (
+    <main className="relative isolate min-h-full overflow-hidden bg-night-violet">
+      <div className="halo-hero" aria-hidden="true" />
+      <div className="relative mx-auto flex w-full max-w-[1248px] flex-col gap-12 px-8 py-[72px]">
+        <header className="flex flex-col gap-5">
+          <span className="w-fit rounded-full border border-glass-white-10 bg-glass-white-04 px-4 py-1 text-caption uppercase tracking-[2px] text-lilac-beam">
+            Ultraviolet
+          </span>
+          <h1 className="max-w-[900px] font-sora text-[48px] leading-[60px] font-bold tracking-[-1.12px] text-soft-quartz md:text-[64px] md:leading-[72px]">
+            Decompile a binary without leaving the browser.
+          </h1>
+          <p className="max-w-[640px] text-subheading text-ash-lilac">
+            Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
+            control-flow graphs. Your file never leaves this machine.
+          </p>
+        </header>
+
+        {demo ? (
+          <section
+            role="status"
+            className="flex flex-wrap items-center gap-4 rounded-2xl border border-horizon-glow/50 bg-glass-white-04 p-5"
+          >
+            <p className="text-body text-ash-lilac">
+              <strong className="text-soft-quartz">Demo mode.</strong> Bundled samples only — importing and analysing
+              binaries is disabled.
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpen("demo")}
+              className="rounded-full border border-glass-white-10 bg-glass-white-04 px-5 py-[6px] text-body font-medium text-soft-quartz transition hover:border-horizon-glow hover:bg-horizon-glow/15"
+            >
+              Open demo workspace
+            </button>
+          </section>
+        ) : (
+          <section
+            aria-label="Import a binary"
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            className={[
+              "flex flex-col items-center gap-3 rounded-2xl border border-dashed p-8 text-center transition",
+              dragging ? "border-horizon-glow bg-horizon-glow/10" : "border-glass-white-10 bg-night-violet",
+            ].join(" ")}
+          >
+            <p className="text-body text-soft-quartz">
+              {uploading ? "Uploading…" : "Drop a binary here, or choose a file."}
+            </p>
+            <label className="flex items-center gap-2 text-caption text-ash-lilac">
+              <span>Engine</span>
+              <select
+                aria-label="Analysis engine"
+                value={engine}
+                onChange={(event) => setEngine(event.target.value as "revng" | "rizin")}
+                className="rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] text-caption text-soft-quartz"
+              >
+                <option value="revng">rev.ng</option>
+                <option value="rizin">Rizin (Ghidra decompiler)</option>
+              </select>
+            </label>
+            <p className="max-w-[520px] text-caption text-dim-fog">
+              Rizin runs its own disassembly and the Ghidra decompiler. Types, hex view, call graph and
+              names/exports/segments are not available with it.
+            </p>
+            <p className="text-caption text-dim-fog">
+              The analysis can take from a few minutes to over 30 minutes for large static binaries.
+            </p>
+            <input
+              ref={input}
+              type="file"
+              aria-label="Binary file"
+              className="sr-only"
+              onChange={onPick}
+              disabled={uploading}
+            />
+            <button
+              type="button"
+              onClick={() => input.current?.click()}
+              disabled={uploading}
+              className="rounded-full border border-glass-white-10 bg-glass-white-04 px-5 py-[6px] text-body font-medium text-soft-quartz transition hover:border-horizon-glow hover:bg-horizon-glow/15 disabled:opacity-50"
+            >
+              Choose a binary
+            </button>
+          </section>
+        )}
+
+        {error ? (
+          <p role="alert" className="rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-body text-red-200">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p
+            role="status"
+            className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-body text-emerald-200"
+          >
+            {notice}
+          </p>
+        ) : null}
+
+        {demo ? null : (
+          <section className="flex flex-col gap-4">
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="font-sora text-[24px] leading-[36px] font-bold tracking-[-0.48px] text-soft-quartz">
+                Projects
+              </h2>
+              {active ? (
+                <span className="text-caption text-lilac-beam" role="status">
+                  Analysis in progress — updating every {POLL_INTERVAL_MS / 1000}s
+                </span>
+              ) : null}
+            </div>
+
+            {loading ? (
+              <p className="text-body text-dim-fog">Loading projects…</p>
+            ) : projects.length === 0 ? (
+              <p className="rounded-2xl border border-glass-white-10 bg-night-violet p-6 text-body text-ash-lilac">
+                No projects yet. Import a binary to start an analysis.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {projects.map((project) => {
+                  const busyRow = busy === project.id;
+                  return (
+                    <li
+                      key={project.id}
+                      className="flex flex-wrap items-center gap-4 rounded-2xl border border-glass-white-10 bg-night-violet p-5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate font-sora text-[18px] font-bold text-soft-quartz">
+                            {project.name}
+                          </span>
+                          <span
+                            className={[
+                              "rounded-full border px-2 py-[1px] text-[11px] uppercase tracking-[1px]",
+                              STATUS_CLASS[project.status],
+                            ].join(" ")}
+                          >
+                            {STATUS_LABEL[project.status]}
+                          </span>
+                          <span
+                            className={[
+                              "rounded-full border px-2 py-[1px] text-[11px] tracking-[1px]",
+                              project.engine === "rizin"
+                                ? "border-lilac-beam/60 text-lilac-beam"
+                                : "border-glass-white-10 text-dim-fog",
+                            ].join(" ")}
+                          >
+                            {project.engine === "rizin" ? "Rizin" : "rev.ng"}
+                          </span>
+                        </div>
+                        <p className="mt-1 font-mono text-[12px] text-dim-fog">
+                          {formatBytes(project.size)} · {formatDate(project.createdAt)} ·{" "}
+                          {formatDuration(project.elapsedMs)} of {formatLimit(project.timeoutMs)}
+                        </p>
+                        {project.status === "failed" && project.error ? (
+                          <p className="mt-1 text-caption text-red-300">{project.error}</p>
+                        ) : null}
+                        {isActive(project) ? (
+                          <p className="mt-1 text-caption text-ash-lilac">
+                            Analysis may take a few minutes, and over 30 minutes for large static binaries.
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isActive(project) ? (
+                          <button
+                            type="button"
+                            onClick={() => void act(project, "cancel")}
+                            disabled={busyRow}
+                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:border-red-400/60 hover:text-red-200 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        ) : null}
+
+                        {project.status === "ready" ? (
+                          <button
+                            type="button"
+                            onClick={() => void act(project, "open")}
+                            disabled={busyRow}
+                            className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[4px] text-[12px] font-medium text-soft-quartz transition hover:bg-horizon-glow/25 disabled:opacity-50"
+                          >
+                            Open
+                          </button>
+                        ) : null}
+
+                        {confirming === project.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void act(project, "delete")}
+                              disabled={busyRow}
+                              className="rounded-full border border-red-400/60 bg-red-500/15 px-3 py-[3px] text-[12px] text-red-100 disabled:opacity-50"
+                            >
+                              Confirm delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirming(null)}
+                              className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac"
+                            >
+                              Keep
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirming(project.id)}
+                            disabled={busyRow}
+                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-50"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
+        <footer className="border-t border-glass-white-10 pt-5 text-caption text-dim-fog">
+          <p>
+            Engine:{" "}
+            <a
+              href="https://github.com/revng/revng"
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-lilac-beam underline decoration-horizon-glow/60 underline-offset-3 hover:text-soft-quartz"
+            >
+              rev.ng
+            </a>{" "}
+            (GPLv2) · image sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac
+          </p>
+        </footer>
+      </div>
+    </main>
+  );
+}

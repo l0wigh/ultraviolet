@@ -1,0 +1,77 @@
+# Ultraviolet — image « tout-en-un » (bloc 1)
+#
+# Une seule image : moteur rev.ng épinglé + service local Bun + interface
+# construite. Le service écoute sur 7777 DANS le conteneur ; la publication côté
+# hôte est restreinte à 127.0.0.1:7777 par le script `ultraviolet`. Le daemon
+# rev.ng (127.0.0.1:8000) n'est jamais publié.
+#
+#   docker build -t ultraviolet:local .
+#   docker run -d --name ultraviolet -p 127.0.0.1:7777:7777 \
+#     -v ultraviolet-data:/data --memory 6g --cpus 4 ultraviolet:local
+
+# Rizin + rz-ghidra : image amont **épinglée par digest**, copiée dans l'image
+# finale (contrat rizin §6). La compatibilité rz-ghidra ↔ Rizin est celle de
+# l'image amont (rizin 0.9.1, tag `rz-0.9.1` côté plugin).
+FROM rizin/rizin@sha256:44cb7d8896f11e0b8db26bc344fa1a57d8784868438c0e44bfa9106cefa8b1f3 AS rizin-runtime
+
+# Digest épinglé : voir docker/revng.digest (jamais `latest`).
+FROM revng/revng@sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac
+
+ARG BUN_VERSION=1.4.3
+ARG UV_ENGINE_DIGEST=aaafb2bc57cd
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    UV_DATA_DIR=/data \
+    UV_SERVICE_PORT=7777 \
+    UV_ENGINE_DIGEST=${UV_ENGINE_DIGEST} \
+    HOME=/data/home \
+    PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/revng/root/bin
+
+# Bun (installateur officiel : pas de paquet Debian). curl et unzip servent aussi
+# au HEALTHCHECK et à l'installateur.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+ && curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v${BUN_VERSION}" \
+ && ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
+ && rm -rf /var/lib/apt/lists/* \
+ && bun --version
+
+# Rizin et rz-ghidra : binaire, bibliothèques et plugins (dont analysis_ghidra.so).
+COPY --from=rizin-runtime /usr/bin/rizin /usr/bin/rizin
+COPY --from=rizin-runtime /usr/lib/librz_*.so* /usr/lib/
+COPY --from=rizin-runtime /usr/lib/rizin /usr/lib/rizin
+ENV UV_RIZIN_BINARY=/usr/bin/rizin
+
+WORKDIR /app
+
+# 1. Interface : la construction est faite ici, l'image embarque web/dist.
+#    bun.lock est produit par dev-frontend ; tant qu'il n'existe pas, `bun install`
+#    le génère à partir de package.json (d'où le `|| bun install`).
+COPY web/ /app/web/
+RUN cd /app/web \
+ && (bun install --frozen-lockfile || bun install) \
+ && bun run build \
+ && rm -rf /app/web/node_modules /app/web/src
+
+# 2. Service local (Bun exécute TypeScript directement, aucun build).
+COPY service/ /app/service/
+RUN cd /app/service && (bun install --frozen-lockfile --production || bun install --production)
+
+# 3. Métadonnées utiles au service (/api/uv/health) et au script hôte.
+COPY docker/ /app/docker/
+COPY docs/CONTRACT-bloc1.md /app/docs/CONTRACT-bloc1.md
+
+# Utilisateur non root : rev.ng n'écrit que dans le dossier du projet et dans le
+# cache passé en `--cache-dir`, tous deux sous /data, donc un simple chown suffit.
+RUN useradd --system --uid 10001 --home-dir /data/home --create-home uv \
+ && mkdir -p /data/projects /data/cache /data/home \
+ && chown -R uv:uv /data /app \
+ && chmod +x /app/service/src/index.ts || true
+
+USER uv
+EXPOSE 7777
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=25s --retries=6 \
+	CMD curl -fsS http://127.0.0.1:7777/api/uv/health || exit 1
+
+CMD ["bun", "run", "/app/service/src/index.ts"]

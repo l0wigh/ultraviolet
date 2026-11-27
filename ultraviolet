@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# Ultraviolet — script hôte : start | stop | update | status | logs
+#
+# Une seule image, une seule commande. Le conteneur publie uniquement
+# 127.0.0.1:${UV_PORT:-7777} ; le moteur rev.ng reste interne au conteneur.
+#
+# Variables d'environnement :
+#   UV_PORT    port local (défaut 7777)
+#   UV_MEMORY  limite mémoire du conteneur (défaut 6g)
+#   UV_CPUS    limite CPU du conteneur (défaut 4)
+#   UV_IMAGE   nom de l'image (défaut ultraviolet:local)
+#   UV_VOLUME  volume de données (défaut ultraviolet-data)
+#   UV_ANALYSIS_TIMEOUT_MS  limite de temps d'une analyse (défaut 30 min, côté service)
+#   UV_MAX_UPLOAD_MB        taille maximale d'un import (défaut 200)
+set -euo pipefail
+
+IMAGE="${UV_IMAGE:-ultraviolet:local}"
+CONTAINER="${UV_CONTAINER:-ultraviolet}"
+VOLUME="${UV_VOLUME:-ultraviolet-data}"
+PORT="${UV_PORT:-7777}"
+MEMORY="${UV_MEMORY:-6g}"
+CPUS="${UV_CPUS:-4}"
+ANALYSIS_TIMEOUT_MS="${UV_ANALYSIS_TIMEOUT_MS:-}"
+MAX_UPLOAD_MB="${UV_MAX_UPLOAD_MB:-}"
+OPEN_BROWSER=1
+URL="http://127.0.0.1:${PORT}/"
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# ------------------------------------------------------------------ utilitaires
+
+say() { printf '%s\n' "$*"; }
+fail() {
+	printf 'ultraviolet: %s\n' "$*" >&2
+	exit 1
+}
+
+# Docker existe-t-il, et le démon est-il accessible sans sudo ?
+require_docker() {
+	if ! command -v docker >/dev/null 2>&1; then
+		fail "Docker is not installed. Install Docker Desktop or Docker Engine (https://docs.docker.com/engine/install/) and run this command again."
+	fi
+	if ! docker info >/dev/null 2>&1; then
+		fail "Docker is installed but this user cannot talk to the Docker daemon.
+Fix one of these:
+  - add yourself to the docker group:  sudo usermod -aG docker \$USER   (then log out and back in)
+  - or start the daemon:               sudo systemctl start docker
+  - or run this command as root"
+	fi
+}
+
+container_state() {
+	# running | exited | absent
+	docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo absent
+}
+
+image_exists() {
+	docker image inspect "$IMAGE" >/dev/null 2>&1
+}
+
+curl_ok() {
+	command -v curl >/dev/null 2>&1 && curl -fsS --max-time 2 "$1" >/dev/null 2>&1
+}
+
+wait_healthy() {
+	local deadline=$((SECONDS + 60))
+	printf 'Waiting for the service'
+	while [ $SECONDS -lt $deadline ]; do
+		if curl_ok "${URL}api/uv/health"; then
+			printf ' ready.\n'
+			return 0
+		fi
+		if [ "$(container_state)" != "running" ]; then
+			printf '\n'
+			say "Container stopped unexpectedly. Last logs:"
+			docker logs --tail 30 "$CONTAINER" 2>&1 || true
+			return 1
+		fi
+		printf '.'
+		sleep 1
+	done
+	printf '\n'
+	say "The service did not answer on ${URL}api/uv/health within 60s. Last logs:"
+	docker logs --tail 30 "$CONTAINER" 2>&1 || true
+	return 1
+}
+
+open_browser() {
+	[ "$OPEN_BROWSER" = "1" ] || {
+		say "Open $URL in your browser."
+		return 0
+	}
+	if command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+		xdg-open "$URL" >/dev/null 2>&1 &
+	elif command -v open >/dev/null 2>&1; then # macOS
+		open "$URL" >/dev/null 2>&1 &
+	elif command -v wslview >/dev/null 2>&1; then
+		wslview "$URL" >/dev/null 2>&1 &
+	else
+		say "Open $URL in your browser."
+	fi
+}
+
+build_image() {
+	say "Building ${IMAGE} from ${SCRIPT_DIR} (this can take a few minutes the first time)..."
+	docker build -t "$IMAGE" "$SCRIPT_DIR"
+}
+
+# ------------------------------------------------------------------ commandes
+
+cmd_start() {
+	require_docker
+
+	if ! image_exists; then
+		build_image
+	fi
+
+	case "$(container_state)" in
+	running)
+		say "Ultraviolet is already running."
+		wait_healthy || true
+		open_browser
+		return 0
+		;;
+	exited)
+		# Le volume garde les projets : on repart proprement plutôt que de
+		# réutiliser un conteneur au bind obsolète.
+		docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+		;;
+	esac
+
+	say "Starting Ultraviolet on ${URL} (memory ${MEMORY}, cpus ${CPUS})"
+	docker run -d \
+		--name "$CONTAINER" \
+		--restart unless-stopped \
+		--memory "$MEMORY" \
+		--cpus "$CPUS" \
+		-p "127.0.0.1:${PORT}:7777" \
+		-v "${VOLUME}:/data" \
+		${ANALYSIS_TIMEOUT_MS:+-e "UV_ANALYSIS_TIMEOUT_MS=${ANALYSIS_TIMEOUT_MS}"} \
+		${MAX_UPLOAD_MB:+-e "UV_MAX_UPLOAD_MB=${MAX_UPLOAD_MB}"} \
+		"$IMAGE" >/dev/null
+
+	wait_healthy || exit 1
+	open_browser
+}
+
+cmd_stop() {
+	require_docker
+	if [ "$(container_state)" = "absent" ]; then
+		say "Ultraviolet is not running."
+		return 0
+	fi
+	docker stop "$CONTAINER" >/dev/null 2>&1 || true
+	docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+	say "Ultraviolet stopped. Your projects are kept in the ${VOLUME} volume."
+}
+
+cmd_update() {
+	require_docker
+	local was_running=0
+	case "$(container_state)" in
+	running) was_running=1 ;;
+	exited) docker rm -f "$CONTAINER" >/dev/null 2>&1 || true ;;
+	esac
+
+	build_image
+
+	if [ "$was_running" = "1" ]; then
+		docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+		cmd_start
+	else
+		say "Image rebuilt. Run 'ultraviolet start' to use it."
+	fi
+}
+
+cmd_status() {
+	require_docker
+	local state
+	state=$(container_state)
+	say "image     : ${IMAGE} ($(image_exists && echo present || echo missing))"
+	say "container : ${CONTAINER} (${state})"
+	if [ "$state" = "running" ]; then
+		docker stats --no-stream --format 'cpu {{.CPUPerc}}  mem {{.MemUsage}}' "$CONTAINER" 2>/dev/null || true
+		if curl_ok "${URL}api/uv/health"; then
+			say "health    : $(curl -fsS "${URL}api/uv/health")"
+		else
+			say "health    : no answer on ${URL}api/uv/health"
+		fi
+	fi
+	say "url       : ${URL}"
+}
+
+cmd_logs() {
+	require_docker
+	if [ "$(container_state)" = "absent" ]; then
+		fail "no container named '${CONTAINER}'. Start it with: ultraviolet start"
+	fi
+	docker logs -f --tail 200 "$CONTAINER"
+}
+
+usage() {
+	cat <<EOF
+Ultraviolet — local decompiler UI
+
+Usage: ultraviolet <command> [--no-browser]
+
+Commands:
+  start     build the image if needed, start the container and open the browser
+  stop      stop and remove the container (your projects stay in the volume)
+  update    rebuild the image from this repository, restart if it was running
+  status    show the container state, health and resource usage
+  logs      follow the service logs
+
+Options:
+  --no-browser   do not open the browser (servers, SSH)
+
+Environment: UV_PORT (${PORT}), UV_MEMORY (${MEMORY}), UV_CPUS (${CPUS}),
+             UV_IMAGE (${IMAGE}), UV_VOLUME (${VOLUME}),
+             UV_ANALYSIS_TIMEOUT_MS (analysis time limit, default 30 min),
+             UV_MAX_UPLOAD_MB (max import size, default 200)
+EOF
+}
+
+# ------------------------------------------------------------------ dispatch
+
+command_name=""
+for arg in "$@"; do
+	case "$arg" in
+	--no-browser) OPEN_BROWSER=0 ;;
+	-h | --help) usage && exit 0 ;;
+	start | stop | update | status | logs)
+		if [ -n "$command_name" ]; then
+			usage
+			exit 1
+		fi
+		command_name="$arg"
+		;;
+	*)
+		printf 'ultraviolet: unknown argument %s\n\n' "$arg" >&2
+		usage
+		exit 1
+		;;
+	esac
+done
+
+case "$command_name" in
+start) cmd_start ;;
+stop) cmd_stop ;;
+update) cmd_update ;;
+status) cmd_status ;;
+logs) cmd_logs ;;
+*)
+	usage
+	exit 1
+	;;
+esac

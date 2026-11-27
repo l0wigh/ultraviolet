@@ -1,0 +1,748 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { RizinSource } from "../api/rizin";
+import type { ProjectSource } from "../api/types";
+import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
+import { formatBytes, formatIdaAddress } from "../lib/disasm";
+import { CallsWindow } from "./CallsWindow";
+import { followIntoView } from "../lib/follow";
+import type { NavSource } from "../api/nav";
+import type { IndexSource } from "../api/indexSource";
+import { focusIsEditable } from "./PtmlView";
+
+/** Adresse d'une location de fonction (`/function/0x401000:Code_x86_64` → `0x401000`). */
+function functionAddress(id: string): string {
+  const match = /0x[0-9a-f]+/i.exec(id);
+  return match ? match[0].toLowerCase() : id.toLowerCase();
+}
+
+/**
+ * Une réponse appartient-elle à la fonction demandée ?
+ *
+ * Le service peut nommer la fonction avec ou sans suffixe d'architecture
+ * (`/function/0x401000` vs `/function/0x401000:Code_x86_64`) : on compare donc
+ * l'adresse, jamais la chaîne brute — sinon un C parfaitement valide est
+ * silencieusement jeté et l'onglet reste vide. La protection contre les
+ * réponses périmées repose sur le jeton de requête et `AbortController`, pas
+ * sur cette comparaison.
+ */
+function belongsTo(payloadFunction: string | undefined, functionId: string): boolean {
+  if (!payloadFunction) return true;
+  return functionAddress(payloadFunction) === functionAddress(functionId);
+}
+
+const ROW_HEIGHT = 20;
+const MARGIN = 3;
+
+export interface RizinWorkspaceProps {
+  projectId: string;
+  functionId: string;
+  functionName?: string;
+  rizin: RizinSource;
+  source: ProjectSource;
+  epochToken: string | number;
+  /** Ouvre une autre fonction. */
+  onNavigate: (functionId: string, address?: string) => void;
+  /** Navigation (appels) : même source que pour rev.ng. */
+  nav?: NavSource;
+  /** Index (fonctions, pour l'arbre d'appels). */
+  indexSource?: IndexSource;
+  /** Édition par `/edits`, exactement comme rev.ng (N, Y, `;`, undo/redo). */
+  onEdit?: (action: "rename" | "retype" | "comment", target: string, value: string) => Promise<void>;
+  /** Cible des appelants (touche X sur la fonction courante). */
+  onShowCallers?: (functionId: string) => void;
+  /** Renomme la fonction courante (route `rz/rename`). */
+  onRenamed?: () => void;
+  /** Adresse demandée de l'extérieur. */
+  requestedAddress?: string | null;
+  /** Split view (état venu de l'espace de travail). */
+  split?: boolean;
+  /** Vue choisie dans la **barre unique** de `Workspace`. */
+  view?: "c" | "disassembly";
+  /** Bascule de vue demandée par Tab : remonte à `Workspace`. */
+  onSwitchView?: (view: "c" | "disassembly") => void;
+}
+
+/**
+ * Espace de travail d'un projet **Rizin** : les deux onglets C et Disassembly
+ * sont alimentés par `rz/decompile` et `rz/disasm`, avec l'ergonomie du bloc A
+ * (sélection au clavier, commentaire `;` aligné, octets, G, appels cliquables)
+ * et le split view du bloc B, construit directement sur `lines[].addresses`.
+ *
+ * Ce que Rizin ne fournit pas (types, hex, appels, noms/exports/segments,
+ * undo/redo) n'est pas proposé ici ; l'espace de travail grise les onglets
+ * correspondants avec l'infobulle « Not available with the Rizin engine ».
+ */
+export function RizinWorkspace({
+  projectId,
+  functionId,
+  functionName,
+  rizin,
+  epochToken,
+  onNavigate,
+  onShowCallers,
+  nav,
+  indexSource,
+  onEdit,
+  onRenamed,
+  requestedAddress,
+  split = false,
+  view = "disassembly",
+  onSwitchView,
+}: RizinWorkspaceProps) {
+  const tab = view;
+  const [disasm, setDisasm] = useState<RzDisasm | null>(null);
+  const [decompiled, setDecompiled] = useState<RzDecompile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
+  const [showBytes, setShowBytes] = useState(false);
+  const [goTo, setGoTo] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Pliage de la ligne « N warnings » affichée au-dessus du C. */
+  const [warningsOpen, setWarningsOpen] = useState(false);
+  /** Cible `/rz-var/…` du dernier span cliqué dans le C (pour N et Y). */
+  const [selectedSpan, setSelectedSpan] = useState<string | null>(null);
+  /** Fenêtre Calls (Callers / Callees / arbre), comme en rev.ng. */
+  const [callsTab, setCallsTab] = useState<"callers" | "callees" | null>(null);
+  /** Ligne C visée par Tab (et sélection de ligne dans le C). */
+  const [cJump, setCJump] = useState<number | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  /** Conteneur du C en split (défilement de suivi). */
+  const cScroller = useRef<HTMLDivElement | null>(null);
+  const requestToken = useRef(0);
+  /** Sérialise Tab : deux appuis rapprochés ne lisent pas le même état périmé. */
+  const switching = useRef(false);
+
+  // Désassemblage : clé (projet, fonction, artefact) + rejet des réponses périmées.
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const token = (requestToken.current += 1);
+    setDisasm(null);
+    setError(null);
+    rizin
+      .disasm(functionId, controller.signal)
+      .then((payload) => {
+        if (cancelled || token !== requestToken.current) return;
+        if (!belongsTo(payload.function, functionId)) return; // document d'une autre fonction
+        setDisasm(payload);
+      })
+      .catch((cause: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        setError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [functionId, projectId, epochToken, rizin]);
+
+  // Décompilation : même discipline, chargée à la demande.
+  useEffect(() => {
+    if (!split && tab !== "c") return;
+    let cancelled = false;
+    const controller = new AbortController();
+    setDecompiled(null);
+    rizin
+      .decompile(functionId, controller.signal)
+      .then((payload) => {
+        if (cancelled) return;
+        if (!belongsTo(payload.function, functionId)) return;
+        setDecompiled(payload);
+      })
+      .catch((cause: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        setError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [functionId, projectId, epochToken, rizin, split, tab]);
+
+  const instructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
+
+  useEffect(() => {
+    if (instructions.length === 0) return;
+    const wanted = requestedAddress?.toLowerCase();
+    setSelected((current) => {
+      if (wanted && instructions.some((instruction) => instruction.address.toLowerCase() === wanted)) return wanted;
+      if (current && instructions.some((instruction) => instruction.address === current)) return current;
+      return instructions[0].address;
+    });
+  }, [instructions, requestedAddress]);
+
+  const index = instructions.findIndex((instruction) => instruction.address === selected);
+  const current = index >= 0 ? instructions[index] : null;
+
+  useEffect(() => {
+    if (index < 0) return;
+    const element = scroller.current;
+    if (!element) return;
+    const top = index * ROW_HEIGHT;
+    const margin = MARGIN * ROW_HEIGHT;
+    const height = element.clientHeight || 400;
+    if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
+    else if (top + ROW_HEIGHT + margin > element.scrollTop + height) {
+      element.scrollTop = top + ROW_HEIGHT + margin - height;
+    }
+    element.focus({ preventScroll: true });
+  }, [index]);
+
+  /** Ligne C correspondant à une adresse (donnée par le service, aucune analyse). */
+  const cLineFor = useCallback(
+    (address: string): number | null => {
+      if (!decompiled) return null;
+      const found = decompiled.lines.findIndex((line) =>
+        line.addresses.some((entry) => entry.toLowerCase() === address.toLowerCase()),
+      );
+      return found >= 0 ? found : null;
+    },
+    [decompiled],
+  );
+
+  const move = useCallback(
+    (delta: number) => {
+      if (instructions.length === 0) return;
+      const next = Math.max(0, Math.min(instructions.length - 1, (index < 0 ? 0 : index) + delta));
+      setSelected(instructions[next].address);
+    },
+    [index, instructions],
+  );
+
+  const submitComment = useCallback(async () => {
+    if (!comment) return;
+    try {
+      // même route que rev.ng : `/edits`, cible `/address/<adresse>`
+      if (!onEdit) throw new Error("Editing is not available.");
+      await onEdit("comment", `/address/${comment.address}`, comment.value);
+      setDisasm((previous) =>
+        previous
+          ? {
+              ...previous,
+              instructions: previous.instructions.map((instruction) =>
+                instruction.address === comment.address
+                  ? { ...instruction, comment: comment.value.trim() === "" ? undefined : comment.value }
+                  : instruction,
+              ),
+            }
+          : previous,
+      );
+      setComment(null);
+    } catch (cause) {
+      // 400/409/503/504 : message lisible sous le champ, la vue reste utilisable
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setComment((current) => (current ? { ...current, error: message } : current));
+      setNotice(message);
+    }
+  }, [comment, rizin]);
+
+  /** N (renommage) et Y (type) sur le span sélectionné du C (`/rz-var/…`). */
+  const editName = useCallback(
+    async (action: "rename" | "retype") => {
+      const target = selectedSpan;
+      if (!target || !target.startsWith("/rz-var/")) {
+        // message du contrat : pas d'édition pour un nom sans cible Rizin
+        setNotice("This name can't be edited with the Rizin engine");
+        return;
+      }
+      if (!onEdit) {
+        setNotice("Editing is not available.");
+        return;
+      }
+      const value = window.prompt(action === "rename" ? "New name" : "New type", "");
+      if (!value) return;
+      try {
+        await onEdit(action, target, value);
+        setNotice(action === "rename" ? `Renamed to ${value}` : `Type set to ${value}`);
+      } catch (cause) {
+        setNotice(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [onEdit, selectedSpan],
+  );
+
+  const renameFunction = useCallback(async () => {
+    const name = window.prompt("New function name", functionName ?? "");
+    if (!name) return;
+    try {
+      const renamed = await rizin.rename(functionId, name);
+      setNotice(`Renamed to ${renamed.name}`);
+      onRenamed?.();
+    } catch (cause) {
+      // `400 invalid-name`, `409 name-taken`, `503/504` : message affiché, pas de plantage
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [functionId, functionName, onRenamed, rizin]);
+
+  const runGoTo = useCallback(
+    (value: string) => {
+      const text = value.trim().toLowerCase();
+      if (text.length === 0) return;
+      const match = instructions.find(
+        (instruction) =>
+          instruction.address.toLowerCase() === text ||
+          instruction.address.toLowerCase() === `0x${text}` ||
+          instruction.label?.toLowerCase() === text,
+      );
+      if (!match) {
+        setNotice("Address not in this function");
+        return;
+      }
+      setNotice(null);
+      setSelected(match.address);
+      setGoTo(null);
+    },
+    [instructions],
+  );
+
+  /** Tab : bascule entre les deux vues à la position correspondante (via `lines`). */
+  // état courant lisible depuis un gestionnaire asynchrone (pas de fermeture périmée)
+  const live = useRef({ tab, selected, decompiled, cJump });
+  live.current = { tab, selected, decompiled, cJump };
+
+  /** Tab : bascule entre les deux vues à la position correspondante (via `lines`). */
+  const switchView = useCallback(async () => {
+    if (switching.current) return; // une seule bascule à la fois
+    switching.current = true;
+    try {
+      const { tab: currentTab, selected: currentSelected } = live.current;
+      if (currentTab === "disassembly") {
+        if (!currentSelected) {
+          setNotice("Select an instruction first.");
+          return;
+        }
+        const payload = live.current.decompiled ?? (await rizin.decompile(functionId).catch(() => null));
+        if (!payload) {
+          setNotice("The C view is not available.");
+          return;
+        }
+        if (!live.current.decompiled) setDecompiled(payload);
+        const line = payload.lines.findIndex((entry) =>
+          entry.addresses.some((address) => address.toLowerCase() === currentSelected.toLowerCase()),
+        );
+        if (line < 0) {
+          setNotice("No C line for this instruction");
+          return;
+        }
+        setNotice(null);
+        setCJump(line);
+        onSwitchView?.("c");
+        return;
+      }
+      const line = live.current.cJump ?? 0;
+      const addresses = live.current.decompiled?.lines[line]?.addresses ?? [];
+      if (addresses.length === 0) {
+        setNotice("No instruction for this line");
+        return;
+      }
+      setNotice(null);
+      setSelected(addresses[0]);
+      onSwitchView?.("disassembly");
+    } finally {
+      switching.current = false;
+    }
+  }, [functionId, rizin]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (focusIsEditable()) return;
+      if (goTo !== null) {
+        if (event.key === "Escape") setGoTo(null);
+        return;
+      }
+      if (comment) return;
+      if (event.key.toLowerCase() === "x" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        // même raccourci que rev.ng : Ctrl+X ouvre la fenêtre sur Callees
+        setCallsTab("callees");
+        return;
+      }
+      switch (event.key) {
+        case "ArrowDown":
+          event.preventDefault();
+          move(1);
+          return;
+        case "ArrowUp":
+          event.preventDefault();
+          move(-1);
+          return;
+        case ";":
+          event.preventDefault();
+          if (current) setComment({ address: current.address, value: current.comment ?? "", error: null });
+          return;
+        case "g":
+        case "G":
+          event.preventDefault();
+          setGoTo("");
+          return;
+        case "n":
+        case "N":
+        case "y":
+        case "Y":
+          event.preventDefault();
+          void editName(event.key.toLowerCase() === "y" ? "retype" : "rename");
+          return;
+        case "x":
+        case "X":
+          event.preventDefault();
+          onShowCallers?.(functionId);
+          return;
+        case "Tab":
+          event.preventDefault();
+          void switchView();
+          return;
+        case "Enter":
+          event.preventDefault();
+          if (current?.targetFunction) onNavigate(current.targetFunction, current.target);
+          return;
+        default:
+          return;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [comment, current, goTo, move, onNavigate, renameFunction, onShowCallers, rizin, switchView]);
+
+  const column = useMemo(() => {
+    const longest = instructions.reduce(
+      (max, instruction) => Math.max(max, `${instruction.mnemonic} ${instruction.operands}`.trim().length),
+      0,
+    );
+    return Math.max(48, longest + 4);
+  }, [instructions]);
+
+  const renderInstruction = (instruction: RzInstruction) => {
+    const isSelected = instruction.address === selected;
+    return (
+      <div
+        key={instruction.address}
+        data-row={instruction.address}
+        data-selected={isSelected ? "true" : "false"}
+        onClick={() => setSelected(instruction.address)}
+        className={[
+          "flex w-max min-w-full items-baseline whitespace-pre font-mono text-[12px] leading-[20px]",
+          isSelected ? "bg-ultraviolet-core/30" : "",
+        ].join(" ")}
+      >
+        <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
+        <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
+        {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(instruction.bytes)}</span> : null}
+        <span
+          className="ml-2 shrink-0 whitespace-pre"
+          style={{ minWidth: `${column}ch` }}
+          data-asm-body
+        >
+          {/* `DisasmView` **retire** le jeton `indentation` du PTML
+              (`lib/disasm.ts`, « Indentation de tête inutile ») : il ne reste
+              qu'une espace résiduelle avant le mnémonique, plus `ml-2`. On rend
+              exactement la même chose, sinon l'écart adresse → mnémonique est
+              plus large en Rizin. */}
+          <span data-token="indentation">{" "}</span>
+          {instruction.tokens && instruction.tokens.length > 0 ? (
+            // Les jetons du service contiennent déjà mnémonique **et** opérandes :
+            // on ne rend rien d'autre (sinon les opérandes apparaissent en double).
+            instruction.tokens.map((token, position) =>
+              token.token === "asm.label" && (instruction.targetFunction || /^bb_0x[0-9a-f]+$/i.test(token.text)) ? (
+                <button
+                  key={`${position}-${token.text}`}
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (instruction.targetFunction) {
+                      onNavigate(instruction.targetFunction, token.text);
+                      return;
+                    }
+                    // `bb_0x401020` : on saute à l'instruction de ce bloc
+                    const address = /^bb_(0x[0-9a-f]+)$/i.exec(token.text)?.[1];
+                    if (address) setSelected(address);
+                  }}
+                  className="hover:underline"
+                >
+                  <span data-token={token.token}>{token.text}</span>
+                </button>
+              ) : (
+                <span key={`${position}-${token.text}`} data-token={token.token || undefined}>
+                  {token.text}
+                </span>
+              ),
+            )
+          ) : (
+            <>
+              <span className="text-soft-quartz" data-token="asm.mnemonic">
+                {instruction.mnemonic}
+              </span>
+              {instruction.operands ? (
+                <>
+                  {" "}
+                  {instruction.targetFunction ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onNavigate(instruction.targetFunction as string, instruction.target);
+                      }}
+                      className="text-lilac-beam hover:underline"
+                      data-token="asm.label"
+                    >
+                      {instruction.operands}
+                    </button>
+                  ) : (
+                    <span data-token="asm.operands">{instruction.operands}</span>
+                  )}
+                </>
+              ) : null}
+            </>
+          )}
+        </span>
+        {comment?.address === instruction.address ? (
+          <input
+            autoFocus
+            aria-label="Line comment"
+            value={comment.value}
+            onChange={(event) => setComment({ ...comment, value: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void submitComment();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setComment(null);
+              }
+            }}
+            className="ml-2 w-[200px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[12px] text-soft-quartz"
+          />
+        ) : instruction.comment ? (
+          <span className="ml-2 text-dim-fog">{`; ${instruction.comment}`}</span>
+        ) : null}
+      </div>
+    );
+  };
+
+
+  /** Rend une ligne de C avec les `spans` du service (`data-token`, comme rev.ng). */
+  const renderCodeLine = (text: string, line: number) => {
+    if (text.length === 0) return <span> </span>;
+
+    // Règle : le texte affiché est **exactement** `text`. Le service peut
+    // renvoyer des spans en double ou qui se chevauchent (1 565 chevauchements
+    // mesurés sur la fixture réelle) ; en cas de recouvrement, on garde celui
+    // qui a un `target` (donc cliquable) et on rogne l'autre. Un caractère
+    // n'est jamais imprimé deux fois.
+    const spans = (decompiled?.spans ?? [])
+      .filter((span) => span.line === line && span.end > span.start)
+      .sort((a, b) => a.start - b.start || b.end - a.end || (b.target ? 1 : 0) - (a.target ? 1 : 0));
+
+    const parts: React.ReactNode[] = [];
+    let cursor = 0;
+    let position = 0;
+    for (const span of spans) {
+      const from = Math.max(span.start, cursor);
+      const to = Math.min(span.end, text.length);
+      if (to <= from) continue; // entièrement déjà émis
+      if (from > cursor) parts.push(<span key={`t${position++}`}>{text.slice(cursor, from)}</span>);
+      const slice = text.slice(from, to);
+      const token = span.token ?? (span.kind ? `c.${span.kind}` : "c.plain");
+      parts.push(
+        span.target ? (
+          <button
+            key={`s${position++}`}
+            type="button"
+            data-span-target={span.target}
+            onClick={() => onNavigate(span.target as string)}
+            className="hover:underline"
+          >
+            <span data-token={token} onClick={() => setSelectedSpan(span.target as string)}>
+              {slice}
+            </span>
+          </button>
+        ) : (
+          <span key={`s${position++}`} data-token={token}>
+            {slice}
+          </span>
+        ),
+      );
+      cursor = to;
+    }
+    if (cursor < text.length) parts.push(<span key="tail">{text.slice(cursor)}</span>);
+    return <>{parts}</>;
+  };
+
+  const codeLines = decompiled?.code.split("\n") ?? [];
+  /** Ligne C de l'instruction sélectionnée : calculée **une fois** par rendu.
+   *  (La calculer dans la boucle des 1 300 lignes faisait un balayage complet
+   *  par ligne — coût quadratique, vue figée sur les grosses fonctions.) */
+  const syncLine = selected ? cLineFor(selected) : null;
+
+  // split : la vue C suit la ligne surlignée (seulement si elle sort de l'écran)
+  useEffect(() => {
+    if (!split || syncLine === null) return;
+    const pane = cScroller.current;
+    const line = pane?.querySelector(`[data-c-line="${syncLine + 1}"]`) as HTMLElement | null;
+    followIntoView(pane, line);
+  }, [split, syncLine, selected]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-glass-white-10 px-3 text-[11px] text-dim-fog">
+        <span>{instructions.length} instructions</span>
+        {nav ? (
+          <button
+            type="button"
+            onClick={() => setCallsTab((open) => (open ? null : "callers"))}
+            aria-pressed={callsTab !== null}
+            className="rounded-full border border-glass-white-10 px-2 py-[1px] text-[11px] text-ash-lilac hover:text-soft-quartz"
+          >
+            Calls
+          </button>
+        ) : null}
+        <label className="ml-auto flex items-center gap-1">
+          <input
+            type="checkbox"
+            aria-label="Show opcode bytes"
+            checked={showBytes}
+            onChange={(event) => setShowBytes(event.target.checked)}
+          />
+          Show opcode bytes
+        </label>
+      </div>
+
+      {(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
+        <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[11px] text-dim-fog">
+          <button
+            type="button"
+            onClick={() => setWarningsOpen((open) => !open)}
+            aria-expanded={warningsOpen}
+            className="hover:text-soft-quartz"
+          >
+            {`${warningsOpen ? "▾" : "▸"} ${decompiled?.warnings?.length} warnings`}
+          </button>
+          {warningsOpen ? (
+            <ul className="mt-1 max-h-40 overflow-auto font-mono text-[11px] text-ash-lilac">
+              {(decompiled?.warnings ?? []).map((warning, position) => (
+                <li key={position}>{warning}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+
+      {notice ? (
+        <p role="status" className="shrink-0 px-3 py-1 text-[11px] text-lilac-beam">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="px-3 py-1 text-[11px] text-red-300">
+          {error}
+        </p>
+      ) : null}
+
+      {goTo !== null ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <input
+            autoFocus
+            aria-label="Jump to address or name"
+            value={goTo}
+            onChange={(event) => setGoTo(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                runGoTo(goTo);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setGoTo(null);
+              }
+            }}
+            className="w-64 rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[12px] text-soft-quartz"
+          />
+        </div>
+      ) : null}
+
+      {split ? (
+        <div className="split-view min-h-0 flex-1">
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-glass-white-10" aria-label="Rizin C">
+            <div ref={cScroller} className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel">
+              {decompiled ? (
+                codeLines.map((text, line) => {
+                  const links = decompiled.lines[line]?.addresses ?? [];
+                  const inSync = syncLine === line;
+                  return (
+                    <div key={line} data-c-line={line + 1} className={inSync ? "bg-ultraviolet-core/30" : "block min-h-[18px]"}>
+                      {links.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelected(links[0])}
+                          className="w-full text-left"
+                        >
+                          {renderCodeLine(text, line)}
+                        </button>
+                      ) : (
+                        renderCodeLine(text, line)
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-dim-fog">Decompiling…</p>
+              )}
+            </div>
+          </section>
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Rizin disassembly">
+            <div ref={scroller} tabIndex={0} aria-label="Disassembly" className="ptml min-h-0 flex-1 overflow-auto px-2 py-1">
+              {instructions.map(renderInstruction)}
+            </div>
+          </section>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {tab === "c" ? (
+            <div className="ptml h-full overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel">
+              {decompiled ? (
+                codeLines.map((text, line) => {
+                  const links = decompiled.lines[line]?.addresses ?? [];
+                  return (
+                    <div key={line} data-c-line={line + 1} className="block min-h-[18px]">
+                      {links.length > 0 ? (
+                        <button type="button" onClick={() => setSelected(links[0])} className="w-full text-left">
+                          {renderCodeLine(text, line)}
+                        </button>
+                      ) : (
+                        renderCodeLine(text, line)
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-dim-fog">Decompiling…</p>
+              )}
+            </div>
+          ) : (
+            <div ref={scroller} tabIndex={0} aria-label="Disassembly" className="ptml h-full overflow-auto px-2 py-1">
+              {instructions.map(renderInstruction)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {callsTab && nav && indexSource ? (
+        <CallsWindow
+          functionId={functionId}
+          functionName={functionName ?? ""}
+          nav={nav}
+          index={indexSource}
+          initialTab={callsTab}
+          epochToken={epochToken}
+          onClose={() => setCallsTab(null)}
+          onOpenFunction={(id, address) => onNavigate(id, address)}
+          onOpenAddress={(address) => setSelected(address)}
+        />
+      ) : null}
+
+      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
+        <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
+        <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow</span>
+      </footer>
+    </div>
+  );
+}

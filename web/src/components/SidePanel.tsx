@@ -1,0 +1,523 @@
+import { useEffect, useMemo, useState } from "react";
+import { isDefaultStubName, isHiddenRelay, relaySuffix } from "../lib/relays";
+import type {
+  ExportEntry,
+  FunctionSummary,
+  ImportEntry,
+  NameEntry,
+  SegmentEntry,
+  StringEntry,
+} from "../api/types";
+import type { NavSource } from "../api/nav";
+import type { IndexSource } from "../api/indexSource";
+import { filterBy } from "../lib/fuzzy";
+import { formatBytes } from "../lib/format";
+import { useIndex } from "../lib/useIndex";
+import { VirtualList } from "./VirtualList";
+
+export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments";
+
+/** Clé de mémorisation de la case « Show PLT stubs ». */
+export const SHOW_STUBS_KEY = "ultraviolet.showPltStubs";
+
+const ROW = 26;
+
+interface Props {
+  /** Moteur du projet : en Rizin, imports/names/exports/segments sont indisponibles. */
+  engine?: "revng" | "rizin";
+  functions: FunctionSummary[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  index: IndexSource;
+  /** Change à chaque epoch : force la relecture des index. */
+  epochToken: string | number;
+  /** Fonction ou import : affiche les appelantes. */
+  onCallers: (target: string, name: string) => void;
+  /** Chaîne : affiche ses utilisations (« Used by »). */
+  onStringUses: (target: string, value: string) => void;
+  /** Bouton dédié de la ligne : copie la chaîne. */
+  onCopyString: (value: string) => void;
+  /** Bouton dédié de la ligne : ouvre le hex viewer sur l'octet. */
+  onShowInHex: (fileOffset: number) => void;
+  /** Navigation : noms, exports et segments. */
+  nav: NavSource;
+  /** Ouvre la cible d'un nom (fonction, import, chaîne, globale). */
+  onOpenName: (entry: NameEntry) => void;
+  /** Ouvre le hex viewer au début d'un segment. */
+  onOpenSegment: (entry: SegmentEntry) => void;
+  loadingFunctions: boolean;
+  errorFunctions?: string | null;
+}
+
+/**
+ * Barre latérale à onglets : Functions / Imports / Strings.
+ *
+ * Chaque onglet a son filtre instantané (côté client) et sa liste virtualisée :
+ * un binaire réel expose des milliers de fonctions et des dizaines de milliers
+ * de chaînes.
+ */
+export function SidePanel({
+  functions,
+  selectedId,
+  onSelect,
+  index,
+  epochToken,
+  onCallers,
+  onStringUses,
+  onCopyString,
+  onShowInHex,
+  nav,
+  onOpenName,
+  onOpenSegment,
+  loadingFunctions,
+  errorFunctions,
+  engine = "revng",
+}: Props) {
+  const [tab, setTab] = useState<SideTab>("functions");
+  const [query, setQuery] = useState("");
+  /** Filtre de type de l'onglet Names. */
+  const [kind, setKind] = useState<"all" | NameEntry["kind"]>("all");
+  /** Tri de l'onglet Names : par nom ou par adresse. */
+  const [sort, setSort] = useState<"name" | "address">("name");
+  const [names, setNames] = useState<NameEntry[] | null>(null);
+  const [exports, setExports] = useState<ExportEntry[] | null>(null);
+  const [segments, setSegments] = useState<SegmentEntry[] | null>(null);
+  const [navError, setNavError] = useState<string | null>(null);
+  /** Les relais PLT sont masqués par défaut ; le choix est mémorisé. */
+  const [showStubs, setShowStubs] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SHOW_STUBS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const imports = useIndex((signal) => index.imports(signal), [epochToken, "imports"], {
+    enabled: tab === "imports",
+  });
+  const strings = useIndex((signal) => index.strings(signal), [epochToken, "strings"], {
+    enabled: tab === "strings",
+  });
+
+  useEffect(() => {
+    if (tab !== "names" && tab !== "exports" && tab !== "segments") return;
+    let cancelled = false;
+    const controller = new AbortController();
+    setNavError(null);
+    const load =
+      tab === "names"
+        ? nav.names(controller.signal).then((payload) => setNames(payload.names ?? []))
+        : tab === "exports"
+          ? nav.exports(controller.signal).then((payload) => setExports(payload.exports ?? []))
+          : nav.segments(controller.signal).then((payload) => setSegments(payload.segments ?? []));
+    load.catch((cause: unknown) => {
+      if (!cancelled && !controller.signal.aborted) {
+        setNavError(cause instanceof Error ? cause.message : String(cause));
+      }
+    });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [nav, tab, epochToken]);
+
+  const filteredNames = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const list = (names ?? []).filter((entry) => {
+      if (isHiddenRelay(entry, showStubs)) return false;
+      if (kind !== "all" && entry.kind !== kind) return false;
+      if (needle.length === 0) return true;
+      return entry.name.toLowerCase().includes(needle) || entry.address.toLowerCase().includes(needle);
+    });
+    return [...list].sort((a, b) =>
+      sort === "name"
+        ? a.name.localeCompare(b.name)
+        : Number.parseInt(a.address, 16) - Number.parseInt(b.address, 16),
+    );
+  }, [kind, names, query, showStubs, sort]);
+
+  const filteredExports = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0) return exports ?? [];
+    return (exports ?? []).filter((entry) => entry.name.toLowerCase().includes(needle));
+  }, [exports, query]);
+
+  const filteredSegments = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0) return segments ?? [];
+    return (segments ?? []).filter((entry) => entry.name.toLowerCase().includes(needle));
+  }, [query, segments]);
+
+  const visibleFunctions = useMemo(
+    () => functions.filter((item) => !isHiddenRelay(item, showStubs)),
+    [functions, showStubs],
+  );
+  const filteredFunctions = useMemo(
+    () => filterBy(visibleFunctions, query, (item) => [item.name, item.address]),
+    [query, visibleFunctions],
+  );
+  const filteredImports = useMemo(
+    () => filterBy(imports.value ?? [], query, (item: ImportEntry) => [item.name, item.library]),
+    [imports.value, query],
+  );
+  const filteredStrings = useMemo(
+    () => filterBy(strings.value ?? [], query, (item: StringEntry) => [item.value, item.address, item.section]),
+    [strings.value, query],
+  );
+
+  const counts: Partial<Record<SideTab, number | null>> = {
+    functions: visibleFunctions.length,
+    imports: imports.value?.length ?? null,
+    strings: strings.value?.length ?? null,
+    names: names ? names.filter((entry) => !isHiddenRelay(entry, showStubs)).length : null,
+    exports: exports?.length ?? null,
+    segments: segments?.length ?? null,
+  };
+
+  const placeholder =
+    tab === "functions"
+      ? "Filter functions"
+      : tab === "imports"
+        ? "Filter imports"
+        : tab === "strings"
+          ? "Filter strings"
+          : tab === "names"
+            ? "Filter names"
+            : tab === "exports"
+              ? "Filter exports"
+              : "Filter segments";
+
+  return (
+    <aside className="flex w-[320px] shrink-0 flex-col border-r border-glass-white-10">
+      <div className="side-tabs shrink-0 border-b border-glass-white-10 px-2 py-1">
+        {(["functions", "imports", "strings", "names", "exports", "segments"] as SideTab[]).map((entry) => (
+          <button
+            key={entry}
+            type="button"
+            onClick={() => {
+              setTab(entry);
+              setQuery("");
+            }}
+            aria-pressed={tab === entry}
+
+            className={[
+              "rounded-full px-2 py-[2px] text-[11px] capitalize transition",
+              tab === entry
+                ? "bg-glass-white-04 text-soft-quartz halo-active"
+                : "text-ash-lilac hover:text-soft-quartz",
+            ].join(" ")}
+          >
+            {entry}
+            {counts[entry] !== null && counts[entry] !== undefined ? (
+              <span className="ml-1 text-dim-fog">{counts[entry]}</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
+      {tab === "functions" || tab === "names" ? (
+        engine !== "rizin" ? (
+  <label className="flex items-center gap-1 border-b border-glass-white-10 px-2 py-1 text-[10px] text-dim-fog">
+            <input
+              type="checkbox"
+              aria-label="Show PLT stubs"
+              checked={showStubs}
+              onChange={(event) => {
+                const value = event.target.checked;
+                setShowStubs(value);
+                try {
+                  window.localStorage.setItem(SHOW_STUBS_KEY, value ? "1" : "0");
+                } catch {
+                  // stockage indisponible : la case reste fonctionnelle pour la session
+                }
+              }}
+            />
+            Show PLT stubs
+          </label>
+        ) : null
+      ) : null}
+
+      <div className="border-b border-glass-white-10 p-2">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          className="w-full rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[5px] font-mono text-[12px] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+        />
+      </div>
+
+      <div className="min-h-0 flex-1">
+        {tab === "functions" ? (
+          loadingFunctions ? (
+            <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
+          ) : errorFunctions ? (
+            <p className="p-3 text-[12px] text-red-300">{errorFunctions}</p>
+          ) : (
+            <VirtualList
+              items={filteredFunctions}
+              rowHeight={ROW}
+              label="Function list"
+              rowKey={(item) => item.id}
+              onActivate={(item) => onSelect(item.id)}
+              empty="No function matches"
+              renderRow={(item) => (
+                <button
+                  type="button"
+                  onClick={() => onSelect(item.id)}
+                  title={`${item.name} — ${item.address}`}
+                  aria-selected={item.id === selectedId}
+                  className={[
+                    "flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[13px] leading-[18px] truncate",
+                    item.id === selectedId
+                      ? "bg-glass-white-04 text-soft-quartz halo-active"
+                      : "text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
+                  ].join(" ")}
+                >
+                  <span className="w-[9px] shrink-0 text-[10px] text-dim-fog">
+                    {item.kind === "thunk" ? "t" : item.kind === "imported" ? "i" : "ƒ"}
+                  </span>
+                  <span
+                    className={
+                      item.relayOf && isDefaultStubName(item.name, item.relayOf)
+                        ? "truncate text-dim-fog"
+                        : "truncate"
+                    }
+                  >
+                    {item.name}
+                  </span>
+                  {item.relayOf ? (
+                    <span className="ml-2 shrink-0 text-[10px] text-dim-fog">{relaySuffix(item.relayOf)}</span>
+                  ) : null}
+                </button>
+              )}
+            />
+          )
+        ) : null}
+
+        {tab === "imports" ? (
+          imports.status && !imports.value ? (
+            <p className="p-3 text-[12px] text-dim-fog">Indexing imports…</p>
+          ) : imports.error ? (
+            <p className="p-3 text-[12px] text-red-300">{imports.error}</p>
+          ) : (
+            <VirtualList
+              items={filteredImports}
+              rowHeight={ROW}
+              label="Import list"
+              rowKey={(item) => item.id}
+              onActivate={(item) => onCallers(item.id, item.name)}
+              empty="No import matches"
+              renderRow={(item) => (
+                <button
+                  type="button"
+                  onClick={() => onCallers(item.id, item.name)}
+                  title={`${item.name}${item.library ? ` — ${item.library}` : ""}`}
+                  className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[13px] leading-[18px] text-ash-lilac truncate hover:bg-glass-white-02 hover:text-soft-quartz"
+                >
+                  <span className="w-[9px] shrink-0 text-[10px] text-dim-fog">i</span>
+                  <span className="truncate">{item.name}</span>
+                  {item.library ? <span className="ml-auto text-[11px] text-dim-fog">{item.library}</span> : null}
+                </button>
+              )}
+            />
+          )
+        ) : null}
+
+        {tab === "names" ? (
+          <div className="flex h-full flex-col">
+            <div className="flex items-center gap-1 px-2 py-1 text-[10px] text-dim-fog">
+              <select
+                aria-label="Filter by kind"
+                value={kind}
+                onChange={(event) => setKind(event.target.value as typeof kind)}
+                className="rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[10px] text-ash-lilac"
+              >
+                {(["all", "function", "import", "string", "global", "label"] as const).map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setSort((current) => (current === "name" ? "address" : "name"))}
+                aria-label={`Sort by ${sort === "name" ? "address" : "name"}`}
+                className="rounded border border-glass-white-10 px-1 hover:text-soft-quartz"
+              >
+                {sort}
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">
+              {navError ? (
+                <p role="alert" className="p-2 text-[11px] text-red-300">
+                  {navError}
+                </p>
+              ) : names === null ? (
+                <p className="p-2 text-[11px] text-dim-fog">Loading…</p>
+              ) : (
+                <VirtualList
+                  items={filteredNames}
+                  rowHeight={ROW}
+                  label="Name list"
+                  rowKey={(item) => `${item.target}-${item.address}`}
+                  onActivate={(item) => onOpenName(item)}
+                  empty="No name matches"
+                  renderRow={(item) => (
+                    <button
+                      type="button"
+                      onClick={() => onOpenName(item)}
+                      title={`${item.name} — ${item.address}`}
+                      className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[12px] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
+                    >
+                      <span
+                        className={
+                          item.relayOf && isDefaultStubName(item.name, item.relayOf)
+                            ? "truncate text-dim-fog"
+                            : item.renamed
+                              ? "truncate text-lilac-beam"
+                              : "truncate"
+                        }
+                      >
+                        {item.name}
+                      </span>
+                      {item.relayOf ? (
+                        <span className="shrink-0 text-[10px] text-dim-fog">{relaySuffix(item.relayOf)}</span>
+                      ) : null}
+                      <span className="ml-auto shrink-0 text-[10px] text-dim-fog">
+                        {item.kind} · {item.address}
+                      </span>
+                    </button>
+                  )}
+                />
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {tab === "exports" ? (
+          <div className="h-full">
+            {navError ? (
+              <p role="alert" className="p-2 text-[11px] text-red-300">
+                {navError}
+              </p>
+            ) : exports === null ? (
+              <p className="p-2 text-[11px] text-dim-fog">Loading…</p>
+            ) : filteredExports.length === 0 ? (
+              <p className="p-3 text-[12px] text-dim-fog">No exports in this binary</p>
+            ) : (
+              <VirtualList
+                items={filteredExports}
+                rowHeight={ROW}
+                label="Export list"
+                rowKey={(item) => `${item.name}-${item.address}`}
+                onActivate={(item) => onOpenName({ ...item, kind: "function", target: item.target ?? "", renamed: false })}
+                renderRow={(item) => (
+                  <button
+                    type="button"
+                    onClick={() => onOpenName({ ...item, kind: "function", target: item.target ?? "", renamed: false })}
+                    className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[12px] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
+                  >
+                    <span className="truncate">{item.name}</span>
+                    <span className="ml-auto shrink-0 text-[10px] text-dim-fog">{item.address}</span>
+                  </button>
+                )}
+              />
+            )}
+          </div>
+        ) : null}
+
+        {tab === "segments" ? (
+          <div className="h-full">
+            {navError ? (
+              <p role="alert" className="p-2 text-[11px] text-red-300">
+                {navError}
+              </p>
+            ) : segments === null ? (
+              <p className="p-2 text-[11px] text-dim-fog">Loading…</p>
+            ) : (
+              <VirtualList
+                items={filteredSegments}
+                rowHeight={ROW}
+                label="Segment list"
+                rowKey={(item) => `${item.name}-${item.start}`}
+                onActivate={(item) => onOpenSegment(item)}
+                empty="No segment matches"
+                renderRow={(item) => (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSegment(item)}
+                    title={`${item.name} — ${item.start}..${item.end} (${item.perms})`}
+                    className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[12px] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
+                  >
+                    <span className="truncate">{item.name}</span>
+                    <span className="shrink-0 text-[10px] text-dim-fog">{item.perms}</span>
+                    <span className="ml-auto shrink-0 text-[10px] text-dim-fog">
+                      {item.start}–{item.end} · {item.functions}
+                    </span>
+                  </button>
+                )}
+              />
+            )}
+          </div>
+        ) : null}
+
+        {tab === "strings" ? (
+          strings.status && !strings.value ? (
+            <p className="p-3 text-[12px] text-dim-fog">
+              Indexing… {strings.status.done} / {strings.status.total} functions
+            </p>
+          ) : strings.error ? (
+            <p className="p-3 text-[12px] text-red-300">{strings.error}</p>
+          ) : (
+            <VirtualList
+              items={filteredStrings}
+              rowHeight={ROW}
+              label="String list"
+              rowKey={(item) => `${item.address}-${item.encoding}`}
+              onActivate={(item) => onStringUses(`/string/${item.address}`, item.value)}
+              empty="No string matches"
+              renderRow={(item) => (
+                <div
+                  title={`${item.value} — ${item.address}`}
+                  className="flex h-full w-full items-center gap-2 pl-3 pr-1 font-mono text-[12px] leading-[18px] text-ash-lilac"
+                >
+                  <span className="truncate text-soft-quartz">{item.value}</span>
+                  <span className="ml-auto shrink-0 text-[10px] text-dim-fog">
+                    {item.address} · {formatBytes(item.fileOffset)}
+                    {item.section ? ` · ${item.section}` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Show in hex"
+                    title="Show in hex"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onShowInHex(item.fileOffset);
+                    }}
+                    className="shrink-0 rounded px-1 text-[11px] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                  >
+                    ⌗
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Copy string"
+                    title="Copy string"
+                    onClick={(event) => {
+                      // le clic sur l'icône ne doit pas ouvrir les utilisations
+                      event.stopPropagation();
+                      onCopyString(item.value);
+                    }}
+                    className="shrink-0 rounded px-1 text-[11px] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                  >
+                    ⧉
+                  </button>
+                </div>
+              )}
+            />
+          )
+        ) : null}
+      </div>
+    </aside>
+  );
+}

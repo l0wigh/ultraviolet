@@ -1,0 +1,921 @@
+{
+ "function": "/function/0x404d10:Code_x86_64",
+ "name": "main",
+ "instructions": [
+  {
+   "address": "0x404d10",
+   "bytes": "f30f1efa",
+   "mnemonic": "endbr64",
+   "operands": "",
+   "tokens": [
+    {
+     "text": "endbr64",
+     "token": "asm.mnemonic"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d14",
+   "bytes": "4157",
+   "mnemonic": "push",
+   "operands": "r15",
+   "tokens": [
+    {
+     "text": "push",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r15",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d16",
+   "bytes": "4156",
+   "mnemonic": "push",
+   "operands": "r14",
+   "tokens": [
+    {
+     "text": "push",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r14",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d18",
+   "bytes": "4155",
+   "mnemonic": "push",
+   "operands": "r13",
+   "tokens": [
+    {
+     "text": "push",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r13",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d1a",
+   "bytes": "4154",
+   "mnemonic": "push",
+   "operands": "r12",
+   "tokens": [
+    {
+     "text": "push",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r12",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d1c",
+   "bytes": "55",
+   "mnemonic": "push",
+   "operands": "rbp",
+   "tokens": [
+    {
+     "text": "push",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbp",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d1d",
+   "bytes": "53",
+   "mnemonic": "push",
+   "operands": "rbx",
+   "tokens": [
+    {
+     "text": "push",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbx",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d1e",
+   "bytes": "4883ec78",
+   "mnemonic": "sub",
+   "operands": "rsp, 0x78",
+   "tokens": [
+    {
+     "text": "sub",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rsp",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "0x78",
+     "token": "asm.immediate-value"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d22",
+   "bytes": "488b2e",
+   "mnemonic": "mov",
+   "operands": "rbp, qword [rsi]",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbp",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "qword",
+     "token": "asm.helper"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "[rsi]",
+     "token": "asm.memory-operand"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d25",
+   "bytes": "64488b042528000000",
+   "mnemonic": "mov",
+   "operands": "rax, qword fs:[0x28]",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "qword",
+     "token": "asm.helper"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "fs",
+     "token": "asm.label"
+    },
+    {
+     "text": ":[",
+     "token": ""
+    },
+    {
+     "text": "0x28",
+     "token": "asm.immediate-value"
+    },
+    {
+     "text": "]",
+     "token": ""
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d2e",
+   "bytes": "4889442468",
+   "mnemonic": "mov",
+   "operands": "qword [var_58h], rax",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "qword",
+     "token": "asm.helper"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "[var_58h]",
+     "token": "asm.memory-operand"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d33",
+   "bytes": "31c0",
+   "mnemonic": "xor",
+   "operands": "eax, eax",
+   "tokens": [
+    {
+     "text": "xor",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "eax",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "eax",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d35",
+   "bytes": "4885ed",
+   "mnemonic": "test",
+   "operands": "rbp, rbp",
+   "tokens": [
+    {
+     "text": "test",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbp",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbp",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d38",
+   "bytes": "0f84a61c0000",
+   "mnemonic": "jz",
+   "operands": "0x4069e4",
+   "tokens": [
+    {
+     "text": "jz",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "0x4069e4",
+     "token": "asm.immediate-value"
+    }
+   ],
+   "kind": "cjump",
+   "target": "0x4069e4"
+  },
+  {
+   "address": "0x404d3e",
+   "bytes": "4189fe",
+   "mnemonic": "mov",
+   "operands": "r14d, edi",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r14d",
+     "token": "asm.label"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "edi",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d41",
+   "bytes": "4889f3",
+   "mnemonic": "mov",
+   "operands": "rbx, rsi",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbx",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rsi",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d44",
+   "bytes": "4889ef",
+   "mnemonic": "mov",
+   "operands": "rdi, rbp",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rdi",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbp",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d47",
+   "bytes": "be2f000000",
+   "mnemonic": "mov",
+   "operands": "esi, 0x2f",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "esi",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "0x2f",
+     "token": "asm.immediate-value"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d4c",
+   "bytes": "e8affbffff",
+   "mnemonic": "call",
+   "operands": "strrchr",
+   "tokens": [
+    {
+     "text": "call",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "strrchr",
+     "token": "asm.label"
+    }
+   ],
+   "kind": "call",
+   "target": "0x404900",
+   "targetFunction": "/function/0x404900:Code_x86_64"
+  },
+  {
+   "address": "0x404d51",
+   "bytes": "4989c4",
+   "mnemonic": "mov",
+   "operands": "r12, rax",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r12",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d54",
+   "bytes": "4885c0",
+   "mnemonic": "test",
+   "operands": "rax, rax",
+   "tokens": [
+    {
+     "text": "test",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d57",
+   "bytes": "744f",
+   "mnemonic": "jz",
+   "operands": "0x404da8",
+   "tokens": [
+    {
+     "text": "jz",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "0x404da8",
+     "token": "asm.immediate-value"
+    }
+   ],
+   "kind": "cjump",
+   "target": "0x404da8"
+  },
+  {
+   "address": "0x404d59",
+   "bytes": "4c8d6801",
+   "mnemonic": "lea",
+   "operands": "r13, qword [rax+0x01]",
+   "tokens": [
+    {
+     "text": "lea",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r13",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "qword",
+     "token": "asm.helper"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "[rax+0x01]",
+     "token": "asm.memory-operand"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d5d",
+   "bytes": "4c89e8",
+   "mnemonic": "mov",
+   "operands": "rax, r13",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "r13",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d60",
+   "bytes": "4829e8",
+   "mnemonic": "sub",
+   "operands": "rax, rbp",
+   "tokens": [
+    {
+     "text": "sub",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rbp",
+     "token": "asm.register"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d63",
+   "bytes": "4883f806",
+   "mnemonic": "cmp",
+   "operands": "rax, 0x06",
+   "tokens": [
+    {
+     "text": "cmp",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rax",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "0x06",
+     "token": "asm.immediate-value"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d67",
+   "bytes": "7e3f",
+   "mnemonic": "jle",
+   "operands": "0x404da8",
+   "tokens": [
+    {
+     "text": "jle",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "0x404da8",
+     "token": "asm.immediate-value"
+    }
+   ],
+   "kind": "cjump",
+   "target": "0x404da8"
+  },
+  {
+   "address": "0x404d69",
+   "bytes": "498d7c24fa",
+   "mnemonic": "lea",
+   "operands": "rdi, qword [r12-0x06]",
+   "tokens": [
+    {
+     "text": "lea",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rdi",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "qword",
+     "token": "asm.helper"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "[r12-0x06]",
+     "token": "asm.memory-operand"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d6e",
+   "bytes": "ba07000000",
+   "mnemonic": "mov",
+   "operands": "edx, 0x07",
+   "tokens": [
+    {
+     "text": "mov",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "edx",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "0x07",
+     "token": "asm.immediate-value"
+    }
+   ],
+   "kind": "other"
+  },
+  {
+   "address": "0x404d73",
+   "bytes": "488d35f34e0100",
+   "mnemonic": "lea",
+   "operands": "rsi, qword str..libs",
+   "tokens": [
+    {
+     "text": "lea",
+     "token": "asm.mnemonic"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "rsi",
+     "token": "asm.register"
+    },
+    {
+     "text": ",",
+     "token": ""
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "qword",
+     "token": "asm.helper"
+    },
+    {
+     "text": " ",
+     "token": ""
+    },
+    {
+     "text": "str..libs",
+     "token": "asm.label"
+    }
+   ],
+   "kind": "other"
+  }
+ ]
+}

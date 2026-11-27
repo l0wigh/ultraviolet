@@ -1,0 +1,53 @@
+Traceback (most recent call last):
+  File "/revng/root/lib64/python3.14/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/middleware/gzip.py", line 79, in __call__
+    await responder(scope, receive, send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/middleware/gzip.py", line 104, in __call__
+    await self.app(scope, receive, self.send_with_compression)
+  File "/revng/root/lib64/python3.14/site-packages/revng/pypeline/utils/starlette.py", line 158, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/revng/root/lib64/python3.14/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/revng/root/lib64/python3.14/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/routing.py", line 704, in app
+    await route.handle(scope, receive, send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/routing.py", line 289, in handle
+    await self.app(scope, receive, send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/routing.py", line 65, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/revng/root/lib64/python3.14/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/revng/root/lib64/python3.14/site-packages/starlette/routing.py", line 62, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/revng/root/lib64/python3.14/site-packages/revng/pypeline/daemon/app.py", line 66, in wrapper
+    response: Response = await func(request, data)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/revng/root/lib64/python3.14/site-packages/revng/pypeline/daemon/app.py", line 122, in put_file_endpoint
+    return await daemon.put_file(
+           ^^^^^^^^^^^^^^^^^^^^^^
+        {"name": file.filename, "contents": await file.read(), **data}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/revng/root/lib64/python3.14/site-packages/revng/pypeline/daemon/daemon.py", line 104, in put_file
+    hashes = storage_provider.put_files_in_storage([entry])
+  File "/revng/root/lib64/python3.14/site-packages/revng/pypeline/storage/local_provider.py", line 732, in put_files_in_storage
+    self._assert_no_overwrite(file.name)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "/revng/root/lib64/python3.14/site-packages/revng/pypeline/storage/local_provider.py", line 723, in _assert_no_overwrite
+    raise ValueError(f"{path!s} already exists")
+ValueError: /spike/projects/ls/ls already exists

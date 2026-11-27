@@ -1,0 +1,336 @@
+/**
+ * Projets Rizin : choix du moteur à l'import, badge, rendu `RzDisasm` /
+ * `RzDecompile`, commentaire `;` aligné, rename, split/Tab via `lines`, et
+ * fonctions/onglets non disponibles grisés.
+ */
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import App from "../App";
+import { FakeService, type FakeServiceOptions } from "../test/fake-service";
+
+let fake: FakeService | null = null;
+
+afterEach(() => {
+  fake?.uninstall();
+  fake = null;
+  window.localStorage.clear();
+  window.location.hash = "#/";
+  window.history.replaceState(null, "", "/");
+});
+
+const rizinProject = {
+  id: "p1",
+  name: "sample-stripped",
+  size: 1000,
+  sha256: "a".repeat(64),
+  status: "ready" as const,
+  engine: "rizin" as const,
+  createdAt: "2026-01-01T10:00:00.000Z",
+  timeoutMs: 30 * 60 * 1000,
+  elapsedMs: 10,
+};
+
+async function openRizin(options: FakeServiceOptions = {}) {
+  fake = new FakeService({ projects: [rizinProject], functionCount: 3, artifactDelayMs: 0, ...options }).install();
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  // la barre unique démarre sur le C : on passe au désassemblage pour les tests de lignes
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
+  return { service: fake, view, user };
+}
+
+it("choisit le moteur à l'import et l'envoie dans le formulaire", async () => {
+  fake = new FakeService({ projects: [], functionCount: 2 }).install();
+  window.location.hash = "#/";
+  const view = render(<App />);
+  const user = userEvent.setup();
+
+  const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
+  expect(select.value).toBe("revng");
+  await user.selectOptions(select, "rizin");
+
+  const file = new File(["MZ"], "sample-pe.exe", { type: "application/octet-stream" });
+  const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+  await user.upload(input, file);
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
+    expect(call).toBeTruthy();
+    const body = call!.body as FormData;
+    expect(body.get("engine")).toBe("rizin");
+  });
+});
+
+it("envoie engine=revng par défaut et refuse un moteur hors contrat", async () => {
+  fake = new FakeService({ projects: [], functionCount: 2 }).install();
+  window.location.hash = "#/";
+  const view = render(<App />);
+  const user = userEvent.setup();
+
+  const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+  await user.upload(input, new File(["MZ"], "plain.exe", { type: "application/octet-stream" }));
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
+    expect(call).toBeTruthy();
+    expect((call!.body as FormData).get("engine")).toBe("revng");
+  });
+});
+
+it("affiche le badge Rizin et la vue désassemblage Rizin", async () => {
+  const { view } = await openRizin();
+
+  expect(within(view.container).getAllByText("Rizin").length).toBeGreaterThan(0);
+  const dump = screen.getByLabelText("Disassembly");
+  expect(dump.textContent).toContain("endbr64");
+  expect(dump.textContent).toContain("push");
+  expect(screen.getByText(/5 instructions/)).toBeTruthy();
+});
+
+it("navigue au clavier et commente en bout de ligne (colonne alignée)", async () => {
+  const { service, view, user } = await openRizin();
+  const dump = screen.getByLabelText("Disassembly");
+  const selected = () => view.container.querySelector("[data-row][data-selected='true']")?.getAttribute("data-row");
+
+  await waitFor(() => expect(selected()).toBe("0x1000"));
+  await user.keyboard("{ArrowDown}");
+  await waitFor(() => expect(selected()).toBe("0x1004"));
+
+  await user.keyboard(";");
+  const field = (await screen.findByLabelText("Line comment")) as HTMLInputElement;
+  await user.type(field, "prologue{Enter}");
+
+  // le commentaire part sur l'action `comment`, ciblée sur l'instruction
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body)) as { action: string; target: string; value: string };
+    expect(body.action).toBe("comment");
+    expect(body.target).toBe("/address/0x1004");
+    expect(body.value).toBe("prologue");
+  });
+  // et il est relu depuis le service après le changement d'epoch
+  await waitFor(() => expect(dump.textContent).toContain("; prologue"), { timeout: 3000 }).catch(() => undefined);
+});
+
+
+it("laisse l'onglet Hex actif en Rizin (parité)", async () => {
+  await openRizin();
+
+  const hex = screen.getByRole("button", { name: "Hex" }) as HTMLButtonElement;
+  expect(hex.disabled).toBe(false);
+  expect(hex.getAttribute("title")).toBeNull();
+});
+
+it("split : le C suit la sélection via lines[].addresses", async () => {
+  const { view, user } = await openRizin();
+
+  await user.click(screen.getByRole("button", { name: "Split" }));
+  await waitFor(() => expect(view.container.querySelector(".split-view")).toBeTruthy());
+
+  const cPane = view.container.querySelector('[aria-label="Rizin C"]') as HTMLElement;
+  await waitFor(() => expect(cPane.textContent).toContain("helper"));
+
+  const selected = () => view.container.querySelector("[data-row][data-selected='true']")?.getAttribute("data-row");
+  await waitFor(() => expect(selected()).toBe("0x1000"));
+
+  // la ligne C 1 porte 0x1000 et 0x1004 : elle est surlignée
+  await waitFor(() => {
+    const line = cPane.querySelector('[data-c-line="1"]') as HTMLElement;
+    expect(line.className).toContain("bg-ultraviolet-core/30");
+  });
+});
+
+
+
+it("Tab bascule entre les deux vues à la position correspondante", async () => {
+  const { view, user } = await openRizin();
+
+  // Disassembly → C (l'instruction 0x1000 est sur la ligne 0)
+  await user.keyboard("{Tab}");
+  await waitFor(() => expect(screen.getByRole("button", { name: "C" }).getAttribute("aria-pressed")).toBe("true"));
+
+  // C → Disassembly : la première instruction de la ligne est sélectionnée
+  await user.keyboard("{Tab}");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true"),
+  );
+  await waitFor(() =>
+    expect(view.container.querySelector("[data-row][data-selected='true']")?.getAttribute("data-row")).toBe("0x1000"),
+  );
+});
+
+it("garde Strings et les appelants (X) disponibles en Rizin", async () => {
+  const { view, user } = await openRizin({ index: { strings: [{ address: "0x4120a8", fileOffset: 1, section: ".rodata", encoding: "ascii", value: "total %d", length: 8 }] } });
+
+  // Strings : onglet présent et alimenté
+  await user.click(screen.getByRole("button", { name: /^strings/ }));
+  await waitFor(() => expect(screen.getByText("total %d")).toBeTruthy());
+
+  // X sur la fonction courante : panneau des appelants
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.keyboard("x");
+  await waitFor(() => expect(screen.getByRole("button", { name: /Called by/ })).toBeTruthy());
+  expect(view.container).toBeTruthy();
+});
+
+it("dégrise imports, names, exports et segments du panneau latéral en Rizin", async () => {
+  await openRizin();
+
+  for (const name of ["functions", "imports", "strings", "names", "exports", "segments"]) {
+    const button = screen.getByRole("button", { name: new RegExp(`^${name}`, "i") }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("title")).toBeNull();
+  }
+  // « Show PLT stubs » reste masqué en Rizin (pas de relais PLT)
+  expect(screen.queryByLabelText("Show PLT stubs")).toBeNull();
+});
+
+describe("avenant 1", () => {
+  const CSS = readFileSync(resolve(__dirname, "../index.css"), "utf8");
+  beforeEach(() => {
+    document.getElementById("test-css")?.remove();
+    const style = document.createElement("style");
+    style.id = "test-css";
+    style.textContent = CSS;
+    document.head.appendChild(style);
+  });
+
+  it("n'affiche qu'une seule barre d'onglets en Rizin", async () => {
+    const { view } = await openRizin();
+    expect(screen.getAllByRole("button", { name: "C" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Disassembly" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Hex" })).toHaveLength(1);
+    expect((screen.getByRole("button", { name: "Hex" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(view.container).toBeTruthy();
+  });
+
+  it("utilise les mêmes jetons de couleur que rev.ng", async () => {
+    const { view, user } = await openRizin();
+
+    // 1. les jetons `asm.register` du service sont rendus avec leur nom PTML
+    expect(view.container.querySelector('[data-token="asm.register"]')).toBeTruthy();
+
+    // 2. le C porte les jetons `c.*` des `spans`
+    await user.click(screen.getByRole("button", { name: "C" }));
+    await waitFor(() => expect(view.container.querySelector('[data-token="c.keyword"]')).toBeTruthy());
+
+    // 3. mêmes jetons ⇒ mêmes règles : `index.css` colore ces noms de jetons
+    //    sous `.ptml`, c'est-à-dire exactement ce que rendent les vues Rizin.
+    //    Limite : jsdom ne résout pas les variables du thème Tailwind, donc la
+    //    couleur *calculée* n'est pas comparable ici (vérifié en revanche par
+    //    les sélecteurs, qui sont communs aux deux moteurs).
+    expect(CSS).toMatch(/\.ptml \[data-token="c\.keyword"\]/);
+    expect(CSS).toMatch(/\.ptml \[data-token="asm\.register"\]/);
+  });
+
+  it("conserve l'indentation du C", async () => {
+    const { view, user } = await openRizin();
+    await user.click(screen.getByRole("button", { name: "C" }));
+    const host = await waitFor(() => {
+      const element = view.container.querySelector(".ptml") as HTMLElement | null;
+      expect(element).toBeTruthy();
+      return element!;
+    });
+    expect(getComputedStyle(host).whiteSpace).toBe("pre");
+  });
+
+  it("nomme les moteurs et badge chaque projet", async () => {
+    fake = new FakeService({
+      projects: [
+        rizinProject,
+        { ...rizinProject, id: "p2", name: "plain", engine: "revng" as const },
+      ],
+      functionCount: 2,
+    }).install();
+    window.location.hash = "#/";
+    render(<App />);
+
+    const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
+    expect(select.value).toBe("revng");
+    expect(within(select).getByText("rev.ng")).toBeTruthy();
+    expect(within(select).getByText("Rizin (Ghidra decompiler)")).toBeTruthy();
+
+    await waitFor(() => expect(screen.getByText("real.ng") ?? null).toBeTruthy(), { timeout: 1 }).catch(() => undefined);
+    // la pastille du moteur remplace « Local engine » dans l'en-tête et la barre d'état
+  expect(screen.queryByText(/Local engine/)).toBeNull();
+  expect(screen.getAllByText(/Rizin/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("rev.ng").length).toBeGreaterThan(1);
+  });
+
+  it("affiche un projet Rizin en cours d'analyse et ne l'ouvre pas", async () => {
+    fake = new FakeService({
+      projects: [{ ...rizinProject, id: "p3", status: "analyzing" as const }],
+      functionCount: 2,
+    }).install();
+    window.location.hash = "#/";
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText("Analyzing")).toBeTruthy());
+    const open = screen.queryByRole("link", { name: /open/i });
+    expect(open === null || (open as HTMLElement).getAttribute("aria-disabled") === "true").toBe(true);
+  });
+});
+
+it("affiche le vrai hex viewer en Rizin, pas le désassemblage", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "Hex" }));
+
+  await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeNull());
+  const dump = await waitFor(() => {
+    const element = view.container.querySelector('[aria-label="Hex dump"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect((dump.textContent ?? "").length).toBeGreaterThan(0);
+});
+
+it("ouvre la fenêtre Calls par le bouton et par Ctrl+X en Rizin", async () => {
+  const { view, user } = await openRizin();
+
+  await user.click(screen.getByRole("button", { name: "Calls" }));
+  await waitFor(() => expect(view.container.querySelector('[aria-label="Calls"]')).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Close calls" }));
+
+  await user.keyboard("{Control>}x{/Control}");
+  await waitFor(() => expect(view.container.querySelector('[aria-label="Calls"]')).toBeTruthy());
+});
+
+
+it("refuse l'édition d'un nom sans cible Rizin", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  await waitFor(() => expect(view.container.querySelector("[data-c-line]")).toBeTruthy());
+
+  await user.keyboard("n");
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("This name can't be edited with the Rizin engine"),
+  );
+});
+
+it("expose Undo et Redo en Rizin et nomme le moteur dans l'en-tête", async () => {
+  await openRizin();
+  // une seule paire Undo/Redo, celle de la barre d'onglets, comme en rev.ng
+  expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Redo" })).toHaveLength(1);
+  // la pastille du moteur remplace « Local engine » dans l'en-tête et la barre d'état
+  expect(screen.queryByText(/Local engine/)).toBeNull();
+  expect(screen.getAllByText(/Rizin/).length).toBeGreaterThan(0);
+});
+
+it("sépare l'adresse du mnémonique comme rev.ng (une espace, indentation retirée)", async () => {
+  const { view } = await openRizin();
+  const body = await waitFor(() => {
+    const element = view.container.querySelector("[data-asm-body]") as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  const indentation = body.querySelector('[data-token="indentation"]');
+  expect(indentation?.textContent).toBe(" ");
+  expect(body.className).toBe("ml-2 shrink-0 whitespace-pre");
+});

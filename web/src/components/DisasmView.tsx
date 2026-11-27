@@ -1,0 +1,787 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DisasmSource } from "../api/disasm";
+import type { AddressRef, DisasmLine, OperandFormat, ResolveResult } from "../api/types";
+import type { FunctionSummary } from "../api/types";
+import {
+  commentColumn,
+  formatBytes,
+  formatIdaAddress,
+  lastAddressIn,
+  normalizeAddress,
+  parseDisasmRows,
+  type DisasmRow,
+} from "../lib/disasm";
+import { sanitizePtml } from "../lib/sanitize";
+import { CallsWindow } from "./CallsWindow";
+import type { NavSource } from "../api/nav";
+import { serviceNavSource } from "../api/nav";
+import type { IndexSource } from "../api/indexSource";
+import { focusIsEditable, type EditableAction } from "./PtmlView";
+
+const ROW_HEIGHT = 20;
+/** Marge de lignes conservée autour de la sélection lors du défilement. */
+const SCROLL_MARGIN = 3;
+
+interface Props {
+  projectId: string;
+  /** PTML brut du désassemblage, déjà chargé par l'espace de travail. */
+  html: string;
+  /** Location de la fonction affichée. */
+  functionId: string;
+  functionName?: string;
+  disasm: DisasmSource;
+  functions: FunctionSummary[];
+  /** Navigation vers une autre fonction, éventuellement à une adresse précise. */
+  onNavigate: (functionId: string, address?: string) => void;
+  /** Adresse demandée de l'extérieur (aller à, xref, marque-page). */
+  requestedAddress?: string | null;
+  /** Édition : commentaire de fin de ligne (action `comment`). */
+  onEdit?: (action: EditableAction, target: string, value: string) => Promise<void>;
+  editBusy?: boolean;
+  /** Retour arrière (Échap), comme Alt+←. */
+  onBack?: () => void;
+  /** Change à chaque epoch : les lignes (commentaires) sont relues. */
+  epochToken?: string | number;
+  /** Sources de navigation (appels, arbre) et d'index (appelants). */
+  nav?: NavSource;
+  index?: IndexSource;
+  /** Synchronisation : adresses correspondant à la ligne C cliquée. */
+  syncAddresses?: string[];
+  /** Remonte l'adresse sélectionnée (synchronisation vers le C). */
+  onSelectedAddress?: (address: string | null) => void;
+}
+
+interface XrefsPanel {
+  address: string;
+  refs: AddressRef[];
+  index: number;
+}
+
+/**
+ * Vue désassemblage façon IDA : ligne sélectionnée au clavier, colonne d'adresse
+ * `.text:0000000000404870`, octets optionnels, commentaires alignés.
+ */
+export function DisasmView({
+  projectId,
+  html,
+  functionId,
+  functionName,
+  disasm,
+  functions,
+  onNavigate,
+  requestedAddress,
+  onEdit,
+  editBusy = false,
+  onBack,
+  epochToken,
+  nav = serviceNavSource,
+  index,
+  syncAddresses,
+  onSelectedAddress,
+}: Props) {
+  const [lines, setLines] = useState<DisasmLine[] | null>(null);
+  const [linesError, setLinesError] = useState<string | null>(null);
+  const [display, setDisplay] = useState<Record<string, OperandFormat>>({});
+  const [showBytes, setShowBytes] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
+  const [activeOperand, setActiveOperand] = useState<string | null>(null);
+  const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
+  const [gotoOpen, setGotoOpen] = useState(false);
+  const [gotoText, setGotoText] = useState("");
+  const [gotoError, setGotoError] = useState<string | null>(null);
+  const [gotoIndex, setGotoIndex] = useState(0);
+  const [xrefs, setXrefs] = useState<XrefsPanel | null>(null);
+  /** Fenêtre « Calls » : null = fermée, sinon l'onglet initial. */
+  const [callsTab, setCallsTab] = useState<"callers" | "callees" | null>(null);
+
+  const scroller = useRef<HTMLDivElement | null>(null);
+  /** Numéro de la dernière demande de lignes : une réponse tardive est ignorée. */
+  const linesRequest = useRef(0);
+  const rowElements = useRef(new Map<string, HTMLElement>());
+  const lastToken = useRef<HTMLElement | null>(null);
+  /** Cible de saut de l'élément cliqué (le nœud peut être remplacé au rendu). */
+  const lastReference = useRef<string | null>(null);
+
+  /* --- données du service --- */
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const request = (linesRequest.current += 1);
+    setLines(null);
+    setLinesError(null);
+    disasm
+      .lines(functionId, controller.signal)
+      .then((payload) => {
+        // Isolation par fonction : une réponse pour une autre fonction ne doit
+        // pas remplacer les lignes affichées.
+        if (cancelled || request !== linesRequest.current) return;
+        if (payload.function === functionId || !payload.function) setLines(payload.lines);
+      })
+      .catch((cause: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        setLinesError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [disasm, functionId, epochToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    disasm
+      .display(controller.signal)
+      .then((state) => {
+        if (!cancelled) setDisplay(state.operands ?? {});
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [disasm, projectId]);
+
+  /* --- lignes rendues --- */
+  const report = useMemo(() => sanitizePtml(html), [html]);
+  const rows = useMemo(
+    () => parseDisasmRows(report.html, lines ?? [], display, highlight, functionId),
+    [report.html, lines, display, highlight, functionId],
+  );
+  const column = useMemo(() => commentColumn(rows), [rows]);
+  const indexByAddress = useMemo(() => {
+    const map = new Map<string, number>();
+    rows.forEach((row, index) => map.set(row.address, index));
+    return map;
+  }, [rows]);
+
+  // Sélection initiale : première instruction, ou adresse demandée.
+  useEffect(() => {
+    if (rows.length === 0) return;
+    const wanted = normalizeAddress(requestedAddress ?? null);
+    if (wanted && indexByAddress.has(wanted)) {
+      setSelected(wanted);
+      return;
+    }
+    setSelected((current) => (current && indexByAddress.has(current) ? current : rows[0].address));
+  }, [indexByAddress, requestedAddress, rows]);
+
+  const selectedIndex = selected ? (indexByAddress.get(selected) ?? -1) : -1;
+  const selectedRow = selectedIndex >= 0 ? rows[selectedIndex] : null;
+
+  /** Amène la ligne à l'écran en gardant trois lignes de marge. */
+  const scrollTo = useCallback((index: number) => {
+    const element = scroller.current;
+    if (!element) return;
+    const top = index * ROW_HEIGHT;
+    const height = element.clientHeight || 400;
+    const margin = SCROLL_MARGIN * ROW_HEIGHT;
+    if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
+    else if (top + ROW_HEIGHT + margin > element.scrollTop + height) {
+      element.scrollTop = top + ROW_HEIGHT + margin - height;
+    }
+  }, []);
+
+  useEffect(() => {
+    onSelectedAddress?.(selected);
+  }, [onSelectedAddress, selected]);
+
+  useEffect(() => {
+    if (selectedIndex < 0) return;
+    scrollTo(selectedIndex);
+    // Sans focus, ↑/↓ feraient défiler la page au lieu de déplacer la sélection.
+    scroller.current?.focus({ preventScroll: true });
+  }, [scrollTo, selectedIndex]);
+
+  /** Déplacement : on saute les lignes qui ne portent pas d'instruction. */
+  const move = useCallback(
+    (delta: number) => {
+      if (rows.length === 0) return;
+      let index = selectedIndex < 0 ? 0 : selectedIndex;
+      const step = delta > 0 ? 1 : -1;
+      let remaining = Math.abs(delta);
+      while (remaining > 0) {
+        let next = index + step;
+        while (next >= 0 && next < rows.length && rows[next].text.length === 0) next += step;
+        if (next < 0 || next >= rows.length) break;
+        index = next;
+        remaining -= 1;
+      }
+      setSelected(rows[index].address);
+    },
+    [rows, selectedIndex],
+  );
+
+  const moveTo = useCallback(
+    (index: number) => {
+      if (rows.length === 0) return;
+      const clamped = Math.max(0, Math.min(index, rows.length - 1));
+      setSelected(rows[clamped].address);
+    },
+    [rows],
+  );
+
+  const pageRows = useCallback(() => {
+    const height = scroller.current?.clientHeight || 400;
+    return Math.max(1, Math.floor(height / ROW_HEIGHT) - 1);
+  }, []);
+
+  /* --- commentaire de fin de ligne --- */
+  const openComment = useCallback(
+    (row: DisasmRow | null) => {
+      if (!row || !onEdit || editBusy) return;
+      setComment({ address: row.address, value: row.comment ?? "", error: null });
+    },
+    [editBusy, onEdit],
+  );
+
+  const submitComment = useCallback(async () => {
+    if (!comment || !onEdit) return;
+    const row = rows.find((entry) => entry.address === comment.address);
+    if (!row) return;
+    const value = comment.value;
+    try {
+      await onEdit("comment", row.location, value);
+      // Affichage immédiat ; la relecture des lignes après changement d'epoch
+      // confirme la valeur du service.
+      setLines((current) =>
+        current
+          ? current.map((line) =>
+              line.address === row.address
+                ? { ...line, comment: value.trim() === "" ? undefined : value }
+                : line,
+            )
+          : current,
+      );
+      setComment(null);
+    } catch (cause) {
+      setComment((current) =>
+        current ? { ...current, error: cause instanceof Error ? cause.message : String(cause) } : current,
+      );
+    }
+  }, [comment, onEdit, rows]);
+
+  /** Rend le focus à la vue (sinon ↑/↓ ne déplacent plus la sélection). */
+  const focusView = useCallback(() => {
+    scroller.current?.focus({ preventScroll: true });
+  }, []);
+
+  /* --- xrefs --- */
+  const openXrefs = useCallback(async () => {
+    if (!selectedRow) return;
+    try {
+      const payload = await disasm.xrefs(selectedRow.address);
+      setXrefs({ address: selectedRow.address, refs: payload.refs ?? [], index: 0 });
+    } catch (cause) {
+      setXrefs({ address: selectedRow.address, refs: [], index: 0 });
+      setGotoError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [disasm, selectedRow]);
+
+  const closeXrefs = useCallback(() => {
+    setXrefs(null);
+    focusView();
+  }, [focusView]);
+
+  const followRef = useCallback(
+    (ref: AddressRef) => {
+      setXrefs(null);
+      const target = normalizeAddress(ref.address);
+      if (ref.function && ref.function !== functionId) onNavigate(ref.function, target ?? undefined);
+      else if (target) setSelected(target);
+    },
+    [functionId, onNavigate],
+  );
+
+  const gotoSuggestions = useMemo(() => {
+    const needle = gotoText.trim().toLowerCase();
+    if (needle.length === 0) return [];
+    return functions
+      .filter((item) => item.name.toLowerCase().includes(needle) || item.address.toLowerCase().includes(needle))
+      .slice(0, 8);
+  }, [functions, gotoText]);
+
+  const runGoTo = useCallback(
+    async (query: string) => {
+      const text = query.trim();
+      if (text.length === 0) return;
+      try {
+        const result: ResolveResult = await disasm.resolve(text);
+        if (result.kind === "none" || (!result.function && !result.address)) {
+          setGotoError("Address not in any function");
+          return;
+        }
+        setGotoError(null);
+        setGotoOpen(false);
+        const target = normalizeAddress(result.address ?? null);
+        if (result.function && result.function !== functionId) onNavigate(result.function, target ?? undefined);
+        else if (target) setSelected(target);
+      } catch (cause) {
+        setGotoError(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [disasm, functionId, onNavigate],
+  );
+
+  const cycleOperand = useCallback(
+    async (format: OperandFormat | null) => {
+      if (!activeOperand) return;
+      const next: OperandFormat | null =
+        format === "char" ? (display[activeOperand] === "char" ? null : "char") : format === "dec" ? "dec" : "hex";
+      const applied = next === "hex" ? null : next;
+      const updated = { ...display };
+      if (applied === null) delete updated[activeOperand];
+      else updated[activeOperand] = applied;
+      setDisplay(updated);
+      try {
+        const state = await disasm.setDisplay(activeOperand, applied);
+        setDisplay(state.operands ?? {});
+      } catch {
+        setDisplay(display);
+      }
+    },
+    [activeOperand, disasm, display],
+  );
+
+  /* --- clavier --- */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (focusIsEditable()) return;
+
+      // Les panneaux ouverts captent d'abord leurs touches.
+      if (xrefs) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeXrefs();
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setXrefs({ ...xrefs, index: Math.min(xrefs.refs.length - 1, xrefs.index + 1) });
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          setXrefs({ ...xrefs, index: Math.max(0, xrefs.index - 1) });
+        } else if (event.key === "Enter" && xrefs.refs[xrefs.index]) {
+          event.preventDefault();
+          followRef(xrefs.refs[xrefs.index]);
+        }
+        return;
+      }
+
+      if (gotoOpen) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setGotoOpen(false);
+          setGotoError(null);
+        }
+        return;
+      }
+
+      if (comment) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setComment(null);
+        }
+        return;
+      }
+
+      const modifier = event.ctrlKey || event.metaKey;
+      if (event.key === "Alt" ) return;
+
+      if (modifier) {
+        if (event.key.toLowerCase() === "x") {
+          event.preventDefault();
+          setXrefs(null);
+          setCallsTab("callees");
+        }
+        return;
+      }
+
+      switch (event.key) {
+        case "ArrowDown":
+          event.preventDefault();
+          move(1);
+          return;
+        case "ArrowUp":
+          event.preventDefault();
+          move(-1);
+          return;
+        case "PageDown":
+          event.preventDefault();
+          move(pageRows());
+          return;
+        case "PageUp":
+          event.preventDefault();
+          move(-pageRows());
+          return;
+        case "Home":
+          event.preventDefault();
+          moveTo(0);
+          return;
+        case "End":
+          event.preventDefault();
+          moveTo(rows.length - 1);
+          return;
+        case "Enter":
+          event.preventDefault();
+          followToken();
+          return;
+        case "Escape":
+          event.preventDefault();
+          if (callsTab) {
+            setCallsTab(null);
+            focusView();
+          } else if (highlight) setHighlight(null);
+          else onBack?.();
+          return;
+        case ";":
+          event.preventDefault();
+          openComment(selectedRow);
+          return;
+        case "x":
+        case "X":
+          event.preventDefault();
+          void openXrefs();
+          return;
+        case "g":
+        case "G":
+          event.preventDefault();
+          setGotoOpen(true);
+          setGotoText("");
+          setGotoError(null);
+          setGotoIndex(0);
+          return;
+        case "h":
+        case "H":
+          event.preventDefault();
+          void cycleOperand("dec");
+          return;
+        case "r":
+        case "R":
+          event.preventDefault();
+          void cycleOperand("char");
+          return;
+        default:
+          return;
+      }
+    };
+
+    /** Entrée / double-clic : suivre la cible de l'élément cliqué. */
+    function followToken() {
+      const token = lastToken.current ?? selectedRowElement();
+      const reference =
+        lastReference.current ??
+        token?.closest("[data-location-references]")?.getAttribute("data-location-references") ??
+        selectedRow?.reference ??
+        "";
+      const location =
+        reference ||
+        token?.closest("[data-action-context-location^='/function/']")?.getAttribute("data-action-context-location") ||
+        "";
+      if (location.startsWith("/function/") || location.startsWith("/dynamic-function/")) {
+        onNavigate(location);
+        return;
+      }
+      // Cible interne (libellé, bloc) : on sélectionne l'instruction visée.
+      const target = lastAddressIn(location);
+      if (target && indexByAddress.has(target)) setSelected(target);
+    }
+
+    function selectedRowElement(): HTMLElement | null {
+      return selected ? (rowElements.current.get(selected) ?? null) : null;
+    }
+
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    comment,
+    cycleOperand,
+    disasm,
+    followRef,
+    gotoOpen,
+    highlight,
+    move,
+    moveTo,
+    onBack,
+    onNavigate,
+    openComment,
+    openXrefs,
+    pageRows,
+    rows,
+    selected,
+    selectedRow,
+    xrefs,
+    indexByAddress,
+    selectedRow?.reference,
+    closeXrefs,
+  ]);
+
+  /* --- clics --- */
+  const onRowClick = (event: React.MouseEvent<HTMLDivElement>, row: DisasmRow) => {
+    setSelected(row.address);
+    // Une référence peut ne pas porter de jeton : on accepte les deux.
+    const token = (event.target as HTMLElement).closest<HTMLElement>("[data-token], [data-location-references]");
+    lastToken.current = token;
+    // On mémorise aussi la cible : le nœud cliqué peut être remplacé au rendu.
+    lastReference.current =
+      token?.closest("[data-location-references]")?.getAttribute("data-location-references") ?? row.reference;
+    if (!token) {
+      setHighlight(null);
+      return;
+    }
+    const kind = token.getAttribute("data-token") ?? "";
+    const text = token.textContent ?? "";
+    if (kind === "asm.immediate-value") setActiveOperand(token.getAttribute("data-operand-key"));
+    // Les registres se comparent au texte exact (`rax` ne surligne pas `eax`).
+    setHighlight(text.trim().length > 0 && kind !== "indentation" ? { text, kind } : null);
+  };
+
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-8 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3 text-[11px] text-dim-fog">
+        <span className="font-mono text-ash-lilac">{functionName ?? functionId}</span>
+        <span>{rows.length} instructions</span>
+        <button
+          type="button"
+          onClick={() => {
+            setXrefs(null);
+            setCallsTab((current) => (current ? null : "callers"));
+          }}
+          aria-pressed={Boolean(callsTab)}
+          className="ml-auto rounded-full border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
+        >
+          Calls
+        </button>
+        <label className="ml-2 flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={showBytes}
+            aria-label="Show opcode bytes"
+            onChange={(event) => setShowBytes(event.target.checked)}
+          />
+          Show opcode bytes
+        </label>
+      </div>
+
+      {gotoOpen ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <input
+            autoFocus
+            aria-label="Jump to address or name"
+            placeholder="0x404870, 404870, or a function name"
+            value={gotoText}
+            onChange={(event) => {
+              setGotoText(event.target.value);
+              setGotoIndex(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                const suggestion = gotoSuggestions[gotoIndex];
+                void runGoTo(suggestion ? suggestion.name : gotoText);
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setGotoIndex((current) => Math.min(gotoSuggestions.length - 1, current + 1));
+              } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setGotoIndex((current) => Math.max(0, current - 1));
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setGotoOpen(false);
+                setGotoError(null);
+              }
+            }}
+            className="w-72 rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+          />
+          {gotoSuggestions.length > 0 ? (
+            <ul aria-label="Jump suggestions" className="mt-1">
+              {gotoSuggestions.map((item, index) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => void runGoTo(item.name)}
+                    className={[
+                      "flex w-full items-center gap-2 px-2 py-[2px] text-left font-mono text-[12px]",
+                      index === gotoIndex ? "bg-glass-white-04 text-soft-quartz" : "text-ash-lilac",
+                    ].join(" ")}
+                  >
+                    <span className="truncate">{item.name}</span>
+                    <span className="ml-auto text-dim-fog">{item.address}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {gotoError ? (
+            <p role="alert" className="px-2 pt-1 text-[11px] text-red-300">
+              {gotoError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {linesError ? (
+        <p role="alert" className="p-2 text-[11px] text-red-300">
+          {linesError}
+        </p>
+      ) : null}
+
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={scroller}
+          className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[12px] leading-[20px]"
+          aria-label="Disassembly"
+          tabIndex={0}
+          onDoubleClick={(event) => {
+            const token = (event.target as HTMLElement).closest<HTMLElement>("[data-location-references]");
+            const location = token?.getAttribute("data-location-references") ?? "";
+            if (location.startsWith("/function/")) onNavigate(location);
+          }}
+        >
+          {rows.map((row, index) => {
+            const isSelected = row.address === selected;
+            const editing = comment?.address === row.address;
+            return (
+              <div
+                key={row.location}
+                data-row={row.address}
+                data-selected={isSelected ? "true" : "false"}
+                data-sync={syncAddresses?.includes(row.address) ? "true" : undefined}
+                data-location-references={row.reference ?? undefined}
+                ref={(element) => {
+                  if (element) rowElements.current.set(row.address, element);
+                  else rowElements.current.delete(row.address);
+                }}
+                onClick={(event) => onRowClick(event, row)}
+                className={[
+                  "flex w-max min-w-full items-baseline whitespace-pre",
+                  isSelected
+                    ? "bg-ultraviolet-core/30"
+                    : syncAddresses?.includes(row.address)
+                      ? "bg-lilac-beam/15"
+                      : index % 2 === 0
+                        ? ""
+                        : "bg-glass-white-02",
+                ].join(" ")}
+              >
+                <span
+                  aria-hidden="true"
+                  data-selection-bar={isSelected ? "true" : "false"}
+                  className={[
+                    "mr-2 inline-block w-[3px] shrink-0 self-stretch",
+                    isSelected ? "bg-lilac-beam" : "bg-transparent",
+                  ].join(" ")}
+                />
+                <span className="shrink-0 text-dim-fog">{formatIdaAddress(row.section, row.address)}</span>
+                {showBytes ? (
+                  <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(row.bytes)}</span>
+                ) : null}
+                <span
+                  className="ml-2 shrink-0 whitespace-pre"
+                  style={{ minWidth: `${column}ch` }}
+                  dangerouslySetInnerHTML={{ __html: row.html }}
+                />
+                {editing ? (
+                  <input
+                    autoFocus
+                    aria-label="Line comment"
+                    value={comment.value}
+                    onChange={(event) => setComment({ ...comment, value: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void submitComment();
+                      } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        setComment(null);
+                      }
+                    }}
+                    className="ml-2 w-[220px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+                  />
+                ) : row.comment ? (
+                  <span className="ml-2 text-dim-fog">{`; ${row.comment}`}</span>
+                ) : null}
+                {comment?.error && editing ? (
+                  <span role="alert" className="ml-2 text-[11px] text-red-300">
+                    {comment.error}
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        {callsTab && index ? (
+          <CallsWindow
+            functionId={functionId}
+            functionName={functionName}
+            nav={nav}
+            index={index}
+            initialTab={callsTab}
+            epochToken={epochToken ?? 0}
+            onClose={() => {
+              setCallsTab(null);
+              focusView();
+            }}
+            onOpenFunction={(id, address) => onNavigate(id, address)}
+            onOpenAddress={(address) => setSelected(address)}
+          />
+        ) : null}
+
+        {xrefs ? (
+          <aside className="flex w-[300px] shrink-0 flex-col border-l border-glass-white-10" aria-label="Xrefs">
+            <div className="flex items-center gap-2 px-2 py-1">
+              <p className="truncate text-[11px] uppercase tracking-[1px] text-dim-fog">
+                Xrefs to {xrefs.address}
+              </p>
+              <button
+                type="button"
+                aria-label="Close xrefs"
+                title="Close (Esc)"
+                onClick={closeXrefs}
+                className="ml-auto rounded px-1 text-[13px] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
+              >
+                ×
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {xrefs.refs.length === 0 ? (
+                <p className="px-2 py-1 text-[11px] text-dim-fog">No reference.</p>
+              ) : (
+                <ul>
+                  {xrefs.refs.map((ref, index) => (
+                    <li key={`${ref.function}-${ref.address}-${index}`}>
+                      <button
+                        type="button"
+                        onClick={() => followRef(ref)}
+                        className={[
+                          "flex w-full flex-col items-start px-2 py-[2px] text-left font-mono text-[11px]",
+                          index === xrefs.index ? "bg-glass-white-04 text-soft-quartz" : "text-ash-lilac",
+                        ].join(" ")}
+                      >
+                        <span>
+                          {ref.kind} · {ref.function.split("/").pop()}
+                        </span>
+                        <span className="text-dim-fog">
+                          {ref.address} — {ref.text}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </aside>
+        ) : null}
+
+      </div>
+
+      <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
+        <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
+        <span className="ml-auto">
+          ↑↓ move · PgUp/PgDn · Home/End · Enter follow · X xrefs · ; comment · H/R operand · G jump
+        </span>
+      </footer>
+    </div>
+  );
+}

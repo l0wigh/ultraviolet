@@ -1,0 +1,1009 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { service, type EditState, type FunctionSummary, type ProjectSource, type SourceStatus } from "../api";
+import { DaemonError } from "../api/daemon";
+import { CalledBy } from "../components/CalledBy";
+import { followIntoView } from "../lib/follow";
+import { CommandPalette } from "../components/CommandPalette";
+import { SearchPanel } from "../components/SearchPanel";
+import { SidePanel } from "../components/SidePanel";
+import { HexView } from "../components/HexView";
+import { RizinWorkspace } from "../components/RizinWorkspace";
+import { serviceRizinSource, type RizinSource } from "../api/rizin";
+import { DisasmView } from "../components/DisasmView";
+import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
+import { serviceNavSource, type NavSource } from "../api/nav";
+import { serviceBinarySource } from "../api/binary";
+import type { IndexSource } from "../api/indexSource";
+import type { SearchHit } from "../api/types";
+import { PtmlView, focusIsEditable, type EditableAction } from "../components/PtmlView";
+import { CapabilityStore } from "../lib/capabilities";
+import { buildSyncMap, nearestCLine, type SyncMap } from "../lib/sync";
+import { sanitizePtml } from "../lib/sanitize";
+
+type Tab = "c" | "disassembly" | "hex";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "c", label: "C" },
+  { id: "disassembly", label: "Disassembly" },
+  { id: "hex", label: "Hex" },
+];
+
+/** Clé de mémorisation du split view. */
+export const SPLIT_KEY = "ultraviolet.split";
+
+/** Délai avant l'unique nouvelle tentative automatique (moteur indisponible). */
+export const AUTO_RETRY_DELAY_MS = 2000;
+
+interface Props {
+  functions: FunctionSummary[];
+  /**
+   * Projet affiché. Entre dans la clé de cache : deux binaires peuvent partager
+   * le même epoch et les mêmes adresses, seul l'identifiant les distingue.
+   */
+  projectId: string;
+  /** Nom du projet ouvert, affiché dans l'en-tête. */
+  projectName?: string;
+  /** Source des documents PTML (moteur du projet ouvert, ou démo). */
+  source: ProjectSource;
+  /** Lectures indexées (service ou échantillons en démo). */
+  index: IndexSource;
+  status: SourceStatus | null;
+  loading: boolean;
+  error: string | null;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onHome: () => void;
+  /** Relecture de la liste des fonctions (les noms ont pu changer après édition). */
+  onFunctionsChanged?: () => void;
+  /** Source du désassembleur (le service réel par défaut). */
+  disasm?: DisasmSource;
+  /** Source de navigation : appels, arbre, noms, exports, segments. */
+  nav?: NavSource;
+  /** Moteur du projet ouvert (`default` si absent). */
+  engine?: "revng" | "rizin";
+  /** Source Rizin (injectable dans les tests). */
+  rizin?: RizinSource;
+  /** Délai de la reprise automatique (les tests le raccourcissent). */
+  autoRetryDelayMs?: number;
+}
+
+interface Failure {
+  message: string;
+  /** Le moteur est tombé : message d'attente ou bouton Retry. */
+  engine: boolean;
+  /** Bouton Retry affiché (après l'unique tentative automatique). */
+  retriable: boolean;
+}
+
+/** Panne du moteur : 502 (erreur interne) ou 503 (redémarrage / indisponible). */
+function isEngineFailure(cause: unknown): boolean {
+  if (cause instanceof DaemonError) return cause.status === 502 || cause.status === 503;
+  const text = cause instanceof Error ? cause.message : String(cause);
+  return /502|503|engine (unavailable|stopped|restarting)/i.test(text);
+}
+
+/**
+ * Espace de travail — densité « dense » : espacements 4 à 16px, titres 14 à
+ * 20px, halo violet uniquement sur l'élément actif (jamais en fond de panneau).
+ *
+ * Chargement des artefacts : un seul onglet à la fois, à la demande, jamais de
+ * préchargement. Ce qui est déjà chargé est gardé en cache (fonction + artefact
+ * + epoch). La sérialisation des requêtes, elle, est dans la source
+ * (`ArtifactQueue`) : même si deux vues demandaient en même temps, une seule
+ * requête part vers le moteur.
+ */
+export function Workspace({
+  functions,
+  projectId,
+  projectName,
+  source,
+  index,
+  status,
+  loading,
+  error,
+  selectedId,
+  onSelect,
+  onHome,
+  onFunctionsChanged,
+  disasm = serviceDisasmSource,
+  nav = serviceNavSource,
+  engine = "revng",
+  rizin = serviceRizinSource,
+  autoRetryDelayMs = AUTO_RETRY_DELAY_MS,
+}: Props) {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  /** Appelants ou utilisations demandés depuis un onglet (« Called by » / « Used by »). */
+  const [callersOf, setCallersOf] = useState<{
+    target: string;
+    name: string;
+    title: "Called by" | "Used by";
+  } | null>(null);
+  /** Ligne à mettre en évidence après un résultat de recherche. */
+  const [focusLine, setFocusLine] = useState<number | null>(null);
+  /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
+  const [hexTarget, setHexTarget] = useState<number | null>(null);
+  /** Adresse visée dans le désassemblage (aller à, xref, marque-page). */
+  const [disasmTarget, setDisasmTarget] = useState<string | null>(null);
+  /** Split view : deux vues côte à côte, désactivé par défaut, état mémorisé. */
+  const [split, setSplit] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SPLIT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  /**
+   * Documents déjà chargés, **indexés par projet, epoch, fonction et artefact**.
+   *
+   * L'ancienne version gardait un simple `{ c, disassembly }` : le document d'une
+   * fonction précédente y restait et était réaffiché pour la suivante (C d'une
+   * fonction, en-tête d'une autre, lignes d'une troisième dans le split).
+   */
+  const documents = useRef(new Map<string, string>());
+  /** Documents du split, avec la clé de la fonction à laquelle ils appartiennent. */
+  const [splitDocs, setSplitDocs] = useState<{ key: string; c?: string; disassembly?: string }>({ key: "" });
+  /** Surlignage « en face » : lignes C (depuis le désassemblage) et adresses (depuis le C). */
+  const [syncLines, setSyncLines] = useState<number[]>([]);
+  const [syncAddresses, setSyncAddresses] = useState<string[]>([]);
+  const [asmSelected, setAsmSelected] = useState<string | null>(null);
+  /** Message de synchronisation (Tab sans correspondance). */
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  /** Correspondance mémorisée pour la fonction courante (évite de re-parser 3 Mo). */
+  const syncCache = useRef<{ key: string; map: SyncMap } | null>(null);
+  /** Jeton des demandes de correspondance : une réponse périmée est ignorée. */
+  const syncToken = useRef(0);
+  const [cLine, setCLine] = useState<number | null>(null);
+
+  const applySplit = (value: boolean) => {
+    setSplit(value);
+    try {
+      window.localStorage.setItem(SPLIT_KEY, value ? "1" : "0");
+    } catch {
+      // stockage indisponible : le mode reste utilisable pour la session
+    }
+  };
+  /**
+   * Refus prouvés (`422 unsupported-target`) : valables pour toute la session
+   * du projet, donc recréés quand le projet change.
+   */
+  const capabilities = useMemo(() => new CapabilityStore(), [projectId]);
+  /** Diagnostics d'affichage : uniquement sur demande explicite (`?debug=1`). */
+  const debug = useMemo(() => new URLSearchParams(window.location.search).get("debug") === "1", []);
+  const [tab, setTab] = useState<Tab>("c");
+  const [content, setContent] = useState<{ tab: Tab; value: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [report, setReport] = useState<{
+    locations: number;
+    dropped: number;
+    actions: number;
+    actionNames: string[];
+    tokens: Record<string, number>;
+  }>({ locations: 0, dropped: 0, actions: 0, actionNames: [], tokens: {} });
+
+  /** Cache local : `epoch:artefact:fonction` → document déjà chargé. */
+  const cache = useRef(new Map<string, string>());
+  /** Clés qui ont déjà consommé leur tentative automatique. */
+  const autoRetried = useRef(new Set<string>());
+  const retryTimer = useRef<number | null>(null);
+  /** Incrémenté pour relancer le chargement d'une clé après un échec. */
+  const [reloadTick, setReloadTick] = useState(0);
+  /** Panneau affiché, pour le bouton Copy (textContent brut). */
+  const panel = useRef<HTMLDivElement | null>(null);
+  const [copyState, setCopyState] = useState<"idle" | "done" | "error">("idle");
+  /** Historique d'édition du service (persistant, donc relu à l'ouverture). */
+  const [edits, setEdits] = useState<EditState | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  /** Erreur d'historique (undo/redo), affichée discrètement dans la barre. */
+  const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  /** Position de défilement à restaurer après un rechargement. */
+  const pendingScroll = useRef<number | null>(null);
+  const demo = status?.kind === "samples";
+
+  const current = useMemo(
+    () => functions.find((item) => item.id === selectedId) ?? null,
+    [functions, selectedId],
+  );
+
+  const epoch = status?.epoch ?? 0;
+  /** Clé d'un document : projet, epoch, fonction, artefact. */
+  const docKey = useCallback(
+    (functionId: string, kind: "c" | "disassembly") => `${projectId}:${epoch}:${functionId}:${kind}`,
+    [epoch, projectId],
+  );
+  const currentDocKey = current ? `${projectId}:${epoch}:${current.id}` : "";
+  const cacheKey = current ? `${projectId}:${epoch}:${tab}:${current.id}` : null;
+
+  useEffect(
+    () => () => {
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+    },
+    [],
+  );
+
+  // Palette (Ctrl/Cmd+P) et recherche dans le code (Ctrl/Cmd+Shift+F).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const modifier = event.ctrlKey || event.metaKey;
+      if (!modifier) return;
+      const key = event.key.toLowerCase();
+      if (key === "p" && !event.shiftKey) {
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+      if (key === "f" && event.shiftKey) {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Historique : les entrées viennent de l'URL, donc du navigateur.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        window.history.back();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        window.history.forward();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // L'historique vit côté service : on le relit à l'ouverture du projet.
+  useEffect(() => {
+    if (demo) return;
+    let alive = true;
+    service
+      .getEdits()
+      .then((state) => {
+        if (alive) setEdits(state);
+      })
+      .catch(() => {
+        /* pas d'historique disponible : les boutons restent désactivés */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [demo]);
+
+  /**
+   * Après une opération réussie, l'epoch change : on jette le cache d'artefacts
+   * et la liste des fonctions, puis on recharge ce qui est affiché en gardant la
+   * fonction, l'onglet et la position de défilement.
+   */
+  const afterEdit = useCallback(
+    (next: EditState) => {
+      setEdits(next);
+      pendingScroll.current = panel.current?.scrollTop ?? null;
+      cache.current.clear();
+      autoRetried.current.clear();
+      setReloadTick((tick) => tick + 1);
+      onFunctionsChanged?.();
+    },
+    [onFunctionsChanged],
+  );
+
+  const applyEdit = useCallback(
+    async (action: EditableAction, target: string, value: string) => {
+      setEditBusy(true);
+      setHistoryNotice(null);
+      try {
+        afterEdit(await service.applyEdit(action, target, value));
+      } finally {
+        setEditBusy(false);
+      }
+    },
+    [afterEdit],
+  );
+
+  const stepHistory = useCallback(
+    async (direction: "undo" | "redo") => {
+      if (editBusy) return;
+      setEditBusy(true);
+      setHistoryNotice(null);
+      try {
+        afterEdit(direction === "undo" ? await service.undoEdit() : await service.redoEdit());
+      } catch (cause) {
+        setHistoryNotice(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setEditBusy(false);
+      }
+    },
+    [afterEdit, editBusy],
+  );
+
+  // Ctrl/Cmd+Z et Ctrl/Cmd+Shift+Z, ignorés dans un champ de saisie.
+  useEffect(() => {
+    if (!edits) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (focusIsEditable()) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z") return;
+      event.preventDefault();
+      void stepHistory(event.shiftKey ? "redo" : "undo");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [edits, stepHistory]);
+
+  // Restaure le défilement une fois le nouveau contenu monté.
+  useLayoutEffect(() => {
+    if (pendingScroll.current === null || !content) return;
+    if (panel.current) panel.current.scrollTop = pendingScroll.current;
+    pendingScroll.current = null;
+  }, [content]);
+
+  /** Copie une valeur (chaîne de l'onglet Strings, ou texte du panneau). */
+  const copyToClipboard = useCallback(async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyState("done");
+    } catch {
+      setCopyState("error");
+    }
+    window.setTimeout(() => setCopyState("idle"), 1500);
+  }, []);
+
+  const copy = useCallback(async () => {
+    const text = panel.current?.textContent ?? "";
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyState("done");
+    } catch {
+      setCopyState("error");
+    }
+    window.setTimeout(() => setCopyState("idle"), 1500);
+  }, []);
+
+  const retry = useCallback(
+    (key: string) => {
+      cache.current.delete(key);
+      setFailure(null);
+      setReloadTick((tick) => tick + 1);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (tab === "hex") {
+      // l'onglet Hex lit le binaire, pas un artefact du moteur
+      setContent(null);
+      setFailure(null);
+      setBusy(false);
+      return;
+    }
+
+    if (!current || !cacheKey) {
+      setContent(null);
+      setFailure(null);
+      return;
+    }
+
+    const cached = cache.current.get(cacheKey);
+    if (cached !== undefined) {
+      setContent({ tab, value: cached });
+      setFailure(null);
+      setBusy(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    setBusy(true);
+    setContent(null);
+
+    (async () => {
+      try {
+        const value = (await source.getPtml(current.id, tab, controller.signal)).html;
+        if (cancelled) return;
+        cache.current.set(cacheKey, value);
+        documents.current.set(docKey(current.id, tab), value);
+        setFailure(null);
+        setContent({ tab, value });
+      } catch (cause) {
+        if (cancelled || controller.signal.aborted) return;
+        if (isEngineFailure(cause)) {
+          if (!autoRetried.current.has(cacheKey)) {
+            autoRetried.current.add(cacheKey);
+            setFailure({ message: "The engine stopped unexpectedly. Retrying…", engine: true, retriable: false });
+            retryTimer.current = window.setTimeout(() => retry(cacheKey), autoRetryDelayMs);
+          } else {
+            setFailure({ message: "Engine unavailable", engine: true, retriable: true });
+          }
+        } else {
+          setFailure({
+            message: cause instanceof Error ? cause.message : String(cause),
+            engine: false,
+            retriable: true,
+          });
+        }
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [cacheKey, current, tab, source, retry, reloadTick, autoRetryDelayMs]);
+
+  useEffect(() => {
+    if (!split || !current) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const key = currentDocKey;
+    const functionId = current.id;
+
+    // nouvelle fonction : rien de l'ancienne ne doit rester affiché
+    setSplitDocs({ key });
+
+    (async () => {
+      for (const kind of ["c", "disassembly"] as const) {
+        const cached = documents.current.get(docKey(functionId, kind));
+        if (cached !== undefined) {
+          setSplitDocs((previous) =>
+            previous.key === key && previous[kind] === cached ? previous : { ...previous, key, [kind]: cached },
+          );
+          continue;
+        }
+        try {
+          const value = (await source.getPtml(functionId, kind, controller.signal)).html;
+          // réponse périmée (autre fonction) : on l'ignore, elle ne sera pas publiée
+          if (cancelled || controller.signal.aborted) return;
+          documents.current.set(docKey(functionId, kind), value);
+          setSplitDocs((previous) => (previous.key === key ? { ...previous, key, [kind]: value } : previous));
+        } catch {
+          return;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [current, currentDocKey, docKey, source, split]);
+
+  /**
+   * Correspondance C ↔ instructions de la fonction courante.
+   *
+   * Tab a besoin des deux artefacts ; s'ils ne sont pas déjà en mémoire (split
+   * jamais ouvert, onglet jamais visité), on les charge ici, un à la fois, avant
+   * de basculer. La correspondance est mémorisée pour la fonction et l'epoch.
+   */
+  const ensureSyncMap = useCallback(async (): Promise<SyncMap | null> => {
+    if (!current) return null;
+    const key = `${projectId}:${epoch}:${current.id}`;
+    if (syncCache.current?.key === key) return syncCache.current.map;
+    const functionId = current.id;
+    const token = (syncToken.current += 1);
+    for (const kind of ["c", "disassembly"] as const) {
+      const cacheKey = docKey(functionId, kind);
+      if (documents.current.has(cacheKey)) continue;
+      try {
+        const value = (await source.getPtml(functionId, kind)).html;
+        if (token !== syncToken.current) return null; // réponse périmée
+        documents.current.set(cacheKey, value);
+      } catch {
+        return null;
+      }
+    }
+    if (token !== syncToken.current) return null;
+    const c = documents.current.get(docKey(functionId, "c"));
+    const asm = documents.current.get(docKey(functionId, "disassembly"));
+    if (!c || !asm) return null;
+    const map = buildSyncMap(sanitizePtml(c).html, sanitizePtml(asm).html);
+    syncCache.current = { key, map };
+    return map;
+  }, [current, docKey, epoch, projectId, source]);
+
+  /** Correspondance C ↔ instructions, calculée dès que les deux documents sont là. */
+  // split rev.ng : le volet C suit l'instruction sélectionnée, mais c'est
+  // PtmlView qui le fait (Range + API Custom Highlight), sur son propre
+  // conteneur : rien à orchestrer ici, et aucun marqueur DOM à chercher.
+
+
+  const syncMap = useMemo(() => {
+    if (splitDocs.key !== currentDocKey || !splitDocs.c || !splitDocs.disassembly) return null;
+    return buildSyncMap(sanitizePtml(splitDocs.c).html, sanitizePtml(splitDocs.disassembly).html);
+  }, [currentDocKey, splitDocs]);
+
+  // …et le désassemblage suit la ligne C sélectionnée (sens inverse).
+  useEffect(() => {
+    if (!split || cLine === null) return;
+    const address = syncMap?.addressesByLine.get(cLine)?.[0];
+    if (!address) return;
+    const scrollerElement = document.querySelector('.split-view [aria-label="Disassembly"]');
+    const row = document.querySelector(`[data-row="${address}"]`) as HTMLElement | null;
+    if (!scrollerElement || !row) return;
+    followIntoView(scrollerElement as HTMLElement, row);
+  }, [cLine, split, syncMap]);
+
+  // Split : Ctrl/Cmd+Shift+S (le navigateur garde Ctrl+Maj+S pour « enregistrer
+  // la page » ; on prévient la boîte de dialogue quand l'événement est annulable).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (focusIsEditable()) return;
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        setSplit((current) => {
+          const next = !current;
+          try {
+            window.localStorage.setItem(SPLIT_KEY, next ? "1" : "0");
+          } catch {
+            // stockage indisponible
+          }
+          return next;
+        });
+        return;
+      }
+      // Tab hors split : bascule entre C et Disassembly à la même position.
+      //
+      // Limite assumée : la correspondance vient du PTML des deux vues, donc il
+      // faut que les deux artefacts soient en mémoire. Ils sont chargés ici à la
+      // demande (un à la fois, via la file du moteur) si besoin ; Tab peut donc
+      // attendre le chargement. Sans sélection (aucune instruction pointée,
+      // aucune ligne C cliquée), Tab ne bascule pas et affiche un message.
+      if (event.key === "Tab" && !split && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (focusIsEditable()) return;
+        // en Rizin, c'est `RizinWorkspace` qui gère Tab : un seul gestionnaire,
+        // sinon deux bascules se disputent la même touche.
+        if (engine === "rizin") return;
+        event.preventDefault();
+        void (async () => {
+          const map = syncMap ?? (await ensureSyncMap());
+          if (!map) {
+            setSyncNotice("Sync unavailable: the other view is still loading.");
+            return;
+          }
+          if (tab === "disassembly") {
+            if (!asmSelected) {
+              setSyncNotice("Select an instruction first.");
+              return;
+            }
+            // une instruction sans expression C prend la ligne de la précédente
+            const { line, exact } = nearestCLine(map, asmSelected);
+            if (line === null) {
+              setSyncNotice("No C line for this instruction");
+              return;
+            }
+            setSyncNotice(exact ? null : "No C line for this instruction: showing the closest previous one");
+            setFocusLine(line);
+            setTab("c");
+            return;
+          }
+          if (cLine === null) {
+            setSyncNotice("Click a C line first.");
+            return;
+          }
+          const address = map.addressesByLine.get(cLine)?.[0];
+          if (!address) {
+            setSyncNotice("No instruction for this line");
+            return;
+          }
+          setSyncNotice(null);
+          setFocusLine(null);
+          setDisasmTarget(address);
+          setTab("disassembly");
+        })();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [asmSelected, cLine, ensureSyncMap, split, syncMap, tab]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-night-violet text-[13px] leading-[18px]">
+      <header className="flex h-11 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3">
+        <button
+          type="button"
+          onClick={onHome}
+          className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:text-soft-quartz"
+        >
+          ← Projects
+        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => window.history.back()}
+            title="Back (Alt+←)"
+            aria-label="Back"
+            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[12px] text-ash-lilac transition hover:text-soft-quartz"
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            onClick={() => window.history.forward()}
+            title="Forward (Alt+→)"
+            aria-label="Forward"
+            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[12px] text-ash-lilac transition hover:text-soft-quartz"
+          >
+            →
+          </button>
+        </div>
+        <span className="font-mono text-[12px] text-lilac-beam">ultraviolet</span>
+        {projectName ? (
+          <>
+            <span className="h-4 w-px bg-glass-white-10" aria-hidden="true" />
+            <span className="max-w-[220px] truncate text-[12px] text-ash-lilac" title={projectName}>
+              {projectName}
+            </span>
+          </>
+        ) : null}
+        <span className="h-4 w-px bg-glass-white-10" aria-hidden="true" />
+        <span
+          className={[
+            "rounded-full border px-2 py-[1px] text-[10px] tracking-[1px]",
+            engine === "rizin" ? "border-lilac-beam/60 text-lilac-beam" : "border-glass-white-10 text-dim-fog",
+          ].join(" ")}
+        >
+          {engine === "rizin" ? "Rizin" : "rev.ng"}
+        </span>
+        <span className="truncate text-[13px] text-soft-quartz">{current?.name ?? "no function"}</span>
+        {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
+        <div className="ml-auto flex items-center gap-2 text-[12px]">
+          <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
+          <span
+            className={[
+              "rounded-full border px-2 py-[1px]",
+              status?.kind === "daemon"
+                ? "border-horizon-glow/60 text-lilac-beam"
+                : "border-glass-white-10 text-ash-lilac",
+            ].join(" ")}
+            title={status?.detail ?? ""}
+          >
+            {engine === "rizin" ? "Rizin" : status?.label ?? "source ?"}
+          </span>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <SidePanel
+          engine={engine}
+          functions={functions}
+          selectedId={selectedId}
+          onSelect={(id) => {
+            setFocusLine(null);
+            onSelect(id);
+          }}
+          index={index}
+          epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+          onCallers={(target, name) => setCallersOf({ target, name, title: "Called by" })}
+          onStringUses={(target, value) => setCallersOf({ target, name: value, title: "Used by" })}
+          nav={nav}
+          onOpenName={(entry) => {
+            if (entry.target.startsWith("/function/") || entry.target.startsWith("/dynamic-function/")) {
+              onSelect(entry.target);
+              setTab("c");
+              return;
+            }
+            if (entry.target.startsWith("/string/")) {
+              setCallersOf({ target: entry.target, name: entry.name, title: "Used by" });
+            }
+          }}
+          onOpenSegment={(entry) => {
+            if (entry.fileOffset === undefined) return;
+            setHexTarget(entry.fileOffset);
+            setTab("hex");
+          }}
+          onCopyString={(value) => void copyToClipboard(value)}
+          onShowInHex={(offset) => {
+            setHexTarget(offset);
+            setTab("hex");
+          }}
+          loadingFunctions={loading}
+          errorFunctions={error}
+        />
+
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-glass-white-10 px-2">
+            {TABS.map((entry) => {
+              // parité Rizin : les onglets C / Disassembly / Hex sont tous actifs
+              const unavailable = false;
+              return (
+              <button
+                key={entry.id}
+                type="button"
+                onClick={() => !unavailable && setTab(entry.id)}
+                aria-pressed={tab === entry.id}
+                disabled={unavailable}
+                title={unavailable ? "Not available with the Rizin engine" : undefined}
+                className={[
+                  "rounded-full px-3 py-[3px] text-[12px] transition",
+                  tab === entry.id
+                    ? "bg-glass-white-04 text-soft-quartz halo-active"
+                    : "text-ash-lilac hover:text-soft-quartz",
+                ].join(" ")}
+              >
+                {entry.label}
+              </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => applySplit(!split)}
+              aria-pressed={split}
+              title="Split view (Ctrl+Shift+S)"
+              className="ml-auto rounded-full border border-glass-white-10 px-2 py-[1px] text-[11px] text-ash-lilac hover:text-soft-quartz"
+            >
+              Split
+            </button>
+            <span className="pr-1 font-mono text-[11px] text-dim-fog">
+              {editBusy ? "Saving…" : busy ? "Loading…" : failure?.engine ? "engine error" : ""}
+            </span>
+            {syncNotice ? (
+              <span role="status" className="max-w-[260px] truncate pr-1 text-[11px] text-lilac-beam" title={syncNotice}>
+                {syncNotice}
+              </span>
+            ) : null}
+            {historyNotice ? (
+              <span role="alert" className="pr-1 text-[11px] text-red-300" title={historyNotice}>
+                {historyNotice}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void stepHistory("undo")}
+              disabled={!edits?.canUndo || editBusy}
+              aria-label="Undo"
+              title={
+                edits?.canUndo && edits.undo.length > 0
+                  ? `Undo: ${edits.undo[edits.undo.length - 1].label}`
+                  : "Nothing to undo"
+              }
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+            >
+              ↶ Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => void stepHistory("redo")}
+              disabled={!edits?.canRedo || editBusy}
+              aria-label="Redo"
+              title={
+                edits?.canRedo && edits.redo.length > 0
+                  ? `Redo: ${edits.redo[edits.redo.length - 1].label}`
+                  : "Nothing to redo"
+              }
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+            >
+              ↷ Redo
+            </button>
+            <button
+              type="button"
+              onClick={() => void copy()}
+              disabled={!current || content === null}
+              aria-label="Copy"
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+            >
+              {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
+            </button>
+          </div>
+
+          {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
+              défilement, ce conteneur ne fait que clipper. */}
+          <div className="min-h-0 flex-1 overflow-hidden">
+            {engine === "rizin" && current && (tab === "c" || tab === "disassembly") ? (
+              <RizinWorkspace
+                projectId={projectId}
+                functionId={current.id}
+                functionName={current.name}
+                rizin={rizin}
+                nav={nav}
+                indexSource={index}
+                onEdit={demo ? undefined : applyEdit}
+                source={source}
+                epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+                split={split}
+                view={tab === "c" ? "c" : "disassembly"}
+                onSwitchView={(next) => setTab(next)}
+                requestedAddress={disasmTarget}
+                onNavigate={(id, address) => {
+                  setDisasmTarget(address ?? null);
+                  onSelect(id);
+                }}
+                onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
+                onRenamed={() => onFunctionsChanged?.()}
+              />
+            ) : tab === "hex" ? (
+              <HexView
+                projectId={projectId}
+                binary={serviceBinarySource}
+                index={index}
+                functionAddress={current?.address ?? null}
+                initialOffset={hexTarget}
+                onOpenFunction={(id) => {
+                  setTab("c");
+                  setFocusLine(null);
+                  onSelect(id);
+                }}
+                onShowStringUses={(target, value) => setCallersOf({ target, name: value, title: "Used by" })}
+              />
+            ) : split ? (
+              <div className="split-view h-full min-h-0" aria-label="Split view">
+                <section className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-glass-white-10">
+                  <p className="px-2 py-[2px] text-[10px] uppercase tracking-[1px] text-dim-fog">C</p>
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    {splitDocs.key === currentDocKey && splitDocs.c && current ? (
+                      <PtmlView
+                        html={splitDocs.c}
+                        onNavigate={(id) => onSelect(id)}
+                        onEdit={demo ? undefined : applyEdit}
+                        editBusy={editBusy}
+                        functionId={current.id}
+                        syncLine={syncLines[0] ?? null}
+                        onLineClick={(line) => {
+                          setCLine(line);
+                          setSyncAddresses(syncMap?.addressesByLine.get(line) ?? []);
+                        }}
+                      />
+                    ) : (
+                      <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
+                    )}
+                  </div>
+                </section>
+                <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <p className="px-2 py-[2px] text-[10px] uppercase tracking-[1px] text-dim-fog">Disassembly</p>
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
+                      <DisasmView
+                        projectId={projectId}
+                        html={splitDocs.disassembly}
+                        functionId={current.id}
+                        functionName={current.name}
+                        disasm={disasm}
+                        nav={nav}
+                        index={index}
+                        functions={functions}
+                        requestedAddress={disasmTarget}
+                        epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+                        syncAddresses={syncAddresses}
+                        onSelectedAddress={(address) => {
+                          setAsmSelected(address);
+                          setSyncLines(address ? (syncMap?.linesByAddress.get(address) ?? []) : []);
+                        }}
+                        onNavigate={(id, address) => {
+                          setDisasmTarget(address ?? null);
+                          onSelect(id);
+                        }}
+                        onEdit={demo ? undefined : applyEdit}
+                        editBusy={editBusy}
+                        onBack={() => window.history.back()}
+                      />
+                    ) : (
+                      <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
+                    )}
+                  </div>
+                </section>
+              </div>
+            ) : !current ? (
+              <p className="p-4 text-[13px] text-dim-fog">
+                Pick a function on the left. Content is produced by the local engine and sanitised before it is
+                displayed.
+              </p>
+            ) : failure ? (
+              <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+                <p role="alert" className="max-w-[520px] text-body text-red-200">
+                  {failure.message}
+                </p>
+                {failure.engine ? (
+                  <p className="max-w-[520px] text-caption text-dim-fog">
+                    Your project is safe. The rest of the interface stays usable while the engine comes back.
+                  </p>
+                ) : null}
+                {failure.retriable ? (
+                  <button
+                    type="button"
+                    onClick={() => cacheKey && retry(cacheKey)}
+                    className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-body font-medium text-soft-quartz transition hover:bg-horizon-glow/25"
+                  >
+                    Retry
+                  </button>
+                ) : null}
+              </div>
+            ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
+              <DisasmView
+                projectId={projectId}
+                html={content.value}
+                functionId={current.id}
+                functionName={current.name}
+                disasm={disasm}
+                functions={functions}
+                requestedAddress={disasmTarget}
+                epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+                nav={nav}
+                index={index}
+                onSelectedAddress={setAsmSelected}
+                onNavigate={(id, address) => {
+                  setDisasmTarget(address ?? null);
+                  onSelect(id);
+                }}
+                onEdit={demo ? undefined : applyEdit}
+                editBusy={editBusy}
+                onBack={() => window.history.back()}
+              />
+            ) : content && content.tab === tab ? (
+              <PtmlView
+                html={content.value}
+                hostRef={panel}
+                onEdit={demo ? undefined : applyEdit}
+                editBusy={editBusy}
+                focusLine={focusLine}
+                capabilities={capabilities}
+                loadTypes={demo ? undefined : async () => (await service.getTypes()).types}
+                loadCurrent={demo ? undefined : (target) => service.getCurrentValue(target)}
+                onNavigate={(id) => onSelect(id)}
+                onLineClick={setCLine}
+                onSanitized={(value) => setReport((previous) => ({ ...previous, ...value }))}
+              />
+            ) : (
+              <p className="p-4 text-[13px] text-dim-fog">Loading…</p>
+            )}
+          </div>
+
+          <CalledBy
+            index={index}
+            epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+            target={callersOf?.target ?? current?.id ?? null}
+            label={callersOf?.name ?? current?.name}
+            title={callersOf?.title ?? "Called by"}
+            onOpen={(id, line) => {
+              // `line` fourni par le service : on ouvre la fonction dessus.
+              // Le panneau reste sur la même cible pour garder le curseur 1/N.
+              setFocusLine(line ?? null);
+              onSelect(id);
+            }}
+          />
+
+          <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
+            <span className="truncate">
+              {engine === "rizin" ? "Rizin" : status?.label ?? "source ?"} · {projectName ?? "unknown binary"} ·{" "}
+              {functions.length.toLocaleString("en-US")} functions · epoch {status?.epoch ?? "?"}
+            </span>
+            {debug ? (
+              <span className="ml-auto shrink-0 font-mono text-dim-fog">
+                refs {report.locations} · dropped {report.dropped} · actions{" "}
+                {report.actions} · {Object.keys(report.tokens).length} tokens
+              </span>
+            ) : null}
+          </footer>
+        </section>
+      </div>
+
+      {paletteOpen ? (
+        <CommandPalette
+          functions={functions}
+          onOpen={(id) => {
+            setFocusLine(null);
+            onSelect(id);
+          }}
+          onClose={() => setPaletteOpen(false)}
+        />
+      ) : null}
+
+      {searchOpen ? (
+        <SearchPanel
+          index={index}
+          epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+          onOpenHit={(hit: SearchHit) => {
+            setSearchOpen(false);
+            setFocusLine(hit.line);
+            onSelect(hit.function);
+          }}
+          onClose={() => setSearchOpen(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
