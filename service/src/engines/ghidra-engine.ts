@@ -1,0 +1,179 @@
+/**
+ * `GhidraEngine` — moteur Ghidra, **analyse en une passe** (pas de processus
+ * persistant, contrairement à Rizin) : `analyzeHeadless` importe le binaire,
+ * lance `ExportModel.java` et écrit `model.json` dans le dossier du projet.
+ * Le service lit ensuite ce fichier, comme il lit l'index de rev.ng.
+ *
+ * Choix assumés :
+ * - `start` **ne bloque pas** : la route `/open` répond dès que l'analyse est
+ *   lancée, comme pour rev.ng (`queued`/`analyzing` → `ready`). `health` ne dit
+ *   `true` qu'une fois `model.json` complet.
+ * - Lancement **sans shell** (`spawn` tableau d'arguments), donc pas d'`exec`
+ *   cassé par l'`entrypoint.sh` de l'image amont : on appelle directement le
+ *   binaire `analyzeHeadless`.
+ * - Fichiers en `root` : dans l'image finale le service tourne sous `uv`
+ *   (`USER uv`), donc `analyzeHeadless` écrit avec l'utilisateur du service et
+ *   le service relit ses propres fichiers sans problème de droits. Le dossier
+ *   `ghidra/` est créé par le service avant le lancement.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, openSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { spawn, type Subprocess } from "bun";
+import { readWholeFile } from "../binary";
+import { buildAddressMap } from "./address-map";
+import type { Engine, EngineFunction } from "./engine";
+import { ghidraFunctions, parseGhidraModel, type GhidraModel } from "./ghidra-model";
+
+/** Nom du projet jetable : `-deleteProject` le supprime en fin d'analyse. */
+const PROJECT_NAME = "uv";
+
+interface Job {
+	process: Subprocess<"ignore", number, number>;
+	/** Résolution à la fin du processus (code de sortie). */
+	exited: Promise<number>;
+	modelPath: string;
+	logPath: string;
+}
+
+export class GhidraEngine implements Engine {
+	readonly name = "ghidra" as const;
+	readonly #analyze: string;
+	readonly #scripts: string;
+	readonly #log: (message: string) => void;
+	readonly #jobs = new Map<string, Job>();
+
+	constructor(options: {
+		/** `/ghidra/support/analyzeHeadless` (voir `UV_GHIDRA_ANALYZE`). */
+		analyze: string;
+		/** Dossier des scripts (voir `UV_GHIDRA_SCRIPTS`). */
+		scripts: string;
+		log?: (message: string) => void;
+	}) {
+		this.#analyze = options.analyze;
+		this.#scripts = options.scripts;
+		this.#log = options.log ?? ((message) => console.error(`[ghidra] ${message}`));
+	}
+
+	/** Dossier de travail du moteur pour un projet. */
+	#workDir(projectId: string, binaryPath: string): string {
+		return join(dirname(binaryPath), "ghidra");
+	}
+
+	modelPath(projectId: string, binaryPath: string): string {
+		return join(this.#workDir(projectId, binaryPath), "model.json");
+	}
+
+	/**
+	 * Lance l'analyse en tâche de fond. Rejouer `start` sur un projet déjà
+	 * analysé (ou en cours) ne relance rien : c'est idempotent.
+	 */
+	async start(projectId: string, binaryPath: string): Promise<void> {
+		if (this.healthSync(projectId, binaryPath)) return;
+		const running = this.#jobs.get(projectId);
+		if (running && running.process.exitCode === null) return;
+
+		const work = this.#workDir(projectId, binaryPath);
+		mkdirSync(work, { recursive: true });
+		const modelPath = join(work, "model.json");
+		const logPath = join(work, "analyze.log");
+		const projectDir = join(work, "project");
+		mkdirSync(projectDir, { recursive: true });
+
+		const args = [
+			projectDir,
+			PROJECT_NAME,
+			"-import",
+			binaryPath,
+			"-scriptPath",
+			this.#scripts,
+			"-postScript",
+			"ExportModel.java",
+			modelPath,
+			"-deleteProject",
+		];
+		this.#log(`analyse de ${binaryPath} (${this.#analyze})`);
+		// Les sorties de Ghidra vont dans le log du projet : utiles au diagnostic
+		// et lisibles par l'opérateur (`docker exec … cat …/ghidra/analyze.log`).
+		const fd = openSync(logPath, "w");
+		const child = spawn({
+			cmd: [this.#analyze, ...args],
+			stdout: fd,
+			stderr: fd,
+			stdin: "ignore",
+			env: { ...process.env, HOME: process.env.HOME ?? "/data/home" },
+		});
+		this.#jobs.set(projectId, { process: child, exited: child.exited, modelPath, logPath });
+		this.#log(`analyse lancée pour ${projectId} (log ${logPath})`);
+	}
+
+	/**
+	 * Attend la fin de l'analyse et dit si `model.json` est complet. Déterministe
+	 * (on attend la sortie du processus, sans sondage) ; le service applique son
+	 * propre délai maximal par-dessus.
+	 */
+	async completion(projectId: string): Promise<boolean> {
+		const job = this.#jobs.get(projectId);
+		if (!job) return false;
+		await job.exited.catch(() => undefined);
+		return this.#complete(job.modelPath);
+	}
+
+	/** Santé : `model.json` présent **et** complet (écriture atomique du script). */
+	async health(projectId: string): Promise<boolean> {
+		const job = this.#jobs.get(projectId);
+		if (!job) return false;
+		return this.#complete(job.modelPath);
+	}
+
+	#complete(modelPath: string): boolean {
+		try {
+			return statSync(modelPath).size > 0;
+		} catch {
+			return false;
+		}
+	}
+
+	/** Variante synchrone, utilisée par `start` (idempotence). */
+	healthSync(projectId: string, binaryPath: string): boolean {
+		return this.#complete(this.modelPath(projectId, binaryPath));
+	}
+
+	async stop(projectId: string): Promise<void> {
+		const job = this.#jobs.get(projectId);
+		if (!job) return;
+		try {
+			job.process.kill();
+		} catch {
+			// déjà terminé
+		}
+		this.#jobs.delete(projectId);
+	}
+
+	/** Fonctions lues dans `model.json`, adresses ramenées dans notre espace. */
+	async functions(projectId: string, binaryPath?: string): Promise<EngineFunction[]> {
+		const job = this.#jobs.get(projectId);
+		const modelPath = job?.modelPath ?? (binaryPath ? this.modelPath(projectId, binaryPath) : null);
+		if (!modelPath) throw new Error("no model.json for this project");
+		if (!existsSync(modelPath)) throw new Error("model.json is not ready");
+		const model = parseGhidraModel(readFileSync(modelPath, "utf8"));
+		if (!model) throw new Error("model.json is not readable");
+		const binary = binaryPath ?? this.#binaryOf(modelPath);
+		const map = buildAddressMap(readWholeFile(binary));
+		return ghidraFunctions(model, map);
+	}
+
+	/** Le binaire est le frère du dossier `ghidra/` (même dossier de projet). */
+	#binaryOf(modelPath: string): string {
+		const projectDir = dirname(dirname(modelPath));
+		const files = readdirSync(projectDir).filter((name) => name !== "ghidra");
+		if (files.length === 0) throw new Error("binary not found next to ghidra/");
+		return join(projectDir, files[0]!);
+	}
+
+	/** Modèle complet (pointeurs de tokens, disasm…) — utilisé par les blocs suivants. */
+	async model(projectId: string, binaryPath: string): Promise<GhidraModel | null> {
+		const modelPath = this.modelPath(projectId, binaryPath);
+		if (!existsSync(modelPath)) return null;
+		return parseGhidraModel(readFileSync(modelPath, "utf8"));
+	}
+}

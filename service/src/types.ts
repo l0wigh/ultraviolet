@@ -15,7 +15,7 @@ export interface Project {
 	 * Moteur du projet, choisi à l'import (contrat rizin §1). Absent = `revng` :
 	 * c'est le cas de tous les projets créés avant ce bloc.
 	 */
-	engine?: "revng" | "rizin";
+	engine?: "revng" | "rizin" | "ghidra";
 	/** Date ISO 8601. */
 	createdAt: string;
 	startedAt?: string;

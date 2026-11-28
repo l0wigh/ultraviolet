@@ -180,8 +180,16 @@ describe("champ engine", () => {
 
 	test("engine inconnu → 400 invalid-engine", async () => {
 		const { service } = await setup();
-		const response = await service.create(uploadRequest(bytes(), "c.bin", "ghidra"));
+		const response = await service.create(uploadRequest(bytes(), "c.bin", "radare2"));
 		expect(response.status).toBe(400);
 		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid-engine");
+	});
+
+	test("engine ghidra → accepté à l'import (socle)", async () => {
+		const { service } = await setup();
+		const response = await service.create(uploadRequest(bytes(), "d.bin", "ghidra"));
+		expect(response.status).toBe(201);
+		const project = (await response.json()) as { engine?: string };
+		expect(project.engine).toBe("ghidra");
 	});
 });

@@ -14,8 +14,21 @@
 # l'image amont (rizin 0.9.1, tag `rz-0.9.1` côté plugin).
 FROM rizin/rizin@sha256:44cb7d8896f11e0b8db26bc344fa1a57d8784868438c0e44bfa9106cefa8b1f3 AS rizin-runtime
 
+# Ghidra (3ᵉ moteur) : image amont **épinglée par digest** (Phase 0 du plan
+# Ghidra). `analyzeHeadless` + la JVM embarquée sont copiés dans l'image finale ;
+# l'`entrypoint.sh` de l'image amont est ignoré (le service appelle directement
+# `analyzeHeadless`, sans shell).
+FROM blacktop/ghidra@sha256:206756a6efabd18a4acc9e3c424ede3efe87abc0839e8fc1cbdc070d81ed2696 AS ghidra-runtime
+
 # Digest épinglé : voir docker/revng.digest (jamais `latest`).
-FROM revng/revng@sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac
+FROM revng/revng@sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac AS revng-runtime
+
+# Base finale : l'image Ghidra. Son décompilateur natif est lié à une glibc
+# récente (GLIBC_2.38, GLIBCXX_3.4.32) : la base rev.ng ne peut pas l'exécuter
+# (`decompile: version GLIBC_2.38 not found`, mesuré). La compatibilité va dans
+# l'autre sens (binaire ancien sur glibc récente), donc rev.ng, Rizin et Bun
+# sont copiés dans la base Ghidra.
+FROM ghidra-runtime
 
 ARG BUN_VERSION=1.4.3
 ARG UV_ENGINE_DIGEST=aaafb2bc57cd
@@ -25,7 +38,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     UV_SERVICE_PORT=7777 \
     UV_ENGINE_DIGEST=${UV_ENGINE_DIGEST} \
     HOME=/data/home \
-    PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/revng/root/bin
+    PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/revng/root/bin:/ghidra/support
 
 # Bun (installateur officiel : pas de paquet Debian). curl et unzip servent aussi
 # au HEALTHCHECK et à l'installateur.
@@ -36,11 +49,24 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && bun --version
 
+# rev.ng : arborescence complète (/revng/root embarque ses propres Python et
+# bibliothèques), copiée depuis son image épinglée.
+COPY --from=revng-runtime /revng /revng
+ENV UV_ENGINE_DIGEST=${UV_ENGINE_DIGEST}
+
 # Rizin et rz-ghidra : binaire, bibliothèques et plugins (dont analysis_ghidra.so).
 COPY --from=rizin-runtime /usr/bin/rizin /usr/bin/rizin
 COPY --from=rizin-runtime /usr/lib/librz_*.so* /usr/lib/
 COPY --from=rizin-runtime /usr/lib/rizin /usr/lib/rizin
 ENV UV_RIZIN_BINARY=/usr/bin/rizin
+
+# Ghidra : binaires, scripts et JVM embarquée (Temurin 25). La variable
+# `UV_GHIDRA_ANALYZE` est celle que lit `GhidraEngine` ; `/ghidra/support` est
+# ajouté au PATH pour un lancement manuel.
+ENV JAVA_HOME=/opt/java/openjdk \
+    UV_GHIDRA_HOME=/ghidra \
+    UV_GHIDRA_ANALYZE=/ghidra/support/analyzeHeadless \
+    UV_GHIDRA_SCRIPTS=/app/ghidra-scripts
 
 WORKDIR /app
 
@@ -56,6 +82,9 @@ RUN cd /app/web \
 # 2. Service local (Bun exécute TypeScript directement, aucun build).
 COPY service/ /app/service/
 RUN cd /app/service && (bun install --frozen-lockfile --production || bun install --production)
+
+# 2 bis. Scripts Ghidra : exécutés par `analyzeHeadless` depuis /app/ghidra-scripts.
+COPY service/ghidra-scripts/ /app/ghidra-scripts/
 
 # 3. Métadonnées utiles au service (/api/uv/health) et au script hôte.
 COPY docker/ /app/docker/

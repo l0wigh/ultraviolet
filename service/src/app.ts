@@ -14,6 +14,17 @@ import { apiError, json } from "./types";
  * `501 not-implemented-for-engine`. `xrefs` et `index/strings` sont couverts
  * parce que le contrat les demande au **même format** que rev.ng.
  */
+/**
+ * Moteur ghidra (socle) : seuls `health`, `projects` et `index/functions` sont
+ * couverts. Tout le reste répond `501 not-implemented-for-engine`, **relais
+ * `/api/uv/engine/*` compris** : Ghidra n'a pas de daemon HTTP.
+ */
+const GH_COVERED = new Set([
+	"/api/uv/health",
+	"/api/uv/projects",
+	"/api/uv/index/functions",
+]);
+
 const RZ_COVERED = new Set([
 	"/api/uv/health",
 	"/api/uv/projects",
@@ -97,6 +108,20 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			const url = new URL(request.url);
 			const path = url.pathname;
 			const method = request.method;
+
+			// --- moteur ghidra : ni daemon, ni index de lecture dans ce bloc
+			if (
+				service.activeEngine() === "ghidra" &&
+				path.startsWith("/api/uv/") &&
+				!GH_COVERED.has(path) &&
+				!path.startsWith("/api/uv/projects/")
+			) {
+				return apiError(
+					"not-implemented-for-engine",
+					"Not implemented for the ghidra engine in this block.",
+					501,
+				);
+			}
 
 			// --- relais moteur : préfixe retiré, query conservée
 			if (path === "/api/uv/engine" || path.startsWith("/api/uv/engine/")) {
