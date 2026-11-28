@@ -370,3 +370,21 @@ describe("traduction des cibles prouvées", () => {
 		expect(invalid).toMatchObject({ ok: false, code: "invalid-type" });
 	});
 });
+
+describe("canonisation des pointeurs", () => {
+	test("* , ** et *** sont écrits sans espace interne", async () => {
+		const { formatTypeObject, canonicalTypeSpacing } = await import("../src/model-types");
+		const byte = { Kind: "PrimitiveType", PrimitiveKind: "Unsigned", Size: 1 } as never;
+		const one = { Kind: "PointerType", PointeeType: byte } as never;
+		const two = { Kind: "PointerType", PointeeType: one } as never;
+		const three = { Kind: "PointerType", PointeeType: two } as never;
+		expect(formatTypeObject(one, new Map())).toBe("uint8_t *");
+		expect(formatTypeObject(two, new Map())).toBe("uint8_t **");
+		expect(formatTypeObject(three, new Map())).toBe("uint8_t ***");
+		// la comparaison d'undo doit accepter les deux écritures
+		expect(canonicalTypeSpacing("uint8_t * *")).toBe("uint8_t **");
+		expect(canonicalTypeSpacing("uint8_t **")).toBe("uint8_t **");
+		expect(canonicalTypeSpacing("generic64_t *")).toBe("generic64_t *");
+		expect(canonicalTypeSpacing("uint8_t * * *")).toBe("uint8_t ***");
+	});
+});

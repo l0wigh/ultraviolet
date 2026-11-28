@@ -129,7 +129,22 @@ export function buildTypeObject(
 const isConst = (type: TypeObject): boolean => type.IsConst === true || (type.IsConst as unknown) === "true";
 
 /** Écriture C d'un objet `Type`, pour `before`/`after` et `/edits/current`. */
+/**
+ * Espacement canonique d'un type : un seul espace avant le premier `*`, aucun
+ * entre les `*` suivants. `uint8_t * *` → `uint8_t **`, `uint8_t *` inchangé.
+ * C'est la forme que renvoient `edits/current`, le journal et la comparaison
+ * d'undo : sans elle, l'undo refuse (`expected "uint8_t **", found "uint8_t * *"`).
+ */
+export function canonicalTypeSpacing(text: string): string {
+	// Regroupe les étoiles séparées par des espaces : ` * * *` → ` ***`.
+	return text.replace(/(?: \*)+/g, (match) => ` ${"*".repeat((match.match(/\*/g) ?? []).length)}`);
+}
+
 export function formatTypeObject(type: TypeObject, definitions: Map<string, string>): string {
+	return canonicalTypeSpacing(formatTypeObjectRaw(type, definitions));
+}
+
+function formatTypeObjectRaw(type: TypeObject, definitions: Map<string, string>): string {
 	switch (type.Kind) {
 		case "PrimitiveType": {
 			// Le YAML du modèle rend parfois les scalaires en chaînes ("8", "true") :
@@ -145,9 +160,9 @@ export function formatTypeObject(type: TypeObject, definitions: Map<string, stri
 			return `${isConst(type) ? "const " : ""}${name ?? type.Definition ?? "?"}`;
 		}
 		case "PointerType":
-			return `${formatTypeObject(type.PointeeType!, definitions)} *`;
+			return `${formatTypeObjectRaw(type.PointeeType!, definitions)} *`;
 		case "ArrayType":
-			return `${formatTypeObject(type.ElementType!, definitions)}[${type.ElementCount ?? 0}]`;
+			return `${formatTypeObjectRaw(type.ElementType!, definitions)}[${type.ElementCount ?? 0}]`;
 		default:
 			return "?";
 	}
