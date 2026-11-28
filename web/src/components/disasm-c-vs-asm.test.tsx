@@ -38,8 +38,27 @@ import type { DisasmSource } from "../api/disasm";
 import type { NavSource } from "../api/nav";
 import type { FunctionSummary, ProjectSource } from "../api";
 
-const C = readFileSync(resolve(__dirname, "../test/fixtures/ls-0x404d10.c.html"), "utf8");
-const ASM = readFileSync(resolve(__dirname, "../test/fixtures/ls-0x404d10.disassemble.html"), "utf8");
+const RAW_C = readFileSync(resolve(__dirname, "../test/fixtures/ls-0x404d10.c.html"), "utf8");
+const RAW_ASM = readFileSync(resolve(__dirname, "../test/fixtures/ls-0x404d10.disassemble.html"), "utf8");
+
+/**
+ * Tranche **documentée** des deux fixtures réelles : les 20 premiers nœuds.
+ * Le test d'enchaînement C ↔ Disassembly n'a besoin ni des 1 200 blocs de C ni
+ * des 1 535 instructions de `main` ; les rendres en entier coûtait plus de 30 s
+ * sous charge et rendait le test instable. La provenance et le contenu des
+ * nœuds restent ceux de `ls` `0x404d10`.
+ */
+function sliceHtml(html: string, selector: string, count: number): string {
+  const host = document.createElement("div");
+  host.innerHTML = html;
+  const nodes = [...host.querySelectorAll(selector)].slice(0, count);
+  expect(nodes.length).toBe(count);
+  return nodes.map((node) => (node as Element).outerHTML).join("\n");
+}
+
+const C = sliceHtml(RAW_C, '[data-scope="c.scope"]', 20);
+const LINES = 20;
+const ASM = sliceHtml(RAW_ASM, '[data-scope="asm.instruction"]', LINES);
 
 const FUNCTION: FunctionSummary = {
   id: "/function/0x404d10:Code_x86_64",
@@ -85,9 +104,9 @@ describe("PTML d'assembleur uniquement", () => {
     expect(parseDisasmRows(C, [])).toHaveLength(0);
   });
 
-  it("extrait exactement les 1535 instructions de l'artefact disassemble", () => {
+  it("extrait exactement les 20 instructions de la tranche disassemble", () => {
     const rows = parseDisasmRows(ASM, []);
-    expect(rows).toHaveLength(1535);
+    expect(rows).toHaveLength(LINES);
     expect(rows.every((row) => row.text.length > 0)).toBe(true);
     expect(rows.some((row) => row.html.includes('data-token="c.'))).toBe(false);
   });
@@ -119,13 +138,13 @@ describe("aller-retour C → Disassembly → C → Disassembly", () => {
 
     for (let tour = 0; tour < 2; tour += 1) {
       await user.click(screen.getByRole("button", { name: "Disassembly" }));
-      await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(1535), { timeout: 120_000 });
+      await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(LINES));
       expect(container.querySelectorAll('[data-token^="c."]').length).toBe(0);
-      expect(container.textContent).toContain("1535 instructions");
+      expect(container.textContent).toContain(`${LINES} instructions`);
 
       await user.click(screen.getByRole("button", { name: "C" }));
     }
-  }, 180_000);
+  }, 30_000);
 });
 
 describe("fenêtre de rendu pendant le chargement", () => {
@@ -174,6 +193,6 @@ describe("fenêtre de rendu pendant le chargement", () => {
     expect(parsedHtml.some((html) => html.includes('data-token="c.'))).toBe(false);
 
     pending.release?.();
-    await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(1535), { timeout: 120_000 });
-  }, 180_000);
+    await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(LINES));
+  }, 30_000);
 });

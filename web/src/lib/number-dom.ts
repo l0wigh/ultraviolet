@@ -41,14 +41,13 @@ export function applyNumberFormats(
   functionId: string,
   operands: Record<string, string> | null | undefined,
 ): AppliedToken[] {
-  const tokens = [...host.querySelectorAll<HTMLElement>('[data-token="c.constant"]')];
-  // Rien à faire quand aucun format n'est choisi et qu'aucun littéral ne porte
-  // de suffixe : sur un C de 1,5 Mo (des milliers de jetons), ce parcours
-  // coûtait cher à chaque rendu pour aucun effet visible.
-  if (tokens.length === 0) return [];
+  // Aucun format choisi : rien à faire au rendu. Sur un C de 1,5 Mo (des
+  // milliers de jetons) un parcours complet coûtait plus que le rendu lui-même,
+  // et l'infobulle des suffixes est posée au survol (voir `tooltipForToken`).
   const hasStored = operands !== null && operands !== undefined && Object.keys(operands).length > 0;
-  const hasSuffix = tokens.some((token) => /\d(?:[uU]?[lL]{1,2}|[lL]{1,2}[uU]|[uU])\b/.test(token.textContent ?? ""));
-  if (!hasStored && !hasSuffix) return [];
+  if (!hasStored) return [];
+  const tokens = [...host.querySelectorAll<HTMLElement>('[data-token="c.constant"]')];
+  if (tokens.length === 0) return [];
 
   const occurrences = new Map<string, number>();
   const applied: AppliedToken[] = [];
@@ -129,4 +128,18 @@ export function numberKeyAt(host: HTMLElement, token: HTMLElement, functionId: s
     instruction: instructionAddressOf(token),
     occurrence: Math.max(1, occurrence),
   });
+}
+
+/**
+ * Infobulle d'un littéral suffixé, posée au survol : `33UL = 33, unsigned long
+ * (64-bit)`. Calculée à la demande plutôt qu'à chaque rendu.
+ */
+export function tooltipForToken(target: EventTarget | null): { element: HTMLElement; tooltip: string } | null {
+  if (!(target instanceof HTMLElement)) return null;
+  const token = target.closest<HTMLElement>('[data-token="c.constant"]');
+  if (!token) return null;
+  const text = token.getAttribute("data-number-text") ?? token.textContent ?? "";
+  const literal = parseLiteral(text);
+  const tooltip = literal ? literalTooltip(literal) : null;
+  return tooltip ? { element: token, tooltip } : null;
 }

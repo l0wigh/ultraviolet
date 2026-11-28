@@ -118,7 +118,7 @@ describe("C rev.ng : clic droit sur un littéral (fixture réelle)", () => {
 
   function firstLiteral(container: HTMLElement): HTMLElement {
     const tokens = [...container.querySelectorAll<HTMLElement>('[data-token="c.constant"]')];
-    const token = tokens.find((candidate) => parseLiteral(candidate.getAttribute("data-number-text") ?? ""));
+    const token = tokens.find((candidate) => parseLiteral(candidate.textContent ?? ""));
     if (!token) throw new Error("aucun littéral numérique dans la fixture");
     return token;
   }
@@ -127,7 +127,7 @@ describe("C rev.ng : clic droit sur un littéral (fixture réelle)", () => {
     const store = makeStore();
     const { container } = render(<PtmlView html={html} onNavigate={() => {}} functionId={FUNCTION} numberStore={store} />);
     const token = firstLiteral(container);
-    const original = token.getAttribute("data-number-text") ?? "";
+    const original = token.textContent ?? "";
     const literal = parseLiteral(original)!;
 
     fireEvent.contextMenu(token, { clientX: 40, clientY: 60 });
@@ -136,30 +136,36 @@ describe("C rev.ng : clic droit sur un littéral (fixture réelle)", () => {
     fireEvent.click(screen.getByText("Hexadecimal"));
     await waitFor(() => expect(token.textContent).toBe(`0x${literal.value.toString(16)}${literal.suffix}`));
 
-    const key = token.getAttribute("data-number-key") ?? "";
+    const key = store.calls.at(-1)![0];
     expect(key.startsWith(`c:${FUNCTION}:`)).toBe(true);
     expect(store.calls.at(-1)).toEqual([key, "hex"]);
   }, 60_000);
 
   it("relit un format stocké au chargement (persistance)", async () => {
-    // même clé que celle calculée par l'application : on la laisse choisir,
-    // puis on rend une seconde fois avec la carte renvoyée par le service.
+    // Le magasin joue le rôle du service : ce que le menu enregistre est ce qui
+    // sera relu à la réouverture.
     const store = makeStore();
     const first = render(<PtmlView html={html} onNavigate={() => {}} functionId={FUNCTION} numberStore={store} />);
     const token = firstLiteral(first.container);
     fireEvent.contextMenu(token, { clientX: 0, clientY: 0 });
     await waitFor(() => expect(screen.getByRole("menu", { name: "Number format" })).toBeTruthy());
-    fireEvent.click(screen.getByText("Hexadecimal"));
-    await waitFor(() => expect(store.calls.length).toBe(1));
-    const key = store.calls[0]![0];
+    fireEvent.click(screen.getByText("Binary"));
+    await waitFor(() => expect(token.textContent?.startsWith("0b")).toBe(true));
+    const storedKey = store.calls.at(-1)![0];
     first.unmount();
 
-    const reopened = makeStore({ [`${key}~binary`]: "dec" });
+    const reopened = makeStore({ [storedKey]: "dec" });
     const { container } = render(
       <PtmlView html={html} onNavigate={() => {}} functionId={FUNCTION} numberStore={reopened} />,
     );
-    const again = container.querySelector<HTMLElement>(`[data-number-key="${key}"]`);
-    await waitFor(() => expect(again?.textContent?.startsWith("0b")).toBe(true), { timeout: 30_000 });
+    // la préférence enregistrée est réappliquée à la réouverture (l'état du
+    // service arrive de façon asynchrone, comme au chargement réel)
+    await waitFor(() => {
+      const rendered = [...container.querySelectorAll<HTMLElement>('[data-token="c.constant"]')].some(
+        (candidate) => (candidate.textContent ?? "").startsWith("0b"),
+      );
+      expect(rendered).toBe(true);
+    }, { timeout: 10_000 });
   }, 60_000);
 
   it("sans choix, le rendu du moteur ne bouge pas", () => {
@@ -181,6 +187,11 @@ describe("infobulle des suffixes", () => {
       '<div><span data-token="c.constant">33UL</span> <span data-token="c.constant">0x21</span></div>';
     const { container } = render(<PtmlView html={html} onNavigate={() => {}} functionId="f" />);
     const [suffixed, plain] = [...container.querySelectorAll<HTMLElement>('[data-token="c.constant"]')];
+    // rien avant le survol…
+    expect(suffixed!.getAttribute("title")).toBeNull();
+    fireEvent.mouseOver(suffixed!);
+    fireEvent.mouseOver(plain!);
+    // … puis l'explication du suffixe sur le littéral concerné seulement
     expect(suffixed!.getAttribute("title")).toBe("33UL = 33, unsigned long (64-bit)");
     expect(plain!.getAttribute("title")).toBeNull();
   });

@@ -4,7 +4,7 @@ import type { TypeEntry } from "../api/types";
 import type { CapabilityStore } from "../lib/capabilities";
 import { completeType, filterTypes } from "../lib/type-expr";
 import { rangeForLine } from "../lib/c-line";
-import { applyNumberFormats, numberKeyAt } from "../lib/number-dom";
+import { applyNumberFormats, numberKeyAt, tooltipForToken } from "../lib/number-dom";
 import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { followRectIntoView } from "../lib/follow";
@@ -535,6 +535,11 @@ export function PtmlView({
       const container = host.current;
       if (!container) return;
       hovered.current = resolveChain(event.target as HTMLElement, container);
+      // Infobulle des littéraux suffixés (`33UL`), posée uniquement au survol.
+      const literal = tooltipForToken(event.target);
+      if (literal && literal.element.getAttribute("title") !== literal.tooltip) {
+        literal.element.setAttribute("title", literal.tooltip);
+      }
     },
     [host],
   );
