@@ -84,7 +84,11 @@ export function useNumberFormats(store: DisplayStore | null | undefined): Number
       setOperands(next);
       try {
         const state = await store.setDisplay(stored.key, stored.format);
-        setOperands(state.operands ?? {});
+        const fromService = state.operands ?? {};
+        // Le service peut normaliser la clé et ne pas la renvoyer : le choix de
+        // l'utilisateur reste affiché, sinon le menu semble sans effet.
+        const kept = Object.keys(fromService).some((key) => key === stored.key || key.startsWith(`${stored.key}~`));
+        setOperands(stored.format !== null && !kept ? { ...fromService, ...next } : fromService);
       } catch {
         setOperands(previous);
       }

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNumberFormats } from "./useNumberFormats";
+import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { renderCLiteral } from "../lib/number-dom";
-import { parseLiteral } from "../lib/number";
+import { parseLiteral, renderLiteral } from "../lib/number";
 import { serviceDisasmSource } from "../api/disasm";
 import type { RizinSource } from "../api/rizin";
 import type { ProjectSource } from "../api/types";
@@ -59,6 +59,8 @@ export interface RizinWorkspaceProps {
   onRenamed?: () => void;
   /** Adresse demandée de l'extérieur. */
   requestedAddress?: string | null;
+  /** Magasin `/display` (injectable pour les tests). */
+  displayStore?: DisplayStore;
   /** Split view (état venu de l'espace de travail). */
   split?: boolean;
   /** Vue choisie dans la **barre unique** de `Workspace`. */
@@ -93,12 +95,10 @@ export function RizinWorkspace({
   split = false,
   view = "disassembly",
   onSwitchView,
+  displayStore,
 }: RizinWorkspaceProps) {
   /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
-  const numbers = useNumberFormats(serviceDisasmSource);
-  const [numberMenu, setNumberMenu] = useState<
-    { literal: import("../lib/number").NumericLiteral; current: import("../lib/number").NumberFormat | null; baseKey: string; x: number; y: number } | null
-  >(null);
+  const numbers = useNumberFormats(displayStore ?? serviceDisasmSource);
   const tab = view;
   const [disasm, setDisasm] = useState<RzDisasm | null>(null);
   const [decompiled, setDecompiled] = useState<RzDecompile | null>(null);
@@ -430,6 +430,7 @@ export function RizinWorkspace({
         data-row={instruction.address}
         data-selected={isSelected ? "true" : "false"}
         onClick={() => setSelected(instruction.address)}
+        onContextMenu={openNumberMenu}
         className={[
           "flex w-max min-w-full items-baseline whitespace-pre font-mono text-[12px] leading-[20px]",
           isSelected ? "bg-ultraviolet-core/30" : "",
@@ -472,9 +473,20 @@ export function RizinWorkspace({
                   <span data-token={token.token}>{token.text}</span>
                 </button>
               ) : (
-                <span key={`${position}-${token.text}`} data-token={token.token || undefined}>
-                  {token.text}
-                </span>
+                token.token === "asm.immediate-value" && parseLiteral(token.text) ? (
+                  <span
+                    key={`${position}-${token.text}`}
+                    data-token={token.token}
+                    data-number-key={`rz-asm:${instruction.address}:${position}`}
+                    data-number-text={token.text}
+                  >
+                    {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`rz-asm:${instruction.address}:${position}`))}
+                  </span>
+                ) : (
+                  <span key={`${position}-${token.text}`} data-token={token.token || undefined}>
+                    {token.text}
+                  </span>
+                )
               ),
             )
           ) : (
@@ -530,23 +542,19 @@ export function RizinWorkspace({
   };
 
 
-  /** Clic droit sur un littéral du C : menu de format. */
+  /**
+   * Clic droit sur un littéral : menu de format. Le menu vit dans
+   * `useNumberFormats` (`numbers.menu`) — un état local ici laisserait
+   * `numbers.pick` sans menu, et le choix ne s'appliquerait jamais.
+   */
   const openNumberMenu = (event: React.MouseEvent<HTMLElement>) => {
-    const token = (event.target as HTMLElement).closest<HTMLElement>('[data-token="c.constant"]');
+    const token = (event.target as HTMLElement).closest<HTMLElement>("[data-number-key]");
     if (!token) return;
     const text = token.getAttribute("data-number-text") ?? token.textContent ?? "";
-    const literal = parseLiteral(text);
-    if (!literal) return;
+    if (!parseLiteral(text)) return;
     event.preventDefault();
     event.stopPropagation();
-    const baseKey = token.getAttribute("data-number-key") ?? "";
-    setNumberMenu({
-      literal,
-      current: numbers.formatOf(baseKey),
-      baseKey,
-      x: event.clientX,
-      y: event.clientY,
-    });
+    numbers.open(token.getAttribute("data-number-key") ?? "", text, event.clientX, event.clientY);
   };
 
   /** Rend une ligne de C avec les `spans` du service (`data-token`, comme rev.ng). */
@@ -804,17 +812,16 @@ export function RizinWorkspace({
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
         <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow</span>
       </footer>
-      {numberMenu ? (
+      {numbers.menu ? (
         <NumberFormatMenu
-          literal={numberMenu.literal}
-          current={numberMenu.current}
-          x={numberMenu.x}
-          y={numberMenu.y}
+          literal={numbers.menu.literal}
+          current={numbers.menu.current}
+          x={numbers.menu.x}
+          y={numbers.menu.y}
           onPick={(format) => {
             void numbers.pick(format);
-            setNumberMenu(null);
           }}
-          onClose={() => setNumberMenu(null)}
+          onClose={numbers.close}
         />
       ) : null}
 

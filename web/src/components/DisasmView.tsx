@@ -372,7 +372,9 @@ export function DisasmView({
       setDisplay(next);
       try {
         const state = await disasm.setDisplay(stored.key, stored.format);
-        setDisplay(state.operands ?? {});
+        const fromService = state.operands ?? {};
+        const kept = Object.keys(fromService).some((key) => key === stored.key || key.startsWith(`${stored.key}~`));
+        setDisplay(stored.format !== null && !kept ? { ...fromService, ...next } : fromService);
       } catch {
         setDisplay(previous);
       }
