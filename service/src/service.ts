@@ -105,7 +105,15 @@ import {
 	type SegmentEntry,
 } from "./nav";
 import { Indexer, readModelSnapshot, parseTar } from "./indexer";
-import { buildTypeObject, formatTypeObject, parseTypeExpression, PRIMITIVES, type TypeEntry, type TypeObject } from "./model-types";
+import { buildTypeObject, canonicalTypeSpacing, formatTypeObject, parseTypeExpression, PRIMITIVES, type TypeEntry, type TypeObject } from "./model-types";
+import {
+	changesToDiff,
+	collateralChanges,
+	renameTypedef,
+	splitParameters,
+	touchesArgument,
+	withParameterType,
+} from "./revng-ctype";
 import {
 	MAX_SEARCH_LIMIT,
 	parseAddress,
@@ -1838,7 +1846,17 @@ export class UltravioletService {
 			if (!translation.ok) {
 				return apiError(translation.code, translation.message, translation.code === "name-conflict" ? 409 : 422);
 			}
-			const applied = await this.#applyDiff(translation.translation.changes, model.epoch);
+			// Même règle que pour une édition neuve : un retype d'argument qui change
+			// la forme du type repasse par edit-c-type, donc l'annulation et le
+			// rétablissement régénèrent le C de la même façon.
+			const replay = translation.translation;
+			const structuralReplay =
+				entry.action === "retype" &&
+				target.kind === "argument" &&
+				replay.changes.some((change) => change.kind === "type");
+			const applied = structuralReplay
+				? await this.#retypeArgumentViaC(target.definitionId, target.index, replay.after ?? "", invertChanges(replay.changes), model)
+				: await this.#applyDiff(replay.changes, model.epoch);
 			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
 
 			const next = this.#history.load(servedId);
@@ -2698,7 +2716,13 @@ export class UltravioletService {
 			return json(this.#editStateFor(projectId, model.epoch));
 		}
 
-		const applied = await this.#applyDiff(changes, model.epoch);
+		// Un retype qui change la forme du type (PrimitiveType → PointerType) doit
+		// passer par edit-c-type : apply-diff laisse alors le C périmé.
+		const structural =
+			action === "retype" && target.kind === "argument" && changes.some((change) => change.kind === "type");
+		const applied = structural
+			? await this.#retypeArgumentViaC(target.definitionId, target.index, after ?? "", invertChanges(changes), model)
+			: await this.#applyDiff(changes, model.epoch);
 		if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
 
 		// rev.ng conserve parfois le type qu'il a inféré pour une variable locale :
@@ -2772,6 +2796,180 @@ export class UltravioletService {
 	}
 
 	/** Applique un diff ; traduit les refus du daemon en erreurs du contrat. */
+	/** Fonction qui porte ce prototype : c'est elle dont on lit le C. */
+	#functionUsingDefinition(model: ModelIndex, definitionId: string): string | null {
+		const document = model.raw as { Functions?: Array<{ Entry?: string; Prototype?: { Definition?: string } }> } | null;
+		for (const entry of document?.Functions ?? []) {
+			if ((entry.Prototype?.Definition ?? "") !== `/TypeDefinitions/${definitionId}`) continue;
+			const location = entry.Entry ?? "";
+			if (location) return `/function/${location}`;
+		}
+		return null;
+	}
+
+	/** Type de l'argument `index` tel que la signature C l'écrit. */
+	#argumentTypeInC(page: string, index: number): string | null {
+		const text = ptmlToText(page);
+		for (const line of text.split("\n")) {
+			const match = /\(([^()]*)\)\s*\{\s*$/.exec(line.trim());
+			if (!match) continue;
+			const parameters = splitParameters(match[1] ?? "");
+			const parameter = parameters[index]?.trim();
+			if (!parameter) return null;
+			// `uint8_t **argument_1` → `uint8_t **` : on retire le nom du paramètre.
+			const withoutName = parameter.replace(/\s*[A-Za-z_]\w*\s*$/, "").trim();
+			return canonicalTypeSpacing(withoutName === "" ? parameter : withoutName);
+		}
+		return null;
+	}
+
+	async #argumentTypeInCFor(functionId: string, epoch: number, index: number): Promise<string | null> {
+		const pages = await this.#artifactAt("emit-c", epoch, [functionId]);
+		const page = pages?.get(functionId.replace(/^\//, ""));
+		return page ? this.#argumentTypeInC(page, index) : null;
+	}
+
+	/**
+	 * Retype d'un argument par `edit-c-type`.
+	 *
+	 * `apply-diff` met le modèle à jour mais laisse le C périmé dès que la
+	 * **forme** du type change (PrimitiveType → PointerType) : c'est mesuré dans
+	 * `docs/EDIT-C-TYPE-NOTES.md` §3. `edit-c-type` importe la définition
+	 * éditable et régénère ce qui en dépend.
+	 */
+	/** Émet la définition éditable, la réécrit et l'importe par `edit-c-type`. */
+	async #importArgumentType(
+		definitionId: string,
+		index: number,
+		cType: string,
+		epoch: number,
+	): Promise<{ ok: true; epoch: number; diff: string } | { ok: false; code: string; message: string; status: number }> {
+		const pages = await this.#artifactAt("emit-single-type-definition", epoch, [`/type-definition/${definitionId}`]);
+		const header = pages ? [...pages.values()][0] : undefined;
+		if (!header) {
+			return { ok: false, code: "engine-down", message: "The engine did not return the editable type definition.", status: 503 };
+		}
+		// Le typedef est renommé : l'analyse compile le source en plus de l'entête
+		// existant, garder le nom lève « typedef redefinition ».
+		const renamed = renameTypedef(header);
+		const edited = renamed ? withParameterType(renamed, index, canonicalTypeSpacing(cType)) : null;
+		if (!edited) {
+			return { ok: false, code: "unsupported-target", message: `Cannot rewrite argument ${index} of ${definitionId}.`, status: 422 };
+		}
+		const configuration = [
+			`LocationToEdit: /type-definition/${definitionId}`,
+			"CCode: |",
+			...edited.replace(/\n$/, "").split("\n").map((line) => `  ${line}`),
+			"",
+		].join("\n");
+		const response = await this.#engineJson("/api/analysis", {
+			method: "POST",
+			body: JSON.stringify({ analysis: "edit-c-type", epoch, configuration: { "edit-c-type": configuration } }),
+			timeoutMs: 300_000,
+		});
+		if (!response) return { ok: false, code: "engine-down", message: "The engine daemon is not answering.", status: 503 };
+		if (response.status !== 200) {
+			const message = describeEngineError(response.body);
+			return {
+				ok: false,
+				code: /typedef redefinition|Invalid location|deserializ/i.test(message) ? "unsupported-target" : "engine-refused",
+				message,
+				status: 422,
+			};
+		}
+		const body = response.body as { epoch?: unknown; diff?: unknown };
+		const next = typeof body.epoch === "number" ? body.epoch : ((await this.#engineEpoch()) ?? epoch);
+		return { ok: true, epoch: next, diff: typeof body.diff === "string" ? body.diff : "" };
+	}
+
+	/**
+	 * Retype d'un argument par `edit-c-type`.
+	 *
+	 * `apply-diff` met le modèle à jour mais laisse le C périmé dès que la
+	 * **forme** du type change : c'est mesuré dans `docs/EDIT-C-TYPE-NOTES.md` §3.
+	 * Ici on importe la définition éditable, on vérifie le C régénéré, et on
+	 * **rétablit** la définition précédente si le C n'a pas suivi — jamais de
+	 * 200 sur la seule avancée d'epoch.
+	 */
+	async #retypeArgumentViaC(
+		definitionId: string,
+		index: number,
+		after: string,
+		inverse: Change[],
+		model: { index: ModelIndex; epoch: number },
+	): Promise<{ ok: true; epoch: number } | { ok: false; code: string; message: string; status: number }> {
+		const functionId = this.#functionUsingDefinition(model.index, definitionId);
+		if (!functionId) {
+			return { ok: false, code: "unsupported-target", message: `No function uses the prototype ${definitionId}.`, status: 422 };
+		}
+		const imported = await this.#importArgumentType(definitionId, index, after, model.epoch);
+		if (!imported.ok) return imported;
+		let epoch = imported.epoch;
+		// Rétablissement exact du modèle : `inverse` est le diff d'origine inversé.
+		// On ne réimporte pas le type précédent, qui contiendrait `generic64_t`
+		// (inexprimable en C) et dériverait vers `uint64_t`.
+		// Ce que `edit-c-type` a normalisé ailleurs (`generic64_t` → `uint64_t`) se
+		// rétablit par des diffs scalaires, sans toucher à l'argument visé.
+		const scalarRestores: Change[] = collateralChanges(imported.diff, definitionId, index)
+			.filter((change) => change.remove !== null && change.add !== null)
+			.map((change) => ({
+				kind: "scalar",
+				path: change.path,
+				remove: change.add as string,
+				add: change.remove as string,
+			}));
+		const revert = async (): Promise<void> => {
+			let current = epoch;
+			if (scalarRestores.length > 0) {
+				const restored = await this.#applyDiff(scalarRestores, current);
+				if (restored.ok) current = restored.epoch;
+			}
+			if (inverse.length > 0) await this.#applyDiff(inverse, current);
+		};
+		if (!touchesArgument(imported.diff, definitionId, index)) {
+			await revert();
+			return { ok: false, code: "type-ignored", message: `rev.ng did not change argument ${index}.`, status: 409 };
+		}
+		// `generic64_t` n'est pas du C : l'import le normalise en `uint64_t` sur les
+		// autres arguments. On rétablit leur type pour que seul l'argument visé
+		// bouge ; sinon le C change là où l'utilisateur n'a rien demandé.
+		if (scalarRestores.length > 0) {
+			const restore = await this.#applyDiff(scalarRestores, epoch);
+			if (!restore.ok) return restore;
+			epoch = restore.epoch;
+		}
+		// Le C doit refléter le type : jamais de 200 sur la seule avancée d'epoch.
+		const wanted = canonicalTypeSpacing(after);
+		let declared = await this.#argumentTypeInCFor(functionId, epoch, index);
+		if (declared === null) {
+			await revert();
+			return { ok: false, code: "engine-down", message: "The regenerated C page is missing.", status: 503 };
+		}
+		// `generic64_t` n'existe pas en C : l'import le rend `uint64_t`. Quand le
+		// type voulu porte une primitive Generic (cas d'une annulation vers le
+		// type d'origine), on rétablit la primitive par un diff scalaire — mesuré
+		// comme régénérant bien le C.
+		if (declared !== wanted && /generic64_t/.test(wanted) && !/generic64_t/.test(declared)) {
+			const stars = (wanted.match(/\*/g) ?? []).length;
+			const path =
+				`/TypeDefinitions/${definitionId}/CABIFunctionDefinition::Arguments/${index}/Type` +
+				"/PointerType::PointeeType".repeat(stars) +
+				"/PrimitiveType::PrimitiveKind";
+			const fixed = await this.#applyDiff([{ kind: "scalar", path, remove: "Unsigned", add: "Generic" }], epoch);
+			if (fixed.ok) {
+				epoch = fixed.epoch;
+				declared = await this.#argumentTypeInCFor(functionId, epoch, index);
+			}
+		}
+		if (declared !== wanted) {
+			// Rétablit le modèle : un refus ne doit pas laisser `current` et le C
+			// diverger (c'est ce qui s'était produit sur argv-check).
+			await revert();
+			return { ok: false, code: "type-ignored", message: `rev.ng kept ${declared} for argument ${index}.`, status: 409 };
+		}
+		return { ok: true, epoch };
+	}
+
 	async #applyDiff(
 		changes: Change[],
 		epoch: number,

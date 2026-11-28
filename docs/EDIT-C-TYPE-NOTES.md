@@ -202,3 +202,30 @@ Sondes versionnées (aucune n'écrit hors du conteneur) :
 - `spike/probes/probe-apply-diff-vs-edit-c-type.py` — A/B sur la même cible.
 - `spike/probes/probe-analysis-keys.py` — découverte des clés de configuration
   d'une analyse par ses messages d'erreur.
+
+## 8. Implémentation dans le service
+
+Le retype d'un **argument** ne passe plus par `apply-diff` quand la forme du
+type change : `#retypeArgumentViaC` (service.ts) émet
+`emit-single-type-definition`, réécrit la déclaration (typedef renommé
+`…_edited`), appelle `edit-c-type`, puis :
+
+1. refuse si le diff ne touche pas l'argument visé ;
+2. rétablit par des diffs scalaires les normalisations faites ailleurs
+   (`generic64_t` → `uint64_t`) sur les **autres arguments** et sur le
+   **type de retour** — sinon le C bouge là où l'utilisateur n'a rien demandé ;
+3. vérifie le C régénéré ; si le type voulu porte une primitive Generic, il
+   rétablit d'abord cette primitive par un diff scalaire (cas d'une annulation
+   vers le type d'origine) ;
+4. si le C ne reflète toujours pas le type : **annule** (diff inverse + scalaires)
+   et répond 409 `type-ignored` — le modèle revient exactement à son état
+   d'avant, jamais de 200 sur la seule avancée d'epoch.
+
+L'annulation et le rétablissement passent par le même chemin (le journal rejoue
+un `retype` avec la valeur inverse), donc `undo`/`redo` régénèrent le C.
+
+Mesures : sur un projet où l'argument visé est un pointeur générique, le C passe
+de `generic64_t *argument_1` à `uint8_t **argument_1` (200), et l'`undo` ramène
+`generic64_t *argument_1`. Sur un projet où l'argument est un `size_t`
+(typedef), rev.ng ne régénère pas le C : le service répond 409 et laisse
+`edits/current` inchangé.
