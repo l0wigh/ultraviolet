@@ -7,6 +7,7 @@
  * de rev.ng, pour ne pas l'afficher en double.
  */
 import type { DisasmLine, OperandFormat } from "../api/types";
+import { formatFor, literalTooltip, parseLiteral, renderLiteral } from "./number";
 
 /** Largeur minimale de la colonne des commentaires, en caractères. */
 export const COMMENT_COLUMN_MIN = 48;
@@ -107,8 +108,15 @@ export function operandValue(text: string): number | null {
   return null;
 }
 
-/** Rend un opérande selon le format choisi (`H`, `R`). */
-export function renderOperand(text: string, format: OperandFormat, value: number | null): string {
+/**
+ * Rend un opérande selon le format choisi : `hex`, `dec`, `char`, plus
+ * `binary` et `signed` pour les immédiats (menu contextuel).
+ */
+export function renderOperand(text: string, format: OperandFormat | string, value: number | null): string {
+  const literal = parseLiteral(text);
+  if (literal && (format === "binary" || format === "signed" || format === "dec")) {
+    return renderLiteral(literal, format);
+  }
   if (format === "hex") return text;
   const numeric = value ?? operandValue(text);
   if (numeric === null) return text;
@@ -136,7 +144,7 @@ export function renderOperand(text: string, format: OperandFormat, value: number
 export function parseDisasmRows(
   html: string,
   lines: DisasmLine[],
-  display: Record<string, OperandFormat> = {},
+  display: Record<string, string> = {},
   highlight: { text: string; kind: string } | null = null,
   functionId?: string | null,
 ): DisasmRow[] {
@@ -228,8 +236,15 @@ export function parseDisasmRows(
         const value = operandValue(text);
         operands.push({ key, text, value });
         token.setAttribute("data-operand-key", key);
-        const format = display[key];
+        // texte d'origine : le menu et le retour au défaut en ont besoin
+        token.setAttribute("data-operand-text", text);
+        // Format choisi : la clé peut porter le format (`<clé>~binary`), car le
+        // service n'accepte que hex|dec|char dans le champ `format`.
+        const format = formatFor(display, key) ?? display[key] ?? null;
         if (format) token.textContent = renderOperand(text, format, value);
+        const literal = parseLiteral(text);
+        const tooltip = literal ? literalTooltip(literal) : null;
+        if (tooltip) token.setAttribute("title", tooltip);
         operandIndex += 1;
       }
     }

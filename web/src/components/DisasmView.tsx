@@ -17,6 +17,14 @@ import type { NavSource } from "../api/nav";
 import { serviceNavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable, type EditableAction } from "./PtmlView";
+import { NumberFormatMenu } from "./NumberFormatMenu";
+import {
+  formatFor,
+  parseLiteral,
+  storeNumberFormat,
+  type NumberFormat,
+  type NumericLiteral,
+} from "../lib/number";
 
 const ROW_HEIGHT = 20;
 /** Marge de lignes conservée autour de la sélection lors du défilement. */
@@ -81,11 +89,15 @@ export function DisasmView({
 }: Props) {
   const [lines, setLines] = useState<DisasmLine[] | null>(null);
   const [linesError, setLinesError] = useState<string | null>(null);
-  const [display, setDisplay] = useState<Record<string, OperandFormat>>({});
+  const [display, setDisplay] = useState<Record<string, string>>({});
   const [showBytes, setShowBytes] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
+  /** Menu de format d'un immédiat (clic droit), comme dans IDA. */
+  const [numberMenu, setNumberMenu] = useState<
+    { literal: NumericLiteral; current: NumberFormat | null; baseKey: string; x: number; y: number } | null
+  >(null);
   const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
   const [gotoOpen, setGotoOpen] = useState(false);
   const [gotoText, setGotoText] = useState("");
@@ -343,6 +355,50 @@ export function DisasmView({
     },
     [activeOperand, disasm, display],
   );
+
+  const applyNumberFormat = useCallback(
+    async (format: NumberFormat | null) => {
+      if (!numberMenu) return;
+      const stored = storeNumberFormat(numberMenu.baseKey, format);
+      const previous = display;
+      const next = { ...display };
+      if (stored.format === null) {
+        for (const key of Object.keys(next)) {
+          if (key === stored.key || key.startsWith(`${stored.key}~`)) delete next[key];
+        }
+      } else {
+        next[stored.key] = stored.format;
+      }
+      setDisplay(next);
+      try {
+        const state = await disasm.setDisplay(stored.key, stored.format);
+        const fromService = state.operands ?? {};
+        const kept = Object.keys(fromService).some((key) => key === stored.key || key.startsWith(`${stored.key}~`));
+        setDisplay(stored.format !== null && !kept ? { ...fromService, ...next } : fromService);
+      } catch {
+        setDisplay(previous);
+      }
+    },
+    [disasm, display, numberMenu],
+  );
+
+  /** Clic droit sur un immédiat : menu de format. */
+  const openNumberMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
+    const token = (event.target as HTMLElement).closest<HTMLElement>("[data-operand-key]");
+    if (!token) return;
+    const text = token.getAttribute("data-operand-text") ?? token.textContent ?? "";
+    const literal = parseLiteral(text);
+    if (!literal) return;
+    event.preventDefault();
+    const baseKey = token.getAttribute("data-operand-key") ?? "";
+    setNumberMenu({
+      literal,
+      current: formatFor(display, baseKey),
+      baseKey,
+      x: event.clientX,
+      y: event.clientY,
+    });
+  }, [display]);
 
   /* --- clavier --- */
   useEffect(() => {
@@ -629,6 +685,7 @@ export function DisasmView({
       <div className="flex min-h-0 flex-1">
         <div
           ref={scroller}
+          onContextMenu={openNumberMenu}
           className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[12px] leading-[20px]"
           aria-label="Disassembly"
           tabIndex={0}
@@ -775,6 +832,17 @@ export function DisasmView({
         ) : null}
 
       </div>
+
+      {numberMenu ? (
+        <NumberFormatMenu
+          literal={numberMenu.literal}
+          current={numberMenu.current}
+          x={numberMenu.x}
+          y={numberMenu.y}
+          onPick={(format) => void applyNumberFormat(format)}
+          onClose={() => setNumberMenu(null)}
+        />
+      ) : null}
 
       <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>

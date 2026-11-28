@@ -10,6 +10,7 @@ import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
 import { serviceRizinSource, type RizinSource } from "../api/rizin";
 import { DisasmView } from "../components/DisasmView";
+import type { DisplayStore } from "../components/useNumberFormats";
 import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
 import { serviceNavSource, type NavSource } from "../api/nav";
 import { serviceBinarySource } from "../api/binary";
@@ -43,6 +44,8 @@ interface Props {
   projectId: string;
   /** Nom du projet ouvert, affiché dans l'en-tête. */
   projectName?: string;
+  /** Magasin `/display` (injectable pour les tests). */
+  displayStore?: DisplayStore;
   /** Source des documents PTML (moteur du projet ouvert, ou démo). */
   source: ProjectSource;
   /** Lectures indexées (service ou échantillons en démo). */
@@ -96,6 +99,7 @@ export function Workspace({
   functions,
   projectId,
   projectName,
+  displayStore,
   source,
   index,
   status,
@@ -796,6 +800,7 @@ export function Workspace({
           <div className="min-h-0 flex-1 overflow-hidden">
             {engine === "rizin" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
+                displayStore={displayStore}
                 projectId={projectId}
                 functionId={current.id}
                 functionName={current.name}
@@ -843,6 +848,7 @@ export function Workspace({
                         editBusy={editBusy}
                         functionId={current.id}
                         syncLine={syncLines[0] ?? null}
+                        numberStore={disasm}
                         onLineClick={(line) => {
                           setCLine(line);
                           setSyncAddresses(syncMap?.addressesByLine.get(line) ?? []);
@@ -940,6 +946,7 @@ export function Workspace({
                 onEdit={demo ? undefined : applyEdit}
                 editBusy={editBusy}
                 focusLine={focusLine}
+                numberStore={disasm}
                 capabilities={capabilities}
                 loadTypes={demo ? undefined : async () => (await service.getTypes()).types}
                 loadCurrent={demo ? undefined : (target) => service.getCurrentValue(target)}

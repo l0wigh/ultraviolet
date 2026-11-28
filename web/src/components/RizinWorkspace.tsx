@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
+import { NumberFormatMenu } from "./NumberFormatMenu";
+import { renderCLiteral } from "../lib/number-dom";
+import { parseLiteral, renderLiteral } from "../lib/number";
+import { serviceDisasmSource } from "../api/disasm";
 import type { RizinSource } from "../api/rizin";
 import type { ProjectSource } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
@@ -54,6 +59,8 @@ export interface RizinWorkspaceProps {
   onRenamed?: () => void;
   /** Adresse demandée de l'extérieur. */
   requestedAddress?: string | null;
+  /** Magasin `/display` (injectable pour les tests). */
+  displayStore?: DisplayStore;
   /** Split view (état venu de l'espace de travail). */
   split?: boolean;
   /** Vue choisie dans la **barre unique** de `Workspace`. */
@@ -88,7 +95,10 @@ export function RizinWorkspace({
   split = false,
   view = "disassembly",
   onSwitchView,
+  displayStore,
 }: RizinWorkspaceProps) {
+  /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
+  const numbers = useNumberFormats(displayStore ?? serviceDisasmSource);
   const tab = view;
   const [disasm, setDisasm] = useState<RzDisasm | null>(null);
   const [decompiled, setDecompiled] = useState<RzDecompile | null>(null);
@@ -420,6 +430,7 @@ export function RizinWorkspace({
         data-row={instruction.address}
         data-selected={isSelected ? "true" : "false"}
         onClick={() => setSelected(instruction.address)}
+        onContextMenu={openNumberMenu}
         className={[
           "flex w-max min-w-full items-baseline whitespace-pre font-mono text-[12px] leading-[20px]",
           isSelected ? "bg-ultraviolet-core/30" : "",
@@ -462,9 +473,20 @@ export function RizinWorkspace({
                   <span data-token={token.token}>{token.text}</span>
                 </button>
               ) : (
-                <span key={`${position}-${token.text}`} data-token={token.token || undefined}>
-                  {token.text}
-                </span>
+                token.token === "asm.immediate-value" && parseLiteral(token.text) ? (
+                  <span
+                    key={`${position}-${token.text}`}
+                    data-token={token.token}
+                    data-number-key={`rz-asm:${instruction.address}:${position}`}
+                    data-number-text={token.text}
+                  >
+                    {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`rz-asm:${instruction.address}:${position}`))}
+                  </span>
+                ) : (
+                  <span key={`${position}-${token.text}`} data-token={token.token || undefined}>
+                    {token.text}
+                  </span>
+                )
               ),
             )
           ) : (
@@ -520,6 +542,21 @@ export function RizinWorkspace({
   };
 
 
+  /**
+   * Clic droit sur un littéral : menu de format. Le menu vit dans
+   * `useNumberFormats` (`numbers.menu`) — un état local ici laisserait
+   * `numbers.pick` sans menu, et le choix ne s'appliquerait jamais.
+   */
+  const openNumberMenu = (event: React.MouseEvent<HTMLElement>) => {
+    const token = (event.target as HTMLElement).closest<HTMLElement>("[data-number-key]");
+    if (!token) return;
+    const text = token.getAttribute("data-number-text") ?? token.textContent ?? "";
+    if (!parseLiteral(text)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    numbers.open(token.getAttribute("data-number-key") ?? "", text, event.clientX, event.clientY);
+  };
+
   /** Rend une ligne de C avec les `spans` du service (`data-token`, comme rev.ng). */
   const renderCodeLine = (text: string, line: number) => {
     if (text.length === 0) return <span> </span>;
@@ -534,6 +571,8 @@ export function RizinWorkspace({
       .sort((a, b) => a.start - b.start || b.end - a.end || (b.target ? 1 : 0) - (a.target ? 1 : 0));
 
     const parts: React.ReactNode[] = [];
+    const occurrences = new Map<string, number>();
+    const instruction = decompiled?.lines[line]?.addresses[0] ?? null;
     let cursor = 0;
     let position = 0;
     for (const span of spans) {
@@ -543,6 +582,29 @@ export function RizinWorkspace({
       if (from > cursor) parts.push(<span key={`t${position++}`}>{text.slice(cursor, from)}</span>);
       const slice = text.slice(from, to);
       const token = span.token ?? (span.kind ? `c.${span.kind}` : "c.plain");
+      if (token === "c.constant" && parseLiteral(slice)) {
+        const occurrence = (occurrences.get(slice) ?? 0) + 1;
+        occurrences.set(slice, occurrence);
+        const info = renderCLiteral(slice, {
+          functionId,
+          instruction,
+          occurrence,
+          operands: numbers.operands,
+        });
+        parts.push(
+          <span
+            key={`n${position++}`}
+            data-token={token}
+            data-number-key={info.key}
+            data-number-text={slice}
+            title={info.tooltip ?? undefined}
+          >
+            {info.rendered}
+          </span>,
+        );
+        cursor = to;
+        continue;
+      }
       parts.push(
         span.target ? (
           <button
@@ -662,7 +724,11 @@ export function RizinWorkspace({
       {split ? (
         <div className="split-view min-h-0 flex-1">
           <section className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-glass-white-10" aria-label="Rizin C">
-            <div ref={cScroller} className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel">
+            <div
+              ref={cScroller}
+              onContextMenu={openNumberMenu}
+              className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
+            >
               {decompiled ? (
                 codeLines.map((text, line) => {
                   const links = decompiled.lines[line]?.addresses ?? [];
@@ -697,7 +763,10 @@ export function RizinWorkspace({
       ) : (
         <div className="min-h-0 flex-1 overflow-hidden">
           {tab === "c" ? (
-            <div className="ptml h-full overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel">
+            <div
+              onContextMenu={openNumberMenu}
+              className="ptml h-full overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
+            >
               {decompiled ? (
                 codeLines.map((text, line) => {
                   const links = decompiled.lines[line]?.addresses ?? [];
@@ -743,6 +812,19 @@ export function RizinWorkspace({
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
         <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow</span>
       </footer>
+      {numbers.menu ? (
+        <NumberFormatMenu
+          literal={numbers.menu.literal}
+          current={numbers.menu.current}
+          x={numbers.menu.x}
+          y={numbers.menu.y}
+          onPick={(format) => {
+            void numbers.pick(format);
+          }}
+          onClose={numbers.close}
+        />
+      ) : null}
+
     </div>
   );
 }
