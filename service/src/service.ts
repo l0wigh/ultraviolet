@@ -549,9 +549,62 @@ export class UltravioletService {
 		if (!result.ok) {
 			return apiError("type-ignored", `Ghidra did not apply the edit: ${lastScriptError(result.log)}`, 409);
 		}
+		this.#ghidraPatchModel(
+			this.#ghidraEngine().modelPath(activeId, context.path),
+			converted.target,
+			action,
+			target,
+			value,
+			result.code,
+		);
 		const history = this.#history.load(activeId);
 		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: value, at: new Date().toISOString() })));
 		return json({ action, target, before, after: value, engine: "ghidra", code: result.code });
+	}
+
+	/**
+	 * Export **partiel** du modèle après une édition : met à jour la seule
+	 * fonction touchée (`name`, `params[i].type`, `locals[].type`, `c`) dans
+	 * `model.json`, puis jette le cache. Aucune passe `ExportModel` complète
+	 * (19 s sur `ls`, 270 s sur un PE de 191 Mo) : c'est ce qui rend les
+	 * éditions utilisables, et ce qui permet à `edits/current` de voir l'état
+	 * réel — sans quoi undo/redo répondent `409 history-conflict` à juste titre.
+	 */
+	#ghidraPatchModel(modelPath: string, ghidraEntry: string, action: string, target: string, value: string, code: string | null): void {
+		if (!existsSync(modelPath)) return;
+		let model: { functions?: Array<Record<string, unknown>> };
+		try {
+			model = JSON.parse(readFileSync(modelPath, "utf8")) as { functions?: Array<Record<string, unknown>> };
+		} catch {
+			return; // modèle illisible : on ne l'abîme pas
+		}
+		const functions = model.functions ?? [];
+		// La cible arrive sous la forme `/function/0x104070/param/0` : on extrait
+		// l'hexadécimal, puis on l'aligne sur la forme du modèle (`00104070`).
+		const hex = /0x([0-9a-fA-F]+)/.exec(ghidraEntry)?.[1];
+		if (!hex) return;
+		const entry = hex.toLowerCase().padStart(8, "0");
+		const fn = functions.find((candidate) => String(candidate.entry).toLowerCase() === entry);
+		if (!fn) return;
+		if (action === "rename") fn.name = value;
+		if (action === "retype") {
+			const param = /\/param\/(\d+)/.exec(target);
+			const local = /\/local\/(.+)$/.exec(target);
+			if (param) {
+				const params = (fn.params ?? []) as Array<{ name?: string; type?: string }>;
+				const item = params[Number.parseInt(param[1]!, 10)];
+				if (item) item.type = value;
+			}
+			if (local) {
+				const locals = (fn.locals ?? []) as Array<{ name?: string; type?: string }>;
+				const item = locals.find((candidate) => candidate.name === local[1]);
+				if (item) item.type = value;
+			}
+		}
+		if (code) fn.c = code;
+		// Écriture directe : le cache est invalidé juste après, et un modèle de
+		// 191 Mo ne se réécrit qu'à l'édition, jamais à la lecture.
+		writeFileSync(modelPath, JSON.stringify(model));
 	}
 
 	/** Valeur courante d'une cible, lue dans le modèle (nom, type ou commentaire). */
@@ -604,6 +657,14 @@ export class UltravioletService {
 			value: intent.value,
 		});
 		if (!result.ok) return apiError("type-ignored", `Ghidra did not apply the ${direction}: ${lastScriptError(result.log)}`, 409);
+		this.#ghidraPatchModel(
+			this.#ghidraEngine().modelPath(activeId, context.path),
+			converted.target,
+			intent.action,
+			entry.target,
+			intent.value,
+			result.code,
+		);
 		const next =
 			direction === "undo"
 				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
