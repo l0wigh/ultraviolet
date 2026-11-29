@@ -49,6 +49,16 @@ import {
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
 import { GhidraEngine } from "./engines/ghidra-engine";
+import { parseHex } from "./engines/ghidra-model";
+import {
+	historyMatches,
+	invertEdit,
+	journalEntry,
+	replayEdit,
+	toGhidraTarget,
+	imageBaseOf,
+	pushEdit,
+} from "./engines/ghidra-edits";
 import {
 	functionAddress,
 	ghidraCallees,
@@ -514,6 +524,92 @@ export class UltravioletService {
 			return apiError("engine-down", "The ghidra model is not available for this project.", 503);
 		}
 		return { id: activeId, model, map: buildAddressMap(readWholeFile(path)), path };
+	}
+
+	/**
+	 * Édition ghidra : convertit la cible (service → Ghidra), lit la valeur
+	 * courante dans le modèle, lance `ApplyEdit.java`, journalise et renvoie le
+	 * C ré-exporté. Aucune écriture sans effet : un `applyEdit` qui n'a rien
+	 * changé répond `409 type-ignored`.
+	 */
+	async #ghidraApply(activeId: string, action: "rename" | "comment" | "retype", target: string, value: string): Promise<Response> {
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		const converted = toGhidraTarget(target, imageBase, context.map);
+		if (!converted) return apiError("unsupported-target", `The location "${target}" is not supported by the ghidra engine.`, 422);
+		const before = this.#ghidraValueOf(context.model, imageBase, context.map.base, action, target);
+		if (before === null) return apiError("unsupported-target", `"${target}" is not editable in this engine.`, 422);
+		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
+			action,
+			target: converted.target,
+			value,
+		});
+		if (!result.ok) {
+			return apiError("type-ignored", `Ghidra did not apply the edit: ${lastScriptError(result.log)}`, 409);
+		}
+		const history = this.#history.load(activeId);
+		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: value, at: new Date().toISOString() })));
+		return json({ action, target, before, after: value, engine: "ghidra", code: result.code });
+	}
+
+	/** Valeur courante d'une cible, lue dans le modèle (nom, type ou commentaire). */
+	#ghidraValueOf(model: GhidraModel, imageBase: number, base: number, action: "rename" | "comment" | "retype", target: string): string | null {
+		const address = /0x([0-9a-fA-F]+)/.exec(target);
+		if (!address) return null;
+		const wanted = Number.parseInt(address[1]!, 16);
+		// Les entrées du modèle sont en adresses **Ghidra** : on les ramène dans
+		// l'espace du service avant de comparer (même formule que `toServiceAddress`).
+		// Les entrées du modèle sont en hexadécimal **sans** préfixe `0x`
+		// (`00104070`) : `parseHex` est la seule lecture correcte.
+		const fn = model.functions.find((candidate) => {
+			const raw = parseHex(candidate.entry);
+			if (raw === null) return false;
+			return raw - imageBase + base === wanted;
+		});
+		if (!fn) return null;
+		if (action === "rename") return fn.name;
+		if (action === "comment") return "";
+		const param = /\/param\/(\d+)/.exec(target);
+		if (param) return fn.params[Number.parseInt(param[1]!, 10)]?.type ?? null;
+		const local = /\/local\/(.+)$/.exec(target);
+		if (local) return fn.locals.find((entry) => entry.name === local[1])?.type ?? null;
+		return null;
+	}
+
+	/** Annule / rétablit la dernière édition ghidra (journal `edits.json`). */
+	async #ghidraStep(activeId: string, direction: "undo" | "redo"): Promise<Response> {
+		const history = this.#history.load(activeId);
+		const entry = direction === "undo" ? history.undo.at(-1) : history.redo.at(-1);
+		if (!entry) {
+			return apiError("history-conflict", direction === "undo" ? "Nothing to undo." : "Nothing to redo.", 409);
+		}
+		const intent = direction === "undo" ? invertEdit(entry) : replayEdit(entry);
+		if (!intent) return apiError("history-conflict", "This entry cannot be replayed.", 409);
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const current = this.#ghidraValueOf(context.model, imageBaseOf(context.model) ?? 0, context.map.base, entry.action === "comment" ? "comment" : entry.action, entry.target);
+		const expected = direction === "undo" ? entry.after : entry.before;
+		if (entry.action !== "comment" && !historyMatches({ ...entry, after: expected }, current)) {
+			return apiError("history-conflict", "The target no longer matches the journal entry.", 409);
+		}
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		const converted = toGhidraTarget(intent.target, imageBase, context.map);
+		if (!converted) return apiError("unsupported-target", `"${entry.target}" is not editable.`, 422);
+		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
+			action: intent.action,
+			target: converted.target,
+			value: intent.value,
+		});
+		if (!result.ok) return apiError("type-ignored", `Ghidra did not apply the ${direction}: ${lastScriptError(result.log)}`, 409);
+		const next =
+			direction === "undo"
+				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
+				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
+		this.#history.save(activeId, next);
+		return json({ action: intent.action, target: entry.target, value: intent.value, engine: "ghidra", code: result.code, canUndo: next.undo.length > 0, canRedo: next.redo.length > 0 });
 	}
 
 	/** Projet actif **rizin** et chemin de son binaire, ou réponse d'erreur. */
@@ -1957,6 +2053,13 @@ export class UltravioletService {
 				422,
 			);
 		}
+		if (this.#engineOf(activeId) === "ghidra") {
+			if (typeof target !== "string" || target.length === 0) {
+				return apiError("invalid-request", "A target is required.", 400);
+			}
+			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			return this.#ghidraApply(activeId, action, target, value);
+		}
 		if (typeof target !== "string" || target.length === 0) {
 			return apiError("invalid-request", "The target must be a PTML location string.", 400);
 		}
@@ -1987,10 +2090,14 @@ export class UltravioletService {
 	}
 
 	async undoEdit(): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") return this.#ghidraStep(activeId, "undo");
 		return this.#stepHistory("undo");
 	}
 
 	async redoEdit(): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") return this.#ghidraStep(activeId, "redo");
 		return this.#stepHistory("redo");
 	}
 
@@ -2878,6 +2985,16 @@ export class UltravioletService {
 
 	/** `GET /api/uv/types` — primitifs et types nommés, pour l'autocomplétion. */
 	async types(): Promise<Response> {
+		const activeTypes = this.#activeProjectId;
+		if (activeTypes && this.#engineOf(activeTypes) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const seen = new Set<string>(["void", "char", "int", "uint", "long", "ulong", "ushort", "undefined1", "size_t", "uint8_t[16]"]);
+			for (const fn of context.model.functions) {
+				for (const item of [...fn.params, ...fn.locals]) seen.add(item.type);
+			}
+			return json({ epoch: 0, engine: "ghidra", types: [...seen].sort() });
+		}
 		const activeIdForTypes = this.#activeProjectId;
 		if (activeIdForTypes && this.#engineOf(activeIdForTypes) === "rizin") {
 			const active = this.#rzActive();
@@ -2933,6 +3050,14 @@ export class UltravioletService {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		if (!target) return apiError("invalid-target", "A target is required.", 400);
+		if (this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const kind = /\/local\//.test(target) ? "variable" : /\/param\//.test(target) ? "argument" : "function";
+			const value = this.#ghidraValueOf(context.model, imageBaseOf(context.model) ?? 0, context.map.base, kind === "function" ? "rename" : "retype", target);
+			if (value === null) return apiError("unsupported-target", `"${target}" is not known in this engine.`, 422);
+			return json({ target, kind, ...(kind === "function" ? { name: value } : { type: value }) });
+		}
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
@@ -3592,4 +3717,16 @@ function describeEngineError(body: unknown): string {
 	}
 	if (typeof body === "string" && body.trim()) return body.trim().slice(0, 500);
 	return "The engine refused the edit.";
+}
+
+/**
+ * Dernière ligne `ApplyEdit: ERROR …` du log d'édition : c'est la cause exacte à
+ * remonter au client, jamais un message générique.
+ */
+function lastScriptError(log: string): string {
+	const line = log
+		.split("\n")
+		.filter((entry) => entry.includes("ApplyEdit: ERROR"))
+		.at(-1);
+	return line ? line.replace(/^.*ApplyEdit: ERROR /, "").trim() : "no explicit error in the script log";
 }

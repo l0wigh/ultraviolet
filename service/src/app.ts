@@ -38,6 +38,11 @@ const GH_COVERED = new Set([
 	"/api/uv/binary/bytes",
 	"/api/uv/binary/locate",
 	"/api/uv/resolve",
+	"/api/uv/edits",
+	"/api/uv/edits/current",
+	"/api/uv/edits/undo",
+	"/api/uv/edits/redo",
+	"/api/uv/types",
 ]);
 
 const RZ_COVERED = new Set([
