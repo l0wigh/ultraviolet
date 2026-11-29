@@ -25,6 +25,7 @@ import ghidra.app.decompiler.*;
 import ghidra.program.model.address.*;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.symbol.*;
+import ghidra.program.model.data.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 
@@ -70,6 +71,85 @@ public class ApplyEdit extends GhidraScript {
         Address address = addressOf(target);
         if (address == null) return null;
         return currentProgram.getFunctionManager().getFunctionAt(address);
+    }
+
+    /**
+     * Chaîne C -> `DataType`. Gère `X`, `X *`, `X **`, `X[N]`, `struct name` et
+     * les alias courants (`size_t`, `uint8_t`, `int8_t`) créés en typedef si
+     * l'archive ne les connaît pas. Tout ce qui n'est pas résolu lève une
+     * exception : aucun type deviné.
+     */
+    private DataType resolveType(String spec) throws Exception {
+        String text = spec.trim();
+        DataTypeManager dtm = currentProgram.getDataTypeManager();
+        if (text.endsWith("]")) {
+            int open = text.lastIndexOf('[');
+            if (open > 0) {
+                int count = Integer.parseInt(text.substring(open + 1, text.length() - 1).trim());
+                return new ArrayDataType(resolveType(text.substring(0, open)), count);
+            }
+        }
+        if (text.endsWith("*")) {
+            return dtm.getPointer(resolveType(text.substring(0, text.length() - 1).trim()));
+        }
+        if (text.startsWith("struct ")) {
+            String name = text.substring("struct ".length()).trim();
+            DataType existing = dtm.getDataType(name);
+            if (existing != null) return existing;
+            StructureDataType structure = new StructureDataType(name, 0, dtm);
+            return dtm.addDataType(structure, DataTypeConflictHandler.DEFAULT_HANDLER);
+        }
+        DataType direct = dtm.getDataType(text);
+        if (direct != null) return direct;
+        // Alias usuels absents de l'archive : typedef explicite, jamais un
+        // remplacement silencieux par un type « approchant ».
+        String base = null;
+        switch (text) {
+            case "size_t": base = "ulong"; break;
+            case "ssize_t": base = "long"; break;
+            case "uint8_t": base = "byte"; break;
+            case "int8_t": base = "char"; break;
+            case "uint16_t": base = "ushort"; break;
+            case "uint32_t": base = "uint"; break;
+            case "uint64_t": base = "ulong"; break;
+            case "int32_t": base = "int"; break;
+            case "int64_t": base = "long"; break;
+            default: base = null;
+        }
+        if (base == null) throw new Exception("type inconnu: " + text);
+        DataType underlying = dtm.getDataType(base);
+        if (underlying == null) throw new Exception("type de base introuvable: " + base);
+        TypedefDataType alias = new TypedefDataType(CategoryPath.ROOT, text, underlying, dtm);
+        return dtm.addDataType(alias, DataTypeConflictHandler.DEFAULT_HANDLER);
+    }
+
+    /** Cible `retype` : `/function/0xADDR/param/N` ou `/function/0xADDR/local/<nom>`. */
+    private Variable variableOf(String target) throws Exception {
+        String functionPart = target;
+        String rest = "";
+        int marker = target.indexOf("/param/");
+        if (marker < 0) marker = target.indexOf("/local/");
+        if (marker > 0) {
+            functionPart = target.substring(0, marker);
+            rest = target.substring(marker);
+        }
+        Function function = functionOf(functionPart);
+        if (function == null) throw new Exception("fonction introuvable: " + functionPart);
+        if (rest.startsWith("/param/")) {
+            int index = Integer.parseInt(rest.substring("/param/".length()).trim());
+            if (index < 0 || index >= function.getParameterCount()) {
+                throw new Exception("paramètre " + index + " inexistant (" + function.getParameterCount() + ")");
+            }
+            return function.getParameter(index);
+        }
+        if (rest.startsWith("/local/")) {
+            String name = rest.substring("/local/".length()).trim();
+            for (Variable variable : function.getLocalVariables()) {
+                if (variable.getName().equals(name)) return variable;
+            }
+            throw new Exception("variable locale introuvable: " + name);
+        }
+        throw new Exception("cible retype sans /param/ ou /local/ : " + target);
     }
 
     /** Ré-export du C d'une fonction, pour la preuve immédiate. */
@@ -156,6 +236,31 @@ public class ApplyEdit extends GhidraScript {
             }
             unit.setComment(CommentType.EOL, value);
             println("ApplyEdit: COMMENT instruction @ " + unit.getAddress() + " = " + value);
+            return;
+        }
+
+        if ("retype".equals(action)) {
+            if (value == null || value.isEmpty()) {
+                println("ApplyEdit: ERROR retype sans value");
+                return;
+            }
+            try {
+                // La fonction propriétaire vient de la **même** cible : pas de
+                // recherche heuristique après coup.
+                String functionPart = target.split("/param/|/local/")[0];
+                Function owner = functionOf(functionPart);
+                if (owner == null) throw new Exception("fonction introuvable: " + functionPart);
+                Variable variable = variableOf(target);
+                String before = variable.getDataType().getName();
+                DataType type = resolveType(value);
+                variable.setDataType(type, SourceType.USER_DEFINED);
+                String after = variable.getDataType().getName();
+                println("ApplyEdit: RETYPE " + variable.getName() + " : " + before + " -> " + after);
+                exportC(owner, outDir);
+                println("ApplyEdit: RETYPE OK " + after + " sur " + owner.getEntryPoint());
+            } catch (Exception error) {
+                println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+            }
             return;
         }
 
