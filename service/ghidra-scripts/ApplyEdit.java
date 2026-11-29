@@ -101,26 +101,49 @@ public class ApplyEdit extends GhidraScript {
         }
         DataType direct = dtm.getDataType(text);
         if (direct != null) return direct;
-        // Alias usuels absents de l'archive : typedef explicite, jamais un
-        // remplacement silencieux par un type « approchant ».
-        String base = null;
-        switch (text) {
-            case "size_t": base = "ulong"; break;
-            case "ssize_t": base = "long"; break;
-            case "uint8_t": base = "undefined1"; break;
-            case "int8_t": base = "undefined1"; break;
-            case "uint16_t": base = "ushort"; break;
-            case "uint32_t": base = "uint"; break;
-            case "uint64_t": base = "ulong"; break;
-            case "int32_t": base = "int"; break;
-            case "int64_t": base = "long"; break;
-            default: base = null;
-        }
-        if (base == null) throw new Exception("type inconnu: " + text);
-        DataType underlying = dtm.getDataType(base);
-        if (underlying == null) throw new Exception("type de base introuvable: " + base);
+        // `getDataType(String)` ne résout **aucun** type de base dans ce
+        // programme (« type inconnu: char ») : on passe par les singletons de
+        // `ghidra.program.model.data`, ramenés dans l'archive du programme par
+        // `resolve`. Les alias (size_t, uint8_t…) sont des typedefs explicites.
+        String baseName = aliasOf(text);
+        if (baseName == null) throw new Exception("type inconnu: " + text);
+        DataType underlying = baseType(baseName, dtm);
+        if (text.equals(baseName)) return underlying;
         TypedefDataType alias = new TypedefDataType(CategoryPath.ROOT, text, underlying, dtm);
         return dtm.addDataType(alias, DataTypeConflictHandler.DEFAULT_HANDLER);
+    }
+
+    /** Alias C -> nom de type de base Ghidra (`null` si inconnu). */
+    private static String aliasOf(String text) {
+        switch (text) {
+            case "char": case "long": case "int": case "uint": case "ushort":
+            case "ulong": case "void": case "undefined1":
+                return text;
+            case "size_t": case "uint64_t": return "ulong";
+            case "ssize_t": case "int64_t": return "long";
+            case "uint8_t": case "int8_t": return "undefined1";
+            case "uint16_t": return "ushort";
+            case "uint32_t": return "uint";
+            case "int32_t": return "int";
+            default: return null;
+        }
+    }
+
+    /** Type de base par **singleton** (jamais par nom), résolu dans le programme. */
+    private static DataType baseType(String name, DataTypeManager dtm) throws Exception {
+        DataType type;
+        switch (name) {
+            case "char": type = new CharDataType(dtm); break;
+            case "undefined1": type = new Undefined1DataType(dtm); break;
+            case "ulong": type = new UnsignedLongDataType(dtm); break;
+            case "long": type = new LongDataType(dtm); break;
+            case "int": type = new IntegerDataType(dtm); break;
+            case "uint": type = new UnsignedIntegerDataType(dtm); break;
+            case "ushort": type = new UnsignedShortDataType(dtm); break;
+            case "void": type = new VoidDataType(dtm); break;
+            default: throw new Exception("type de base inconnu: " + name);
+        }
+        return dtm.resolve(type, DataTypeConflictHandler.DEFAULT_HANDLER);
     }
 
     /** Cible `retype` : `/function/0xADDR/param/N` ou `/function/0xADDR/local/<nom>`. */
