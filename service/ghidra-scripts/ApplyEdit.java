@@ -1,0 +1,164 @@
+// ApplyEdit — applique une **intention d'édition** au projet Ghidra (`3.2`).
+//
+// Usage (projet `.gpr` déjà analysé, donc sans ré-analyse) :
+//   analyzeHeadless <projetGpr> uv -process -noanalysis \
+//     -scriptPath /app/ghidra-scripts \
+//     -postScript ApplyEdit.java <intent.json> <outDir>
+//
+// `intent.json` : { "action": "rename" | "comment", "target": "...", "value": "..." }
+//   - rename  : target `/function/0x…` (ou `0x…`) → `Function.setName` ; tout
+//               autre `0x…` → `SymbolTable.createLabel` (étiquette d'adresse).
+//   - comment : target `/function/0x…` → `Function.setComment` (commentaire de
+//               fonction, rendu dans le C) ; `0x…` → `CodeUnit.setComment`
+//               (`EOL_COMMENT`, pas de `CommentType` : signature vérifiée par
+//               `javap` sur 12.2.0).
+//
+// Après l'édition, le script **ré-exporte le C de la seule fonction touchée**
+// dans `<outDir>/<adresse>.c` : jamais le modèle complet (191 Mo sur un PE,
+// 270 s mesurées), et `ExportModel.java` reste le seul à écrire `model.json`.
+//
+// JSON lu sans dépendance : le service contrôle l'intention qu'il écrit, le
+// script n'a besoin que de trois chaînes. Aucune valeur n'est inventée : une
+// action inconnue ou une cible introuvable sort en `ERROR` explicite.
+import ghidra.app.script.GhidraScript;
+import ghidra.app.decompiler.*;
+import ghidra.program.model.address.*;
+import ghidra.program.model.listing.*;
+import ghidra.program.model.symbol.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+public class ApplyEdit extends GhidraScript {
+
+    /** Valeur d'une clé dans un JSON plat (`"clé": "valeur"`), échappements simples. */
+    private static String field(String json, String key) {
+        String needle = "\"" + key + "\"";
+        int at = json.indexOf(needle);
+        if (at < 0) return null;
+        int colon = json.indexOf(':', at + needle.length());
+        if (colon < 0) return null;
+        int start = json.indexOf('"', colon + 1);
+        if (start < 0) return null;
+        StringBuilder out = new StringBuilder();
+        for (int i = start + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '\\') {
+                char next = json.charAt(++i);
+                switch (next) {
+                    case 'n': out.append('\n'); break;
+                    case 't': out.append('\t'); break;
+                    case 'r': out.append('\r'); break;
+                    default: out.append(next);
+                }
+                continue;
+            }
+            if (c == '"') return out.toString();
+            out.append(c);
+        }
+        return null;
+    }
+
+    /** Adresse hexadécimale d'une cible (`/function/0x…`, `0x…`, `/address/0x…`). */
+    private Address addressOf(String target) throws Exception {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("0x([0-9a-fA-F]+)").matcher(target);
+        if (!matcher.find()) return null;
+        long value = Long.parseUnsignedLong(matcher.group(1), 16);
+        return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
+    }
+
+    private Function functionOf(String target) throws Exception {
+        Address address = addressOf(target);
+        if (address == null) return null;
+        return currentProgram.getFunctionManager().getFunctionAt(address);
+    }
+
+    /** Ré-export du C d'une fonction, pour la preuve immédiate. */
+    private void exportC(Function function, File outDir) throws Exception {
+        DecompInterface dec = new DecompInterface();
+        dec.openProgram(currentProgram);
+        try {
+            DecompileResults results = dec.decompileFunction(function, 60, monitor);
+            String code = (results != null && results.decompileCompleted())
+                ? results.getDecompiledFunction().getC()
+                : "/* decompilation failed */";
+            File out = new File(outDir, function.getEntryPoint() + ".c");
+            try (Writer writer = new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8)) {
+                writer.write(code);
+            }
+            println("ApplyEdit: C exporté -> " + out.getPath());
+        } finally {
+            dec.dispose();
+        }
+    }
+
+    @Override
+    public void run() throws Exception {
+        String[] args = getScriptArgs();
+        if (args.length < 2) {
+            println("ApplyEdit: ERROR arguments attendus <intent.json> <outDir>");
+            return;
+        }
+        String json = new String(java.nio.file.Files.readAllBytes(new File(args[0]).toPath()), StandardCharsets.UTF_8);
+        File outDir = new File(args[1]);
+        outDir.mkdirs();
+
+        String action = field(json, "action");
+        String target = field(json, "target");
+        String value = field(json, "value");
+        println("ApplyEdit: action=" + action + " target=" + target);
+
+        if (action == null || target == null) {
+            println("ApplyEdit: ERROR intention incomplète (action/target)");
+            return;
+        }
+
+        if ("rename".equals(action)) {
+            if (value == null || value.isEmpty()) {
+                println("ApplyEdit: ERROR rename sans value");
+                return;
+            }
+            Function function = functionOf(target);
+            if (function != null) {
+                String before = function.getName();
+                function.setName(value, SourceType.USER_DEFINED);
+                println("ApplyEdit: RENAME fonction " + before + " -> " + function.getName()
+                    + " @ " + function.getEntryPoint());
+                exportC(function, outDir);
+                return;
+            }
+            Address address = addressOf(target);
+            if (address == null) {
+                println("ApplyEdit: ERROR cible illisible " + target);
+                return;
+            }
+            currentProgram.getSymbolTable().createLabel(address, value, SourceType.USER_DEFINED);
+            println("ApplyEdit: RENAME étiquette @ " + address + " -> " + value);
+            return;
+        }
+
+        if ("comment".equals(action)) {
+            if (value == null) {
+                println("ApplyEdit: ERROR comment sans value");
+                return;
+            }
+            Function function = functionOf(target);
+            if (function != null) {
+                function.setComment(value);
+                println("ApplyEdit: COMMENT fonction @ " + function.getEntryPoint() + " = " + value);
+                exportC(function, outDir);
+                return;
+            }
+            Address address = addressOf(target);
+            CodeUnit unit = address == null ? null : currentProgram.getListing().getCodeUnitContaining(address);
+            if (unit == null) {
+                println("ApplyEdit: ERROR cible introuvable " + target);
+                return;
+            }
+            unit.setComment(CommentType.EOL, value);
+            println("ApplyEdit: COMMENT instruction @ " + unit.getAddress() + " = " + value);
+            return;
+        }
+
+        println("ApplyEdit: ERROR action inconnue " + action);
+    }
+}
