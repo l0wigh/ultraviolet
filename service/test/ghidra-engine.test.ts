@@ -8,7 +8,17 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ghidraFunctions, parseGhidraModel, parseHex, toServiceAddress } from "../src/engines/ghidra-model";
+import {
+	ghidraExports,
+	ghidraFunctions,
+	ghidraImports,
+	ghidraNames,
+	ghidraSegments,
+	ghidraStrings,
+	parseGhidraModel,
+	parseHex,
+	toServiceAddress,
+} from "../src/engines/ghidra-model";
 import { GhidraEngine } from "../src/engines/ghidra-engine";
 import { buildAddressMap, type AddressMap } from "../src/engines/address-map";
 import { readWholeFile } from "../src/binary";
@@ -164,5 +174,113 @@ describe("GhidraEngine — cycle de vie sans analyse", () => {
 	test("completion est faux pour un projet jamais lancé", async () => {
 		const engine = new GhidraEngine({ analyze: "x", scripts: "y" });
 		expect(await engine.completion("inconnu")).toBe(false);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Bloc B — routes simples : imports, exports, segments, names, strings.
+// Fixture enrichie (sections du Bloc A), adresses déjà rebasées.
+// ---------------------------------------------------------------------------
+const RICH = {
+	program: "ls",
+	format: "Executable and Linking Format (ELF)",
+	language: "x86:LE:64:default",
+	imageBase: "0x100000",
+	functions: [
+		{ entry: "00104d10", name: "main", size: 100, signature: "int main()", c: "", tokens: [], params: [], locals: [] },
+		{ entry: "00104260", name: "getopt_long", size: 6, signature: "void getopt_long()", c: "", tokens: [], params: [], locals: [] },
+	],
+	imports: [
+		{ name: "getenv", library: "<EXTERNAL>" },
+		{ name: "__ctype_toupper_loc", library: "<EXTERNAL>" },
+	],
+	exports: [
+		{ name: "_DT_INIT", address: "00104000" },
+		{ name: "main_export", address: "00104d10" },
+	],
+	segments: [
+		{ name: ".text", start: "00104000", end: "0012bfff", size: 163840, r: true, w: false, x: true, initialized: true, perms: "r-x" },
+		{ name: ".bss", start: "0012c000", end: "0012cfff", size: 4096, r: true, w: true, x: false, initialized: false, perms: "rw-" },
+	],
+	strings: [
+		{ address: "0012c100", value: "--help", length: 6, type: "TerminatedCString", block: ".rodata", blockOffset: 0 },
+		{ address: "0012c200", value: "ab", length: 2, type: "unicode", block: ".rodata", blockOffset: 16 },
+	],
+	names: [
+		{ address: "00104d10", name: "main", type: "Function" },
+		{ address: "0012c100", name: "s_help", type: "Label" },
+		{ address: "0012c300", name: "g_optind", type: "Label" },
+	],
+	literals: [{ address: "001003b0", value: "0x11", type: "dword", size: 4 }],
+	calls: [{ entry: "00104d10", callees: [{ site: "00104a4b", to: "00104260", name: "getopt_long" }] }],
+	xrefs: [], disasm: [],
+	stats: { functionsWithTokenAddresses: 0 },
+};
+
+/** Même mapping, mais avec un offset fichier calculable. */
+const mapWithOffsets: AddressMap = { ...map, toFileOffset: (address) => address - 0x400000 };
+
+describe("routes simples ghidra — imports / exports", () => {
+	test("imports : id `/dynamic-function/<nom>`, triés, bibliothèque conservée", () => {
+		const model = parseGhidraModel(JSON.stringify(RICH))!;
+		const imports = ghidraImports(model);
+		expect(imports.length).toBe(2);
+		expect(imports[0]!.name).toBe("__ctype_toupper_loc");
+		expect(imports[0]!.id).toBe("/dynamic-function/__ctype_toupper_loc");
+		expect(imports[1]!.library).toBe("<EXTERNAL>");
+	});
+
+	test("exports : adresses rebasées, `target` seulement si une fonction y commence", () => {
+		const model = parseGhidraModel(JSON.stringify(RICH))!;
+		const exports = ghidraExports(model, map);
+		expect(exports.map((e) => e.address)).toEqual(["0x404000", "0x404d10"]);
+		expect(exports[0]!.target).toBeUndefined();
+		expect(exports[1]!.target).toBe("/function/0x404d10:Code_x86_64");
+	});
+});
+
+describe("routes simples ghidra — segments / names / strings", () => {
+	test("segments : permissions réelles, virtualSize, fonctions comptées dedans", () => {
+		const model = parseGhidraModel(JSON.stringify(RICH))!;
+		const segments = ghidraSegments(model, mapWithOffsets);
+		expect(segments.length).toBe(2);
+		const text = segments.find((s) => s.name === ".text")!;
+		expect(text.start).toBe("0x404000");
+		expect(text.end).toBe("0x42bfff");
+		expect(text.perms).toBe("r-x");
+		expect(text.virtualSize).toBe(163840);
+		expect(text.fileOffset).toBe(0x4000);
+		expect(text.functions).toBe(2);
+		const bss = segments.find((s) => s.name === ".bss")!;
+		expect(bss.perms).toBe("rw-");
+		expect(bss.functions).toBe(0);
+	});
+
+	test("names : fonctions, imports, chaînes puis symboles Ghidra", () => {
+		const model = parseGhidraModel(JSON.stringify(RICH))!;
+		const names = ghidraNames(model, map);
+		const kinds = names.map((n) => n.kind);
+		expect(kinds.filter((k) => k === "function").length).toBe(2);
+		expect(kinds.filter((k) => k === "import").length).toBe(2);
+		expect(kinds.filter((k) => k === "string").length).toBe(2);
+		expect(kinds.filter((k) => k === "label").length).toBe(2);
+		const main = names.find((n) => n.name === "main" && n.kind === "function")!;
+		expect(main.address).toBe("0x404d10");
+		expect(main.target).toBe("/function/0x404d10:Code_x86_64");
+		expect(main.renamed).toBe(false);
+		const imp = names.find((n) => n.kind === "import")!;
+		expect(imp.target.startsWith("/dynamic-function/")).toBe(true);
+		expect(imp.address).toBe("");
+	});
+
+	test("strings : rebasées, fileOffset calculé, encodage déduit du type", () => {
+		const model = parseGhidraModel(JSON.stringify(RICH))!;
+		const strings = ghidraStrings(model, mapWithOffsets);
+		expect(strings.length).toBe(2);
+		expect(strings[0]!.address).toBe("0x42c100");
+		expect(strings[0]!.fileOffset).toBe(0x2c100);
+		expect(strings[0]!.encoding).toBe("ascii");
+		expect(strings[0]!.section).toBe(".rodata");
+		expect(strings[1]!.encoding).toBe("utf-16le");
 	});
 });

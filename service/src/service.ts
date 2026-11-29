@@ -49,6 +49,14 @@ import {
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
 import { GhidraEngine } from "./engines/ghidra-engine";
+import {
+	ghidraExports,
+	ghidraImports,
+	ghidraNames,
+	ghidraSegments,
+	ghidraStrings,
+	type GhidraModel,
+} from "./engines/ghidra-model";
 import { cleanRizinSymbols } from "./engines/rizin-format";
 import {
 	addressRefs,
@@ -474,6 +482,26 @@ export class UltravioletService {
 			}
 		})();
 		return { pid: 0, done, cancel: () => { cancelled = true; } };
+	}
+
+	/**
+	 * Contexte de lecture ghidra : `model.json` + `AddressMap` du binaire, ou
+	 * réponse d'erreur. Une seule lecture par requête ; les adresses sont
+	 * rebasées par les lecteurs de `ghidra-model.ts`.
+	 */
+	async #ghidraContext(): Promise<
+		{ id: string; model: GhidraModel; map: ReturnType<typeof buildAddressMap>; path: string } | Response
+	> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("project-not-found", "Project not found", 404);
+		const path = `${this.#projectsDir}/${activeId}/${project.name}`;
+		const model = await this.#ghidraEngine().model(activeId, path);
+		if (!model) {
+			return apiError("engine-down", "The ghidra model is not available for this project.", 503);
+		}
+		return { id: activeId, model, map: buildAddressMap(readWholeFile(path)), path };
 	}
 
 	/** Projet actif **rizin** et chemin de son binaire, ou réponse d'erreur. */
@@ -1158,6 +1186,14 @@ export class UltravioletService {
 	async indexStatus(): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		// Ghidra : pas d'index de lecture différé, le modèle est déjà sur le
+		// volume — `status` est donc immédiatement `ready`.
+		if (this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const total = context.model.functions.length;
+			return json({ epoch: 0, state: "ready", done: total, total });
+		}
 
 		// Réponse immédiate tant qu'un état existe pour ce projet : `status` est
 		// interrogé en boucle par l'interface pendant l'indexation, il ne doit
@@ -1233,6 +1269,11 @@ export class UltravioletService {
 	/** `GET /api/uv/index/imports` — immédiat, depuis le modèle. */
 	async indexImports(): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			return json({ epoch: 0, engine: "ghidra", imports: ghidraImports(context.model) });
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
@@ -1251,6 +1292,11 @@ export class UltravioletService {
 	/** `GET /api/uv/index/strings` — 202 tant que l'index n'est pas prêt. */
 	async indexStrings(): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			return json({ epoch: 0, engine: "ghidra", strings: ghidraStrings(context.model, context.map) });
+		}
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		// Projet Rizin : `izj`, même format que rev.ng (contrat `rizin-4`).
 		if (this.#engineOf(activeId) === "rizin") {
@@ -2350,6 +2396,11 @@ export class UltravioletService {
 	/** `GET /api/uv/index/names` — fonctions, imports et chaînes. */
 	async indexNames(): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			return json({ epoch: 0, engine: "ghidra", names: ghidraNames(context.model, context.map) });
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
@@ -2367,6 +2418,11 @@ export class UltravioletService {
 	/** `GET /api/uv/index/exports` — peut être vide (c'est le cas de `ls`). */
 	async indexExports(): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			return json({ epoch: 0, engine: "ghidra", exports: ghidraExports(context.model, context.map) });
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const rzActive = this.#rzActive();
 			if (rzActive instanceof Response) return rzActive;
@@ -2397,6 +2453,11 @@ export class UltravioletService {
 	/** `GET /api/uv/index/segments` — segments avec permissions réelles. */
 	async indexSegments(): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			return json({ epoch: 0, engine: "ghidra", segments: ghidraSegments(context.model, context.map) });
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;

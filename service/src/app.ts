@@ -23,6 +23,12 @@ const GH_COVERED = new Set([
 	"/api/uv/health",
 	"/api/uv/projects",
 	"/api/uv/index/functions",
+	"/api/uv/index/status",
+	"/api/uv/index/imports",
+	"/api/uv/index/exports",
+	"/api/uv/index/segments",
+	"/api/uv/index/names",
+	"/api/uv/index/strings",
 ]);
 
 const RZ_COVERED = new Set([
