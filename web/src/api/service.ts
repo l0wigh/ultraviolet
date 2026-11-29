@@ -15,6 +15,7 @@ import type {
   ServiceErrorBody,
   SourceKind,
   TypesPayload,
+  Engine,
 } from "./types";
 
 /** Préfixe des routes du service. */
@@ -73,7 +74,7 @@ export interface OpenResult {
 
 export interface UploadOptions {
   /** Moteur d'analyse demandé (`revng` par défaut, comme le contrat). */
-  engine?: "revng" | "rizin";
+  engine?: Engine;
   signal?: AbortSignal;
 }
 

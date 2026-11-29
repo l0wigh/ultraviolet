@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { service, ServiceError, type Project } from "../api";
+import { ENGINE_LABEL, type Engine } from "../api/types";
 import { formatBytes, formatDate, formatDuration, formatLimit } from "../lib/format";
 
 interface Props {
@@ -49,7 +50,7 @@ export function Home({ onOpen, demo = false }: Props) {
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   /** Moteur d'analyse choisi à l'import (`revng` par défaut). */
-  const [engine, setEngine] = useState<"revng" | "rizin">("revng");
+  const [engine, setEngine] = useState<Engine>("revng");
   const [confirming, setConfirming] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
 
@@ -203,11 +204,12 @@ export function Home({ onOpen, demo = false }: Props) {
               <select
                 aria-label="Analysis engine"
                 value={engine}
-                onChange={(event) => setEngine(event.target.value as "revng" | "rizin")}
+                onChange={(event) => setEngine(event.target.value as Engine)}
                 className="rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] text-caption text-soft-quartz"
               >
                 <option value="revng">rev.ng</option>
                 <option value="rizin">Rizin (Ghidra decompiler)</option>
+                <option value="ghidra">Ghidra</option>
               </select>
             </label>
             <p className="max-w-[520px] text-caption text-dim-fog">
@@ -294,12 +296,12 @@ export function Home({ onOpen, demo = false }: Props) {
                           <span
                             className={[
                               "rounded-full border px-2 py-[1px] text-[11px] tracking-[1px]",
-                              project.engine === "rizin"
-                                ? "border-lilac-beam/60 text-lilac-beam"
-                                : "border-glass-white-10 text-dim-fog",
+                              project.engine === "revng" || !project.engine
+                                ? "border-glass-white-10 text-dim-fog"
+                                : "border-lilac-beam/60 text-lilac-beam",
                             ].join(" ")}
                           >
-                            {project.engine === "rizin" ? "Rizin" : "rev.ng"}
+                            {ENGINE_LABEL[project.engine ?? "revng"]}
                           </span>
                         </div>
                         <p className="mt-1 font-mono text-[12px] text-dim-fog">
