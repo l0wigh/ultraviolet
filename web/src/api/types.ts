@@ -413,7 +413,21 @@ export interface SegmentsPayload {
 
 /* --- Moteur Rizin (rz-ghidra) --- */
 
-export type Engine = "revng" | "rizin";
+export type Engine = "revng" | "rizin" | "ghidra";
+
+/** Libellé affiché d'un moteur (badge, sélecteur d'import). */
+export const ENGINE_LABEL: Record<Engine, string> = {
+  revng: "rev.ng",
+  rizin: "Rizin",
+  ghidra: "Ghidra",
+};
+
+/** Libellé complet de l'option d'import. */
+export const ENGINE_OPTION_LABEL: Record<Engine, string> = {
+  revng: "rev.ng",
+  rizin: "Rizin (Ghidra decompiler)",
+  ghidra: "Ghidra",
+};
 
 export interface RzInstruction {
   address: string;

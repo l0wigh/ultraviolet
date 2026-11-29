@@ -15,7 +15,8 @@ import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
 import { serviceNavSource, type NavSource } from "../api/nav";
 import { serviceBinarySource } from "../api/binary";
 import type { IndexSource } from "../api/indexSource";
-import type { SearchHit } from "../api/types";
+import type { Engine, SearchHit } from "../api/types";
+import { ENGINE_LABEL } from "../api/types";
 import { PtmlView, focusIsEditable, type EditableAction } from "../components/PtmlView";
 import { CapabilityStore } from "../lib/capabilities";
 import { buildSyncMap, nearestCLine, type SyncMap } from "../lib/sync";
@@ -63,7 +64,7 @@ interface Props {
   /** Source de navigation : appels, arbre, noms, exports, segments. */
   nav?: NavSource;
   /** Moteur du projet ouvert (`default` si absent). */
-  engine?: "revng" | "rizin";
+  engine?: Engine;
   /** Source Rizin (injectable dans les tests). */
   rizin?: RizinSource;
   /** Délai de la reprise automatique (les tests le raccourcissent). */
@@ -649,10 +650,10 @@ export function Workspace({
         <span
           className={[
             "rounded-full border px-2 py-[1px] text-[10px] tracking-[1px]",
-            engine === "rizin" ? "border-lilac-beam/60 text-lilac-beam" : "border-glass-white-10 text-dim-fog",
+            engine === "revng" ? "border-glass-white-10 text-dim-fog" : "border-lilac-beam/60 text-lilac-beam",
           ].join(" ")}
         >
-          {engine === "rizin" ? "Rizin" : "rev.ng"}
+          {ENGINE_LABEL[engine]}
         </span>
         <span className="truncate text-[13px] text-soft-quartz">{current?.name ?? "no function"}</span>
         {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
@@ -667,7 +668,7 @@ export function Workspace({
             ].join(" ")}
             title={status?.detail ?? ""}
           >
-            {engine === "rizin" ? "Rizin" : status?.label ?? "source ?"}
+            {engine === "revng" ? status?.label ?? "source ?" : ENGINE_LABEL[engine]}
           </span>
         </div>
       </header>
@@ -975,7 +976,7 @@ export function Workspace({
 
           <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
             <span className="truncate">
-              {engine === "rizin" ? "Rizin" : status?.label ?? "source ?"} · {projectName ?? "unknown binary"} ·{" "}
+              {engine === "revng" ? status?.label ?? "source ?" : ENGINE_LABEL[engine]} · {projectName ?? "unknown binary"} ·{" "}
               {functions.length.toLocaleString("en-US")} functions · epoch {status?.epoch ?? "?"}
             </span>
             {debug ? (

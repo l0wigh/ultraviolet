@@ -22,9 +22,11 @@ export const SHOW_STUBS_KEY = "ultraviolet.showPltStubs";
 
 const ROW = 26;
 
+import type { Engine } from "../api/types";
+
 interface Props {
   /** Moteur du projet : en Rizin, imports/names/exports/segments sont indisponibles. */
-  engine?: "revng" | "rizin";
+  engine?: Engine;
   functions: FunctionSummary[];
   selectedId: string | null;
   onSelect: (id: string) => void;
