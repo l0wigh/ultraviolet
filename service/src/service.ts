@@ -48,6 +48,7 @@ import {
 	type TranslationContext,
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
+import { GhidraEngine } from "./engines/ghidra-engine";
 import { cleanRizinSymbols } from "./engines/rizin-format";
 import {
 	addressRefs,
@@ -178,6 +179,7 @@ export class UltravioletService {
 	readonly #projectsDir: string;
 	/** Moteur Rizin : un processus par projet, créé à l'ouverture. */
 	#rizin: RizinEngine | null = null;
+	#ghidra: GhidraEngine | null = null;
 	readonly #cacheDir: string;
 	readonly #logsDir: string;
 	readonly #history: EditHistoryStore;
@@ -330,8 +332,8 @@ export class UltravioletService {
 
 		const requestedEngine = form.get("engine");
 		const engineValue = typeof requestedEngine === "string" && requestedEngine.length > 0 ? requestedEngine : "revng";
-		if (engineValue !== "revng" && engineValue !== "rizin") {
-			return apiError("invalid-engine", 'engine must be "revng" or "rizin"', 400);
+		if (engineValue !== "revng" && engineValue !== "rizin" && engineValue !== "ghidra") {
+			return apiError("invalid-engine", 'engine must be "revng", "rizin" or "ghidra"', 400);
 		}
 		const bytes = new Uint8Array(await uploaded.arrayBuffer());
 		const id = this.#newId();
@@ -411,7 +413,10 @@ export class UltravioletService {
 
 	/** Moteur d'un projet (les projets antérieurs sont `revng`). */
 	#engineOf(projectId: string): EngineName {
-		return this.#store.get(projectId)?.engine === "rizin" ? "rizin" : "revng";
+		const engine = this.#store.get(projectId)?.engine;
+		if (engine === "rizin") return "rizin";
+		if (engine === "ghidra") return "ghidra";
+		return "revng";
 	}
 
 	/** Moteur du projet actif (`null` si aucun projet ouvert). */
@@ -429,6 +434,46 @@ export class UltravioletService {
 			projectFile: (projectId) => `${this.#projectsDir}/${projectId}/rizin-project.rzdb`,
 		});
 		return this.#rizin;
+	}
+
+	/** Instance Ghidra, créée à la demande (analyse en une passe). */
+	#ghidraEngine(): GhidraEngine {
+		this.#ghidra ??= new GhidraEngine({
+			analyze: process.env.UV_GHIDRA_ANALYZE ?? "/ghidra/support/analyzeHeadless",
+			scripts: process.env.UV_GHIDRA_SCRIPTS ?? "/app/ghidra-scripts",
+			log: (message) => console.error(`[ghidra] ${message}`),
+		});
+		return this.#ghidra;
+	}
+
+	/**
+	 * Analyse Ghidra en arrière-plan : même cycle que rev.ng et Rizin
+	 * (`analyzing` → `ready`). On attend la **sortie du processus** puis on
+	 * vérifie `model.json` : aucun sondage, et le délai du projet s'applique.
+	 */
+	#startGhidraAnalysis(project: Project): AnalysisHandle {
+		const engine = this.#ghidraEngine();
+		const path = `${this.#projectsDir}/${project.id}/${project.name}`;
+		let cancelled = false;
+		const done = (async (): Promise<AnalysisOutcome> => {
+			try {
+				await engine.start(project.id, path);
+				if (cancelled) return { status: "cancelled" };
+				const finished = await Promise.race([
+					engine.completion(project.id),
+					new Promise<false>((resolve) => setTimeout(() => resolve(false), project.timeoutMs)),
+				]);
+				if (cancelled) return { status: "cancelled" };
+				if (!finished) {
+					await engine.stop(project.id);
+					return { status: "failed", error: "Ghidra analysis failed: model.json was not produced in time." };
+				}
+				return { status: "ready" };
+			} catch (error) {
+				return { status: "failed", error: `Ghidra analysis failed: ${(error as Error).message}` };
+			}
+		})();
+		return { pid: 0, done, cancel: () => { cancelled = true; } };
 	}
 
 	/** Projet actif **rizin** et chemin de son binaire, ou réponse d'erreur. */
@@ -917,6 +962,18 @@ export class UltravioletService {
 			}
 			return json({ engine: "rizin" });
 		}
+		// Ghidra n'a pas de daemon : le `model.json` est déjà sur le volume et
+		// les routes du bloc répondent `501` (sauf `index/functions`).
+		if (this.#engineOf(id) === "ghidra") {
+			const ghidraProject = this.#store.get(id);
+			if (!ghidraProject) return apiError("project-not-found", "Project not found", 404);
+			const binaryPath = `${this.#projectsDir}/${id}/${ghidraProject.name}`;
+			if (!this.#ghidraEngine().healthSync(id, binaryPath)) {
+				return apiError("engine-down", "The Ghidra analysis is not finished for this project.", 503);
+			}
+			this.#activeProjectId = id;
+			return json({ engine: "ghidra" });
+		}
 		this.#activeProjectId = id;
 		// `open` est explicite : on attend le démarrage en cours plutôt que de
 		// répondre « réessaie », et on n'en lance jamais un second.
@@ -1129,6 +1186,19 @@ export class UltravioletService {
 	/** `GET /api/uv/index/functions` — immédiat, depuis le modèle. */
 	async indexFunctions(): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const project = this.#store.get(activeId);
+			if (!project) return apiError("project-not-found", "Project not found", 404);
+			try {
+				const functions = await this.#ghidraEngine().functions(
+					activeId,
+					`${this.#projectsDir}/${activeId}/${project.name}`,
+				);
+				return json({ epoch: 0, engine: "ghidra", functions });
+			} catch (error) {
+				return apiError("engine-down", `The ghidra engine is not answering: ${(error as Error).message}`, 503);
+			}
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			// Cache de lecture (avenant 1) : `index/functions` répond sans le
 			// moteur, donc sans attendre un `aaa` après un redémarrage.
@@ -3045,7 +3115,8 @@ export class UltravioletService {
 	#view(project: Project): Project {
 		// `engine` est **toujours** présent, y compris pour les projets antérieurs
 		// au champ (lus comme `revng`) : l'interface n'a pas à deviner.
-		const engine = project.engine === "rizin" ? "rizin" : "revng";
+		const engine =
+			project.engine === "rizin" ? "rizin" : project.engine === "ghidra" ? "ghidra" : "revng";
 		if (project.status === "analyzing" && project.startedAt) {
 			return { ...project, engine, elapsedMs: Date.now() - Date.parse(project.startedAt) };
 		}
@@ -3082,6 +3153,8 @@ export class UltravioletService {
 		const handle =
 			project.engine === "rizin"
 				? this.#startRizinPreload(project)
+				: project.engine === "ghidra"
+					? this.#startGhidraAnalysis(project)
 				: this.#analysisStarter({
 					binaryPath: `${this.#projectsDir}/${id}/${project.name}`,
 					cwd: `${this.#projectsDir}/${id}`,

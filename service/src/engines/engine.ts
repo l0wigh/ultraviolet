@@ -3,7 +3,8 @@
  *
  * Le service ne parle plus directement à rev.ng : il parle à un `Engine`.
  * `RevngEngine` enveloppe l'existant **sans changer son comportement** (c'est un
- * adaptateur) ; `RizinEngine` pilote un `rizin -q0` persistant.
+ * adaptateur) ; `RizinEngine` pilote un `rizin -q0` persistant ; `GhidraEngine`
+ * lance une analyse `analyzeHeadless` et lit le `model.json` produit.
  */
 
 /** Fonction telle que le service l'expose, adresse **déjà dans notre espace**. */
@@ -15,7 +16,7 @@ export interface EngineFunction {
 	size: number;
 }
 
-export type EngineName = "revng" | "rizin";
+export type EngineName = "revng" | "rizin" | "ghidra";
 
 export interface Engine {
 	readonly name: EngineName;
