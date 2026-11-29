@@ -107,8 +107,8 @@ public class ApplyEdit extends GhidraScript {
         switch (text) {
             case "size_t": base = "ulong"; break;
             case "ssize_t": base = "long"; break;
-            case "uint8_t": base = "byte"; break;
-            case "int8_t": base = "char"; break;
+            case "uint8_t": base = "undefined1"; break;
+            case "int8_t": base = "undefined1"; break;
             case "uint16_t": base = "ushort"; break;
             case "uint32_t": base = "uint"; break;
             case "uint64_t": base = "ulong"; break;
@@ -137,10 +137,16 @@ public class ApplyEdit extends GhidraScript {
         if (function == null) throw new Exception("fonction introuvable: " + functionPart);
         if (rest.startsWith("/param/")) {
             int index = Integer.parseInt(rest.substring("/param/".length()).trim());
-            if (index < 0 || index >= function.getParameterCount()) {
-                throw new Exception("paramètre " + index + " inexistant (" + function.getParameterCount() + ")");
+            // `getParameter(i)` renvoie **null** quand le paramètre n'a pas de
+            // storage (cas des entrées PLT) tout en étant compté : on indexe la
+            // table dense `getParameters()`.
+            Parameter[] parameters = function.getParameters();
+            if (index < 0 || index >= parameters.length) {
+                throw new Exception("paramètre " + index + " inexistant (" + parameters.length + ")");
             }
-            return function.getParameter(index);
+            Parameter parameter = parameters[index];
+            if (parameter == null) throw new Exception("paramètre " + index + " sans storage");
+            return parameter;
         }
         if (rest.startsWith("/local/")) {
             String name = rest.substring("/local/".length()).trim();
