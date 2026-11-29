@@ -16,7 +16,7 @@
  *   le service relit ses propres fichiers sans problème de droits. Le dossier
  *   `ghidra/` est créé par le service avant le lancement.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, openSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, openSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
@@ -101,6 +101,52 @@ export class GhidraEngine implements Engine {
 		if (model) this.#cache.set(modelPath, { stamp: stamp.stamp, model });
 		else this.#cache.delete(modelPath);
 		return model;
+	}
+
+	/**
+	 * Applique une intention d'édition (`ApplyEdit.java`) sur le projet `.gpr`,
+	 * sans ré-analyse, puis **invalide le cache** du modèle : la prochaine
+	 * lecture repart du `model.json` réécrit par une passe `ExportModel`
+	 * ultérieure, ou du C ré-exporté pour la fonction touchée.
+	 *
+	 * Renvoie le log et le C ré-exporté (`null` si aucun fichier n'a été écrit).
+	 */
+	async applyEdit(
+		projectId: string,
+		binaryPath: string,
+		intent: { action: string; target: string; value: string },
+	): Promise<{ ok: boolean; log: string; code: string | null }> {
+		const work = this.#workDir(projectId, binaryPath);
+		const intentPath = join(work, "edit-intent.json");
+		const outDir = join(work, "edit-out");
+		mkdirSync(outDir, { recursive: true });
+		writeFileSync(intentPath, JSON.stringify(intent), "utf8");
+		const logPath = join(work, "edit.log");
+		const fd = openSync(logPath, "w");
+		const child = spawn({
+			cmd: [this.#analyze, ...this.reopenArgs(binaryPath, this.modelPath(projectId, binaryPath)), "-postScript", "ApplyEdit.java", intentPath, outDir],
+			stdout: fd,
+			stderr: fd,
+			stdin: "ignore",
+			env: { ...process.env, HOME: process.env.HOME ?? "/data/home" },
+		});
+		const exitCode = await child.exited.catch(() => 1);
+		// Toute édition change le modèle : le cache doit tomber, même si la
+		// passe a échoué (un fichier à moitié écrit ne doit pas être servi).
+		this.invalidate(projectId, binaryPath);
+		const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+		const address = /0x([0-9a-fA-F]+)/.exec(intent.target);
+		let code: string | null = null;
+		if (address) {
+			for (const name of readdirSync(outDir)) {
+				if (name.toLowerCase().endsWith(".c") && name.toLowerCase().includes(address[1]!.toLowerCase())) {
+					code = readFileSync(join(outDir, name), "utf8");
+					break;
+				}
+			}
+		}
+		const ok = exitCode === 0 && /ApplyEdit: (RETYPE OK|RENAME|COMMENT)/.test(log) && !/ApplyEdit: ERROR/.test(log);
+		return { ok, log, code };
 	}
 
 	/** Vide le cache d'un projet (les tests s'en servent, les éditions aussi). */
