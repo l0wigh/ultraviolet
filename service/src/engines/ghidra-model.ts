@@ -870,30 +870,76 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 	if (!found) return null;
 	const { fn, address } = found;
 	const starts = functionStarts(model, map);
-	const codeLines = fn.c.split("\n");
+	// Cible d'appel par adresse d'instruction : un jeton posé sur un `CALL`
+	// désigne la fonction appelée, pas l'instruction elle-même.
+	const callTarget = new Map<number, number>();
+	for (const xref of model.xrefs) {
+		const fromRaw = parseHex(xref.from);
+		const toRaw = parseHex(xref.to);
+		if (fromRaw === null || toRaw === null || !xref.isCall) continue;
+		callTarget.set(toServiceAddress(model, map, fromRaw), toServiceAddress(model, map, toRaw));
+	}
+	const nameByAddress = new Map<number, string>();
+	for (const candidate of model.functions) {
+		const raw = parseHex(candidate.entry);
+		if (raw !== null) nameByAddress.set(toServiceAddress(model, map, raw), candidate.name);
+	}
+	const code = fn.c;
+	const codeLines = code.split("\n");
 	const byLine = new Map<number, string[]>();
 	const spans: GhidraDecompile["spans"] = [];
+
+	// `col` vient du script mais **dérive** (il est cumulé sur les jetons, sans
+	// l'indentation) : on ne s'en sert pas pour découper le texte. Les jetons
+	// arrivent dans l'ordre du C, donc on les replace en avançant dans `code` :
+	// l'invariant `code.slice(start, end) === token.text` est garanti, ou le
+	// jeton est écarté (jamais d'adresse ni de colonne inventées).
+	const offsets: number[] = [];
+	let cursor = 0;
+	for (const line of codeLines) {
+		offsets.push(cursor);
+		cursor += line.length + 1;
+	}
+	let searchFrom = 0;
 	for (const token of fn.tokens) {
 		const raw = parseHex(token.address);
 		if (raw === null) continue;
+		const index = code.indexOf(token.text, searchFrom);
+		if (index < 0) continue;
+		searchFrom = index + token.text.length;
+		const line = token.line - 1;
+		if (line < 0 || line >= codeLines.length) continue;
+		const lineStart = offsets[line]!;
+		if (index < lineStart || index > lineStart + codeLines[line]!.length) continue;
 		const instruction = toServiceAddress(model, map, raw);
 		const constant = `0x${instruction.toString(16)}`;
 		const list = byLine.get(token.line) ?? [];
 		if (!list.includes(constant)) list.push(constant);
 		byLine.set(token.line, list);
+		const callee = callTarget.get(instruction);
+		// Seul le jeton qui **est** le nom de la fonction appelée devient
+		// `c.function` : les autres jetons de la ligne gardent leur nature (sinon
+		// `pcVar6` ou `=` héritaient de la cible du `CALL`).
+		const isCalleeName = callee !== undefined && nameByAddress.get(callee) === token.text;
+		const type = isCalleeName ? "c.function" : classifyToken(token.text, instruction, starts);
+		const target = isCalleeName
+			? `/function/0x${callee!.toString(16)}:Code_x86_64`
+			: starts.has(instruction)
+				? `/function/0x${instruction.toString(16)}:Code_x86_64`
+				: undefined;
 		spans.push({
 			line: token.line,
-			start: token.col,
-			end: token.col + token.text.length,
-			token: classifyToken(token.text, instruction, starts),
-			...(starts.has(instruction) ? { target: `/function/0x${instruction.toString(16)}:Code_x86_64` } : {}),
+			start: index - lineStart,
+			end: index - lineStart + token.text.length,
+			token: type,
+			...(target ? { target } : {}),
 		});
 	}
 	const lines = codeLines.map((_, index) => ({ addresses: byLine.get(index + 1) ?? [] }));
 	return {
 		function: `/function/0x${address.toString(16)}:Code_x86_64`,
 		name: fn.name,
-		code: fn.c,
+		code,
 		lines,
 		spans,
 		warnings: fn.warnings ?? [],
