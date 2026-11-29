@@ -28,6 +28,8 @@ export interface GhidraFunction {
 	signature: string;
 	c: string;
 	tokens: GhidraToken[];
+	warnings?: string[];
+	decompiled?: boolean;
 	params: { name: string; type: string }[];
 	locals: { name: string; type: string; size: number }[];
 }
@@ -45,8 +47,8 @@ export interface GhidraModel {
 	names: GhidraName[];
 	literals: GhidraLiteral[];
 	calls: GhidraCall[];
-	xrefs: { from: string; to: string; type: string }[];
-	disasm: { entry: string; lines: { address: string; text: string }[] }[];
+	xrefs: { from: string; to: string; type: string; isCall?: boolean; targetFunction?: string | null }[];
+	disasm: { entry: string; lines: GhidraInstruction[] }[];
 	stats?: { functionsWithTokenAddresses?: number };
 }
 
@@ -80,6 +82,8 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 			signature: String(f.signature ?? ""),
 			c: String(f.c ?? ""),
 			tokens: Array.isArray(f.tokens) ? f.tokens : [],
+			warnings: Array.isArray(f.warnings) ? f.warnings : [],
+			decompiled: f.decompiled !== false,
 			params: Array.isArray(f.params) ? f.params : [],
 			locals: Array.isArray(f.locals) ? f.locals : [],
 		})),
@@ -770,4 +774,173 @@ export function ghidraStringAt(
 		}
 	}
 	return null;
+}
+
+// ---------------------------------------------------------------------------
+// Bloc E — C décompilé + désassemblage + liaison C↔asm.
+//
+// Association **fiable** : `(line, address)`. La colonne (`col`) est recalculée
+// par le script et reste indicative ; les séparateurs (`(`, `)`, `;`) n'ont pas
+// d'adresse et n'en inventent pas.
+// ---------------------------------------------------------------------------
+
+/** Type de jeton C, mêmes valeurs que le contrat (`rizin-format.ts`). */
+export type GhidraCToken =
+	| "c.keyword"
+	| "c.type"
+	| "c.function"
+	| "c.function_parameter"
+	| "c.variable"
+	| "c.constant"
+	| "c.comment"
+	| "c.string_literal";
+
+/** Forme `RzDecompile` : `code`, `lines[].addresses`, `spans[]`. */
+export interface GhidraDecompile {
+	function: string;
+	name: string;
+	code: string;
+	lines: Array<{ addresses: string[] }>;
+	spans: Array<{ line: number; start: number; end: number; token: GhidraCToken; target?: string }>;
+	warnings: string[];
+}
+
+/** Forme `RzDisasm` : instructions avec mnémonique, opérandes, octets. */
+export interface GhidraDisasm {
+	function: string;
+	name: string;
+	instructions: Array<{
+		address: string;
+		bytes: string;
+		mnemonic: string;
+		operands: string;
+		kind?: "call" | "jump" | "cjump" | "ret" | "other";
+		target?: string;
+		targetFunction?: string;
+	}>;
+}
+
+/** Adresses des fonctions, dans notre espace (cibles canoniques). */
+function functionStarts(model: GhidraModel, map: AddressMap): Set<number> {
+	const starts = new Set<number>();
+	for (const fn of model.functions) {
+		const raw = parseHex(fn.entry);
+		if (raw !== null) starts.add(toServiceAddress(model, map, raw));
+	}
+	return starts;
+}
+
+/** Classe un jeton : fonction, constante, type connu, sinon variable. */
+function classifyToken(text: string, address: number | null, starts: Set<number>): GhidraCToken {
+	if (address !== null && starts.has(address)) return "c.function";
+	if (/^(0x[0-9a-f]+|-?\d+[uUlL]*)$/i.test(text)) return "c.constant";
+	if (/^(if|else|for|while|do|switch|case|break|continue|return|goto|sizeof|default)$/.test(text)) return "c.keyword";
+	if (/^(undefined\d*|u?int\d*_t|u?int|char|short|long|float|double|void|bool|size_t|ssize_t|byte|word|dword|qword)$/.test(text)) {
+		return "c.type";
+	}
+	return "c.variable";
+}
+
+/** Fonction demandée (`/function/0x…`, `0x…`, `404d10`) → entrée du modèle. */
+export function ghidraFunction(
+	model: GhidraModel,
+	map: AddressMap,
+	functionParam: string | null,
+): { fn: GhidraFunction; address: number } | null {
+	if (!functionParam) return null;
+	const match = /(?:^\/function\/)?0x([0-9a-fA-F]+)/.exec(functionParam) ?? /^([0-9a-fA-F]+)$/.exec(functionParam);
+	if (!match) return null;
+	const wanted = Number.parseInt(match[1]!, 16);
+	for (const fn of model.functions) {
+		const raw = parseHex(fn.entry);
+		if (raw === null) continue;
+		const address = toServiceAddress(model, map, raw);
+		if (address === wanted) return { fn, address };
+	}
+	return null;
+}
+
+/**
+ * C décompilé au format du contrat : chaque ligne porte les adresses de ses
+ * jetons, chaque span porte l'adresse de l'instruction à laquelle il correspond.
+ * Inversion immédiate côté interface : instruction → ligne via `lines[i].addresses`.
+ */
+export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionParam: string | null): GhidraDecompile | null {
+	const found = ghidraFunction(model, map, functionParam);
+	if (!found) return null;
+	const { fn, address } = found;
+	const starts = functionStarts(model, map);
+	const codeLines = fn.c.split("\n");
+	const byLine = new Map<number, string[]>();
+	const spans: GhidraDecompile["spans"] = [];
+	for (const token of fn.tokens) {
+		const raw = parseHex(token.address);
+		if (raw === null) continue;
+		const instruction = toServiceAddress(model, map, raw);
+		const constant = `0x${instruction.toString(16)}`;
+		const list = byLine.get(token.line) ?? [];
+		if (!list.includes(constant)) list.push(constant);
+		byLine.set(token.line, list);
+		spans.push({
+			line: token.line,
+			start: token.col,
+			end: token.col + token.text.length,
+			token: classifyToken(token.text, instruction, starts),
+			...(starts.has(instruction) ? { target: `/function/0x${instruction.toString(16)}:Code_x86_64` } : {}),
+		});
+	}
+	const lines = codeLines.map((_, index) => ({ addresses: byLine.get(index + 1) ?? [] }));
+	return {
+		function: `/function/0x${address.toString(16)}:Code_x86_64`,
+		name: fn.name,
+		code: fn.c,
+		lines,
+		spans,
+		warnings: fn.warnings ?? [],
+	};
+}
+
+/** Désassemblage au format du contrat, cibles de saut/appel résolues. */
+export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam: string | null): GhidraDisasm | null {
+	const found = ghidraFunction(model, map, functionParam);
+	if (!found) return null;
+	const { fn, address } = found;
+	const starts = functionStarts(model, map);
+	const entry = `0x${address.toString(16)}`;
+	const targetByAddress = new Map<string, { to: number; isCall: boolean }>();
+	for (const xref of model.xrefs) {
+		const raw = parseHex(xref.from);
+		const to = parseHex(xref.to);
+		if (raw === null || to === null) continue;
+		targetByAddress.set(`0x${toServiceAddress(model, map, raw).toString(16)}`, {
+			to: toServiceAddress(model, map, to),
+			isCall: xref.isCall ?? false,
+		});
+	}
+	const block = model.disasm.find((item) => parseHex(item.entry) === parseHex(fn.entry));
+	const instructions = (block?.lines ?? []).map((line) => {
+		const raw = parseHex(line.address);
+		const instruction = raw === null ? null : toServiceAddress(model, map, raw);
+		const xref = instruction === null ? undefined : targetByAddress.get(`0x${instruction.toString(16)}`);
+		const kind = line.isCall || xref?.isCall ? "call" : mnemonicKind(line.mnemonic);
+		const to = xref?.to ?? null;
+		return {
+			address: instruction === null ? line.address : `0x${instruction.toString(16)}`,
+			bytes: line.bytes,
+			mnemonic: line.mnemonic,
+			operands: line.operands,
+			...(kind ? { kind } : {}),
+			...(to === null ? {} : { target: `0x${to.toString(16)}` }),
+			...(to === null || !starts.has(to) ? {} : { targetFunction: `/function/0x${to.toString(16)}:Code_x86_64` }),
+		};
+	});
+	return { function: `/function/${entry}:Code_x86_64`, name: fn.name, instructions };
+}
+
+function mnemonicKind(mnemonic: string): "call" | "jump" | "cjump" | "ret" | "other" {
+	const m = mnemonic.toUpperCase();
+	if (m.startsWith("CALL")) return "call";
+	if (m.startsWith("RET")) return "ret";
+	if (/^J/.test(m)) return /^J(N?[EZGLAOBSP]|C)/.test(m) && !m.startsWith("JMP") ? "cjump" : "jump";
+	return "other";
 }

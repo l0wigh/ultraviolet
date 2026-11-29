@@ -58,6 +58,8 @@ import {
 	ghidraImports,
 	ghidraNames,
 	ghidraFunctionAt,
+	ghidraDecompile,
+	ghidraDisasm,
 	ghidraResolve,
 	ghidraSegmentAt,
 	ghidraSegments,
@@ -2417,6 +2419,14 @@ export class UltravioletService {
 
 	/** `GET /api/uv/rz/disasm?function=` — désassemblage au format du contrat. */
 	async rzDisasm(functionParam: string | null): Promise<Response> {
+		if (this.activeEngine() === "ghidra") {
+			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const disasm = ghidraDisasm(context.model, context.map, functionParam);
+			if (!disasm) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+			return json(disasm);
+		}
 		const active = this.#rzActive();
 		if (active instanceof Response) return active;
 		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
@@ -2441,6 +2451,14 @@ export class UltravioletService {
 
 	/** `GET /api/uv/rz/decompile?function=` — C de rz-ghidra, cache par génération. */
 	async rzDecompile(functionParam: string | null): Promise<Response> {
+		if (this.activeEngine() === "ghidra") {
+			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const decompile = ghidraDecompile(context.model, context.map, functionParam);
+			if (!decompile) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+			return json(decompile);
+		}
 		const active = this.#rzActive();
 		if (active instanceof Response) return active;
 		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);

@@ -9,6 +9,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	ghidraDecompile,
+	ghidraDisasm,
 	ghidraExports,
 	ghidraFunctions,
 	ghidraImports,
@@ -282,5 +284,101 @@ describe("routes simples ghidra — segments / names / strings", () => {
 		expect(strings[0]!.encoding).toBe("ascii");
 		expect(strings[0]!.section).toBe(".rodata");
 		expect(strings[1]!.encoding).toBe("utf-16le");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Bloc E — C décompilé, désassemblage, liaison C↔asm.
+// ---------------------------------------------------------------------------
+const WITH_CODE = {
+	...RICH,
+	functions: [
+		{
+			entry: "00104d10",
+			name: "main",
+			size: 100,
+			signature: "int main()",
+			c: "int main(int argc,char **argv)\n{\n  getopt_long(argc,argv,\"ab\",0,0);\n  return 0;\n}",
+			tokens: [
+				{ text: "int", line: 1, col: 0 },
+				{ text: "main", line: 1, col: 4, address: "00104d10" },
+				{ text: "getopt_long", line: 3, col: 2, address: "00104a4b" },
+				{ text: "(", line: 3, col: 13 },
+				{ text: "argc", line: 3, col: 14, address: "00104a4b" },
+				{ text: "0", line: 3, col: 40, address: "00104a4b" },
+			],
+			warnings: ["/* WARNING: Unknown calling convention */"],
+			params: [], locals: [],
+		},
+		{ entry: "00104260", name: "getopt_long", size: 6, signature: "void getopt_long()", c: "", tokens: [], params: [], locals: [] },
+	],
+	disasm: [
+		{ entry: "00104d10", lines: [
+			{ address: "00104d10", text: "PUSH RBP", mnemonic: "PUSH", operands: "RBP", bytes: "55", length: 1, isCall: false },
+			{ address: "00104a4b", text: "CALL getopt_long", mnemonic: "CALL", operands: "getopt_long", bytes: "e800000000", length: 5, isCall: true },
+			{ address: "00104d50", text: "RET", mnemonic: "RET", operands: "", bytes: "c3", length: 1, isCall: false },
+		] },
+	],
+	xrefs: [{ from: "00104a4b", to: "00104260", type: "UNCONDITIONAL_CALL", isCall: true }],
+};
+
+describe("Bloc E — C décompilé et clic C→asm", () => {
+	test("un token de code porte l'adresse de son instruction", () => {
+		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		const span = decompile.spans.find((s) => s.start === 2 && s.line === 3)!;
+		expect(span).toBeDefined();
+		expect(decompile.code.split("\n")[2]!.slice(span.start, span.end)).toBe("getopt_long");
+	});
+
+	test("lines[].addresses donne l'inverse : instruction → ligne C", () => {
+		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		// ligne 3 (index 2) : les tokens adressés pointent sur 0x404a4b
+		expect(decompile.lines[2]!.addresses).toContain("0x404a4b");
+		expect(decompile.lines[2]!.addresses).not.toContain("0x404d10");
+	});
+
+	test("les séparateurs n'ont pas d'adresse inventée", () => {
+		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		// 6 tokens, 4 adressés (`int` et `(` n'ont pas d'adresse) → 4 spans,
+		// et aucun span ne porte un texte de séparateur.
+		expect(decompile.spans.length).toBe(4);
+		expect(decompile.spans.every((s) => decompile.code.split("\n")[s.line - 1]!.slice(s.start, s.end) !== "(")).toBe(true);
+	});
+
+	test("un token qui désigne une fonction reçoit une cible canonique", () => {
+		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		const span = decompile.spans.find((s) => s.start === 4 && s.line === 1)!;
+		expect(span.token).toBe("c.function");
+		expect(span.target).toBe("/function/0x404d10:Code_x86_64");
+	});
+});
+
+describe("Bloc E — désassemblage ghidra", () => {
+	test("instructions au format du contrat, octets et mnémonique inclus", () => {
+		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
+		const disasm = ghidraDisasm(model, map, "/function/0x404d10:Code_x86_64")!;
+		expect(disasm.name).toBe("main");
+		expect(disasm.instructions.length).toBe(3);
+		expect(disasm.instructions[1]).toEqual({
+			address: "0x404a4b", bytes: "e800000000", mnemonic: "CALL", operands: "getopt_long",
+			kind: "call", target: "0x404260", targetFunction: "/function/0x404260:Code_x86_64",
+		});
+	});
+
+	test("RET est classé `ret`, une instruction inconnue `other`", () => {
+		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
+		const disasm = ghidraDisasm(model, map, "/function/0x404d10:Code_x86_64")!;
+		expect(disasm.instructions[2]!.kind).toBe("ret");
+		expect(disasm.instructions[0]!.kind).toBe("other");
+	});
+
+	test("fonction inconnue → null (la route répond 404)", () => {
+		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
+		expect(ghidraDecompile(model, map, "/function/0x999999:Code_x86_64")).toBeNull();
+		expect(ghidraDisasm(model, map, null)).toBeNull();
 	});
 });
