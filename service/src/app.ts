@@ -15,14 +15,29 @@ import { apiError, json } from "./types";
  * parce que le contrat les demande au **même format** que rev.ng.
  */
 /**
- * Moteur ghidra (socle) : seuls `health`, `projects` et `index/functions` sont
- * couverts. Tout le reste répond `501 not-implemented-for-engine`, **relais
- * `/api/uv/engine/*` compris** : Ghidra n'a pas de daemon HTTP.
+ * Moteur ghidra : lecture (`index/*`) et **navigation** (`xrefs`, `xrefs/from`,
+ * `callgraph`, `search`) sont couvertes, au même format que rev.ng. Tout le
+ * reste répond `501 not-implemented-for-engine`, **relais `/api/uv/engine/*`
+ * compris** : Ghidra n'a pas de daemon HTTP.
  */
 const GH_COVERED = new Set([
 	"/api/uv/health",
 	"/api/uv/projects",
 	"/api/uv/index/functions",
+	"/api/uv/index/status",
+	"/api/uv/index/imports",
+	"/api/uv/index/exports",
+	"/api/uv/index/segments",
+	"/api/uv/index/names",
+	"/api/uv/index/strings",
+	"/api/uv/xrefs",
+	"/api/uv/xrefs/from",
+	"/api/uv/callgraph",
+	"/api/uv/search",
+	"/api/uv/binary/info",
+	"/api/uv/binary/bytes",
+	"/api/uv/binary/locate",
+	"/api/uv/resolve",
 ]);
 
 const RZ_COVERED = new Set([
@@ -228,7 +243,7 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				return service.binaryInfo();
 			}
 			if (path === "/api/uv/binary/bytes") {
-				return service.binaryBytes(url.searchParams.get("offset"), url.searchParams.get("length"));
+				return service.binaryBytes(url.searchParams.get("offset"), url.searchParams.get("length"), url.searchParams.get("address"));
 			}
 			if (path === "/api/uv/binary/locate") {
 				return service.binaryLocate(url.searchParams.get("address"), url.searchParams.get("offset"));

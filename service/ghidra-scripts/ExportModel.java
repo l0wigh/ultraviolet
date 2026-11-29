@@ -5,13 +5,20 @@
 //           -postScript ExportModel.java /data/projects/<id>/ghidra/model.json \
 //           -deleteProject
 //
-// Écrit un `model.json` unique : fonctions (avec le C décompilé et les
-// **adresses par token**), paramètres et variables locales, imports, exports,
-// segments, chaînes, xrefs et désassemblage. Sérialisation JSON **manuelle**
-// (Gson n'est pas garanti dans le classpath des scripts) ; les noms d'API sont
-// ceux de Ghidra 12.2.0, vérifiés par `javap` (ClangNode : Parent,
-// numChildren, Child(int), flatten, getMinAddress ; ClangToken n'a pas
-// getColumn, la colonne est donc recalculée token par token).
+// Le JSON produit couvre **toute** la lecture : fonctions (C décompilé et
+// adresses par token), paramètres et variables locales, imports, exports,
+// noms, segments (permissions réelles), chaînes typées, littéraux numériques,
+// xrefs, appels (callees et sites), désassemblage (mnémonique, opérandes,
+// octets), avertissements du décompilateur.
+//
+// API vérifiée sur blacktop/ghidra 12.2.0 (`javap`) :
+// - `DataIterator`/`Data` vivent dans `ghidra.program.model.listing` ;
+// - `ClangNode` expose `Parent()`, `numChildren()`, `Child(int)`, `flatten`,
+//   `getMinAddress()` ; il n'y a **pas** de `ChildAt(int)` ;
+// - `ClangToken` n'a **pas** de `getColumn()` : la colonne est recalculée token
+//   par token, la ligne venant de `getLineParent().getLineNumber()`.
+// Sérialisation JSON **manuelle** : Gson n'est pas garanti dans le classpath
+// des scripts, et le script ne doit dépendre que de l'API Ghidra.
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.*;
 import ghidra.program.model.listing.*;
@@ -24,6 +31,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     private static String esc(String s) {
+        if (s == null) return "";
         StringBuilder b = new StringBuilder();
         for (char c : s.toCharArray()) {
             switch (c) {
@@ -40,18 +48,64 @@ public class ExportModel extends GhidraScript {
         return b.toString();
     }
 
+    /** Types scalaires dont la valeur est un littéral numérique exploitable. */
+    private static boolean isNumericType(String name) {
+        String n = name.toLowerCase();
+        if (n.contains("string") || n.contains("pointer") || n.contains("struct")
+            || n.contains("union") || n.contains("array") || n.contains("undefined")
+            || n.contains("code") || n.contains("bool")) return false;
+        return n.contains("int") || n.contains("long") || n.contains("short")
+            || n.contains("byte") || n.contains("word") || n.contains("dword")
+            || n.contains("qword") || n.contains("float") || n.contains("double")
+            || n.contains("char");
+    }
+
+    /** Avertissements du décompilateur, lus dans le C (`WARNING:`). */
+    private static List<String> warningsOf(String c) {
+        List<String> out = new ArrayList<>();
+        if (c == null) return out;
+        for (String line : c.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("/* WARNING") || trimmed.startsWith("WARNING:")
+                || trimmed.contains("WARNING: ")) {
+                out.add(trimmed);
+            }
+        }
+        return out;
+    }
+
     @Override
     public void run() throws Exception {
         String out = getScriptArgs()[0];
-        // Le dossier de sortie doit exister : analyzeHeadless le crée côté service,
-        // mais un lancement manuel ne le fait pas.
+        // Le dossier de sortie doit exister : le service le crée, un lancement
+        // manuel non.
         File parent = new File(out).getParentFile();
         if (parent != null) parent.mkdirs();
 
         StringBuilder json = new StringBuilder();
         json.append("{\"program\":\"").append(esc(currentProgram.getName())).append("\",");
         json.append("\"imageBase\":\"").append(currentProgram.getImageBase()).append("\",");
+        json.append("\"format\":\"").append(esc(currentProgram.getExecutableFormat())).append("\",");
+        json.append("\"language\":\"").append(esc(currentProgram.getLanguageID().toString())).append("\",");
 
+        // --- segments (MemoryMap) : permissions réelles, en premier
+        json.append("\"segments\":[");
+        boolean first = true;
+        for (MemoryBlock b : currentProgram.getMemory().getBlocks()) {
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"name\":\"").append(esc(b.getName())).append("\",\"start\":\"")
+                .append(b.getStart()).append("\",\"end\":\"").append(b.getEnd())
+                .append("\",\"size\":").append(b.getSize())
+                .append(",\"r\":").append(b.isRead()).append(",\"w\":").append(b.isWrite())
+                .append(",\"x\":").append(b.isExecute())
+                .append(",\"initialized\":").append(b.isInitialized())
+                .append(",\"perms\":\"").append(b.isRead() ? "r" : "-").append(b.isWrite() ? "w" : "-")
+                .append(b.isExecute() ? "x" : "-").append("\"}");
+        }
+        json.append("],");
+
+        // --- fonctions : C, tokens adressés, params, locals, avertissements
         json.append("\"functions\":[");
         DecompInterface dec = new DecompInterface();
         dec.openProgram(currentProgram);
@@ -59,8 +113,8 @@ public class ExportModel extends GhidraScript {
         int withAddresses = 0;
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
             DecompileResults r = dec.decompileFunction(f, 60, monitor);
-            if (r == null || !r.decompileCompleted()) continue;
-            String c = r.getDecompiledFunction().getC();
+            boolean completed = r != null && r.decompileCompleted();
+            String c = completed ? r.getDecompiledFunction().getC() : "";
             if (!firstFn) json.append(",");
             firstFn = false;
             json.append("{\"entry\":\"").append(f.getEntryPoint()).append("\",");
@@ -68,19 +122,27 @@ public class ExportModel extends GhidraScript {
             json.append("\"size\":").append(f.getBody().getNumAddresses()).append(",");
             json.append("\"signature\":\"").append(esc(f.getPrototypeString(false, false))).append("\",");
             json.append("\"c\":\"").append(esc(c)).append("\",");
+            json.append("\"decompiled\":").append(completed).append(",");
 
             json.append("\"tokens\":[");
             List<String> toks = new ArrayList<>();
             boolean[] sawAddress = { false };
-            java.util.Map<Integer, Integer> lineCols = new java.util.HashMap<>();
-            COLSTATE.set(lineCols);
+            COLSTATE.set(new java.util.HashMap<Integer, Integer>());
             try {
-                collect(r.getCCodeMarkup(), toks, sawAddress);
+                if (completed) collect(r.getCCodeMarkup(), toks, sawAddress);
             } catch (Exception e) {
-                // Pas de markup : tokens vides, la fonction reste exportée.
+                // pas de markup : tokens vides, la fonction reste exportée
             }
             if (sawAddress[0]) withAddresses++;
             json.append(String.join(",", toks));
+            json.append("],");
+
+            List<String> warnings = warningsOf(c);
+            json.append("\"warnings\":[");
+            for (int i = 0; i < warnings.size(); i++) {
+                if (i > 0) json.append(",");
+                json.append("\"").append(esc(warnings.get(i))).append("\"");
+            }
             json.append("],");
 
             json.append("\"params\":[");
@@ -88,7 +150,8 @@ public class ExportModel extends GhidraScript {
             for (int i = 0; i < params.length; i++) {
                 if (i > 0) json.append(",");
                 json.append("{\"name\":\"").append(esc(params[i].getName())).append("\",\"type\":\"")
-                    .append(esc(params[i].getDataType().getName())).append("\"}");
+                    .append(esc(params[i].getDataType().getName())).append("\",\"size\":")
+                    .append(params[i].getDataType().getLength()).append("}");
             }
             json.append("],\"locals\":[");
             boolean firstLocal = true;
@@ -104,73 +167,7 @@ public class ExportModel extends GhidraScript {
         dec.dispose();
         json.append("],");
 
-        json.append("\"imports\":[");
-        boolean first = true;
-        for (Symbol s : currentProgram.getSymbolTable().getExternalSymbols()) {
-            if (!first) json.append(",");
-            first = false;
-            json.append("{\"name\":\"").append(esc(s.getName())).append("\"}");
-        }
-        json.append("],\"exports\":[");
-        first = true;
-        for (Symbol s : currentProgram.getSymbolTable().getAllSymbols(true)) {
-            if (!s.isExternalEntryPoint()) continue;
-            if (!first) json.append(",");
-            first = false;
-            json.append("{\"name\":\"").append(esc(s.getName())).append("\",\"address\":\"")
-                .append(s.getAddress()).append("\"}");
-        }
-        json.append("],");
-
-        json.append("\"segments\":[");
-        first = true;
-        for (MemoryBlock b : currentProgram.getMemory().getBlocks()) {
-            if (!first) json.append(",");
-            first = false;
-            json.append("{\"name\":\"").append(esc(b.getName())).append("\",\"start\":\"").append(b.getStart())
-                .append("\",\"end\":\"").append(b.getEnd()).append("\",\"size\":").append(b.getSize())
-                .append(",\"r\":").append(b.isRead()).append(",\"w\":").append(b.isWrite())
-                .append(",\"x\":").append(b.isExecute()).append("}");
-        }
-        json.append("],");
-
-        json.append("\"strings\":[");
-        first = true;
-        ghidra.program.model.listing.DataIterator di = currentProgram.getListing().getDefinedData(true);
-        int strings = 0;
-        while (di.hasNext() && strings < 5000) {
-            ghidra.program.model.listing.Data d = di.next();
-            if (d == null || d.getValue() == null) continue;
-            String type = d.getDataType().getName().toLowerCase();
-            if (!(type.contains("string") || type.equals("unicode"))) continue;
-            if (!first) json.append(",");
-            first = false;
-            strings++;
-            json.append("{\"address\":\"").append(d.getAddress()).append("\",\"value\":\"")
-                .append(esc(d.getValue().toString())).append("\"}");
-        }
-        json.append("],");
-
-        json.append("\"xrefs\":[");
-        first = true;
-        Set<String> seen = new HashSet<>();
-        for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
-            for (Address a : f.getBody().getAddresses(true)) {
-                for (Reference ref : currentProgram.getReferenceManager().getReferencesFrom(a)) {
-                    Address to = ref.getToAddress();
-                    Function target = currentProgram.getFunctionManager().getFunctionAt(to);
-                    if (target == null) continue;
-                    if (!seen.add(a + "->" + target.getEntryPoint())) continue;
-                    if (!first) json.append(",");
-                    first = false;
-                    json.append("{\"from\":\"").append(a).append("\",\"to\":\"")
-                        .append(target.getEntryPoint()).append("\",\"type\":\"")
-                        .append(ref.getReferenceType()).append("\"}");
-                }
-            }
-        }
-        json.append("],");
-
+        // --- désassemblage : mnémonique, opérandes, octets, longueur, appel
         json.append("\"disasm\":[");
         first = true;
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
@@ -185,12 +182,135 @@ public class ExportModel extends GhidraScript {
                 if (!firstLine) json.append(",");
                 firstLine = false;
                 n++;
+                String text = i.toString();
+                String mnemonic = i.getMnemonicString();
+                String operands = text.startsWith(mnemonic) ? text.substring(mnemonic.length()).trim() : text;
+                byte[] raw = i.getBytes();
+                StringBuilder hex = new StringBuilder();
+                for (byte by : raw) hex.append(String.format("%02x", by & 0xff));
                 json.append("{\"address\":\"").append(i.getAddress()).append("\",\"text\":\"")
-                    .append(esc(i.toString())).append("\"}");
+                    .append(esc(text)).append("\",\"mnemonic\":\"").append(esc(mnemonic))
+                    .append("\",\"operands\":\"").append(esc(operands)).append("\",\"bytes\":\"")
+                    .append(hex.toString()).append("\",\"length\":").append(raw.length)
+                    .append(",\"isCall\":").append(i.getFlowType().isCall()).append("}");
             }
             json.append("]}");
         }
         json.append("],");
+
+        // --- xrefs (ReferenceManager) : toutes les références sortantes
+        json.append("\"xrefs\":[");
+        first = true;
+        Set<String> seen = new HashSet<>();
+        for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
+            for (Address a : f.getBody().getAddresses(true)) {
+                for (Reference ref : currentProgram.getReferenceManager().getReferencesFrom(a)) {
+                    Address to = ref.getToAddress();
+                    if (!seen.add(a + "->" + to)) continue;
+                    if (!first) json.append(",");
+                    first = false;
+                    Function target = currentProgram.getFunctionManager().getFunctionAt(to);
+                    json.append("{\"from\":\"").append(a).append("\",\"to\":\"").append(to)
+                        .append("\",\"type\":\"").append(esc(ref.getReferenceType().toString()))
+                        .append("\",\"isCall\":").append(ref.getReferenceType().isCall())
+                        .append(",\"targetFunction\":")
+                        .append(target == null ? "null" : "\"" + target.getEntryPoint() + "\"").append("}");
+                }
+            }
+        }
+        json.append("],");
+
+        // --- appels : callees et sites d'appel, par fonction appelante
+        json.append("\"calls\":[");
+        first = true;
+        for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
+            List<String> sites = new ArrayList<>();
+            for (Address a : f.getBody().getAddresses(true)) {
+                Instruction ins = currentProgram.getListing().getInstructionAt(a);
+                if (ins == null || !ins.getFlowType().isCall()) continue;
+                for (Address target : ins.getFlows()) {
+                    Function callee = currentProgram.getFunctionManager().getFunctionAt(target);
+                    if (callee == null) continue;
+                    sites.add("{\"site\":\"" + a + "\",\"to\":\"" + callee.getEntryPoint()
+                        + "\",\"name\":\"" + esc(callee.getName()) + "\"}");
+                }
+            }
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"entry\":\"").append(f.getEntryPoint()).append("\",\"callees\":[")
+                .append(String.join(",", sites)).append("]}");
+        }
+        json.append("],");
+
+        // --- imports (symboles externes et bibliothèque d'origine)
+        json.append("\"imports\":[");
+        first = true;
+        for (Symbol s : currentProgram.getSymbolTable().getExternalSymbols()) {
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"name\":\"").append(esc(s.getName())).append("\",\"library\":\"")
+                .append(esc(s.getParentNamespace() == null ? "" : s.getParentNamespace().getName()))
+                .append("\"}");
+        }
+        json.append("],");
+
+        // --- exports (points d'entrée externes) et noms non externes
+        json.append("\"exports\":[");
+        first = true;
+        for (Symbol s : currentProgram.getSymbolTable().getAllSymbols(true)) {
+            if (!s.isExternalEntryPoint()) continue;
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"name\":\"").append(esc(s.getName())).append("\",\"address\":\"")
+                .append(s.getAddress()).append("\"}");
+        }
+        json.append("],\"names\":[");
+        first = true;
+        for (Symbol s : currentProgram.getSymbolTable().getAllSymbols(true)) {
+            if (s.isExternal()) continue;
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"address\":\"").append(s.getAddress()).append("\",\"name\":\"")
+                .append(esc(s.getName())).append("\",\"type\":\"")
+                .append(esc(s.getSymbolType().toString())).append("\"}");
+        }
+        json.append("],");
+
+        // --- chaînes typées (>= 4 caractères) et littéraux numériques typés
+        StringBuilder strings = new StringBuilder();
+        StringBuilder literals = new StringBuilder();
+        boolean firstString = true;
+        boolean firstLiteral = true;
+        ghidra.program.model.listing.DataIterator di = currentProgram.getListing().getDefinedData(true);
+        while (di.hasNext()) {
+            ghidra.program.model.listing.Data d = di.next();
+            if (d == null || d.getValue() == null) continue;
+            String typeName = d.getDataType().getName();
+            String lower = typeName.toLowerCase();
+            String value = d.getValue().toString();
+            MemoryBlock block = currentProgram.getMemory().getBlock(d.getAddress());
+            String blockName = block == null ? "" : block.getName();
+            long blockOffset = block == null ? -1 : d.getAddress().subtract(block.getStart());
+            if (lower.contains("string") || lower.equals("unicode")) {
+                if (value.length() < 4) continue;
+                if (!firstString) strings.append(",");
+                firstString = false;
+                strings.append("{\"address\":\"").append(d.getAddress()).append("\",\"value\":\"")
+                    .append(esc(value)).append("\",\"length\":").append(value.length())
+                    .append(",\"type\":\"").append(esc(typeName)).append("\",\"block\":\"")
+                    .append(esc(blockName)).append("\",\"blockOffset\":").append(blockOffset).append("}");
+                continue;
+            }
+            if (isNumericType(typeName)) {
+                if (!firstLiteral) literals.append(",");
+                firstLiteral = false;
+                literals.append("{\"address\":\"").append(d.getAddress()).append("\",\"value\":\"")
+                    .append(esc(value)).append("\",\"type\":\"").append(esc(typeName))
+                    .append("\",\"size\":").append(d.getDataType().getLength()).append("}");
+            }
+        }
+        json.append("\"strings\":[").append(strings).append("],");
+        json.append("\"literals\":[").append(literals).append("],");
         json.append("\"stats\":{\"functionsWithTokenAddresses\":").append(withAddresses).append("}}");
 
         // Écriture atomique : le service lit le fichier dès qu'il existe.
