@@ -24,8 +24,10 @@ import { buildAddressMap } from "./address-map";
 import type { Engine, EngineFunction } from "./engine";
 import { ghidraFunctions, parseGhidraModel, type GhidraModel } from "./ghidra-model";
 
-/** Nom du projet jetable : `-deleteProject` le supprime en fin d'analyse. */
+/** Nom du projet Ghidra **persistant** (`.gpr` conservé entre les sessions). */
 const PROJECT_NAME = "uv";
+/** Sous-dossier du projet Ghidra dans le dossier du projet Ultraviolet. */
+const GPR_DIR = "ghidra-gpr";
 
 interface Job {
 	process: Subprocess<"ignore", number, number>;
@@ -63,6 +65,50 @@ export class GhidraEngine implements Engine {
 		return join(this.#workDir(projectId, binaryPath), "model.json");
 	}
 
+	/** Dossier qui contient le `.gpr` (projet Ghidra persistant). */
+	gprDir(projectId: string, binaryPath: string): string {
+		void projectId;
+		return join(dirname(binaryPath), "ghidra", GPR_DIR);
+	}
+
+	/**
+	 * Arguments de l'**analyse complète** : import + analyse + export. Le projet
+	 * est **conservé** (plus de `-deleteProject`) : c'est ce `.gpr` qui rend la
+	 * réouverture possible sans ré-analyser.
+	 */
+	analysisArgs(binaryPath: string, modelPath: string): string[] {
+		return [
+			this.gprDir("", binaryPath),
+			PROJECT_NAME,
+			"-import",
+			binaryPath,
+			"-scriptPath",
+			this.#scripts,
+			"-postScript",
+			"ExportModel.java",
+			modelPath,
+		];
+	}
+
+	/**
+	 * Arguments de **réouverture** : `-process` sur le projet existant, sans
+	 * `-import` et **sans analyse** (`-noanalysis`), puis ré-export du modèle.
+	 * C'est le chemin des éditions : il ne ré-analyse jamais.
+	 */
+	reopenArgs(binaryPath: string, modelPath: string): string[] {
+		return [
+			this.gprDir("", binaryPath),
+			PROJECT_NAME,
+			"-process",
+			"-noanalysis",
+			"-scriptPath",
+			this.#scripts,
+			"-postScript",
+			"ExportModel.java",
+			modelPath,
+		];
+	}
+
 	/**
 	 * Lance l'analyse en tâche de fond. Rejouer `start` sur un projet déjà
 	 * analysé (ou en cours) ne relance rien : c'est idempotent.
@@ -76,22 +122,16 @@ export class GhidraEngine implements Engine {
 		mkdirSync(work, { recursive: true });
 		const modelPath = join(work, "model.json");
 		const logPath = join(work, "analyze.log");
-		const projectDir = join(work, "project");
-		mkdirSync(projectDir, { recursive: true });
+		const gpr = this.gprDir(projectId, binaryPath);
+		mkdirSync(gpr, { recursive: true });
 
-		const args = [
-			projectDir,
-			PROJECT_NAME,
-			"-import",
-			binaryPath,
-			"-scriptPath",
-			this.#scripts,
-			"-postScript",
-			"ExportModel.java",
-			modelPath,
-			"-deleteProject",
-		];
-		this.#log(`analyse de ${binaryPath} (${this.#analyze})`);
+		// Projet `.gpr` déjà présent : **réouverture** (`-process -noanalysis`),
+		// jamais une seconde analyse. C'est ce qui rend l'édition utilisable.
+		const reopening = existsSync(join(gpr, `${PROJECT_NAME}.gpr`));
+		const args = reopening
+			? this.reopenArgs(binaryPath, modelPath)
+			: this.analysisArgs(binaryPath, modelPath);
+		this.#log(reopening ? `réouverture de ${binaryPath} (sans analyse)` : `analyse de ${binaryPath} (${this.#analyze})`);
 		// Les sorties de Ghidra vont dans le log du projet : utiles au diagnostic
 		// et lisibles par l'opérateur (`docker exec … cat …/ghidra/analyze.log`).
 		const fd = openSync(logPath, "w");

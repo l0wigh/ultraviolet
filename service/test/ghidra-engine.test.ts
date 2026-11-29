@@ -382,3 +382,37 @@ describe("Bloc E — désassemblage ghidra", () => {
 		expect(ghidraDisasm(model, map, null)).toBeNull();
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Bloc 3.1 — persistance `.gpr` : analyse (import) vs réouverture (-process).
+// ---------------------------------------------------------------------------
+describe("GhidraEngine — projet .gpr persistant", () => {
+	const engine = new GhidraEngine({ analyze: "/ghidra/support/analyzeHeadless", scripts: "/app/ghidra-scripts" });
+	const binary = "/data/projects/abc/ls";
+	const model = "/data/projects/abc/ghidra/model.json";
+
+	test("l'analyse complète importe et NE supprime PAS le projet", () => {
+		const args = engine.analysisArgs(binary, model);
+		expect(args).toContain("-import");
+		expect(args).toContain(binary);
+		// le projet .gpr doit survivre : plus de -deleteProject
+		expect(args).not.toContain("-deleteProject");
+		expect(args[0]).toBe("/data/projects/abc/ghidra/ghidra-gpr");
+		expect(args[1]).toBe("uv");
+		expect(args.slice(-2)).toEqual(["ExportModel.java", model]);
+	});
+
+	test("la réouverture traite le projet existant sans ré-analyser", () => {
+		const args = engine.reopenArgs(binary, model);
+		expect(args).toContain("-process");
+		expect(args).toContain("-noanalysis");
+		expect(args).not.toContain("-import");
+		expect(args).not.toContain("-deleteProject");
+		expect(args[0]).toBe("/data/projects/abc/ghidra/ghidra-gpr");
+		expect(args.slice(-2)).toEqual(["ExportModel.java", model]);
+	});
+
+	test("gprDir est le même pour les deux chemins", () => {
+		expect(engine.gprDir("abc", binary)).toBe("/data/projects/abc/ghidra/ghidra-gpr");
+	});
+});
