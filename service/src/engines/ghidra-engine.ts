@@ -43,6 +43,15 @@ export class GhidraEngine implements Engine {
 	readonly #scripts: string;
 	readonly #log: (message: string) => void;
 	readonly #jobs = new Map<string, Job>();
+	/**
+	 * Cache du modèle **parsé**, clé = chemin de `model.json`. Invalidé quand le
+	 * fichier change (`mtimeMs` + `size`), ce qui couvre ré-analyse comme
+	 * édition : un `model.json` réécrit est relu à la requête suivante.
+	 */
+	readonly #cache = new Map<string, { stamp: string; model: GhidraModel }>();
+	/** Lecture/stat injectables : les tests comptent les accès sans lancer Ghidra. */
+	readonly #readModel: (path: string) => string;
+	readonly #statModel: (path: string) => { stamp: string } | null;
 
 	constructor(options: {
 		/** `/ghidra/support/analyzeHeadless` (voir `UV_GHIDRA_ANALYZE`). */
@@ -50,10 +59,53 @@ export class GhidraEngine implements Engine {
 		/** Dossier des scripts (voir `UV_GHIDRA_SCRIPTS`). */
 		scripts: string;
 		log?: (message: string) => void;
+		/** Remplace `readFileSync` (tests : compter les relectures). */
+		readModel?: (path: string) => string;
+		/** Remplace `statSync` (tests : simuler une réécriture du modèle). */
+		statModel?: (path: string) => { stamp: string } | null;
 	}) {
 		this.#analyze = options.analyze;
 		this.#scripts = options.scripts;
 		this.#log = options.log ?? ((message) => console.error(`[ghidra] ${message}`));
+		this.#readModel = options.readModel ?? ((path) => readFileSync(path, "utf8"));
+		this.#statModel =
+			options.statModel ??
+			((path) => {
+				try {
+					const stat = statSync(path);
+					return { stamp: `${stat.mtimeMs}:${stat.size}` };
+				} catch {
+					return null;
+				}
+			});
+	}
+
+	/**
+	 * Modèle parsé, depuis le cache quand le fichier n'a pas bougé. Un
+	 * `model.json` de 191 Mo (PE) n'est donc lu **qu'une fois** par version.
+	 */
+	async model(projectId: string, binaryPath: string): Promise<GhidraModel | null> {
+		const modelPath = this.modelPath(projectId, binaryPath);
+		return this.#cachedModel(modelPath);
+	}
+
+	#cachedModel(modelPath: string): GhidraModel | null {
+		const stamp = this.#statModel(modelPath);
+		if (!stamp) {
+			this.#cache.delete(modelPath);
+			return null;
+		}
+		const hit = this.#cache.get(modelPath);
+		if (hit && hit.stamp === stamp.stamp) return hit.model;
+		const model = parseGhidraModel(this.#readModel(modelPath));
+		if (model) this.#cache.set(modelPath, { stamp: stamp.stamp, model });
+		else this.#cache.delete(modelPath);
+		return model;
+	}
+
+	/** Vide le cache d'un projet (les tests s'en servent, les éditions aussi). */
+	invalidate(projectId: string, binaryPath: string): void {
+		this.#cache.delete(this.modelPath(projectId, binaryPath));
 	}
 
 	/** Dossier de travail du moteur pour un projet. */
@@ -194,9 +246,8 @@ export class GhidraEngine implements Engine {
 		const job = this.#jobs.get(projectId);
 		const modelPath = job?.modelPath ?? (binaryPath ? this.modelPath(projectId, binaryPath) : null);
 		if (!modelPath) throw new Error("no model.json for this project");
-		if (!existsSync(modelPath)) throw new Error("model.json is not ready");
-		const model = parseGhidraModel(readFileSync(modelPath, "utf8"));
-		if (!model) throw new Error("model.json is not readable");
+		const model = this.#cachedModel(modelPath);
+		if (!model) throw new Error("model.json is not ready or not readable");
 		const binary = binaryPath ?? this.#binaryOf(modelPath);
 		const map = buildAddressMap(readWholeFile(binary));
 		return ghidraFunctions(model, map);
@@ -211,9 +262,4 @@ export class GhidraEngine implements Engine {
 	}
 
 	/** Modèle complet (pointeurs de tokens, disasm…) — utilisé par les blocs suivants. */
-	async model(projectId: string, binaryPath: string): Promise<GhidraModel | null> {
-		const modelPath = this.modelPath(projectId, binaryPath);
-		if (!existsSync(modelPath)) return null;
-		return parseGhidraModel(readFileSync(modelPath, "utf8"));
-	}
 }

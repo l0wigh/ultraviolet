@@ -416,3 +416,74 @@ describe("GhidraEngine — projet .gpr persistant", () => {
 		expect(engine.gprDir("abc", binary)).toBe("/data/projects/abc/ghidra/ghidra-gpr");
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Sous-bloc 3.1b — cache du modèle : pas de relecture ni de reparse.
+// ---------------------------------------------------------------------------
+describe("GhidraEngine — cache du modèle parsé", () => {
+	function engineWithCounters() {
+		const counters = { reads: 0, stats: 0 };
+		const state = { stamp: "1:100" };
+		const engine = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			readModel: () => {
+				counters.reads += 1;
+				return JSON.stringify(RICH);
+			},
+			statModel: () => {
+				counters.stats += 1;
+				return { stamp: state.stamp };
+			},
+		});
+		return { engine, counters, state };
+	}
+
+	test("deux lectures consécutives ne lisent le fichier qu'une fois", async () => {
+		const { engine, counters } = engineWithCounters();
+		const first = await engine.model("p", "/data/p/ls");
+		const second = await engine.model("p", "/data/p/ls");
+		expect(first).not.toBeNull();
+		expect(second).toBe(first); // même objet : aucun reparse
+		expect(counters.reads).toBe(1);
+		expect(counters.stats).toBe(2); // le stat, lui, est refait (léger)
+	});
+
+	test("un fichier réécrit (mtime/taille différents) invalide le cache", async () => {
+		const { engine, counters, state } = engineWithCounters();
+		await engine.model("p", "/data/p/ls");
+		state.stamp = "2:300"; // le modèle a été réexporté
+		const after = await engine.model("p", "/data/p/ls");
+		expect(after).not.toBeNull();
+		expect(counters.reads).toBe(2);
+	});
+
+	test("invalidate() force la relecture suivante", async () => {
+		const { engine, counters } = engineWithCounters();
+		await engine.model("p", "/data/p/ls");
+		engine.invalidate("p", "/data/p/ls");
+		await engine.model("p", "/data/p/ls");
+		expect(counters.reads).toBe(2);
+	});
+
+	test("fichier absent : pas de cache, réponse null", async () => {
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", readModel: () => "{}", statModel: () => null });
+		expect(await engine.model("p", "/data/p/ls")).toBeNull();
+	});
+
+	test("JSON illisible : null et rien en cache", async () => {
+		let reads = 0;
+		const engine = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			readModel: () => {
+				reads += 1;
+				return "pas du json";
+			},
+			statModel: () => ({ stamp: "1:1" }),
+		});
+		expect(await engine.model("p", "/data/p/ls")).toBeNull();
+		expect(await engine.model("p", "/data/p/ls")).toBeNull();
+		expect(reads).toBe(2); // pas de mise en cache d'un échec
+	});
+});
