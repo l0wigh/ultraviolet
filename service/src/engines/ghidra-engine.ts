@@ -16,7 +16,7 @@
  *   le service relit ses propres fichiers sans problème de droits. Le dossier
  *   `ghidra/` est créé par le service avant le lancement.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, openSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, openSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
@@ -24,8 +24,10 @@ import { buildAddressMap } from "./address-map";
 import type { Engine, EngineFunction } from "./engine";
 import { ghidraFunctions, parseGhidraModel, type GhidraModel } from "./ghidra-model";
 
-/** Nom du projet jetable : `-deleteProject` le supprime en fin d'analyse. */
+/** Nom du projet Ghidra **persistant** (`.gpr` conservé entre les sessions). */
 const PROJECT_NAME = "uv";
+/** Sous-dossier du projet Ghidra dans le dossier du projet Ultraviolet. */
+const GPR_DIR = "ghidra-gpr";
 
 interface Job {
 	process: Subprocess<"ignore", number, number>;
@@ -41,6 +43,15 @@ export class GhidraEngine implements Engine {
 	readonly #scripts: string;
 	readonly #log: (message: string) => void;
 	readonly #jobs = new Map<string, Job>();
+	/**
+	 * Cache du modèle **parsé**, clé = chemin de `model.json`. Invalidé quand le
+	 * fichier change (`mtimeMs` + `size`), ce qui couvre ré-analyse comme
+	 * édition : un `model.json` réécrit est relu à la requête suivante.
+	 */
+	readonly #cache = new Map<string, { stamp: string; model: GhidraModel }>();
+	/** Lecture/stat injectables : les tests comptent les accès sans lancer Ghidra. */
+	readonly #readModel: (path: string) => string;
+	readonly #statModel: (path: string) => { stamp: string } | null;
 
 	constructor(options: {
 		/** `/ghidra/support/analyzeHeadless` (voir `UV_GHIDRA_ANALYZE`). */
@@ -48,10 +59,99 @@ export class GhidraEngine implements Engine {
 		/** Dossier des scripts (voir `UV_GHIDRA_SCRIPTS`). */
 		scripts: string;
 		log?: (message: string) => void;
+		/** Remplace `readFileSync` (tests : compter les relectures). */
+		readModel?: (path: string) => string;
+		/** Remplace `statSync` (tests : simuler une réécriture du modèle). */
+		statModel?: (path: string) => { stamp: string } | null;
 	}) {
 		this.#analyze = options.analyze;
 		this.#scripts = options.scripts;
 		this.#log = options.log ?? ((message) => console.error(`[ghidra] ${message}`));
+		this.#readModel = options.readModel ?? ((path) => readFileSync(path, "utf8"));
+		this.#statModel =
+			options.statModel ??
+			((path) => {
+				try {
+					const stat = statSync(path);
+					return { stamp: `${stat.mtimeMs}:${stat.size}` };
+				} catch {
+					return null;
+				}
+			});
+	}
+
+	/**
+	 * Modèle parsé, depuis le cache quand le fichier n'a pas bougé. Un
+	 * `model.json` de 191 Mo (PE) n'est donc lu **qu'une fois** par version.
+	 */
+	async model(projectId: string, binaryPath: string): Promise<GhidraModel | null> {
+		const modelPath = this.modelPath(projectId, binaryPath);
+		return this.#cachedModel(modelPath);
+	}
+
+	#cachedModel(modelPath: string): GhidraModel | null {
+		const stamp = this.#statModel(modelPath);
+		if (!stamp) {
+			this.#cache.delete(modelPath);
+			return null;
+		}
+		const hit = this.#cache.get(modelPath);
+		if (hit && hit.stamp === stamp.stamp) return hit.model;
+		const model = parseGhidraModel(this.#readModel(modelPath));
+		if (model) this.#cache.set(modelPath, { stamp: stamp.stamp, model });
+		else this.#cache.delete(modelPath);
+		return model;
+	}
+
+	/**
+	 * Applique une intention d'édition (`ApplyEdit.java`) sur le projet `.gpr`,
+	 * sans ré-analyse, puis **invalide le cache** du modèle : la prochaine
+	 * lecture repart du `model.json` réécrit par une passe `ExportModel`
+	 * ultérieure, ou du C ré-exporté pour la fonction touchée.
+	 *
+	 * Renvoie le log et le C ré-exporté (`null` si aucun fichier n'a été écrit).
+	 */
+	async applyEdit(
+		projectId: string,
+		binaryPath: string,
+		intent: { action: string; target: string; value: string },
+	): Promise<{ ok: boolean; log: string; code: string | null }> {
+		const work = this.#workDir(projectId, binaryPath);
+		const intentPath = join(work, "edit-intent.json");
+		const outDir = join(work, "edit-out");
+		mkdirSync(outDir, { recursive: true });
+		writeFileSync(intentPath, JSON.stringify(intent), "utf8");
+		const logPath = join(work, "edit.log");
+		const fd = openSync(logPath, "w");
+		const child = spawn({
+			cmd: [this.#analyze, ...this.reopenArgs(binaryPath, this.modelPath(projectId, binaryPath)), "-postScript", "ApplyEdit.java", intentPath, outDir],
+			stdout: fd,
+			stderr: fd,
+			stdin: "ignore",
+			env: { ...process.env, HOME: process.env.HOME ?? "/data/home" },
+		});
+		const exitCode = await child.exited.catch(() => 1);
+		// Toute édition change le modèle : le cache doit tomber, même si la
+		// passe a échoué (un fichier à moitié écrit ne doit pas être servi).
+		this.invalidate(projectId, binaryPath);
+		const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+		const address = /0x([0-9a-fA-F]+)/.exec(intent.target);
+		let code: string | null = null;
+		if (address) {
+			for (const name of readdirSync(outDir)) {
+				if (name.toLowerCase().endsWith(".c") && name.toLowerCase().includes(address[1]!.toLowerCase())) {
+					code = readFileSync(join(outDir, name), "utf8");
+					break;
+				}
+			}
+		}
+		const ok = exitCode === 0 && /ApplyEdit: (RETYPE OK|RENAME|COMMENT)/.test(log) && !/ApplyEdit: ERROR/.test(log);
+		return { ok, log, code };
+	}
+
+	/** Vide le cache d'un projet (les tests s'en servent, les éditions aussi). */
+	invalidate(projectId: string, binaryPath: string): void {
+		this.#cache.delete(this.modelPath(projectId, binaryPath));
 	}
 
 	/** Dossier de travail du moteur pour un projet. */
@@ -61,6 +161,50 @@ export class GhidraEngine implements Engine {
 
 	modelPath(projectId: string, binaryPath: string): string {
 		return join(this.#workDir(projectId, binaryPath), "model.json");
+	}
+
+	/** Dossier qui contient le `.gpr` (projet Ghidra persistant). */
+	gprDir(projectId: string, binaryPath: string): string {
+		void projectId;
+		return join(dirname(binaryPath), "ghidra", GPR_DIR);
+	}
+
+	/**
+	 * Arguments de l'**analyse complète** : import + analyse + export. Le projet
+	 * est **conservé** (plus de `-deleteProject`) : c'est ce `.gpr` qui rend la
+	 * réouverture possible sans ré-analyser.
+	 */
+	analysisArgs(binaryPath: string, modelPath: string): string[] {
+		return [
+			this.gprDir("", binaryPath),
+			PROJECT_NAME,
+			"-import",
+			binaryPath,
+			"-scriptPath",
+			this.#scripts,
+			"-postScript",
+			"ExportModel.java",
+			modelPath,
+		];
+	}
+
+	/**
+	 * Arguments de **réouverture** : `-process` sur le projet existant, sans
+	 * `-import` et **sans analyse** (`-noanalysis`), puis ré-export du modèle.
+	 * C'est le chemin des éditions : il ne ré-analyse jamais.
+	 */
+	reopenArgs(binaryPath: string, modelPath: string): string[] {
+		return [
+			this.gprDir("", binaryPath),
+			PROJECT_NAME,
+			"-process",
+			"-noanalysis",
+			"-scriptPath",
+			this.#scripts,
+			"-postScript",
+			"ExportModel.java",
+			modelPath,
+		];
 	}
 
 	/**
@@ -76,22 +220,16 @@ export class GhidraEngine implements Engine {
 		mkdirSync(work, { recursive: true });
 		const modelPath = join(work, "model.json");
 		const logPath = join(work, "analyze.log");
-		const projectDir = join(work, "project");
-		mkdirSync(projectDir, { recursive: true });
+		const gpr = this.gprDir(projectId, binaryPath);
+		mkdirSync(gpr, { recursive: true });
 
-		const args = [
-			projectDir,
-			PROJECT_NAME,
-			"-import",
-			binaryPath,
-			"-scriptPath",
-			this.#scripts,
-			"-postScript",
-			"ExportModel.java",
-			modelPath,
-			"-deleteProject",
-		];
-		this.#log(`analyse de ${binaryPath} (${this.#analyze})`);
+		// Projet `.gpr` déjà présent : **réouverture** (`-process -noanalysis`),
+		// jamais une seconde analyse. C'est ce qui rend l'édition utilisable.
+		const reopening = existsSync(join(gpr, `${PROJECT_NAME}.gpr`));
+		const args = reopening
+			? this.reopenArgs(binaryPath, modelPath)
+			: this.analysisArgs(binaryPath, modelPath);
+		this.#log(reopening ? `réouverture de ${binaryPath} (sans analyse)` : `analyse de ${binaryPath} (${this.#analyze})`);
 		// Les sorties de Ghidra vont dans le log du projet : utiles au diagnostic
 		// et lisibles par l'opérateur (`docker exec … cat …/ghidra/analyze.log`).
 		const fd = openSync(logPath, "w");
@@ -154,9 +292,8 @@ export class GhidraEngine implements Engine {
 		const job = this.#jobs.get(projectId);
 		const modelPath = job?.modelPath ?? (binaryPath ? this.modelPath(projectId, binaryPath) : null);
 		if (!modelPath) throw new Error("no model.json for this project");
-		if (!existsSync(modelPath)) throw new Error("model.json is not ready");
-		const model = parseGhidraModel(readFileSync(modelPath, "utf8"));
-		if (!model) throw new Error("model.json is not readable");
+		const model = this.#cachedModel(modelPath);
+		if (!model) throw new Error("model.json is not ready or not readable");
 		const binary = binaryPath ?? this.#binaryOf(modelPath);
 		const map = buildAddressMap(readWholeFile(binary));
 		return ghidraFunctions(model, map);
@@ -171,9 +308,4 @@ export class GhidraEngine implements Engine {
 	}
 
 	/** Modèle complet (pointeurs de tokens, disasm…) — utilisé par les blocs suivants. */
-	async model(projectId: string, binaryPath: string): Promise<GhidraModel | null> {
-		const modelPath = this.modelPath(projectId, binaryPath);
-		if (!existsSync(modelPath)) return null;
-		return parseGhidraModel(readFileSync(modelPath, "utf8"));
-	}
 }

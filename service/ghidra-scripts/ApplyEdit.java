@@ -1,0 +1,298 @@
+// ApplyEdit — applique une **intention d'édition** au projet Ghidra (`3.2`).
+//
+// Usage (projet `.gpr` déjà analysé, donc sans ré-analyse) :
+//   analyzeHeadless <projetGpr> uv -process -noanalysis \
+//     -scriptPath /app/ghidra-scripts \
+//     -postScript ApplyEdit.java <intent.json> <outDir>
+//
+// `intent.json` : { "action": "rename" | "comment", "target": "...", "value": "..." }
+//   - rename  : target `/function/0x…` (ou `0x…`) → `Function.setName` ; tout
+//               autre `0x…` → `SymbolTable.createLabel` (étiquette d'adresse).
+//   - comment : target `/function/0x…` → `Function.setComment` (commentaire de
+//               fonction, rendu dans le C) ; `0x…` → `CodeUnit.setComment`
+//               (`EOL_COMMENT`, pas de `CommentType` : signature vérifiée par
+//               `javap` sur 12.2.0).
+//
+// Après l'édition, le script **ré-exporte le C de la seule fonction touchée**
+// dans `<outDir>/<adresse>.c` : jamais le modèle complet (191 Mo sur un PE,
+// 270 s mesurées), et `ExportModel.java` reste le seul à écrire `model.json`.
+//
+// JSON lu sans dépendance : le service contrôle l'intention qu'il écrit, le
+// script n'a besoin que de trois chaînes. Aucune valeur n'est inventée : une
+// action inconnue ou une cible introuvable sort en `ERROR` explicite.
+import ghidra.app.script.GhidraScript;
+import ghidra.app.decompiler.*;
+import ghidra.program.model.address.*;
+import ghidra.program.model.listing.*;
+import ghidra.program.model.symbol.*;
+import ghidra.program.model.data.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+public class ApplyEdit extends GhidraScript {
+
+    /** Valeur d'une clé dans un JSON plat (`"clé": "valeur"`), échappements simples. */
+    private static String field(String json, String key) {
+        String needle = "\"" + key + "\"";
+        int at = json.indexOf(needle);
+        if (at < 0) return null;
+        int colon = json.indexOf(':', at + needle.length());
+        if (colon < 0) return null;
+        int start = json.indexOf('"', colon + 1);
+        if (start < 0) return null;
+        StringBuilder out = new StringBuilder();
+        for (int i = start + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '\\') {
+                char next = json.charAt(++i);
+                switch (next) {
+                    case 'n': out.append('\n'); break;
+                    case 't': out.append('\t'); break;
+                    case 'r': out.append('\r'); break;
+                    default: out.append(next);
+                }
+                continue;
+            }
+            if (c == '"') return out.toString();
+            out.append(c);
+        }
+        return null;
+    }
+
+    /** Adresse hexadécimale d'une cible (`/function/0x…`, `0x…`, `/address/0x…`). */
+    private Address addressOf(String target) throws Exception {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("0x([0-9a-fA-F]+)").matcher(target);
+        if (!matcher.find()) return null;
+        long value = Long.parseUnsignedLong(matcher.group(1), 16);
+        return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
+    }
+
+    private Function functionOf(String target) throws Exception {
+        Address address = addressOf(target);
+        if (address == null) return null;
+        return currentProgram.getFunctionManager().getFunctionAt(address);
+    }
+
+    /**
+     * Chaîne C -> `DataType`. Gère `X`, `X *`, `X **`, `X[N]`, `struct name` et
+     * les alias courants (`size_t`, `uint8_t`, `int8_t`) créés en typedef si
+     * l'archive ne les connaît pas. Tout ce qui n'est pas résolu lève une
+     * exception : aucun type deviné.
+     */
+    private DataType resolveType(String spec) throws Exception {
+        String text = spec.trim();
+        DataTypeManager dtm = currentProgram.getDataTypeManager();
+        if (text.endsWith("]")) {
+            int open = text.lastIndexOf('[');
+            if (open > 0) {
+                int count = Integer.parseInt(text.substring(open + 1, text.length() - 1).trim());
+                return new ArrayDataType(resolveType(text.substring(0, open)), count);
+            }
+        }
+        if (text.endsWith("*")) {
+            return dtm.getPointer(resolveType(text.substring(0, text.length() - 1).trim()));
+        }
+        if (text.startsWith("struct ")) {
+            String name = text.substring("struct ".length()).trim();
+            DataType existing = dtm.getDataType(name);
+            if (existing != null) return existing;
+            StructureDataType structure = new StructureDataType(name, 0, dtm);
+            return dtm.addDataType(structure, DataTypeConflictHandler.DEFAULT_HANDLER);
+        }
+        DataType direct = dtm.getDataType(text);
+        if (direct != null) return direct;
+        // `getDataType(String)` ne résout **aucun** type de base dans ce
+        // programme (« type inconnu: char ») : on passe par les singletons de
+        // `ghidra.program.model.data`, ramenés dans l'archive du programme par
+        // `resolve`. Les alias (size_t, uint8_t…) sont des typedefs explicites.
+        String baseName = aliasOf(text);
+        if (baseName == null) throw new Exception("type inconnu: " + text);
+        DataType underlying = baseType(baseName, dtm);
+        if (text.equals(baseName)) return underlying;
+        TypedefDataType alias = new TypedefDataType(CategoryPath.ROOT, text, underlying, dtm);
+        return dtm.addDataType(alias, DataTypeConflictHandler.DEFAULT_HANDLER);
+    }
+
+    /** Alias C -> nom de type de base Ghidra (`null` si inconnu). */
+    private static String aliasOf(String text) {
+        switch (text) {
+            case "char": case "long": case "int": case "uint": case "ushort":
+            case "ulong": case "void": case "undefined1":
+                return text;
+            case "size_t": case "uint64_t": return "ulong";
+            case "ssize_t": case "int64_t": return "long";
+            case "uint8_t": case "int8_t": return "undefined1";
+            case "uint16_t": return "ushort";
+            case "uint32_t": return "uint";
+            case "int32_t": return "int";
+            default: return null;
+        }
+    }
+
+    /** Type de base par **singleton** (jamais par nom), résolu dans le programme. */
+    private static DataType baseType(String name, DataTypeManager dtm) throws Exception {
+        DataType type;
+        switch (name) {
+            case "char": type = new CharDataType(dtm); break;
+            case "undefined1": type = new Undefined1DataType(dtm); break;
+            case "ulong": type = new UnsignedLongDataType(dtm); break;
+            case "long": type = new LongDataType(dtm); break;
+            case "int": type = new IntegerDataType(dtm); break;
+            case "uint": type = new UnsignedIntegerDataType(dtm); break;
+            case "ushort": type = new UnsignedShortDataType(dtm); break;
+            case "void": type = new VoidDataType(dtm); break;
+            default: throw new Exception("type de base inconnu: " + name);
+        }
+        return dtm.resolve(type, DataTypeConflictHandler.DEFAULT_HANDLER);
+    }
+
+    /** Cible `retype` : `/function/0xADDR/param/N` ou `/function/0xADDR/local/<nom>`. */
+    private Variable variableOf(String target) throws Exception {
+        String functionPart = target;
+        String rest = "";
+        int marker = target.indexOf("/param/");
+        if (marker < 0) marker = target.indexOf("/local/");
+        if (marker > 0) {
+            functionPart = target.substring(0, marker);
+            rest = target.substring(marker);
+        }
+        Function function = functionOf(functionPart);
+        if (function == null) throw new Exception("fonction introuvable: " + functionPart);
+        if (rest.startsWith("/param/")) {
+            int index = Integer.parseInt(rest.substring("/param/".length()).trim());
+            // `getParameter(i)` renvoie **null** quand le paramètre n'a pas de
+            // storage (cas des entrées PLT) tout en étant compté : on indexe la
+            // table dense `getParameters()`.
+            Parameter[] parameters = function.getParameters();
+            if (index < 0 || index >= parameters.length) {
+                throw new Exception("paramètre " + index + " inexistant (" + parameters.length + ")");
+            }
+            Parameter parameter = parameters[index];
+            if (parameter == null) throw new Exception("paramètre " + index + " sans storage");
+            return parameter;
+        }
+        if (rest.startsWith("/local/")) {
+            String name = rest.substring("/local/".length()).trim();
+            for (Variable variable : function.getLocalVariables()) {
+                if (variable.getName().equals(name)) return variable;
+            }
+            throw new Exception("variable locale introuvable: " + name);
+        }
+        throw new Exception("cible retype sans /param/ ou /local/ : " + target);
+    }
+
+    /** Ré-export du C d'une fonction, pour la preuve immédiate. */
+    private void exportC(Function function, File outDir) throws Exception {
+        DecompInterface dec = new DecompInterface();
+        dec.openProgram(currentProgram);
+        try {
+            DecompileResults results = dec.decompileFunction(function, 60, monitor);
+            String code = (results != null && results.decompileCompleted())
+                ? results.getDecompiledFunction().getC()
+                : "/* decompilation failed */";
+            File out = new File(outDir, function.getEntryPoint() + ".c");
+            try (Writer writer = new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8)) {
+                writer.write(code);
+            }
+            println("ApplyEdit: C exporté -> " + out.getPath());
+        } finally {
+            dec.dispose();
+        }
+    }
+
+    @Override
+    public void run() throws Exception {
+        String[] args = getScriptArgs();
+        if (args.length < 2) {
+            println("ApplyEdit: ERROR arguments attendus <intent.json> <outDir>");
+            return;
+        }
+        String json = new String(java.nio.file.Files.readAllBytes(new File(args[0]).toPath()), StandardCharsets.UTF_8);
+        File outDir = new File(args[1]);
+        outDir.mkdirs();
+
+        String action = field(json, "action");
+        String target = field(json, "target");
+        String value = field(json, "value");
+        println("ApplyEdit: action=" + action + " target=" + target);
+
+        if (action == null || target == null) {
+            println("ApplyEdit: ERROR intention incomplète (action/target)");
+            return;
+        }
+
+        if ("rename".equals(action)) {
+            if (value == null || value.isEmpty()) {
+                println("ApplyEdit: ERROR rename sans value");
+                return;
+            }
+            Function function = functionOf(target);
+            if (function != null) {
+                String before = function.getName();
+                function.setName(value, SourceType.USER_DEFINED);
+                println("ApplyEdit: RENAME fonction " + before + " -> " + function.getName()
+                    + " @ " + function.getEntryPoint());
+                exportC(function, outDir);
+                return;
+            }
+            Address address = addressOf(target);
+            if (address == null) {
+                println("ApplyEdit: ERROR cible illisible " + target);
+                return;
+            }
+            currentProgram.getSymbolTable().createLabel(address, value, SourceType.USER_DEFINED);
+            println("ApplyEdit: RENAME étiquette @ " + address + " -> " + value);
+            return;
+        }
+
+        if ("comment".equals(action)) {
+            if (value == null) {
+                println("ApplyEdit: ERROR comment sans value");
+                return;
+            }
+            Function function = functionOf(target);
+            if (function != null) {
+                function.setComment(value);
+                println("ApplyEdit: COMMENT fonction @ " + function.getEntryPoint() + " = " + value);
+                exportC(function, outDir);
+                return;
+            }
+            Address address = addressOf(target);
+            CodeUnit unit = address == null ? null : currentProgram.getListing().getCodeUnitContaining(address);
+            if (unit == null) {
+                println("ApplyEdit: ERROR cible introuvable " + target);
+                return;
+            }
+            unit.setComment(CommentType.EOL, value);
+            println("ApplyEdit: COMMENT instruction @ " + unit.getAddress() + " = " + value);
+            return;
+        }
+
+        if ("retype".equals(action)) {
+            if (value == null || value.isEmpty()) {
+                println("ApplyEdit: ERROR retype sans value");
+                return;
+            }
+            try {
+                // La fonction propriétaire vient de la **même** cible : pas de
+                // recherche heuristique après coup.
+                String functionPart = target.split("/param/|/local/")[0];
+                Function owner = functionOf(functionPart);
+                if (owner == null) throw new Exception("fonction introuvable: " + functionPart);
+                Variable variable = variableOf(target);
+                String before = variable.getDataType().getName();
+                DataType type = resolveType(value);
+                variable.setDataType(type, SourceType.USER_DEFINED);
+                String after = variable.getDataType().getName();
+                println("ApplyEdit: RETYPE " + variable.getName() + " : " + before + " -> " + after);
+                exportC(owner, outDir);
+                println("ApplyEdit: RETYPE OK " + after + " sur " + owner.getEntryPoint());
+            } catch (Exception error) {
+                println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+            }
+            return;
+        }
+
+        println("ApplyEdit: ERROR action inconnue " + action);
+    }
+}
