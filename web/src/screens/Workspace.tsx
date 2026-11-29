@@ -563,7 +563,8 @@ export function Workspace({
         if (focusIsEditable()) return;
         // en Rizin, c'est `RizinWorkspace` qui gère Tab : un seul gestionnaire,
         // sinon deux bascules se disputent la même touche.
-        if (engine === "rizin") return;
+        // rizin et ghidra ont leur propre gestion de Tab (RizinWorkspace)
+        if (engine !== "revng") return;
         event.preventDefault();
         void (async () => {
           const map = syncMap ?? (await ensureSyncMap());
@@ -799,7 +800,9 @@ export function Workspace({
           {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
               défilement, ce conteneur ne fait que clipper. */}
           <div className="min-h-0 flex-1 overflow-hidden">
-            {engine === "rizin" && current && (tab === "c" || tab === "disassembly") ? (
+            {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
+                `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
+            {engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 displayStore={displayStore}
                 projectId={projectId}

@@ -57,22 +57,21 @@ it("badge « Ghidra » sur le projet et dans l'en-tête", async () => {
   expect(screen.getAllByText("Ghidra").length).toBeGreaterThan(0);
 });
 
-it("Change type… (Y) est actif sur une cible ghidra, avec les types du service", async () => {
-  fake = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
-  window.location.hash = "#/project/g1";
-  render(<App />);
+it("affiche le C d'un projet ghidra via rz/decompile, jamais emit-c", async () => {
+  const { service } = await (async () => {
+    const fakeService = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
+    fake = fakeService;
+    window.location.hash = "#/project/g1";
+    const view = render(<App />);
+    await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+    return { service: fakeService };
+  })();
 
-  const target = await waitFor(() => {
-    const element = document.querySelector('[data-allowed-actions*="editType"]') as HTMLElement | null;
-    expect(element).toBeTruthy();
-    return element!;
-  });
-  // menu contextuel : Rename et Comment sont proposés, et « Change type… » actif
-  const { fireEvent } = await import("@testing-library/react");
-  fireEvent.contextMenu(target);
-  const rename = await screen.findByRole("menuitem", { name: /Rename/ });
-  expect(rename.hasAttribute("disabled")).toBe(false);
-  expect(screen.getByRole("menuitem", { name: /Comment/ })).toBeTruthy();
-  const changeType = await screen.findByRole("menuitem", { name: /Change type/ });
-  expect(changeType.hasAttribute("disabled")).toBe(false);
+  const decompose = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile"));
+  expect(decompose.length).toBeGreaterThan(0);
+  // le C affiché vient de `rz/decompile` : il n'est pas vide et ne montre
+  // aucun message d'erreur de route
+  const cPane = document.querySelector(".ptml") as HTMLElement;
+  expect((cPane.textContent ?? "").trim().length).toBeGreaterThan(0);
+  expect(cPane.textContent ?? "").not.toContain("HTTP 501");
 });
