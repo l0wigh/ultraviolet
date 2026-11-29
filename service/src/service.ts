@@ -57,7 +57,11 @@ import {
 	ghidraExports,
 	ghidraImports,
 	ghidraNames,
+	ghidraFunctionAt,
+	ghidraResolve,
+	ghidraSegmentAt,
 	ghidraSegments,
+	ghidraStringAt,
 	ghidraStringUses,
 	ghidraStrings,
 	searchGhidraModel,
@@ -1345,6 +1349,36 @@ export class UltravioletService {
 	/** `GET /api/uv/binary/info` — format, sections (en-têtes), segments (modèle). */
 	async binaryInfo(): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const project = this.#store.get(activeId);
+			if (!project) return apiError("project-not-found", "Project not found", 404);
+			const bytes = readWholeFile(context.path);
+			const segments = ghidraSegments(context.model, context.map);
+			return json({
+				name: project.name,
+				size: bytes.byteLength,
+				sha256: project.sha256,
+				format: context.model.format ?? detectFormat(bytes),
+				...(context.model.language ? { language: context.model.language } : {}),
+				imageBase: context.model.imageBase,
+				sections: segments.map((segment) => ({
+					name: segment.name,
+					fileOffset: segment.fileOffset ?? 0,
+					fileSize: segment.fileSize,
+					address: segment.start,
+					perms: segment.perms,
+				})),
+				segments: segments.map((segment) => ({
+					address: segment.start,
+					memorySize: segment.virtualSize,
+					fileOffset: segment.fileOffset ?? 0,
+					fileSize: segment.fileSize,
+					flags: segment.perms,
+				})),
+			});
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const rzActive = this.#rzActive();
 			if (rzActive instanceof Response) return rzActive;
@@ -1430,11 +1464,22 @@ export class UltravioletService {
 	 * `GET /api/uv/binary/bytes?offset&length` — lecture directe du fichier,
 	 * hors de la file du moteur, tronquée à la fin du fichier.
 	 */
-	binaryBytes(offsetParam: string | null, lengthParam: string | null): Response {
+	binaryBytes(offsetParam: string | null, lengthParam: string | null, addressParam: string | null = null): Response {
 		const active = this.#activeBinary();
 		if (active instanceof Response) return active;
 		const size = statSync(active.path).size;
-		const offset = offsetParam === null ? 0 : Number(offsetParam);
+		let offset = offsetParam === null ? 0 : Number(offsetParam);
+		// Ghidra (et les autres) : une **adresse** peut être donnée à la place de
+		// l'offset ; on la traduit par l'`AddressMap`, la seule source d'offsets.
+		if (addressParam !== null) {
+			const address = parseAddress(addressParam);
+			if (address === null) return apiError("invalid-range", "address must look like 0x401000.", 400);
+			const mapped = buildAddressMap(readWholeFile(active.path)).toFileOffset(address);
+			if (mapped === null) {
+				return apiError("unmapped-address", `no file bytes are mapped at ${hex(address)}.`, 404);
+			}
+			offset = mapped;
+		}
 		const length = lengthParam === null ? MAX_BYTES_RANGE : Number(lengthParam);
 		if (!Number.isInteger(offset) || offset < 0 || offset >= size) {
 			return apiError("invalid-range", `offset must be an integer between 0 and ${size - 1}.`, 400);
@@ -1454,6 +1499,40 @@ export class UltravioletService {
 	 */
 	async binaryLocate(addressParam: string | null, offsetParam: string | null): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			if (addressParam === null && offsetParam === null) {
+				return apiError("invalid-range", "address or offset is required.", 400);
+			}
+			const size = statSync(context.path).size;
+			let address: number | null = null;
+			let offset: number | null = null;
+			if (addressParam !== null) {
+				const wanted = parseAddress(addressParam);
+				if (wanted === null) return apiError("invalid-range", "address must look like 0x401000.", 400);
+				offset = context.map.toFileOffset(wanted);
+				if (offset === null) return apiError("unmapped-address", `no file bytes are mapped at ${hex(wanted)}.`, 404);
+				address = wanted;
+			} else {
+				const parsed = Number(offsetParam);
+				if (!Number.isInteger(parsed) || parsed < 0 || parsed >= size) {
+					return apiError("invalid-range", `offset must be an integer between 0 and ${size - 1}.`, 400);
+				}
+				offset = parsed;
+				address = context.map.toRevngFromOffset(parsed);
+			}
+			const segment = address === null ? null : ghidraSegmentAt(context.model, context.map, address);
+			const owner = address === null ? null : ghidraFunctionAt(context.model, context.map, address);
+			const string = address === null ? null : ghidraStringAt(context.model, context.map, address);
+			return json({
+				offset,
+				address: address === null ? null : hex(address),
+				section: segment ? segment.name : null,
+				function: owner ? { id: owner.id, name: owner.name } : null,
+				string: string ? { address: string.address, value: string.value } : null,
+			});
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const rzActive = this.#rzActive();
 			if (rzActive instanceof Response) return rzActive;
@@ -2632,6 +2711,11 @@ export class UltravioletService {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		if (!query || query.trim().length === 0) return apiError("invalid-request", "A query is required.", 400);
+		if (this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			return json({ engine: "ghidra", ...ghidraResolve(context.model, context.map, query) });
+		}
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;

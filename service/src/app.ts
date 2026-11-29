@@ -34,6 +34,10 @@ const GH_COVERED = new Set([
 	"/api/uv/xrefs/from",
 	"/api/uv/callgraph",
 	"/api/uv/search",
+	"/api/uv/binary/info",
+	"/api/uv/binary/bytes",
+	"/api/uv/binary/locate",
+	"/api/uv/resolve",
 ]);
 
 const RZ_COVERED = new Set([
@@ -239,7 +243,7 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				return service.binaryInfo();
 			}
 			if (path === "/api/uv/binary/bytes") {
-				return service.binaryBytes(url.searchParams.get("offset"), url.searchParams.get("length"));
+				return service.binaryBytes(url.searchParams.get("offset"), url.searchParams.get("length"), url.searchParams.get("address"));
 			}
 			if (path === "/api/uv/binary/locate") {
 				return service.binaryLocate(url.searchParams.get("address"), url.searchParams.get("offset"));

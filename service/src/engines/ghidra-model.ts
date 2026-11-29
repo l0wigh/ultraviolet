@@ -654,3 +654,120 @@ export function searchGhidraModel(
 
 /** Longueur maximale d'un extrait renvoyé par `search` (comme rev.ng). */
 const SEARCH_LINE_LENGTH = 200;
+
+// ---------------------------------------------------------------------------
+// Bloc D — routes binaires (`binary/info`, `binary/bytes`, `binary/locate`,
+// `resolve`). Les offsets viennent de l'`AddressMap` (le modèle Ghidra n'a pas
+// d'offset fichier), les adresses sont rebasées comme partout.
+// ---------------------------------------------------------------------------
+
+/** Résolution nom ↔ adresse (`GET /resolve`), formes de `resolveRizinModel`. */
+export function ghidraResolve(
+	model: GhidraModel,
+	map: AddressMap,
+	query: string,
+): {
+	q: string;
+	kind: "function" | "instruction" | "data" | "none";
+	function?: string;
+	address?: string;
+	name?: string;
+	segment?: string;
+} {
+	const ranges = functionRanges(model, map);
+	const wanted = query.trim();
+	if (/^(0x)?[0-9a-fA-F]+$/.test(wanted)) {
+		const numeric = Number.parseInt(wanted.replace(/^0x/i, ""), 16);
+		if (Number.isFinite(numeric)) {
+			const owner = rangeAt(ranges, numeric);
+			if (owner) {
+				const kind = owner.start === numeric ? "function" : "instruction";
+				return {
+					q: wanted,
+					kind,
+					function: owner.id,
+					address: `0x${numeric.toString(16)}`,
+					...(kind === "function" ? { name: owner.name } : {}),
+				};
+			}
+			const segment = model.segments.find((entry) => {
+				const start = parseHex(entry.start);
+				const end = parseHex(entry.end);
+				if (start === null || end === null) return false;
+				return numeric >= toServiceAddress(model, map, start) && numeric < toServiceAddress(model, map, end);
+			});
+			if (segment) {
+				return {
+					q: wanted,
+					kind: "data",
+					address: `0x${numeric.toString(16)}`,
+					segment: `0x${toServiceAddress(model, map, parseHex(segment.start)!).toString(16)}`,
+				};
+			}
+			return { q: wanted, kind: "none" };
+		}
+	}
+	const lowered = wanted.toLowerCase();
+	const named = ranges.find((range) => range.name.toLowerCase() === lowered);
+	if (named) {
+		return { q: wanted, kind: "function", function: named.id, address: `0x${named.start.toString(16)}`, name: named.name };
+	}
+	const imported = model.imports.find((entry) => entry.name.toLowerCase() === lowered);
+	if (imported) return { q: wanted, kind: "data", name: imported.name };
+	return { q: wanted, kind: "none" };
+}
+
+/**
+ * Bloc mémoire qui contient cette adresse rebasée (`binary/locate`) : nom,
+ * intervalle, permissions — Ghidra les fournit déjà (`MemoryMap`).
+ */
+export function ghidraSegmentAt(
+	model: GhidraModel,
+	map: AddressMap,
+	address: number,
+): { name: string; start: number; end: number; fileOffset?: number; perms: string } | null {
+	for (const segment of model.segments) {
+		const start = parseHex(segment.start);
+		const end = parseHex(segment.end);
+		if (start === null || end === null) continue;
+		const serviceStart = toServiceAddress(model, map, start);
+		const serviceEnd = toServiceAddress(model, map, end);
+		if (address < serviceStart || address > serviceEnd) continue;
+		const fileOffset = map.toFileOffset(serviceStart);
+		return {
+			name: segment.name,
+			start: serviceStart,
+			end: serviceEnd,
+			...(fileOffset === null ? {} : { fileOffset }),
+			perms: segment.perms,
+		};
+	}
+	return null;
+}
+
+/** Fonction dont l'intervalle contient cette adresse rebasée, ou `null`. */
+export function ghidraFunctionAt(
+	model: GhidraModel,
+	map: AddressMap,
+	address: number,
+): { id: string; name: string; entry: number } | null {
+	const owner = rangeAt(functionRanges(model, map), address);
+	return owner ? { id: owner.id, name: owner.name, entry: owner.start } : null;
+}
+
+/** Chaîne qui recouvre cette adresse rebasée, ou `null`. */
+export function ghidraStringAt(
+	model: GhidraModel,
+	map: AddressMap,
+	address: number,
+): { address: string; value: string } | null {
+	for (const entry of model.strings) {
+		const raw = parseHex(entry.address);
+		if (raw === null) continue;
+		const start = toServiceAddress(model, map, raw);
+		if (address >= start && address < start + Math.max(entry.length, 1)) {
+			return { address: `0x${start.toString(16)}`, value: entry.value };
+		}
+	}
+	return null;
+}
