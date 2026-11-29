@@ -43,6 +43,9 @@ const GH_COVERED = new Set([
 	"/api/uv/edits/undo",
 	"/api/uv/edits/redo",
 	"/api/uv/types",
+	"/api/uv/rz/decompile",
+	"/api/uv/rz/disasm",
+
 ]);
 
 const RZ_COVERED = new Set([
