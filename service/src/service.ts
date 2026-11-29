@@ -50,11 +50,17 @@ import {
 import { RizinEngine } from "./engines/rizin-engine";
 import { GhidraEngine } from "./engines/ghidra-engine";
 import {
+	functionAddress,
+	ghidraCallees,
+	ghidraCallers,
+	ghidraCallNode,
 	ghidraExports,
 	ghidraImports,
 	ghidraNames,
 	ghidraSegments,
+	ghidraStringUses,
 	ghidraStrings,
+	searchGhidraModel,
 	type GhidraModel,
 } from "./engines/ghidra-model";
 import { cleanRizinSymbols } from "./engines/rizin-format";
@@ -1604,6 +1610,31 @@ export class UltravioletService {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		if (!target) return apiError("invalid-target", "The `target` query parameter is required.", 400);
+		// Projet Ghidra : appelants calculés depuis `model.calls` / `model.xrefs`
+		// (bloc C), adresses déjà rebasées par le modèle.
+		if (this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			if (target.startsWith("/string/")) {
+				const address = parseAddress(target.slice("/string/".length));
+				if (address === null) return apiError("invalid-target", "target must be /string/<address>", 400);
+				return json({
+					epoch: 0,
+					engine: "ghidra",
+					target,
+					callers: ghidraStringUses(context.model, context.map, address),
+				});
+			}
+			if (target.startsWith("/dynamic-function/")) {
+				// Les imports n'ont pas de site d'appel modèle chez Ghidra.
+				return json({ epoch: 0, engine: "ghidra", target, callers: [] });
+			}
+			const address = functionAddress(target);
+			if (address === null) {
+				return apiError("invalid-target", "target must be a /function/<address> location.", 400);
+			}
+			return json({ epoch: 0, engine: "ghidra", target, callers: ghidraCallers(context.model, context.map, address) });
+		}
 		// Projet Rizin : `axtj`, même format que rev.ng (contrat `rizin-4`).
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
@@ -1646,6 +1677,12 @@ export class UltravioletService {
 			return apiError("query-too-short", "The `q` query parameter must be at least 2 characters long.", 400);
 		}
 		const limit = Math.min(Math.max(Number.parseInt(limitParam ?? "200", 10) || 200, 1), MAX_SEARCH_LIMIT);
+		if (this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const results = searchGhidraModel(context.model, context.map, wanted, limit);
+			return json({ epoch: 0, engine: "ghidra", query: wanted, results, truncated: results.length >= limit });
+		}
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
@@ -2106,6 +2143,26 @@ export class UltravioletService {
 	/** `GET /api/uv/xrefs/from?function=` — ce que la fonction appelle et référence. */
 	async xrefsFrom(functionParam: string | null): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
+			const address = functionAddress(functionParam);
+			if (address === null) return apiError("invalid-function", `Unknown function "${functionParam}".`, 404);
+			const known = context.model.functions.some((fn) => {
+				const raw = Number.parseInt(fn.entry, 16);
+				return Number.isFinite(raw) && address === raw - (Number.parseInt(context.model.imageBase, 16) || 0) + context.map.base;
+			});
+			if (!known) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+			const { callees, data } = ghidraCallees(context.model, context.map, functionParam);
+			return json({
+				epoch: 0,
+				engine: "ghidra",
+				function: `/function/${functionParam.replace(/^\/function\//, "")}`,
+				callees,
+				data,
+			});
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
@@ -2162,6 +2219,22 @@ export class UltravioletService {
 	/** `GET /api/uv/callgraph?function=&direction=&depth=` — arbre d'appels. */
 	async callgraph(url: URL): Promise<Response> {
 		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const functionParam = url.searchParams.get("function");
+			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
+			const direction = url.searchParams.get("direction") ?? "callees";
+			if (direction !== "callers" && direction !== "callees") {
+				return apiError("invalid-request", 'direction must be "callers" or "callees".', 400);
+			}
+			const depth = Number.parseInt(url.searchParams.get("depth") ?? "1", 10);
+			if (!Number.isFinite(depth) || depth < 1 || depth > CALLGRAPH_MAX_DEPTH) {
+				return apiError("invalid-request", `depth must be between 1 and ${CALLGRAPH_MAX_DEPTH}.`, 400);
+			}
+			const root = ghidraCallNode(context.model, context.map, functionParam, direction, depth);
+			return json({ epoch: 0, engine: "ghidra", root });
+		}
 		if (activeId && this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;

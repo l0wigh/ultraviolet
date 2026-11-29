@@ -10,6 +10,8 @@
  * sort bien en `0x404d10` comme le reste du service.
  */
 import type { AddressMap } from "./address-map";
+import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
+import type { SearchHit, XrefEntry } from "../read-index";
 import type { EngineFunction } from "./engine";
 
 export interface GhidraToken {
@@ -341,3 +343,314 @@ export function ghidraStrings(
 	}
 	return out.sort((a, b) => Number.parseInt(a.address, 16) - Number.parseInt(b.address, 16));
 }
+
+// ---------------------------------------------------------------------------
+// Bloc C — navigation (`xrefs`, `xrefs/from`, `callgraph`, `search`).
+// Mêmes formes de sortie que rev.ng et Rizin (`service/src/nav.ts`,
+// `service/src/read-index.ts`), mêmes identifiants `/function/0x…:Code_x86_64`,
+// et toutes les adresses passent par `toServiceAddress`.
+// ---------------------------------------------------------------------------
+
+/** Identifiant de fonction du service pour une adresse rebasée. */
+const serviceFunctionId = (address: number): string => `/function/0x${address.toString(16)}:Code_x86_64`;
+
+/** Extrait une adresse d'un identifiant (`/function/0x…`, `0x…`, `…`). */
+export function functionAddress(value: string): number | null {
+	const cleaned = value.trim().replace(/^\/function\//, "").replace(/:.*$/, "");
+	return parseHex(cleaned);
+}
+
+interface FunctionRange {
+	id: string;
+	name: string;
+	start: number;
+	end: number;
+	/** Entrée telle que Ghidra l'écrit : clé de `model.calls`. */
+	entry: string;
+}
+
+/** Intervalles des fonctions, adresses **rebasées**, triés. */
+function functionRanges(model: GhidraModel, map: AddressMap): FunctionRange[] {
+	const ranges: FunctionRange[] = [];
+	for (const fn of model.functions) {
+		const raw = parseHex(fn.entry);
+		if (raw === null) continue;
+		const start = toServiceAddress(model, map, raw);
+		ranges.push({
+			id: serviceFunctionId(start),
+			name: fn.name,
+			start,
+			end: start + Math.max(fn.size, 1) - 1,
+			entry: fn.entry,
+		});
+	}
+	return ranges.sort((a, b) => a.start - b.start);
+}
+
+/** Fonction qui contient cette adresse rebasée, ou `null`. */
+function rangeAt(ranges: FunctionRange[], address: number): FunctionRange | null {
+	for (const range of ranges) {
+		if (address >= range.start && address <= range.end) return range;
+	}
+	return null;
+}
+
+/** Fonction dont l'entrée est exactement cette adresse rebasée. */
+function rangeStartingAt(ranges: FunctionRange[], address: number): FunctionRange | null {
+	return ranges.find((range) => range.start === address) ?? null;
+}
+
+/** Appel sortant déclaré par Ghidra (`model.calls`), adresses rebasées. */
+interface ResolvedCall {
+	caller: FunctionRange;
+	site: number;
+	to: number;
+	name: string;
+	indirect: boolean;
+}
+
+function resolvedCalls(model: GhidraModel, map: AddressMap, ranges: FunctionRange[]): ResolvedCall[] {
+	const out: ResolvedCall[] = [];
+	for (const call of model.calls) {
+		const caller = ranges.find((range) => range.entry === call.entry);
+		if (!caller) continue;
+		for (const callee of call.callees ?? []) {
+			const site = parseHex(callee.site);
+			const to = parseHex(callee.to);
+			if (site === null || to === null) continue;
+			out.push({
+				caller,
+				site: toServiceAddress(model, map, site),
+				to: toServiceAddress(model, map, to),
+				name: callee.name ?? "",
+				indirect: (callee as { indirect?: boolean }).indirect === true,
+			});
+		}
+	}
+	return out;
+}
+
+/**
+ * Appelants d'une adresse (`GET /xrefs?target=/function/<addr>`) : fonctions
+ * dont un appel vise cette entrée, avec le nombre d'appels.
+ */
+export function ghidraCallers(model: GhidraModel, map: AddressMap, address: number): XrefEntry[] {
+	const ranges = functionRanges(model, map);
+	const byFunction = new Map<string, XrefEntry>();
+	for (const call of resolvedCalls(model, map, ranges)) {
+		if (call.to !== address) continue;
+		const existing = byFunction.get(call.caller.id);
+		if (existing) {
+			existing.count += 1;
+			continue;
+		}
+		byFunction.set(call.caller.id, { function: call.caller.id, name: call.caller.name, count: 1 });
+	}
+	return [...byFunction.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * Fonctions qui utilisent une chaîne (`GET /xrefs?target=/string/<addr>`) :
+ * références de `model.xrefs` dont la source tombe dans la fonction.
+ */
+export function ghidraStringUses(model: GhidraModel, map: AddressMap, address: number): XrefEntry[] {
+	const ranges = functionRanges(model, map);
+	const byFunction = new Map<string, XrefEntry>();
+	for (const xref of model.xrefs) {
+		const from = parseHex(xref.from);
+		const to = parseHex(xref.to);
+		if (from === null || to === null) continue;
+		if (toServiceAddress(model, map, to) !== address) continue;
+		const owner = rangeAt(ranges, toServiceAddress(model, map, from));
+		if (!owner) continue;
+		const existing = byFunction.get(owner.id);
+		if (existing) {
+			existing.count += 1;
+			continue;
+		}
+		byFunction.set(owner.id, { function: owner.id, name: owner.name, count: 1 });
+	}
+	return [...byFunction.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * Appels sortants d'une fonction (`GET /xrefs/from?function=`) : `callees`
+ * (fonctions et imports) et `data` (chaînes et données référencées).
+ */
+export function ghidraCallees(
+	model: GhidraModel,
+	map: AddressMap,
+	functionParam: string,
+): { callees: CalleeEntry[]; data: DataRefEntry[] } {
+	const ranges = functionRanges(model, map);
+	const wanted = functionAddress(functionParam);
+	const target = wanted === null ? null : rangeStartingAt(ranges, wanted);
+	if (!target) return { callees: [], data: [] };
+
+	const callees = new Map<string, CalleeEntry>();
+	for (const call of resolvedCalls(model, map, ranges)) {
+		if (call.caller.id !== target.id) continue;
+		const callee = rangeStartingAt(ranges, call.to);
+		const key = callee ? callee.id : `/dynamic-function/${call.name}`;
+		const existing = callees.get(key);
+		if (existing) {
+			existing.count += 1;
+			existing.sites.push(`0x${call.site.toString(16)}`);
+			if (call.indirect) existing.indirect = true;
+			continue;
+		}
+		callees.set(key, {
+			target: key,
+			name: callee ? callee.name : call.name,
+			kind: callee ? "function" : "import",
+			count: 1,
+			sites: [`0x${call.site.toString(16)}`],
+			...(call.indirect ? { indirect: true } : {}),
+		});
+	}
+
+	const strings = new Map<number, string>();
+	for (const entry of model.strings) {
+		const raw = parseHex(entry.address);
+		if (raw !== null) strings.set(toServiceAddress(model, map, raw), entry.value);
+	}
+
+	const data = new Map<string, DataRefEntry>();
+	for (const xref of model.xrefs) {
+		const from = parseHex(xref.from);
+		const to = parseHex(xref.to);
+		if (from === null || to === null) continue;
+		const site = toServiceAddress(model, map, from);
+		if (rangeAt(ranges, site)?.id !== target.id) continue;
+		const address = toServiceAddress(model, map, to);
+		if (rangeStartingAt(ranges, address)) continue;
+		const key = `0x${address.toString(16)}`;
+		const value = strings.get(address);
+		const existing = data.get(key);
+		if (existing) {
+			existing.sites.push(`0x${site.toString(16)}`);
+			continue;
+		}
+		data.set(key, {
+			address: key,
+			...(value === undefined ? {} : { name: value }),
+			kind: value === undefined ? "data" : "string",
+			sites: [`0x${site.toString(16)}`],
+		});
+	}
+
+	return {
+		callees: [...callees.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+		data: [...data.values()].sort(
+			(a, b) => Number.parseInt(a.address, 16) - Number.parseInt(b.address, 16),
+		),
+	};
+}
+
+/**
+ * Arbre d'appels (`GET /callgraph`) : `callers` ou `callees`, profondeur
+ * plafonnée. Un nœud déjà présent sur le chemin est marqué `cycle` et n'est pas
+ * développé — un cycle ne fait jamais boucler la construction.
+ */
+export function ghidraCallNode(
+	model: GhidraModel,
+	map: AddressMap,
+	functionParam: string,
+	direction: "callers" | "callees",
+	depth: number,
+): CallNode {
+	const ranges = functionRanges(model, map);
+	const wanted = functionAddress(functionParam);
+	const root = wanted === null ? null : rangeStartingAt(ranges, wanted);
+	if (!root) {
+		return { target: serviceFunctionId(wanted ?? 0), name: "", kind: "function" };
+	}
+
+	const node = (target: string, name: string, kind: "function" | "import"): CallNode => ({ target, name, kind });
+
+	const expand = (current: FunctionRange, remaining: number, path: Set<string>): CallNode => {
+		const out = node(current.id, current.name, "function");
+		if (remaining <= 0) return out;
+		const children: CallNode[] = [];
+		if (direction === "callees") {
+			for (const callee of ghidraCallees(model, map, current.id).callees) {
+				const child = node(callee.target, callee.name, callee.kind);
+				if (callee.kind === "function") {
+					const address = functionAddress(callee.target);
+					const range = address === null ? null : rangeStartingAt(ranges, address);
+					if (range) {
+						if (path.has(range.id)) {
+							child.cycle = true;
+						} else {
+							path.add(range.id);
+							child.children = undefined;
+							const expanded = expand(range, remaining - 1, path);
+							path.delete(range.id);
+							child.children = expanded.children;
+						}
+					}
+				}
+				children.push(child);
+			}
+		} else {
+			const address = Number.parseInt(current.start.toString(16), 16);
+			for (const caller of ghidraCallers(model, map, address)) {
+				const callerAddress = functionAddress(caller.function);
+				const range = callerAddress === null ? null : rangeStartingAt(ranges, callerAddress);
+				const child = node(caller.function, caller.name, "function");
+				if (range) {
+					if (path.has(range.id)) {
+						child.cycle = true;
+					} else {
+						path.add(range.id);
+						const expanded = expand(range, remaining - 1, path);
+						path.delete(range.id);
+						child.children = expanded.children;
+					}
+				}
+				children.push(child);
+			}
+		}
+		if (children.length > 0) out.children = children;
+		return out;
+	};
+
+	return expand(root, depth, new Set([root.id]));
+}
+
+/** Recherche littérale insensible à la casse dans le C (`GET /search`). */
+export function searchGhidraModel(
+	model: GhidraModel,
+	map: AddressMap,
+	query: string,
+	limit: number,
+): SearchHit[] {
+	const needle = query.trim().toLowerCase();
+	if (needle.length === 0) return [];
+	const hits: SearchHit[] = [];
+	const ranges = functionRanges(model, map);
+	for (const fn of model.functions) {
+		if (!fn.c) continue;
+		const raw = parseHex(fn.entry);
+		if (raw === null) continue;
+		const address = toServiceAddress(model, map, raw);
+		const range = ranges.find((candidate) => candidate.start === address);
+		const id = range?.id ?? serviceFunctionId(address);
+		const lines = fn.c.split("\n");
+		for (let index = 0; index < lines.length; index += 1) {
+			const line = lines[index] ?? "";
+			if (!line.toLowerCase().includes(needle)) continue;
+			if (hits.length >= limit) return hits;
+			hits.push({
+				function: id,
+				name: fn.name,
+				line: index + 1,
+				text: line.trim().slice(0, SEARCH_LINE_LENGTH),
+			});
+		}
+	}
+	return hits;
+}
+
+/** Longueur maximale d'un extrait renvoyé par `search` (comme rev.ng). */
+const SEARCH_LINE_LENGTH = 200;
