@@ -7,7 +7,11 @@
  * ces tests verrouillent la tokenisation et l'invariant de reconstruction.
  */
 import { describe, expect, test } from "bun:test";
-import { ghidraDisasm, parseGhidraModel } from "../src/engines/ghidra-model";
+import {
+	ghidraAddressRefs,
+	ghidraDisasm,
+	parseGhidraModel,
+} from "../src/engines/ghidra-model";
 import type { AddressMap } from "../src/engines/address-map";
 
 /** Modèle minimal : une fonction avec un `MOV` immédiat et un `CALL` résolu. */
@@ -112,9 +116,9 @@ describe("tokenisation du désassemblage ghidra", () => {
 
 	test("un `CALL` résolu porte sa cible et sa fonction cible", () => {
 		const call = disasm.instructions[1]!;
-		// Ghidra imprime l'adresse : l'opérande est un immédiat coloré, la
-		// navigation passe par `target`/`targetFunction` (pas par un label).
-		const operand = call.tokens!.find((token) => token.text === "0x00100040");
+		// L'opérande est réécrit dans l'espace **service** (`0x400040`), comme la
+		// cible : l'utilisateur ne voit plus l'adresse Ghidra brute.
+		const operand = call.tokens!.find((token) => token.text === "0x400040");
 		expect(operand).toBeDefined();
 		expect(operand!.token).toBe("asm.immediate-value");
 		expect(call.target).toBe("0x400040");
@@ -124,5 +128,83 @@ describe("tokenisation du désassemblage ghidra", () => {
 	test("les adresses restent dans l'espace du service", () => {
 		expect(disasm.instructions[0]!.address).toBe("0x400000");
 		expect(disasm.instructions[1]!.address).toBe("0x400007");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-operand-rebase` : les adresses d'opérandes doivent être dans
+// l'espace service, comme celles des instructions. Sinon l'utilisateur lit des
+// adresses Ghidra (`0x11d838`) qui n'existent nulle part ailleurs dans l'UI.
+// ---------------------------------------------------------------------------
+describe("réécriture des adresses d'opérandes", () => {
+	const REBASE = {
+		modelVersion: 4,
+		program: "ls",
+		imageBase: "0x100000",
+		functions: [
+			{ entry: "00104000", name: "main", size: 0x60, c: "", tokens: [], params: [], locals: [], highvars: [] },
+			{ entry: "00104040", name: "callee", size: 0x20, c: "", tokens: [], params: [], locals: [], highvars: [] },
+		],
+		imports: [],
+		exports: [],
+		segments: [{ name: ".text", start: "00100000", end: "0013ffff", size: 0x40000, r: true, w: false, x: true, initialized: true }],
+		strings: [],
+		names: [],
+		literals: [],
+		calls: [],
+		xrefs: [],
+		disasm: [
+			{
+				entry: "00104000",
+				lines: [
+					{ address: "00104000", text: "LEA RSI,[0x11d838]", mnemonic: "LEA", operands: "RSI,[0x11d838]", bytes: "", length: 7, isCall: false },
+					{ address: "00104007", text: "CALL 0x00104040", mnemonic: "CALL", operands: "0x00104040", bytes: "", length: 5, isCall: true },
+					{ address: "0010400c", text: "AND EAX,0xffffff", mnemonic: "AND", operands: "EAX,0xffffff", bytes: "", length: 5, isCall: false },
+					{ address: "00104011", text: "ADD RAX,0x28", mnemonic: "ADD", operands: "RAX,0x28", bytes: "", length: 4, isCall: false },
+				],
+			},
+		],
+	};
+	const rebaseMap: AddressMap = {
+		delta: 0x300000,
+		base: 0x400000,
+		format: "elf",
+		toRevng: (address) => address + 0x300000,
+		toEngine: (address) => address - 0x300000,
+		toFileOffset: () => null,
+		toRevngFromOffset: () => null,
+	};
+	const parsed = parseGhidraModel(JSON.stringify(REBASE))!;
+	const result = ghidraDisasm(parsed, rebaseMap, "/function/0x404000:Code_x86_64")!;
+
+	test("une adresse dans `[0x…]` est réécrite dans l'espace service", () => {
+		expect(result.instructions[0]!.operands).toBe("RSI,[0x41d838]");
+	});
+
+	test("une cible d'appel est réécrite et recentrée sans zéros de tête", () => {
+		expect(result.instructions[1]!.operands).toBe("0x404040");
+	});
+
+	test("les immédiats qui ne sont pas des adresses de l'image ne bougent pas", () => {
+		expect(result.instructions[2]!.operands).toBe("EAX,0xffffff");
+		expect(result.instructions[3]!.operands).toBe("RAX,0x28");
+	});
+
+	test("l'invariant des jetons tient sur les opérandes réécrits", () => {
+		for (const instruction of result.instructions) {
+			expect(instruction.tokens!.map((token) => token.text).join("")).toBe(
+				`${instruction.mnemonic} ${instruction.operands}`,
+			);
+		}
+	});
+
+	test("`ghidraAddressRefs` réécrit aussi le texte de l'instruction", () => {
+		const refs = ghidraAddressRefs(parsed, rebaseMap, 0x41d838);
+		expect(refs.length).toBe(0); // pas de xref dans cette fixture
+		const withString = { ...REBASE, xrefs: [{ from: "00104000", to: "0011d838", type: "READ" }] };
+		const parsedRefs = ghidraAddressRefs(parseGhidraModel(JSON.stringify(withString))!, rebaseMap, 0x41d838);
+		expect(parsedRefs.length).toBe(1);
+		expect(parsedRefs[0]!.text).toBe("LEA RSI,[0x41d838]");
+		expect(parsedRefs[0]!.function).toBe("/function/0x404000:Code_x86_64");
 	});
 });

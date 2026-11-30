@@ -138,6 +138,44 @@ export function toServiceAddress(model: GhidraModel, map: AddressMap, address: n
 	return address - imageBase + map.base;
 }
 
+/** Fin de l'espace mémoire du programme tel que Ghidra le voit. */
+function imageEnd(model: GhidraModel, imageBase: number): number {
+	let end = imageBase;
+	for (const segment of model.segments) {
+		const stop = parseHex(segment.end);
+		if (stop !== null && stop > end) end = stop;
+	}
+	// Repli quand le modèle n'a pas de segments : étendue des fonctions connues.
+	if (end === imageBase) {
+		for (const fn of model.functions) {
+			const entry = parseHex(fn.entry);
+			if (entry !== null && typeof fn.size === "number") end = Math.max(end, entry + fn.size);
+		}
+	}
+	return end;
+}
+
+/**
+ * Réécrit en adresses **service** les adresses d'opérandes d'une instruction.
+ *
+ * Les adresses d'instruction sont déjà rebasées, mais le texte des opérandes
+ * garde celles de Ghidra (`LEA RSI,[0x11d838]` alors que la chaîne est en
+ * `0x41d838` côté service). On ne touche **qu'aux** valeurs qui tombent dans
+ * l'espace image du programme : un immédiat comme `0x28` ou un masque comme
+ * `0xffffffff` reste intact, faute de quoi on corromprait le désassemblage.
+ */
+export function rebaseOperandAddresses(model: GhidraModel, map: AddressMap, text: string): string {
+	if (!text) return text;
+	const base = parseHex(model.imageBase);
+	if (base === null) return text;
+	const end = imageEnd(model, base);
+	return text.replace(/0x([0-9a-fA-F]+)/g, (whole, hex: string) => {
+		const value = Number.parseInt(hex, 16);
+		if (!Number.isFinite(value) || value < base || value > end) return whole;
+		return `0x${toServiceAddress(model, map, value).toString(16)}`;
+	});
+}
+
 /** Fonctions du modèle, adresses **déjà dans notre espace**, triées. */
 export function ghidraFunctions(model: GhidraModel, map: AddressMap): EngineFunction[] {
 	const functions: EngineFunction[] = [];
@@ -519,7 +557,9 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 	for (const fn of model.disasm) {
 		for (const line of fn.lines) {
 			const raw = parseHex(line.address);
-			if (raw !== null) text.set(toServiceAddress(model, map, raw), line.text);
+			if (raw !== null) {
+				text.set(toServiceAddress(model, map, raw), rebaseOperandAddresses(model, map, line.text ?? ""));
+			}
 		}
 	}
 	const refs: AddressRef[] = [];
@@ -1267,14 +1307,20 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		const xref = instruction === null ? undefined : targetByAddress.get(`0x${instruction.toString(16)}`);
 		const kind = line.isCall || xref?.isCall ? "call" : mnemonicKind(line.mnemonic);
 		const to = xref?.to ?? null;
+		// Adresses d'opérandes dans **notre** espace, comme rev.ng et rizin :
+		// sinon l'utilisateur lit des adresses qui n'existent nulle part ailleurs
+		// (`G` échoue, xrefs et hex ne correspondent pas).
+		const operands = rebaseOperandAddresses(model, map, line.operands ?? "");
 		return {
 			address: instruction === null ? line.address : `0x${instruction.toString(16)}`,
 			bytes: line.bytes,
 			mnemonic: line.mnemonic,
-			operands: line.operands,
+			operands,
 			// L'interface colore sur `tokens` : la tokenisation vient de
 			// `rizin-format` (référence partagée), pas d'une copie.
-			tokens: tokenizeInstruction(line.mnemonic, line.operands, context),
+			// Jetons recalculés sur les opérandes **rebasés** : l'invariant
+			// `tokens.join("") === mnemonic + " " + operands` reste vrai.
+			tokens: tokenizeInstruction(line.mnemonic, operands, context),
 			...(kind ? { kind } : {}),
 			...(to === null ? {} : { target: `0x${to.toString(16)}` }),
 			...(to === null || !starts.has(to) ? {} : { targetFunction: `/function/0x${to.toString(16)}:Code_x86_64` }),
