@@ -44,6 +44,8 @@ export interface GhidraFunction {
 	highvars: { name: string; type: string; size: number; param?: boolean }[];
 	/** Type de retour (`void`, `int`, `undefined8`…), cible `/function/0x…/return`. */
 	returnType?: string;
+	/** Commentaire « plate » de la fonction (chaîne vide si absent). */
+	comment?: string;
 }
 
 /**
@@ -56,12 +58,14 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v6 : le **commentaire de fonction** est exporté (`comment`), pour qu'un
+ * commentaire puisse être annulé (il faut connaître la valeur d'avant).
  * v5 : le **type de retour** de chaque fonction est exporté (`returnType`), cible
  * d'édition `/function/0x…/return`.
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 5;
+export const MODEL_FORMAT_VERSION = 6;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -120,6 +124,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 			locals: Array.isArray(f.locals) ? f.locals : [],
 			highvars: Array.isArray(f.highvars) ? f.highvars : [],
 			returnType: typeof f.returnType === "string" ? f.returnType : undefined,
+			comment: typeof f.comment === "string" ? f.comment : "",
 		})),
 		format: typeof model.format === "string" ? model.format : undefined,
 		language: typeof model.language === "string" ? model.language : undefined,
@@ -916,6 +921,7 @@ export interface GhidraFunctionSnapshot {
 	locals: { name: string; type: string; size: number }[];
 	highvars: { name: string; type: string; size: number; param?: boolean }[];
 	returnType?: string;
+	comment?: string;
 	tokens: GhidraCTokenRaw[];
 	warnings?: string[];
 	c: string;
@@ -940,6 +946,7 @@ export function mergeFunctionSnapshot(
 	fn.highvars = snapshot.highvars;
 	fn.tokens = snapshot.tokens;
 	if (snapshot.returnType) fn.returnType = snapshot.returnType;
+	if (typeof snapshot.comment === "string") fn.comment = snapshot.comment;
 	if (snapshot.warnings) fn.warnings = snapshot.warnings;
 	if (snapshot.signature) fn.signature = snapshot.signature;
 	return true;

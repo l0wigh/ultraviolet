@@ -718,7 +718,7 @@ export class UltravioletService {
 			}
 			return fn.name;
 		}
-		if (action === "comment") return "";
+		if (action === "comment") return fn.comment ?? "";
 		// Type de **retour** : `/function/0x…/return`.
 		if (/\/return$/.test(target)) {
 			return fn.returnType ? canonicalTypeSpacing(fn.returnType) : null;

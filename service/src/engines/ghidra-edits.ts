@@ -59,14 +59,19 @@ export function imageBaseOf(model: { imageBase: string }): number | null {
  */
 export function invertEdit(edit: Edit): { action: Edit["action"]; target: string; value: string } | null {
 	const before = edit.before;
-	if (typeof before !== "string" || before.length === 0 || before === edit.after) return null;
+	if (typeof before !== "string" || before === edit.after) return null;
+	// Un **commentaire** vide est une valeur légitime : c'est la suppression.
+	// Le refus de chaîne vide ne vaut que pour un nom ou un type.
+	if (before.length === 0 && edit.action !== "comment") return null;
 	return { action: edit.action, target: edit.target, value: before };
 }
 
 /** Intention de rétablissement : même action, même cible, valeur `after`. */
 export function replayEdit(edit: Edit): { action: Edit["action"]; target: string; value: string } | null {
 	const after = edit.after;
-	if (typeof after !== "string" || after.length === 0 || after === edit.before) return null;
+	if (typeof after !== "string" || after === edit.before) return null;
+	// Idem `invertEdit` : vider un commentaire est un rétablissement valide.
+	if (after.length === 0 && edit.action !== "comment") return null;
 	return { action: edit.action, target: edit.target, value: after };
 }
 
