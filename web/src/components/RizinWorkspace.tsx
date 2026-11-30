@@ -35,6 +35,20 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
   return functionAddress(payloadFunction) === functionAddress(functionId);
 }
 
+/**
+ * Actions d'édition permises par une cible du service.
+ * Ghidra expose des cibles plus fines que Rizin : paramètre
+ * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
+ * (`/function/0x…:Code_x86_64`). Une fonction n'a pas de type à changer.
+ */
+function editableActions(target: string | null): { rename: boolean; retype: boolean } {
+  if (!target) return { rename: false, retype: false };
+  if (target.startsWith("/rz-var/")) return { rename: true, retype: true };
+  if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { rename: true, retype: true };
+  if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) return { rename: true, retype: false };
+  return { rename: false, retype: false };
+}
+
 const ROW_HEIGHT = 20;
 const MARGIN = 3;
 
@@ -251,8 +265,8 @@ export function RizinWorkspace({
   const editName = useCallback(
     async (action: "rename" | "retype") => {
       const target = selectedSpan;
-      if (!target || !target.startsWith("/rz-var/")) {
-        // message du contrat : pas d'édition pour un nom sans cible Rizin
+      const allowed = editableActions(target);
+      if (!target || (action === "rename" ? !allowed.rename : !allowed.retype)) {
         setNotice("This name can't be edited with the Rizin engine");
         return;
       }
@@ -271,6 +285,60 @@ export function RizinWorkspace({
     },
     [onEdit, selectedSpan],
   );
+
+  /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
+  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
+
+  /** Applique une action d'édition (même route `/edits` que le reste). */
+  const runEdit = useCallback(
+    async (action: "rename" | "retype" | "comment", target: string) => {
+      if (!onEdit) {
+        setNotice("Editing is not available.");
+        return;
+      }
+      const label = action === "rename" ? "New name" : action === "retype" ? "New type" : "Comment";
+      const value = window.prompt(label, "");
+      if (value === null || value === "") return;
+      try {
+        await onEdit(action, target, value);
+        setNotice(action === "rename" ? `Renamed to ${value}` : action === "retype" ? `Type set to ${value}` : "Comment saved");
+      } catch (cause) {
+        setNotice(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [onEdit],
+  );
+
+  /** Clic droit : span éditable du C, ou ligne d'instruction (commentaire). */
+  const openEditMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
+    const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
+    if (span) {
+      const target = span.getAttribute("data-span-target") ?? "";
+      const allowed = editableActions(target);
+      if (!allowed.rename && !allowed.retype) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSelectedSpan(target);
+      setEditMenu({ x: event.clientX, y: event.clientY, target, rename: allowed.rename, retype: allowed.retype, comment: false });
+      return;
+    }
+    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
+    const address = row?.getAttribute("data-row");
+    if (!address) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setEditMenu({ x: event.clientX, y: event.clientY, target: `/address/${address}`, rename: false, retype: false, comment: true });
+  }, []);
+
+  useEffect(() => {
+    if (!editMenu) return;
+    const close = (event: Event) => {
+      if (event.target instanceof HTMLElement && event.target.closest('[role="menu"]')) return;
+      setEditMenu(null);
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [editMenu]);
 
   const renameFunction = useCallback(async () => {
     const name = window.prompt("New function name", functionName ?? "");
@@ -430,7 +498,7 @@ export function RizinWorkspace({
         data-row={instruction.address}
         data-selected={isSelected ? "true" : "false"}
         onClick={() => setSelected(instruction.address)}
-        onContextMenu={openNumberMenu}
+        onContextMenu={handleRowContextMenu}
         className={[
           "flex w-max min-w-full items-baseline whitespace-pre font-mono text-[12px] leading-[20px]",
           isSelected ? "bg-ultraviolet-core/30" : "",
@@ -557,6 +625,22 @@ export function RizinWorkspace({
     numbers.open(token.getAttribute("data-number-key") ?? "", text, event.clientX, event.clientY);
   };
 
+  /** Clic droit sur une instruction : menu des nombres d'abord, sinon édition. */
+  const handleRowContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      const token = (event.target as HTMLElement).closest<HTMLElement>("[data-number-key]");
+      const text = token?.getAttribute("data-number-text") ?? token?.textContent ?? "";
+      if (token && parseLiteral(text)) {
+        openNumberMenu(event);
+        return;
+      }
+      openEditMenu(event);
+    },
+    // `openNumberMenu` et `openEditMenu` sont stables (état local / `numbers`)
+    [openEditMenu],
+  );
+
+
   /** Rend une ligne de C avec les `spans` du service (`data-token`, comme rev.ng). */
   const renderCodeLine = (text: string, line: number) => {
     if (text.length === 0) return <span> </span>;
@@ -612,6 +696,7 @@ export function RizinWorkspace({
             type="button"
             data-span-target={span.target}
             onClick={() => onNavigate(span.target as string)}
+            onContextMenu={openEditMenu}
             className="hover:underline"
           >
             <span data-token={token} onClick={() => setSelectedSpan(span.target as string)}>
@@ -806,6 +891,37 @@ export function RizinWorkspace({
           onOpenFunction={(id, address) => onNavigate(id, address)}
           onOpenAddress={(address) => setSelected(address)}
         />
+      ) : null}
+
+      {editMenu ? (
+        <div
+          role="menu"
+          aria-label="Edit"
+          style={{ position: "fixed", left: editMenu.x, top: editMenu.y }}
+          className="z-50 min-w-[180px] rounded border border-glass-white-10 bg-night-violet p-1 text-[12px] shadow-lg"
+        >
+          {editMenu.rename ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("rename", target); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Rename
+            </button>
+          ) : null}
+          {editMenu.comment ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("comment", target); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Comment
+            </button>
+          ) : null}
+          {editMenu.retype ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("retype", target); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Change type…
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
