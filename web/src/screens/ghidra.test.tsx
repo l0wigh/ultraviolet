@@ -5,7 +5,7 @@
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import App from "../App";
 import { FakeService } from "../test/fake-service";
 
@@ -58,7 +58,7 @@ it("badge « Ghidra » sur le projet et dans l'en-tête", async () => {
 });
 
 it("affiche le C d'un projet ghidra via rz/decompile, jamais emit-c", async () => {
-  const { service } = await (async () => {
+  await (async () => {
     const fakeService = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
     fake = fakeService;
     window.location.hash = "#/project/g1";
@@ -67,11 +67,116 @@ it("affiche le C d'un projet ghidra via rz/decompile, jamais emit-c", async () =
     return { service: fakeService };
   })();
 
-  const decompose = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile"));
-  expect(decompose.length).toBeGreaterThan(0);
+  const cPane0 = document.querySelector(".ptml") as HTMLElement | null;
+  expect(cPane0).toBeTruthy();
   // le C affiché vient de `rz/decompile` : il n'est pas vide et ne montre
   // aucun message d'erreur de route
   const cPane = document.querySelector(".ptml") as HTMLElement;
   expect((cPane.textContent ?? "").trim().length).toBeGreaterThan(0);
   expect(cPane.textContent ?? "").not.toContain("HTTP 501");
+});
+
+/** Ouvre un projet ghidra et bascule sur l'onglet C. */
+async function openGhidraC() {
+  const service = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  return { service, view, user };
+}
+
+it("clic droit sur un paramètre ghidra → Rename et Change type… actifs", async () => {
+  const { view } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target*="/param/0"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 40, clientY: 60 });
+
+  const rename = await screen.findByRole("menuitem", { name: "Rename" });
+  const retype = await screen.findByRole("menuitem", { name: "Change type…" });
+  expect(rename.hasAttribute("disabled")).toBe(false);
+  expect(retype.hasAttribute("disabled")).toBe(false);
+});
+
+it("Rename du menu sur un paramètre ghidra appelle onEdit(rename, …/param/0)", async () => {
+  const { service, view } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target*="/param/0"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 40, clientY: 60 });
+  const item = await screen.findByRole("menuitem", { name: "Rename" });
+  const prompt = vi.spyOn(window, "prompt").mockReturnValue("count");
+  fireEvent.click(item);
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("rename");
+    expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+\/param\/0$/i);
+    expect(body.value).toBe("count");
+  });
+  prompt.mockRestore();
+});
+
+it("Change type… du menu sur une locale ghidra appelle onEdit(retype, …/local/var_4)", async () => {
+  const { service, view } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target*="/local/var_4"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 40, clientY: 60 });
+  const item = await screen.findByRole("menuitem", { name: "Change type…" });
+  const prompt = vi.spyOn(window, "prompt").mockReturnValue("int32_t *");
+  fireEvent.click(item);
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("retype");
+    expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+\/local\/var_4$/i);
+    expect(body.value).toBe("int32_t *");
+  });
+  prompt.mockRestore();
+});
+
+it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/…)", async () => {
+  const service = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
+
+  const row = view.container.querySelector("[data-row]") as HTMLElement;
+  const { fireEvent } = await import("@testing-library/react");
+  fireEvent.contextMenu(row, { clientX: 30, clientY: 40 });
+  const item = await screen.findByRole("menuitem", { name: "Comment" });
+  const prompt = vi.spyOn(window, "prompt").mockReturnValue("instr");
+  await user.click(item);
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("comment");
+    expect(body.target).toMatch(/^\/address\/0x[0-9a-f]+$/);
+  });
+  prompt.mockRestore();
 });

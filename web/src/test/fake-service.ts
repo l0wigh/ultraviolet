@@ -489,7 +489,8 @@ export class FakeService {
         return this.json(this.rzDisasm(functionId));
       }
       if (path.startsWith("/api/uv/rz/decompile")) {
-        return this.json(this.rzDecompile(functionId));
+        const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
+        return this.json(engine === "ghidra" ? this.ghidraDecompile(functionId) : this.rzDecompile(functionId));
       }
       if (path.startsWith("/api/uv/rz/rename")) {
         if (this.rzError) return this.error(this.rzError.code, this.rzError.message, this.rzError.status);
@@ -1064,6 +1065,36 @@ export class FakeService {
           ],
         },
       ].map(withComments),
+    };
+  }
+
+  /** Décompilation Ghidra simulée : paramètre et locale portent leur cible. */
+  private ghidraDecompile(functionId: string) {
+    const address = /0x[0-9a-f]+/i.exec(functionId)?.[0] ?? "0x1000";
+    const code = [
+      `void main(int argc, char **argv)`,
+      `{`,
+      `    int32_t var_4 = argc;`,
+      `    helper();`,
+      `}`,
+    ].join("\n");
+    return {
+      function: functionId,
+      code,
+      lines: [
+        { addresses: [address] },
+        { addresses: [] },
+        { addresses: [] },
+        { addresses: ["0x1008"] },
+        { addresses: [] },
+      ],
+      spans: [
+        { line: 0, start: 5, end: 9, token: "c.function" as const, target: functionId },
+        { line: 0, start: 14, end: 18, token: "c.function_parameter" as const, target: `/function/${address}/param/0` },
+        { line: 0, start: 26, end: 30, token: "c.function_parameter" as const, target: `/function/${address}/param/1` },
+        { line: 2, start: 4, end: 11, token: "c.type" as const },
+        { line: 2, start: 12, end: 17, token: "c.variable" as const, target: `/function/${address}/local/var_4` },
+      ],
     };
   }
 
