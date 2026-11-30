@@ -23,6 +23,10 @@ export interface GhidraToken {
 	line: number;
 	col: number;
 	address?: string;
+	/** Nature Ghidra (`getSyntaxType`), voir `tokenSyntaxClass`. */
+	syntax?: string;
+	/** Jeton du **type de retour** de la signature (cible `/function/0x…/return`). */
+	returnType?: boolean;
 }
 
 export interface GhidraFunction {
@@ -58,6 +62,10 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v8 : les jetons du **type de retour** de la signature portent
+ * `returnType: true`, donc une cible d'édition `/function/0x…/return`.
+ * v7 : les **globales typées** (`globals` : adresse, nom, type, taille) sont
+ * exportées, cibles `/global/0x…` (rename + retype).
  * v6 : le **commentaire de fonction** est exporté (`comment`), pour qu'un
  * commentaire puisse être annulé (il faut connaître la valeur d'avant).
  * v5 : le **type de retour** de chaque fonction est exporté (`returnType`), cible
@@ -65,7 +73,7 @@ export interface GhidraFunction {
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 6;
+export const MODEL_FORMAT_VERSION = 8;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -80,6 +88,8 @@ export interface GhidraModel {
 	segments: GhidraSegment[];
 	strings: GhidraString[];
 	names: GhidraName[];
+	/** Données définies portant un symbole primaire (cibles `/global/0x…`). */
+	globals: { address: string; name: string; type: string; size: number }[];
 	literals: GhidraLiteral[];
 	calls: GhidraCall[];
 	xrefs: { from: string; to: string; type: string; isCall?: boolean; targetFunction?: string | null }[];
@@ -133,6 +143,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 		segments: Array.isArray(model.segments) ? model.segments : [],
 		strings: Array.isArray(model.strings) ? model.strings : [],
 		names: Array.isArray(model.names) ? model.names : [],
+		globals: Array.isArray(model.globals) ? model.globals : [],
 		literals: Array.isArray(model.literals) ? model.literals : [],
 		calls: Array.isArray(model.calls) ? model.calls : [],
 		xrefs: Array.isArray(model.xrefs) ? model.xrefs : [],
@@ -800,6 +811,7 @@ export function ghidraResolve(
 	address?: string;
 	name?: string;
 	segment?: string;
+	segmentName?: string;
 } {
 	const ranges = functionRanges(model, map);
 	const wanted = query.trim();
@@ -828,7 +840,11 @@ export function ghidraResolve(
 					q: wanted,
 					kind: "data",
 					address: `0x${numeric.toString(16)}`,
+					// `segment` reste l'adresse du bloc (contrat existant) ;
+					// `segmentName` porte le **nom** courant, donc un renommage de
+					// segment est visible dans `/resolve`.
 					segment: `0x${toServiceAddress(model, map, parseHex(segment.start)!).toString(16)}`,
+					segmentName: segment.name,
 				};
 			}
 			return { q: wanted, kind: "none" };
@@ -1059,6 +1075,28 @@ export function ghidraNameConflict(
 export function noOpRenameError(before: string, requested: string, applied: string): string | null {
 	if (applied === before && requested !== before) {
 		return `Ghidra did not rename "${before}": the applied value is identical to the previous one.`;
+	}
+	return null;
+}
+
+/**
+ * Nom pris **au niveau programme** par un autre symbole que celui de `address`
+ * (cible `/global/0x…`), ou `null`. Ghidra refuse un doublon, mais le service
+ * doit répondre `409 name-conflict` avant d'écrire.
+ */
+export function ghidraGlobalNameConflict(
+	model: GhidraModel,
+	imageBase: number,
+	base: number,
+	address: number,
+	value: string,
+): string | null {
+	for (const entry of model.names) {
+		const raw = parseHex(entry.address);
+		if (raw === null) continue;
+		if (entry.name !== value) continue;
+		if (raw - imageBase + base === address) continue; // c'est la cible elle-même
+		return `the symbol "${value}"`;
 	}
 	return null;
 }
@@ -1396,10 +1434,14 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		// fonction : `int` ou `=` ne doivent jamais hériter d'une cible).
 		const isFunctionName =
 			instruction !== null && starts.has(instruction) && nameByAddress.get(instruction) === token.text;
-		const target = isCalleeName
-			? `/function/0x${callee!.toString(16)}:Code_x86_64`
-			: paramTarget.get(token.text) ?? localTarget.get(token.text) ??
-				functionTarget.get(token.text) ?? (isFunctionName ? `${functionId}:Code_x86_64` : undefined);
+		// Le jeton du **type de retour** de la signature porte la cible `/return`
+		// (menu « Change return type… »), et rien d'autre ne la lui dispute.
+		const target = token.returnType
+			? `${functionId}/return`
+			: isCalleeName
+				? `/function/0x${callee!.toString(16)}:Code_x86_64`
+				: paramTarget.get(token.text) ?? localTarget.get(token.text) ??
+					functionTarget.get(token.text) ?? (isFunctionName ? `${functionId}:Code_x86_64` : undefined);
 		previousText = token.text;
 		spans.push({
 			// `spans[].line` est **0-based** (contrat `RzDecompile` : l'UI compare

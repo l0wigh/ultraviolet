@@ -25,6 +25,7 @@ import ghidra.app.decompiler.*;
 import ghidra.program.model.address.*;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.symbol.*;
+import ghidra.program.model.mem.*;
 import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighFunctionDBUtil;
 import ghidra.program.model.pcode.HighSymbol;
@@ -129,6 +130,10 @@ public class ApplyEdit extends GhidraScript {
         switch (text) {
             case "char": case "long": case "int": case "uint": case "ushort":
             case "ulong": case "void": case "undefined1":
+            // Types non typés de Ghidra rencontrés comme **types de données**
+            // (globale `undefined8` par exemple) : ils doivent se résoudre pour
+            // qu'un undo puisse restaurer l'état d'origine.
+            case "undefined2": case "undefined4": case "undefined8":
                 return text;
             case "size_t": case "uint64_t": return "ulong";
             case "ssize_t": case "int64_t": return "long";
@@ -146,6 +151,9 @@ public class ApplyEdit extends GhidraScript {
         switch (name) {
             case "char": type = new CharDataType(dtm); break;
             case "undefined1": type = new Undefined1DataType(dtm); break;
+            case "undefined2": type = Undefined.getUndefinedDataType(2); break;
+            case "undefined4": type = Undefined.getUndefinedDataType(4); break;
+            case "undefined8": type = Undefined.getUndefinedDataType(8); break;
             case "ulong": type = new UnsignedLongDataType(dtm); break;
             case "long": type = new LongDataType(dtm); break;
             case "int": type = new IntegerDataType(dtm); break;
@@ -221,6 +229,89 @@ public class ApplyEdit extends GhidraScript {
     private static String localNameOf(String target) {
         int marker = target.indexOf("/local/");
         return marker < 0 ? null : target.substring(marker + "/local/".length()).trim();
+    }
+
+    /** Symbole primaire d'une adresse, ou `null`. */
+    private Symbol symbolAt(Address address) {
+        return currentProgram.getSymbolTable().getPrimarySymbol(address);
+    }
+
+    /** Segment (bloc mémoire) dont l'adresse **est le début**, ou `null`. */
+    private MemoryBlock blockAt(Address address) {
+        MemoryBlock block = currentProgram.getMemory().getBlock(address);
+        if (block == null) return null;
+        return block.getStart().equals(address) ? block : null;
+    }
+
+    /**
+     * Un bloc non renommable : overlay (mémoire non mappée) ou externe (import
+     * PLT) — `setName` y serait trompeur. Le service répond alors
+     * `422 unsupported-target`.
+     */
+    private static String blockRefusal(MemoryBlock block) {
+        if (block.isOverlay()) return "overlay block";
+        if (block.isExternalBlock()) return "external block";
+        return null;
+    }
+
+    /** Rename d'une globale (`/global/0x…`) : symbole primaire ou nouvelle étiquette. */
+    private void renameGlobal(String target, String value, File outDir) throws Exception {
+        Address address = addressOf(target);
+        if (address == null) throw new Exception("cible illisible: " + target);
+        Symbol symbol = symbolAt(address);
+        String before = symbol == null ? "" : symbol.getName();
+        if (symbol == null) {
+            currentProgram.getSymbolTable().createLabel(address, value, SourceType.USER_DEFINED);
+        } else {
+            symbol.setName(value, SourceType.USER_DEFINED);
+        }
+        println("ApplyEdit: RENAME globale " + before + " -> " + value + " @ " + address);
+        exportFunctionAt(address, outDir);
+    }
+
+    /** Retype d'une globale : la donnée est (re)créée au type demandé. */
+    private void retypeGlobal(String target, String value, File outDir) throws Exception {
+        Address address = addressOf(target);
+        if (address == null) throw new Exception("cible illisible: " + target);
+        DataType type = resolveType(value);
+        ghidra.program.model.listing.Data existing = currentProgram.getListing().getDataAt(address);
+        String before = existing == null ? "" : existing.getDataType().getName();
+        // Refus explicite si la place est occupée par autre chose : on ne
+        // tronque jamais une donnée voisine en silence.
+        if (existing == null) {
+            ghidra.program.model.listing.Instruction ins =
+                currentProgram.getListing().getInstructionContaining(address);
+            if (ins != null) throw new Exception("address is inside an instruction");
+        }
+        ghidra.program.model.listing.Data created =
+            ghidra.program.model.data.DataUtilities.createData(currentProgram, address, type, -1, false,
+                ghidra.program.model.data.DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+        println("ApplyEdit: RETYPE globale " + before + " -> " + created.getDataType().getName()
+            + " @ " + address);
+        exportFunctionAt(address, outDir);
+    }
+
+    /** Rename d'un segment (`/segment/0x…`, adresse de début du bloc). */
+    private void renameSegment(String target, String value, File outDir) throws Exception {
+        Address address = addressOf(target);
+        if (address == null) throw new Exception("cible illisible: " + target);
+        MemoryBlock block = blockAt(address);
+        if (block == null) throw new Exception("no memory block starts at " + address);
+        String refusal = blockRefusal(block);
+        if (refusal != null) throw new Exception("block not renameable: " + refusal);
+        String before = block.getName();
+        block.setName(value);
+        println("ApplyEdit: RENAME segment " + before + " -> " + value + " @ " + address);
+    }
+
+    /**
+     * Ré-exporte le C de la fonction **qui contient** l'adresse, s'il y en a
+     * une : une globale touchée peut être référencée par plusieurs fonctions,
+     * le service relance un export complet derrière (voir `#ghidraReexport`).
+     */
+    private void exportFunctionAt(Address address, File outDir) throws Exception {
+        Function owner = currentProgram.getFunctionManager().getFunctionContaining(address);
+        if (owner != null) exportC(owner, outDir);
     }
 
     /**
@@ -376,6 +467,11 @@ public class ApplyEdit extends GhidraScript {
      * façon sûre ; toute évolution doit être reportée des deux côtés.
      */
     private static void collect(ClangNode node, java.util.List<String> out, boolean[] sawAddress) {
+        collect(node, out, sawAddress, false);
+    }
+
+    /** @param returnType vrai pour les jetons du **type de retour** de la signature. */
+    private static void collect(ClangNode node, java.util.List<String> out, boolean[] sawAddress, boolean returnType) {
         if (node == null) return;
         if (node instanceof ClangToken) {
             ClangToken token = (ClangToken) node;
@@ -389,6 +485,7 @@ public class ApplyEdit extends GhidraScript {
             int prev = lineCols.merge(line, text.length() + 1, Integer::sum);
             b.append(",\"col\":").append(prev - text.length() - 1);
             b.append(",\"syntax\":\"").append(syntaxLabel(token)).append("\"");
+            if (returnType) b.append(",\"returnType\":true");
             Address min = token.getMinAddress();
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
@@ -398,7 +495,10 @@ public class ApplyEdit extends GhidraScript {
             out.add(b.toString());
             return;
         }
-        for (int i = 0; i < node.numChildren(); i++) collect(node.Child(i), out, sawAddress);
+        boolean inReturnType = returnType || node instanceof ClangReturnType;
+        for (int i = 0; i < node.numChildren(); i++) {
+            collect(node.Child(i), out, sawAddress, inReturnType);
+        }
     }
 
     /** Nature d'un jeton, comme `ExportModel.syntaxLabel`. */
@@ -503,6 +603,22 @@ public class ApplyEdit extends GhidraScript {
                 println("ApplyEdit: ERROR rename sans value");
                 return;
             }
+            if (target.contains("/global/")) {
+                try {
+                    renameGlobal(target, value, outDir);
+                } catch (Exception error) {
+                    println("ApplyEdit: ERROR rename refuse: " + error.getMessage());
+                }
+                return;
+            }
+            if (target.contains("/segment/")) {
+                try {
+                    renameSegment(target, value, outDir);
+                } catch (Exception error) {
+                    println("ApplyEdit: ERROR segment refuse: " + error.getMessage());
+                }
+                return;
+            }
             if (target.contains("/param/") || target.contains("/local/")) {
                 try {
                     renameMember(target, value, outDir);
@@ -537,7 +653,11 @@ public class ApplyEdit extends GhidraScript {
             }
             Function function = functionOf(target);
             if (function != null) {
-                function.setComment(value);
+                // **`null` et non `""`** : une chaîne vide laisse un bloc
+                // `/*  */` dans le C ré-exporté (mesuré), alors que `null`
+                // supprime réellement le commentaire — c'est aussi ce qui
+                // répare un projet déjà pollué par l'ancien comportement.
+                function.setComment(value.isEmpty() ? null : value);
                 println("ApplyEdit: COMMENT fonction @ " + function.getEntryPoint() + " = " + value);
                 exportC(function, outDir);
                 return;
@@ -548,7 +668,7 @@ public class ApplyEdit extends GhidraScript {
                 println("ApplyEdit: ERROR cible introuvable " + target);
                 return;
             }
-            unit.setComment(CommentType.EOL, value);
+            unit.setComment(CommentType.EOL, value.isEmpty() ? null : value);
             println("ApplyEdit: COMMENT instruction @ " + unit.getAddress() + " = " + value);
             return;
         }
@@ -556,6 +676,15 @@ public class ApplyEdit extends GhidraScript {
         if ("retype".equals(action)) {
             if (value == null || value.isEmpty()) {
                 println("ApplyEdit: ERROR retype sans value");
+                return;
+            }
+            if (target.contains("/global/")) {
+                try {
+                    retypeGlobal(target, value, outDir);
+                    println("ApplyEdit: RETYPE OK retour global sur " + target);
+                } catch (Exception error) {
+                    println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+                }
                 return;
             }
             if (target.contains("/return")) {

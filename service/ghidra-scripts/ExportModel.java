@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 6;
+    static final int MODEL_VERSION = 8;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -315,6 +315,26 @@ public class ExportModel extends GhidraScript {
         }
         json.append("],");
 
+        // --- globales typées : données définies portant un symbole primaire
+        // (cible `/global/0x…` : rename + retype)
+        json.append("\"globals\":[");
+        boolean firstGlobal = true;
+        ghidra.program.model.listing.DataIterator git = currentProgram.getListing().getDefinedData(true);
+        while (git.hasNext()) {
+            ghidra.program.model.listing.Data d = git.next();
+            if (d == null) continue;
+            Symbol primary = currentProgram.getSymbolTable().getPrimarySymbol(d.getAddress());
+            if (primary == null) continue;
+            if (primary.getSymbolType() == SymbolType.FUNCTION) continue;
+            if (!firstGlobal) json.append(",");
+            firstGlobal = false;
+            json.append("{\"address\":\"").append(d.getAddress()).append("\",\"name\":\"")
+                .append(esc(primary.getName())).append("\",\"type\":\"")
+                .append(esc(d.getDataType().getName())).append("\",\"size\":")
+                .append(d.getLength()).append("}");
+        }
+        json.append("],");
+
         // --- chaînes typées (>= 4 caractères) et littéraux numériques typés
         StringBuilder strings = new StringBuilder();
         StringBuilder literals = new StringBuilder();
@@ -418,6 +438,15 @@ public class ExportModel extends GhidraScript {
     }
 
     private void collect(ClangNode node, List<String> out, boolean[] sawAddress) {
+        collect(node, out, sawAddress, false);
+    }
+
+    /**
+     * @param returnType vrai pour les jetons du **type de retour** de la
+     *     signature (`ClangReturnType` est un groupe, pas un jeton) : ils portent
+     *     la cible d'édition `/function/0x…/return`.
+     */
+    private void collect(ClangNode node, List<String> out, boolean[] sawAddress, boolean returnType) {
         if (node == null) return;
         if (node instanceof ClangToken) {
             ClangToken t = (ClangToken) node;
@@ -435,6 +464,7 @@ public class ExportModel extends GhidraScript {
             // pilote la coloration de la GUI, donc plus fiable qu'une analyse du
             // texte. Le service la traduit en `data-token`.
             b.append(",\"syntax\":\"").append(syntaxLabel(t)).append("\"");
+            if (returnType) b.append(",\"returnType\":true");
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
                 sawAddress[0] = true;
@@ -443,6 +473,9 @@ public class ExportModel extends GhidraScript {
             out.add(b.toString());
             return;
         }
-        for (int i = 0; i < node.numChildren(); i++) collect(node.Child(i), out, sawAddress);
+        boolean inReturnType = returnType || node instanceof ClangReturnType;
+        for (int i = 0; i < node.numChildren(); i++) {
+            collect(node.Child(i), out, sawAddress, inReturnType);
+        }
     }
 }

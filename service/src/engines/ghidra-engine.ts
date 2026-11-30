@@ -271,6 +271,35 @@ export class GhidraEngine implements Engine {
 	}
 
 	/**
+	 * **Ré-export complet** du modèle, sans réanalyse : même commande qu'une
+	 * réouverture (`-process -noanalysis`), mais forcée même si le modèle
+	 * courant est sain — une globale ou un segment touché change le C de
+	 * plusieurs fonctions, donc l'instantané d'une seule ne suffit pas.
+	 *
+	 * Renvoie la durée mesurée en millisecondes.
+	 */
+	async reexport(projectId: string, binaryPath: string): Promise<number> {
+		const started = Date.now();
+		const work = this.#workDir(projectId, binaryPath);
+		const modelPath = join(work, "model.json");
+		const logPath = join(work, "analyze.log");
+		const gpr = this.gprDir(projectId, binaryPath);
+		const fd = openSync(logPath, "w");
+		const child = spawn({
+			cmd: [this.#analyze, ...this.reopenArgs(binaryPath, modelPath)],
+			stdout: fd,
+			stderr: fd,
+			stdin: "ignore",
+			env: { ...process.env, HOME: process.env.HOME ?? "/data/home" },
+		});
+		this.#jobs.set(projectId, { process: child, exited: child.exited, modelPath, logPath });
+		this.#log(`ré-export complet demandé pour ${projectId} (globale ou segment touché)`);
+		await child.exited.catch(() => undefined);
+		this.invalidate(projectId, binaryPath);
+		return Date.now() - started;
+	}
+
+	/**
 	 * Attend la fin de l'analyse et dit si `model.json` est complet. Déterministe
 	 * (on attend la sortie du processus, sans sondage) ; le service applique son
 	 * propre délai maximal par-dessus.

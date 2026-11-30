@@ -5,11 +5,18 @@
  * (`docs/CONTRACT-edit.md`) attend `409 name-conflict`, comme rev.ng.
  */
 import { describe, expect, test } from "bun:test";
-import { ghidraNameConflict, noOpRenameError, parseGhidraModel } from "../src/engines/ghidra-model";
+import type { AddressMap } from "../src/engines/address-map";
+import {
+	ghidraGlobalNameConflict,
+	ghidraNameConflict,
+	noOpRenameError,
+	ghidraResolve,
+	parseGhidraModel,
+} from "../src/engines/ghidra-model";
 import { invertEdit, replayEdit } from "../src/engines/ghidra-edits";
 
 const MODEL = {
-	modelVersion: 6,
+	modelVersion: 8,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [
@@ -154,5 +161,110 @@ describe("undo/redo d'un commentaire de fonction", () => {
 
 	test("un renommage vers un nom vide reste refusé", () => {
 		expect(invertEdit({ ...entry("", ""), action: "rename" })).toBeNull();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-edits-s2b` : globales (`/global/0x…`) et segments (`/segment/0x…`).
+// ---------------------------------------------------------------------------
+describe("globales et segments", () => {
+	const MODEL_G = {
+		modelVersion: 8,
+		program: "ls",
+		imageBase: "0x100000",
+		functions: [],
+		imports: [],
+		exports: [],
+		segments: [
+			{ name: ".rodata", start: "0017d000", end: "0018ffff", size: 0x13000, r: true, w: false, x: false, initialized: true },
+		],
+		names: [
+			{ address: "0011d838", name: "DAT_0011d838", type: "Label" },
+			{ address: "001273e8", name: "PTR_DAT_001273e8", type: "Label" },
+		],
+		globals: [
+			{ address: "0011d838", name: "DAT_0011d838", type: "char[21]", size: 21 },
+			{ address: "001273e8", name: "PTR_DAT_001273e8", type: "char *", size: 8 },
+		],
+		strings: [],
+		literals: [],
+		calls: [],
+		xrefs: [],
+		disasm: [],
+	};
+	const parsedG = parseGhidraModel(JSON.stringify(MODEL_G))!;
+	const IMAGE = 0x100000;
+	const BASE = 0x400000;
+	const SERVICE = (raw: number) => raw - IMAGE + BASE;
+
+	test("`globals` est lu dans le modèle (nom, type, taille)", () => {
+		expect(parsedG.globals).toHaveLength(2);
+		expect(parsedG.globals[0]).toEqual({ address: "0011d838", name: "DAT_0011d838", type: "char[21]", size: 21 });
+	});
+
+	test("un nom déjà pris par un autre symbole est un conflit", () => {
+		const conflict = ghidraGlobalNameConflict(parsedG, IMAGE, BASE, SERVICE(0x11d838), "PTR_DAT_001273e8");
+		expect(conflict).toContain("PTR_DAT_001273e8");
+	});
+
+	test("garder son propre nom n'est pas un conflit", () => {
+		expect(ghidraGlobalNameConflict(parsedG, IMAGE, BASE, SERVICE(0x11d838), "DAT_0011d838")).toBeNull();
+	});
+
+	test("un nom libre n'est pas un conflit", () => {
+		expect(ghidraGlobalNameConflict(parsedG, IMAGE, BASE, SERVICE(0x11d838), "help_text")).toBeNull();
+	});
+
+	test("le segment est repérable par son adresse de début", () => {
+		const start = parsedG.segments[0]!;
+		expect(start.name).toBe(".rodata");
+		expect(parseInt(start.start, 16) - IMAGE + BASE).toBe(SERVICE(0x17d000));
+	});
+});
+
+const resMap: AddressMap = {
+	delta: 0x300000,
+	base: 0x400000,
+	format: "elf",
+	toRevng: (address) => address + 0x300000,
+	toEngine: (address) => address - 0x300000,
+	toFileOffset: () => null,
+	toRevngFromOffset: () => null,
+};
+
+describe("resolve expose le nom du segment", () => {
+	test("`segmentName` suit le nom courant du bloc", () => {
+		const model = parseGhidraModel(
+			JSON.stringify({
+				modelVersion: 8,
+				program: "ls",
+				imageBase: "0x100000",
+				functions: [],
+				imports: [],
+				exports: [],
+				segments: [
+					{ name: "rdonly", start: "0017d000", end: "0018ffff", size: 0x13000, r: true, w: false, x: false, initialized: true },
+				],
+				names: [],
+				globals: [],
+				strings: [],
+				literals: [],
+				calls: [],
+				xrefs: [],
+				disasm: [],
+			}),
+		)!;
+		// `0017d000` (Ghidra) → `0x47d000` (service) : l'adresse est dans le bloc.
+		const resolved = ghidraResolve(model, resMap, "0x47d838");
+		expect(resolved.kind).toBe("data");
+		expect(resolved.segmentName).toBe("rdonly");
+		expect(resolved.segment).toBe("0x47d000");
+	});
+
+	test("une adresse hors segment ne fabrique pas de nom", () => {
+		const model = parseGhidraModel(
+			JSON.stringify({ modelVersion: 8, program: "ls", imageBase: "0x100000", functions: [], imports: [], exports: [], segments: [], names: [], globals: [], strings: [], literals: [], calls: [], xrefs: [], disasm: [] }),
+		)!;
+		expect(ghidraResolve(model, resMap, "0x47d838").segmentName).toBeUndefined();
 	});
 });
