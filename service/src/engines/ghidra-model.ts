@@ -35,7 +35,20 @@ export interface GhidraFunction {
 	locals: { name: string; type: string; size: number }[];
 }
 
+/**
+ * Version du format de `model.json`, en miroir de `MODEL_VERSION` dans
+ * `ExportModel.java`. Un modèle d'une autre version est **refusé** par le
+ * service : il déclenche une ré-export par réouverture du `.gpr`
+ * (`-process -noanalysis`), jamais une ré-analyse.
+ *
+ * v2 : options du décompilateur alignées sur la GUI (`grabFromProgram`), d'où un
+ * C différent pour certaines fonctions.
+ */
+export const MODEL_FORMAT_VERSION = 2;
+
 export interface GhidraModel {
+	/** Version de format écrite par le script (absente = v1). */
+	modelVersion?: number;
 	program: string;
 	imageBase: string;
 	functions: GhidraFunction[];
@@ -74,6 +87,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 	const model = parsed as Partial<GhidraModel>;
 	if (!Array.isArray(model.functions) || typeof model.imageBase !== "string") return null;
 	return {
+		modelVersion: typeof model.modelVersion === "number" ? model.modelVersion : 1,
 		program: typeof model.program === "string" ? model.program : "",
 		imageBase: model.imageBase,
 		functions: model.functions.map((f) => ({

@@ -28,6 +28,7 @@ import { readWholeFile } from "../src/binary";
 /** `model.json` réduit : deux fonctions, dont `main` à l'adresse de Ghidra. */
 const FIXTURE = {
 	program: "ls",
+	modelVersion: 2,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -187,6 +188,7 @@ const RICH = {
 	program: "ls",
 	format: "Executable and Linking Format (ELF)",
 	language: "x86:LE:64:default",
+	modelVersion: 2,
 	imageBase: "0x100000",
 	functions: [
 		{ entry: "00104d10", name: "main", size: 100, signature: "int main()", c: "", tokens: [], params: [], locals: [] },
@@ -499,5 +501,63 @@ describe("GhidraEngine — cache du modèle parsé", () => {
 		expect(await engine.model("p", "/data/p/ls")).toBeNull();
 		expect(await engine.model("p", "/data/p/ls")).toBeNull();
 		expect(reads).toBe(2); // pas de mise en cache d'un échec
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Version de format du modèle (`uv-ghidra-decompopts-1`) : un `model.json`
+// d'une autre version est refusé, pour déclencher une ré-export par réouverture
+// (`-process -noanalysis`) et jamais servir un C calculé avec d'autres options.
+// ---------------------------------------------------------------------------
+describe("GhidraEngine — version de format du modèle", () => {
+	test("un modèle de la version courante est servi", async () => {
+		const engine = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			readModel: () => JSON.stringify({ ...RICH, modelVersion: 2 }),
+			statModel: () => ({ stamp: "1:1" }),
+		});
+		expect(await engine.model("p", "/data/p/ls")).not.toBeNull();
+	});
+
+	test("un modèle v1 (sans `modelVersion`) est refusé : ré-export à venir", async () => {
+		// `RICH` porte la version courante pour les autres tests : on la retire ici.
+		const { modelVersion: _omitted, ...v1 } = JSON.parse(JSON.stringify(RICH)) as Record<string, unknown>;
+		void _omitted;
+		const engine = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			readModel: () => JSON.stringify(v1),
+			statModel: () => ({ stamp: "1:1" }),
+		});
+		expect(await engine.model("p", "/data/p/ls")).toBeNull();
+	});
+
+	test("une version future est refusée aussi (jamais devinée)", async () => {
+		const engine = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			readModel: () => JSON.stringify({ ...RICH, modelVersion: 99 }),
+			statModel: () => ({ stamp: "1:1" }),
+		});
+		expect(await engine.model("p", "/data/p/ls")).toBeNull();
+	});
+
+	test("`functions` refuse aussi un modèle périmé (pas de C d'une autre version)", async () => {
+		const engine = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			readModel: () => JSON.stringify(RICH),
+			statModel: () => ({ stamp: "1:1" }),
+		});
+		const { modelVersion: _omitted2, ...v1 } = JSON.parse(JSON.stringify(RICH)) as Record<string, unknown>;
+		void _omitted2;
+		const stale = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			readModel: () => JSON.stringify(v1),
+			statModel: () => ({ stamp: "1:1" }),
+		});
+		await expect(stale.functions("p", "/data/p/ls")).rejects.toThrow();
 	});
 });
