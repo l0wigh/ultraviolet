@@ -1215,6 +1215,9 @@ export class FakeService {
 
   /** Nom par défaut d'une cible de variable (var_0, var_1…). */
   private defaultName(target: string): string | undefined {
+    // cibles ghidra : `/function/0x…/local/<nom>` et `…/param/<n>`
+    const ghidra = /^\/function\/[^/]+\/(?:local|param)\/([^/]+)$/.exec(target);
+    if (ghidra) return ghidra[1];
     if (!/^\/(local|stack-frame)-variable\//.test(target)) return undefined;
     const last = target.split("/").filter(Boolean).pop() ?? "";
     return /^\d+$/.test(last) ? `var_${last}` : last;
@@ -1222,6 +1225,8 @@ export class FakeService {
 
   /** Type par défaut d'une cible, quand le service en connaît un. */
   private defaultType(target: string): string | undefined {
+    // ghidra nomme ses variables locales et paramètres ainsi
+    if (/^\/function\/[^/]+\/(?:local|param)\//.test(target)) return "undefined8";
     if (/^\/(local|stack-frame)-variable\//.test(target)) return "generic64_t";
     if (target.startsWith("/segment/")) return "uint8_t";
     if (target.startsWith("/struct-field/")) return "generic64_t";

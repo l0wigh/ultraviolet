@@ -137,6 +137,8 @@ export function RizinWorkspace({
   /** Ligne C visée par Tab (et sélection de ligne dans le C). */
   const [cJump, setCJump] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  /** Un éditeur en ligne est-il ouvert ? (le clavier lui appartient alors) */
+  const editorRef = useRef(false);
   /** Conteneur du C en split (défilement de suivi). */
   const cScroller = useRef<HTMLDivElement | null>(null);
   const requestToken = useRef(0);
@@ -277,6 +279,7 @@ export function RizinWorkspace({
     saving: boolean;
     types: TypeEntry[];
   } | null>(null);
+  editorRef.current = editor !== null;
 
   /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
   const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
@@ -288,7 +291,11 @@ export function RizinWorkspace({
       const types = action === "retype" ? await service.getTypes().then((payload) => payload.types).catch(() => []) : [];
       const current = await service
         .getCurrentValue(target)
-        .then((payload) => (payload as { current?: { name?: string } }).current?.name ?? "")
+        .then((payload) => {
+          // ghidra renvoie `type` pour une variable, `name` pour un nom
+          if (action === "retype") return payload.type ?? "";
+          return payload.name ?? target.split("/").filter(Boolean).pop() ?? "";
+        })
         .catch(() => "");
       setEditor({ action, target, value: current, error: null, saving: false, types });
     },
@@ -442,7 +449,8 @@ export function RizinWorkspace({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (focusIsEditable()) return;
+      // un éditeur ouvert capture le clavier (suggestions, Échap, Entrée)
+      if (editorRef.current || focusIsEditable()) return;
       if (goTo !== null) {
         if (event.key === "Escape") setGoTo(null);
         return;

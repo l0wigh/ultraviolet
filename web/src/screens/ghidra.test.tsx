@@ -197,3 +197,78 @@ it("refuse l'édition d'un nom non éditable avec le message Ghidra", async () =
     expect(screen.getByRole("status").textContent).toBe("This name can't be edited with the Ghidra engine"),
   );
 });
+
+/** Ouvre le menu d'édition sur la locale ghidra et clique un item. */
+async function openEditorOn(target: string, item: string) {
+  const { service, view, user } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+  const span = await waitFor(() => {
+    const element = view.container.querySelector(`[data-span-target="${target}"]`) as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 20, clientY: 20 });
+  await user.click(await screen.findByRole("menuitem", { name: item }));
+  return { service, view, user };
+}
+
+it("Change type… est prérempli avec le type courant du service", async () => {
+  const target = "/function/0x1000/local/var_4";
+  const { service } = await openEditorOn(target, "Change type…");
+
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("undefined8"));
+  const current = service.calls.find((call) => call.url.startsWith("/api/uv/edits/current"));
+  expect(current?.url).toContain(encodeURIComponent(target));
+});
+
+it("Rename est prérempli avec le nom courant", async () => {
+  const { } = await openEditorOn("/function/0x1000/local/var_4", "Rename");
+
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("var_4"));
+});
+
+it("taper dans le champ type garde le formulaire et propose size_t", async () => {
+  const { view, user } = await openEditorOn("/function/0x1000/local/var_4", "Change type…");
+
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "size_");
+
+  await waitFor(() => expect(view.container.querySelector("form")).toBeTruthy());
+  const suggestions = await screen.findByLabelText("Type suggestions");
+  expect(suggestions.textContent ?? "").toContain("size_t");
+});
+
+it("affiche l'erreur name-conflict du service sous le champ", async () => {
+  const service = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
+  service.nextEditError = { status: 409, code: "name-conflict", message: "This name is already used" };
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const { fireEvent } = await import("@testing-library/react");
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector('[data-span-target="/function/0x1000/local/var_4"]')).toBeTruthy());
+
+  const span = view.container.querySelector('[data-span-target="/function/0x1000/local/var_4"]') as HTMLElement;
+  fireEvent.contextMenu(span, { clientX: 20, clientY: 20 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "taken{Enter}");
+
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("This name is already used"));
+});
+
+it("Échap annule l'éditeur sans envoyer d'édition", async () => {
+  const { service, user } = await openEditorOn("/function/0x1000/local/var_4", "Rename");
+
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "abandon"); // on remplit sans valider
+  await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(screen.queryByLabelText("New name")).toBeNull());
+  expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(0);
+});
