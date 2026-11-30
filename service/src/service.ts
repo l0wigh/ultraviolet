@@ -49,7 +49,12 @@ import {
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
 import { GhidraEngine } from "./engines/ghidra-engine";
-import { appliedMemberValue, mergeFunctionSnapshot, type GhidraFunctionSnapshot } from "./engines/ghidra-model";
+import {
+	appliedMemberValue,
+	ghidraAddressRefs,
+	mergeFunctionSnapshot,
+	type GhidraFunctionSnapshot,
+} from "./engines/ghidra-model";
 import { parseHex } from "./engines/ghidra-model";
 import {
 	historyMatches,
@@ -3085,6 +3090,14 @@ export class UltravioletService {
 				}
 			}
 			return json({ epoch: 0, engine: "rizin", address: `0x${parsed.toString(16)}`, refs });
+		}
+		if (this.#engineOf(activeId) === "ghidra") {
+			// Même contrat `AddressRef` que rizin/rev.ng : le panneau Xrefs de
+			// l'interface n'a rien à savoir du moteur.
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const refs = ghidraAddressRefs(context.model, context.map, parsed);
+			return json({ epoch: 0, engine: "ghidra", address: `0x${parsed.toString(16)}`, refs });
 		}
 		const epoch = await this.#currentEpoch(activeId);
 		if (epoch instanceof Response) return epoch;

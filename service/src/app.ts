@@ -45,7 +45,11 @@ const GH_COVERED = new Set([
 	"/api/uv/types",
 	"/api/uv/rz/decompile",
 	"/api/uv/rz/disasm",
-
+	// S1 : formats de nombres et références vers une adresse. Les deux handlers
+	// sont agnostiques du moteur (`display.json`, modèle Ghidra) : seul le
+	// garde-fou 501 les bloquait.
+	"/api/uv/display",
+	"/api/uv/xrefs/address",
 ]);
 
 const RZ_COVERED = new Set([

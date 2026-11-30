@@ -16,6 +16,7 @@ import {
 	parseGhidraModel,
 	searchGhidraModel,
 	type GhidraModel,
+	ghidraAddressRefs,
 } from "../src/engines/ghidra-model";
 
 /** `imageBase` 0x100000, `map.base` 0x400000 : `+0x300000` comme sur /bin/ls. */
@@ -326,5 +327,42 @@ describe("ghidra — routes de navigation", () => {
 			else process.env.UV_GHIDRA_ANALYZE = previous;
 			rmSync(scratch, { recursive: true, force: true });
 		}
+	});
+});
+
+// ---------------------------------------------------------------------------
+// S1.2 — `GET /xrefs/address` pour ghidra : références **vers** une adresse, au
+// format `AddressRef` de rev.ng (le panneau Xrefs de l'interface n'a rien à
+// savoir du moteur).
+// ---------------------------------------------------------------------------
+describe("ghidraAddressRefs", () => {
+	const parsed = parseGhidraModel(JSON.stringify(FIXTURE))!;
+	// `00104260` (helper) et `0012c000` (chaîne) ramenés dans l'espace service.
+	const serviceAddress = (raw: number) => raw - 0x100000 + 0x400000;
+
+	test("un appel référent donne kind=call, site rebasé et fonction propriétaire", () => {
+		const refs = ghidraAddressRefs(parsed, map, serviceAddress(0x104260));
+		expect(refs.length).toBe(1);
+		expect(refs[0]!.kind).toBe("call");
+		expect(refs[0]!.target).toBe(`0x${serviceAddress(0x104260).toString(16)}`);
+		expect(refs[0]!.address).toBe(`0x${serviceAddress(0x104d20).toString(16)}`);
+		// Le site est dans `main` (0x404d10) : sa cible d'édition est son id.
+		expect(refs[0]!.function).toContain("0x404d10");
+	});
+
+	test("une référence de données donne kind=data", () => {
+		const refs = ghidraAddressRefs(parsed, map, serviceAddress(0x12c000));
+		expect(refs.length).toBe(1);
+		expect(refs[0]!.kind).toBe("data");
+	});
+
+	test("le texte de l'instruction vient du désassemblage, vide s'il est absent", () => {
+		// `FIXTURE.disasm` est vide : aucun texte inventé.
+		const refs = ghidraAddressRefs(parsed, map, serviceAddress(0x104260));
+		expect(refs[0]!.text).toBe("");
+	});
+
+	test("une adresse sans référence donne une liste vide", () => {
+		expect(ghidraAddressRefs(parsed, map, 0x400000)).toEqual([]);
 	});
 });

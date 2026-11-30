@@ -10,6 +10,7 @@
  * sort bien en `0x404d10` comme le reste du service.
  */
 import type { AddressMap } from "./address-map";
+import type { AddressRef } from "../read-index";
 import { tokenizeInstruction, type RzNameContext, type RzToken } from "./rizin-format";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
@@ -501,6 +502,50 @@ export function ghidraStringUses(model: GhidraModel, map: AddressMap, address: n
 		byFunction.set(owner.id, { function: owner.id, name: owner.name, count: 1 });
 	}
 	return [...byFunction.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * Références **vers** une adresse (`GET /xrefs/address`), au format `AddressRef`
+ * de rev.ng : une entrée par site référent, avec le texte réel de l'instruction
+ * pris dans `model.disasm` (vide s'il est introuvable — jamais inventé).
+ *
+ * `kind` suit le type de référence de Ghidra : `isCall` → `call`, un type de
+ * saut (`UNCONDITIONAL_JUMP`, `CONDITIONAL_JUMP`, `COMPUTED_JUMP`, `FLOW`…) →
+ * `jump`, tout le reste (données, paramètres, lectures/écritures) → `data`.
+ */
+export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: number): AddressRef[] {
+	const ranges = functionRanges(model, map);
+	const text = new Map<number, string>();
+	for (const fn of model.disasm) {
+		for (const line of fn.lines) {
+			const raw = parseHex(line.address);
+			if (raw !== null) text.set(toServiceAddress(model, map, raw), line.text);
+		}
+	}
+	const refs: AddressRef[] = [];
+	for (const xref of model.xrefs) {
+		const from = parseHex(xref.from);
+		const to = parseHex(xref.to);
+		if (from === null || to === null) continue;
+		if (toServiceAddress(model, map, to) !== address) continue;
+		const site = toServiceAddress(model, map, from);
+		const owner = rangeAt(ranges, site);
+		refs.push({
+			// `isCall` est écrit par le script ; le nom du type sert de repli
+			// (`UNCONDITIONAL_CALL` sans champ `isCall` reste un appel).
+			kind:
+				xref.isCall === true || /CALL/i.test(xref.type ?? "")
+					? "call"
+					: /JUMP|FLOW/i.test(xref.type ?? "")
+						? "jump"
+						: "data",
+			target: `0x${address.toString(16)}`,
+			function: owner?.id ?? "",
+			address: `0x${site.toString(16)}`,
+			text: text.get(site) ?? "",
+		});
+	}
+	return refs.sort((a, b) => a.address.localeCompare(b.address));
 }
 
 /**
