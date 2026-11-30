@@ -48,7 +48,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 2,
+	modelVersion: 3,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -193,6 +193,114 @@ describe("cibles d'édition param/local (partie C)", () => {
 			if (["int", "char", "undefined4", "=", "+"].includes(text)) {
 				expect(span.target).toBeUndefined();
 			}
+		}
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-color-full-1` : la nature d'un jeton vient de **Ghidra**
+// (`getSyntaxType`), plus d'une heuristique textuelle. Les jetons sans adresse
+// (signature, déclarations) sont désormais conservés : ce sont eux qu'on colore
+// et qu'on cible pour Change type.
+// ---------------------------------------------------------------------------
+describe("nature Ghidra des jetons (`syntax`)", () => {
+	/** C minimal : signature + déclarations, jetons **sans adresse**. */
+	const SYNTAX_CODE = [
+		"void FUN_00106e80(void)",
+		"{",
+		"  char cVar1;",
+		"  undefined *puVar2;",
+		"  cVar1 = '\\0';",
+		"  puVar2 = (undefined *)0x30U;",
+		"}",
+	].join("\n");
+	const SYNTAX_MODEL = {
+		modelVersion: 3,
+		program: "ls",
+		imageBase: "0x100000",
+		format: "Executable and Linking Format (ELF)",
+		functions: [
+			{
+				entry: "00106e80",
+				name: "FUN_00106e80",
+				size: 32,
+				c: SYNTAX_CODE,
+				params: [{ name: "param_1", type: "int" }],
+				locals: [{ name: "cVar1", type: "char", size: 1 }],
+				// `char` en déclaration : **aucune adresse**, nature Ghidra `type`.
+				tokens: [
+					{ text: "void", line: 1, syntax: "type" },
+					{ text: "FUN_00106e80", line: 1, syntax: "function" },
+					{ text: "(", line: 1, syntax: "punctuation" },
+					{ text: "void", line: 1, syntax: "type" },
+					{ text: "char", line: 3, syntax: "type" },
+					{ text: "cVar1", line: 3, syntax: "variable" },
+					{ text: ";", line: 3, syntax: "punctuation" },
+					{ text: "undefined", line: 4, syntax: "type" },
+					{ text: "*", line: 4, syntax: "operator" },
+					{ text: "cVar1", line: 5, syntax: "variable" },
+					{ text: "=", line: 5, syntax: "operator" },
+					{ text: "'\\0'", line: 5, syntax: "variable" },
+					{ text: ";", line: 5, syntax: "punctuation" },
+					{ text: "0x30U", line: 6, syntax: "variable" },
+				],
+			},
+		],
+		imports: [],
+		exports: [],
+		segments: [],
+		names: [],
+		strings: [],
+	};
+	const syntaxMap: AddressMap = {
+		delta: 0x300000,
+		base: 0x400000,
+		format: "elf",
+		toRevng: (address) => address + 0x300000,
+		toEngine: (address) => address - 0x300000,
+		toFileOffset: () => null,
+		toRevngFromOffset: () => null,
+	};
+	const syntaxModel = parseGhidraModel(JSON.stringify(SYNTAX_MODEL))!;
+	const result = ghidraDecompile(syntaxModel, syntaxMap, "/function/0x406e80:Code_x86_64")!;
+	const spanOf = (text: string) =>
+		result.spans.find((span) => result.code.split("\n")[span.line]!.slice(span.start, span.end) === text);
+
+	test("un jeton sans adresse est conservé et coloré `c.type`", () => {
+		// `char` en déclaration : pas d'adresse, mais une nature Ghidra.
+		const span = result.spans.find(
+			(s) => result.code.split("\n")[s.line]!.slice(s.start, s.end) === "char" && s.line === 2,
+		);
+		expect(span).toBeDefined();
+		expect(span!.token).toBe("c.type");
+	});
+
+	test("un littéral caractère sort en `c.constant`, jamais `c.variable`", () => {
+		expect(spanOf("'\\0'")!.token).toBe("c.constant");
+	});
+
+	test("un littéral numérique sort aussi en `c.constant`", () => {
+		expect(spanOf("0x30U")!.token).toBe("c.constant");
+	});
+
+	test("le nom d'une locale dans sa déclaration porte sa cible d'édition", () => {
+		const span = result.spans.find(
+			(s) => result.code.split("\n")[s.line]!.slice(s.start, s.end) === "cVar1" && s.line === 2,
+		);
+		expect(span).toBeDefined();
+		expect(span!.target).toBe("/function/0x406e80/local/cVar1");
+	});
+
+	test("aucun span sans adresse n'alimente `lines[].addresses`", () => {
+		// Aucun jeton de ce modèle n'a d'adresse : la liste reste vide partout.
+		expect(result.lines.every((line) => line.addresses.length === 0)).toBe(true);
+		expect(result.spans.length).toBeGreaterThan(10);
+	});
+
+	test("invariant : chaque span découpe exactement son texte, ligne 0-based", () => {
+		const lines = result.code.split("\n");
+		for (const span of result.spans) {
+			expect(lines[span.line]!.slice(span.start, span.end)).not.toBe("");
 		}
 	});
 });

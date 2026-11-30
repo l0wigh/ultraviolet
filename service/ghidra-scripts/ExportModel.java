@@ -31,7 +31,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 2;
+    static final int MODEL_VERSION = 3;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -348,6 +348,36 @@ public class ExportModel extends GhidraScript {
 
     private static final ThreadLocal<java.util.Map<Integer, Integer>> COLSTATE = new ThreadLocal<>();
 
+    /**
+     * Nature d'un jeton d'après Ghidra : `getSyntaxType()` (les mêmes constantes
+     * que les couleurs de la GUI), affinée par la sous-classe pour ce que le
+     * type de syntaxe ne distingue pas (champ, étiquette, opérateur, ponctuation).
+     */
+    private static String syntaxLabel(ClangToken t) {
+        int syntax = t.getSyntaxType();
+        switch (syntax) {
+            case ClangToken.KEYWORD_COLOR:   return "keyword";
+            case ClangToken.TYPE_COLOR:      return "type";
+            case ClangToken.FUNCTION_COLOR:  return "function";
+            case ClangToken.CONST_COLOR:     return "constant";
+            case ClangToken.PARAMETER_COLOR: return "parameter";
+            case ClangToken.VARIABLE_COLOR:  return "variable";
+            case ClangToken.GLOBAL_COLOR:    return "global";
+            case ClangToken.COMMENT_COLOR:   return "comment";
+            default: break;
+        }
+        // DEFAULT_COLOR / SPECIAL_COLOR / ERROR_COLOR : la sous-classe tranche.
+        if (t instanceof ClangCommentToken) return "comment";
+        if (t instanceof ClangFieldToken) return "field";
+        if (t instanceof ClangLabelToken) return "label";
+        if (t instanceof ClangOpToken) return "operator";
+        if (t instanceof ClangTypeToken) return "type";
+        if (t instanceof ClangFuncNameToken) return "function";
+        if (t instanceof ClangVariableToken) return "variable";
+        if (t instanceof ClangSyntaxToken) return "punctuation";
+        return "default";
+    }
+
     private void collect(ClangNode node, List<String> out, boolean[] sawAddress) {
         if (node == null) return;
         if (node instanceof ClangToken) {
@@ -362,6 +392,10 @@ public class ExportModel extends GhidraScript {
             b.append(",\"line\":").append(line);
             int prev = lineCols.merge(line, text.length() + 1, Integer::sum);
             b.append(",\"col\":").append(prev - text.length() - 1);
+            // Nature du jeton, **telle que Ghidra la connaît** : c'est elle qui
+            // pilote la coloration de la GUI, donc plus fiable qu'une analyse du
+            // texte. Le service la traduit en `data-token`.
+            b.append(",\"syntax\":\"").append(syntaxLabel(t)).append("\"");
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
                 sawAddress[0] = true;

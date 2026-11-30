@@ -32,7 +32,7 @@ const map: AddressMap = {
 /** Deux fonctions : `main` (0x404d10) appelle `helper` (0x404260) et lit une chaîne. */
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 2,
+	modelVersion: 3,
 	imageBase: "0x100000",
 	functions: [
 		{

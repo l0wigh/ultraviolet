@@ -43,8 +43,10 @@ export interface GhidraFunction {
  *
  * v2 : options du décompilateur alignées sur la GUI (`grabFromProgram`), d'où un
  * C différent pour certaines fonctions.
+ * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
+ * sont exportés — y compris ceux sans adresse (signature, déclarations).
  */
-export const MODEL_FORMAT_VERSION = 2;
+export const MODEL_FORMAT_VERSION = 3;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -800,6 +802,16 @@ export function ghidraStringAt(
 // ---------------------------------------------------------------------------
 
 /** Type de jeton C, mêmes valeurs que le contrat (`rizin-format.ts`). */
+/** Jeton du C tel que le script l'exporte : adresse et nature facultatives. */
+export interface GhidraCTokenRaw {
+	text: string;
+	line: number;
+	col?: number;
+	address?: string;
+	/** Nature selon Ghidra (`getSyntaxType`) : keyword, type, constant… */
+	syntax?: string;
+}
+
 export type GhidraCToken =
 	| "c.keyword"
 	| "c.type"
@@ -811,7 +823,8 @@ export type GhidraCToken =
 	| "c.string_literal"
 	| "c.operator"
 	| "c.punctuation"
-	| "c.field";
+	| "c.field"
+	| "c.goto_label";
 
 /** Forme `RzDecompile` : `code`, `lines[].addresses`, `spans[]`. */
 export interface GhidraDecompile {
@@ -879,6 +892,53 @@ const X86_64_REGISTERS: ReadonlySet<string> = new Set(
  * `context.params` porte les **noms** de paramètres de la fonction (position
  * conservée) : un identifiant qui en vient est un `c.function_parameter`.
  */
+/**
+ * Classe `data-token` d'un jeton d'après la **nature que Ghidra lui donne**
+ * (`getSyntaxType` du script, champ `syntax`). C'est la source de vérité : la
+ * GUI colore avec ces mêmes constantes. Retourne `null` pour un modèle sans
+ * `syntax` (ou une nature `default`), et `classifyToken` prend alors le relais.
+ */
+export function tokenSyntaxClass(token: { text: string; syntax?: string }): GhidraCToken | null {
+	const literal = isLiteralText(token.text);
+	switch (token.syntax) {
+		case "keyword":
+			return "c.keyword";
+		case "type":
+			return "c.type";
+		case "function":
+			return "c.function";
+		case "constant":
+			return token.text.startsWith('"') ? "c.string_literal" : "c.constant";
+		case "parameter":
+			return "c.function_parameter";
+		// Un littéral reste un littéral, quelle que soit la nature annoncée :
+		// Ghidra classe certains caractères (`'\\0'`, `0x30U`) en variable.
+		case "variable":
+			if (literal) return token.text.startsWith('"') ? "c.string_literal" : "c.constant";
+			return "c.variable";
+		case "global":
+			return "c.variable";
+		case "field":
+			return "c.field";
+		case "label":
+			return "c.goto_label";
+		case "operator":
+			return "c.operator";
+		case "punctuation":
+			return "c.punctuation";
+		case "comment":
+			return "c.comment";
+		default:
+			return null;
+	}
+}
+
+/** Littéral C : chaîne, caractère, ou nombre (suffixes `U`/`L`/`f` compris). */
+function isLiteralText(text: string): boolean {
+	if (text.startsWith('"') || text.startsWith("'")) return true;
+	return /^(0x[0-9a-f]+|\d+)[uUlLfF]*$/.test(text);
+}
+
 function classifyToken(
 	text: string,
 	address: number | null,
@@ -989,7 +1049,6 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 	let searchFrom = 0;
 	for (const token of fn.tokens) {
 		const raw = parseHex(token.address);
-		if (raw === null) continue;
 		const index = code.indexOf(token.text, searchFrom);
 		if (index < 0) continue;
 		searchFrom = index + token.text.length;
@@ -997,23 +1056,35 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		if (line < 0 || line >= codeLines.length) continue;
 		const lineStart = offsets[line]!;
 		if (index < lineStart || index > lineStart + codeLines[line]!.length) continue;
-		const instruction = toServiceAddress(model, map, raw);
-		const constant = `0x${instruction.toString(16)}`;
-		const list = byLine.get(token.line) ?? [];
-		if (!list.includes(constant)) list.push(constant);
-		byLine.set(token.line, list);
-		const callee = callTarget.get(instruction);
+		// Adresse **facultative** : signature et déclarations n'en portent pas.
+		// Sans adresse : aucune entrée dans `lines[].addresses`, aucune cible de
+		// fonction, mais le jeton est quand même coloré et ciblé param/local.
+		let instruction: number | null = null;
+		if (raw !== null) {
+			instruction = toServiceAddress(model, map, raw);
+			const constant = `0x${instruction.toString(16)}`;
+			const list = byLine.get(token.line) ?? [];
+			if (!list.includes(constant)) list.push(constant);
+			byLine.set(token.line, list);
+		}
+		const callee = instruction === null ? undefined : callTarget.get(instruction);
 		// Seul le jeton qui **est** le nom de la fonction appelée devient
 		// `c.function` : les autres jetons de la ligne gardent leur nature (sinon
 		// `pcVar6` ou `=` héritaient de la cible du `CALL`).
 		const isCalleeName = callee !== undefined && nameByAddress.get(callee) === token.text;
 		const type = isCalleeName
 			? "c.function"
-			: classifyToken(token.text, instruction, starts, { params: paramNames, functions: functionNames, previous: previousText });
+			: (tokenSyntaxClass(token) ??
+				classifyToken(token.text, instruction, starts, {
+					params: paramNames,
+					functions: functionNames,
+					previous: previousText,
+				}));
 		// Priorité : fonction appelée → paramètre → locale → entrée de fonction
 		// (et dans ce dernier cas, **seulement** si le jeton EST le nom de la
 		// fonction : `int` ou `=` ne doivent jamais hériter d'une cible).
-		const isFunctionName = starts.has(instruction) && nameByAddress.get(instruction) === token.text;
+		const isFunctionName =
+			instruction !== null && starts.has(instruction) && nameByAddress.get(instruction) === token.text;
 		const target = isCalleeName
 			? `/function/0x${callee!.toString(16)}:Code_x86_64`
 			: paramTarget.get(token.text) ?? localTarget.get(token.text) ??
