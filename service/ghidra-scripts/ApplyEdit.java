@@ -351,6 +351,12 @@ public class ApplyEdit extends GhidraScript {
             b.append("\"").append(esc(warnings.get(i))).append("\"");
         }
         b.append("],\"signature\":\"").append(esc(function.getPrototypeString(false, false))).append("\"");
+        // Type de retour (`/function/0x…/return`) et commentaire « plate »
+        // (action `comment` sur la fonction) : le service en a besoin pour
+        // connaître la valeur d'avant et celle réellement appliquée.
+        b.append(",\"returnType\":\"").append(esc(function.getReturnType().getName())).append("\"");
+        String flatComment = function.getComment();
+        b.append(",\"comment\":\"").append(esc(flatComment == null ? "" : flatComment)).append("\"");
         b.append(",\"c\":\"").append(esc(code)).append("\"}");
         return b.toString();
     }
