@@ -5,10 +5,12 @@
  * (`docs/CONTRACT-edit.md`) attend `409 name-conflict`, comme rev.ng.
  */
 import { describe, expect, test } from "bun:test";
+import type { AddressMap } from "../src/engines/address-map";
 import {
 	ghidraGlobalNameConflict,
 	ghidraNameConflict,
 	noOpRenameError,
+	ghidraResolve,
 	parseGhidraModel,
 } from "../src/engines/ghidra-model";
 import { invertEdit, replayEdit } from "../src/engines/ghidra-edits";
@@ -217,5 +219,52 @@ describe("globales et segments", () => {
 		const start = parsedG.segments[0]!;
 		expect(start.name).toBe(".rodata");
 		expect(parseInt(start.start, 16) - IMAGE + BASE).toBe(SERVICE(0x17d000));
+	});
+});
+
+const resMap: AddressMap = {
+	delta: 0x300000,
+	base: 0x400000,
+	format: "elf",
+	toRevng: (address) => address + 0x300000,
+	toEngine: (address) => address - 0x300000,
+	toFileOffset: () => null,
+	toRevngFromOffset: () => null,
+};
+
+describe("resolve expose le nom du segment", () => {
+	test("`segmentName` suit le nom courant du bloc", () => {
+		const model = parseGhidraModel(
+			JSON.stringify({
+				modelVersion: 7,
+				program: "ls",
+				imageBase: "0x100000",
+				functions: [],
+				imports: [],
+				exports: [],
+				segments: [
+					{ name: "rdonly", start: "0017d000", end: "0018ffff", size: 0x13000, r: true, w: false, x: false, initialized: true },
+				],
+				names: [],
+				globals: [],
+				strings: [],
+				literals: [],
+				calls: [],
+				xrefs: [],
+				disasm: [],
+			}),
+		)!;
+		// `0017d000` (Ghidra) → `0x47d000` (service) : l'adresse est dans le bloc.
+		const resolved = ghidraResolve(model, resMap, "0x47d838");
+		expect(resolved.kind).toBe("data");
+		expect(resolved.segmentName).toBe("rdonly");
+		expect(resolved.segment).toBe("0x47d000");
+	});
+
+	test("une adresse hors segment ne fabrique pas de nom", () => {
+		const model = parseGhidraModel(
+			JSON.stringify({ modelVersion: 7, program: "ls", imageBase: "0x100000", functions: [], imports: [], exports: [], segments: [], names: [], globals: [], strings: [], literals: [], calls: [], xrefs: [], disasm: [] }),
+		)!;
+		expect(ghidraResolve(model, resMap, "0x47d838").segmentName).toBeUndefined();
 	});
 });

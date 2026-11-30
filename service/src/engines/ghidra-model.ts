@@ -805,6 +805,7 @@ export function ghidraResolve(
 	address?: string;
 	name?: string;
 	segment?: string;
+	segmentName?: string;
 } {
 	const ranges = functionRanges(model, map);
 	const wanted = query.trim();
@@ -833,7 +834,11 @@ export function ghidraResolve(
 					q: wanted,
 					kind: "data",
 					address: `0x${numeric.toString(16)}`,
+					// `segment` reste l'adresse du bloc (contrat existant) ;
+					// `segmentName` porte le **nom** courant, donc un renommage de
+					// segment est visible dans `/resolve`.
 					segment: `0x${toServiceAddress(model, map, parseHex(segment.start)!).toString(16)}`,
+					segmentName: segment.name,
 				};
 			}
 			return { q: wanted, kind: "none" };

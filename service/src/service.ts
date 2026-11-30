@@ -3361,7 +3361,10 @@ export class UltravioletService {
 			if (context instanceof Response) return context;
 			// `/function/0x…/return` porte un **type**, pas un nom : la cible se lit
 			// comme une variable (c'est ce que l'éditeur de type attend).
-			const isReturn = /\/return$/.test(target);
+			// Globale, type de retour : ce sont des **valeurs** (`Variable`), pas
+			// une fonction — l'éditeur de type lit `type`, pas `name`.
+			const isValueTarget = /\/(return|global)\/|\/global$/.test(target) || /\/return$/.test(target);
+			const isReturn = isValueTarget;
 			const kind = isReturn
 				? "variable"
 				: /\/local\//.test(target)
