@@ -661,3 +661,138 @@ it("deux Entrée pendant l'attente → un seul POST, puis le champ se réactive"
   expect((screen.getByLabelText("New name") as HTMLInputElement).disabled).toBe(false);
   expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(1);
 });
+
+/* ------------------------------------------------------------------------- *
+ * U3 : « Edit signature… » (ghidra) — prototype complet en une ligne.
+ * ------------------------------------------------------------------------- */
+
+/** Ouvre le projet et le menu contextuel sur le nom de fonction du C. */
+async function openSignatureMenu() {
+  const service = new FakeService({
+    projects: [ghidraProject],
+    functionCount: 2,
+    currentValues: { "/function/0x1000:Code_x86_64": { name: "main" } },
+  }).install();
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  const { fireEvent } = await import("@testing-library/react");
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target="/function/0x1000:Code_x86_64"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 30, clientY: 30 });
+  return { service, view, user, fireEvent, span };
+}
+
+it("clic droit sur le nom de fonction → « Edit signature… » à côté de Rename", async () => {
+  const { user } = await openSignatureMenu();
+  expect(await screen.findByRole("menuitem", { name: "Edit signature…" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Rename" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Comment function…" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+});
+
+it("pas de « Edit signature… » sur un projet rev.ng", async () => {
+  const service = new FakeService({ projects: [revngProject], functionCount: 2 }).install();
+  fake = service;
+  window.location.hash = "#/project/r1";
+  const view = render(<App />);
+  const { fireEvent } = await import("@testing-library/react");
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+
+  const anySpan = view.container.querySelector("[data-span-target]") as HTMLElement | null;
+  if (!anySpan) return; // le C rev.ng n'expose pas de cible ici : rien à proposer non plus
+  fireEvent.contextMenu(anySpan, { clientX: 10, clientY: 10 });
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Edit signature…" })).toBeNull());
+});
+
+it("l'éditeur de signature est prérempli avec le champ signature du service", async () => {
+  const { service, user } = await openSignatureMenu();
+  service.signatures.set("/function/0x1000:Code_x86_64", "int main(int argc, char **argv)");
+  await user.click(await screen.findByRole("menuitem", { name: "Edit signature…" }));
+
+  const field = (await screen.findByLabelText("Signature")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("int main(int argc, char **argv)"));
+  const called = service.calls.find((call) => call.url.startsWith("/api/uv/edits/current"));
+  expect(decodeURIComponent(called?.url ?? "")).toContain("/function/0x1000:Code_x86_64");
+});
+
+it("sans signature du service, l'éditeur reprend la ligne de signature du C", async () => {
+  const { user } = await openSignatureMenu();
+  await user.click(await screen.findByRole("menuitem", { name: "Edit signature…" }));
+  const field = (await screen.findByLabelText("Signature")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("void main(int argc, char **argv)"));
+});
+
+it("Edit signature… envoie le prototype complet sur la cible du span", async () => {
+  const { service, user, fireEvent } = await openSignatureMenu();
+  await user.click(await screen.findByRole("menuitem", { name: "Edit signature…" }));
+  const field = (await screen.findByLabelText("Signature")) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "int parse_opts(char *arg, size_t len, ...)" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toEqual({
+      action: "signature",
+      target: "/function/0x1000:Code_x86_64",
+      value: "int parse_opts(char *arg, size_t len, ...)",
+    });
+  });
+});
+
+it("après une signature, le C et la liste des fonctions sont rechargés", async () => {
+  const { service, user, fireEvent, view } = await openSignatureMenu();
+  const beforeC = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length;
+  const beforeFunctions = service.calls.filter((call) => call.url.startsWith("/api/uv/index/functions")).length;
+
+  await user.click(await screen.findByRole("menuitem", { name: "Edit signature…" }));
+  const field = (await screen.findByLabelText("Signature")) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "int parse_opts(char *arg)" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+
+  await waitFor(() =>
+    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length).toBeGreaterThan(beforeC),
+  );
+  await waitFor(() =>
+    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/index/functions")).length).toBeGreaterThan(
+      beforeFunctions,
+    ),
+  );
+  // le nom peut changer : la vue reste sur la même adresse
+  expect(view.container.querySelector(".ptml")).toBeTruthy();
+});
+
+it("une erreur 400 invalid-signature s'affiche sous le champ", async () => {
+  const { service, user, fireEvent } = await openSignatureMenu();
+  service.nextEditError = { status: 400, code: "invalid-signature", message: 'Unknown type "foo_t".' };
+  await user.click(await screen.findByRole("menuitem", { name: "Edit signature…" }));
+  const field = (await screen.findByLabelText("Signature")) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "foo_t parse(void)" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe('Unknown type "foo_t".'));
+});
+
+it("deux Entrée pendant l'attente → un seul POST de signature", async () => {
+  const { service, user, fireEvent } = await openSignatureMenu();
+  service.deferEdits = true;
+  await user.click(await screen.findByRole("menuitem", { name: "Edit signature…" }));
+  const field = (await screen.findByLabelText("Signature")) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "void main(void)" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.keyDown(field, { key: "Enter" });
+
+  await waitFor(() =>
+    expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(1),
+  );
+  expect((screen.getByLabelText("Signature") as HTMLInputElement).disabled).toBe(true);
+
+  service.releaseEdits();
+  await waitFor(() => expect(screen.queryByLabelText("Signature")).toBeNull());
+  expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(1);
+});

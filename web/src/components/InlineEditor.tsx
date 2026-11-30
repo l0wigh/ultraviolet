@@ -10,7 +10,7 @@ import type { CSSProperties, Ref } from "react";
 import type { TypeEntry } from "../api/types";
 import { completeType, filterTypes } from "../lib/type-expr";
 
-export type InlineEditorAction = "rename" | "retype" | "comment";
+export type InlineEditorAction = "rename" | "retype" | "comment" | "signature";
 
 export interface InlineEditorProps {
   action: InlineEditorAction;
@@ -50,7 +50,14 @@ export function InlineEditor({
   onCancel,
   formRef,
 }: InlineEditorProps) {
-  const label = action === "rename" ? "New name" : action === "retype" ? "New type" : "Comment";
+  const label =
+    action === "rename"
+      ? "New name"
+      : action === "retype"
+        ? "New type"
+        : action === "signature"
+          ? "Signature"
+          : "Comment";
   const style: CSSProperties = variant === "inline" ? {} : { left: x, top: y };
   const suggestions = action === "retype" ? filterTypes(types, value, 6) : [];
 
@@ -98,12 +105,14 @@ export function InlineEditor({
         <input
           id="editable-value"
           name="value"
-          aria-label={action === "retype" ? "New type" : "New name"}
+          aria-label={action === "retype" ? "New type" : action === "signature" ? "Signature" : "New name"}
           aria-autocomplete={action === "retype" ? "list" : undefined}
           autoFocus
           value={value}
           disabled={disabled}
-          placeholder={action === "retype" ? "int32_t *" : undefined}
+          placeholder={
+            action === "retype" ? "int32_t *" : action === "signature" ? "int parse_opts(char *arg, size_t len, ...)" : undefined
+          }
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") {

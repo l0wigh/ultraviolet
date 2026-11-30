@@ -5,7 +5,7 @@ import { renderCLiteral } from "../lib/number-dom";
 import { parseLiteral, renderLiteral } from "../lib/number";
 import { serviceDisasmSource } from "../api/disasm";
 import type { RizinSource } from "../api/rizin";
-import type { ProjectSource } from "../api/types";
+import type { Engine, ProjectSource } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
 import { CallsWindow } from "./CallsWindow";
@@ -45,21 +45,26 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
  * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
  * (`/function/0x…:Code_x86_64`). Une fonction n'a pas de type à changer.
  */
-function editableActions(target: string | null): { rename: boolean; retype: boolean; comment: boolean } {
-  if (!target) return { rename: false, retype: false, comment: false };
-  if (target.startsWith("/rz-var/")) return { rename: true, retype: true, comment: false };
+function editableActions(
+  target: string | null,
+  engine: Engine = "revng",
+): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
+  const none = { rename: false, retype: false, comment: false, signature: false };
+  if (!target) return none;
+  if (target.startsWith("/rz-var/")) return { ...none, rename: true, retype: true };
   // type de retour (`int`/`void` de la signature) : type seulement
-  if (/^\/function\/[^/]+\/return$/.test(target)) return { rename: false, retype: true, comment: false };
-  if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { rename: true, retype: true, comment: false };
+  if (/^\/function\/[^/]+\/return$/.test(target)) return { ...none, retype: true };
+  if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { ...none, rename: true, retype: true };
   // globale : nom et type (ghidra) ; le service peut refuser en 409
-  if (/^\/global\/0x[0-9a-f]+$/i.test(target)) return { rename: true, retype: true, comment: false };
+  if (/^\/global\/0x[0-9a-f]+$/i.test(target)) return { ...none, rename: true, retype: true };
   // segment : renommage du bloc (ghidra), refusé en 422 pour un bloc overlay
-  if (/^\/segment\/0x[0-9a-f]+$/i.test(target)) return { rename: true, retype: false, comment: false };
-  // la fonction elle-même : renommage et commentaire de fonction
+  if (/^\/segment\/0x[0-9a-f]+$/i.test(target)) return { ...none, rename: true };
+  // la fonction elle-même : renommage et commentaire ; la signature complète
+  // (paramètres, types, retour, varargs) n'existe qu'en ghidra
   if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
-    return { rename: true, retype: false, comment: true };
+    return { ...none, rename: true, comment: true, signature: engine === "ghidra" };
   }
-  return { rename: false, retype: false, comment: false };
+  return none;
 }
 
 const ROW_HEIGHT = 20;
@@ -79,9 +84,15 @@ export interface RizinWorkspaceProps {
   /** Index (fonctions, pour l'arbre d'appels). */
   indexSource?: IndexSource;
   /** Édition par `/edits`, exactement comme rev.ng (N, Y, `;`, undo/redo). */
-  onEdit?: (action: "rename" | "retype" | "comment", target: string, value: string) => Promise<void>;
+  onEdit?: (
+    action: "rename" | "retype" | "comment" | "signature",
+    target: string,
+    value: string,
+  ) => Promise<void>;
   /** Nom du moteur, pour les messages destinés à l'utilisateur. */
   engineLabel?: string;
+  /** Moteur du projet : « Edit signature… » n'existe qu'en ghidra. */
+  engine?: Engine;
   /** Cible des appelants (touche X sur la fonction courante). */
   onShowCallers?: (functionId: string) => void;
   /** Renomme la fonction courante (route `rz/rename`). */
@@ -117,6 +128,7 @@ export function RizinWorkspace({
   onNavigate,
   onShowCallers,
   engineLabel = "Rizin",
+  engine = "revng",
   nav,
   indexSource,
   onEdit,
@@ -286,7 +298,7 @@ export function RizinWorkspace({
 
   /** Éditeur en ligne (mêmes dialogues que rev.ng, via `/edits`). */
   const [editor, setEditor] = useState<{
-    action: "rename" | "retype" | "comment";
+    action: "rename" | "retype" | "comment" | "signature";
     target: string;
     value: string;
     error: string | null;
@@ -326,11 +338,24 @@ export function RizinWorkspace({
   }, [current]);
 
   /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
-  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; text: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
+  const [editMenu, setEditMenu] = useState<{
+    x: number;
+    y: number;
+    target: string;
+    text: string;
+    rename: boolean;
+    retype: boolean;
+    comment: boolean;
+    signature: boolean;
+  } | null>(null);
 
   /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
   const openEditor = useCallback(
-    async (action: "rename" | "retype" | "comment", target: string, tokenText?: string) => {
+    async (
+      action: "rename" | "retype" | "comment" | "signature",
+      target: string,
+      tokenText?: string,
+    ) => {
       // valeur courante et types du service (mêmes routes que rev.ng)
       const types = action === "retype" ? await service.getTypes().then((payload) => payload.types).catch(() => []) : [];
       const payload = await service.getCurrentValue(target).catch(() => null);
@@ -340,10 +365,18 @@ export function RizinWorkspace({
         tokenText ??
         document.querySelector<HTMLElement>(`[data-span-target="${target}"]`)?.textContent ??
         "";
-      const current = editorSeed({ action, target, tokenText: text, current: payload ?? {} });
+      // signature : le service la donne en canonique ; à défaut on reprend la
+      // ligne de la signature affichée dans le C (span de la fonction)
+      const signatureLine = (() => {
+        if (action !== "signature") return null;
+        const span = decompiled?.spans?.find((entry) => entry.target === target);
+        if (!span) return null;
+        return decompiled?.code?.split("\n")[span.line] ?? null;
+      })();
+      const current = editorSeed({ action, target, tokenText: text, current: payload ?? {}, signatureLine });
       setEditor({ action, target, value: current, error: null, saving: false, types });
     },
-    [],
+    [decompiled],
   );
 
   /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
@@ -386,8 +419,8 @@ export function RizinWorkspace({
     const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
     if (span) {
       const target = span.getAttribute("data-span-target") ?? "";
-      const allowed = editableActions(target);
-      if (!allowed.rename && !allowed.retype) return;
+      const allowed = editableActions(target, engine);
+      if (!allowed.rename && !allowed.retype && !allowed.signature) return;
       event.preventDefault();
       event.stopPropagation();
       setSelectedSpan(target);
@@ -399,6 +432,7 @@ export function RizinWorkspace({
         rename: allowed.rename,
         retype: allowed.retype,
         comment: allowed.comment,
+        signature: allowed.signature,
       });
       return;
     }
@@ -407,7 +441,16 @@ export function RizinWorkspace({
     if (!address) return;
     event.preventDefault();
     event.stopPropagation();
-    setEditMenu({ x: event.clientX, y: event.clientY, target: `/address/${address}`, text: "", rename: false, retype: false, comment: true });
+    setEditMenu({
+      x: event.clientX,
+      y: event.clientY,
+      target: `/address/${address}`,
+      text: "",
+      rename: false,
+      retype: false,
+      comment: true,
+      signature: false,
+    });
   }, []);
 
   useEffect(() => {
@@ -1176,6 +1219,13 @@ export function RizinWorkspace({
               onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("rename", target, editMenu.text); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Rename
+            </button>
+          ) : null}
+          {editMenu.signature ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("signature", target, editMenu.text); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Edit signature…
             </button>
           ) : null}
           {editMenu.comment ? (

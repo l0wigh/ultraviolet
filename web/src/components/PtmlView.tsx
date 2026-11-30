@@ -11,7 +11,7 @@ import { followRectIntoView } from "../lib/follow";
 import { clearSyncHighlight, setSyncHighlight } from "../lib/highlight";
 
 /** Actions que ce bloc sait réellement appliquer. Les autres restent inactives. */
-export type EditableAction = "rename" | "comment" | "retype";
+export type EditableAction = "rename" | "comment" | "retype" | "signature";
 
 
 interface Props {

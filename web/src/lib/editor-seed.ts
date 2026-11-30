@@ -16,13 +16,20 @@ export interface EditorSeedInput {
   /** Texte affiché du jeton cliqué (espaces ignorés). */
   tokenText?: string | null;
   /** Valeur courante renvoyée par `GET /api/uv/edits/current`. */
-  current?: CurrentValue | { name?: string; type?: string; comment?: string };
+  current?: CurrentValue | { name?: string; type?: string; comment?: string; signature?: string };
+  /** Ligne de signature affichée dans le C, si le service n'en donne pas. */
+  signatureLine?: string | null;
 }
 
-export function editorSeed({ action, target, tokenText, current }: EditorSeedInput): string {
+export function editorSeed({ action, target, tokenText, current, signatureLine }: EditorSeedInput): string {
   // un type et un commentaire ne se préremplissent jamais avec un nom
   if (action === "retype") return current?.type ?? "";
   if (action === "comment") return current?.comment ?? "";
+  if (action === "signature") {
+    const signature = current?.signature ?? "";
+    if (signature.length > 0) return signature;
+    return (signatureLine ?? "").trim();
+  }
   const text = (tokenText ?? "").trim();
   if (text.length > 0) return text;
   const name = (current as { name?: string } | undefined)?.name ?? "";
