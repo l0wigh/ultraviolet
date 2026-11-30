@@ -243,7 +243,7 @@ public class ApplyEdit extends GhidraScript {
      */
     private static String blockRefusal(MemoryBlock block) {
         if (block.isOverlay()) return "overlay block";
-        if (block.isExternal()) return "external block";
+        if (block.isExternalBlock()) return "external block";
         return null;
     }
 
