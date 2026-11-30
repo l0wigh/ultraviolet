@@ -1171,8 +1171,29 @@ export class UltravioletService {
 			const ghidraProject = this.#store.get(id);
 			if (!ghidraProject) return apiError("project-not-found", "Project not found", 404);
 			const binaryPath = `${this.#projectsDir}/${id}/${ghidraProject.name}`;
-			if (!this.#ghidraEngine().healthSync(id, binaryPath)) {
-				return apiError("engine-down", "The Ghidra analysis is not finished for this project.", 503);
+			const engine = this.#ghidraEngine();
+			if (!engine.healthSync(id, binaryPath)) {
+				// Modèle absent → analyse jamais terminée (comportement d'avant),
+				// sauf si le `.gpr` existe : c'est un **modèle périmé** (migration
+				// de version). On déclenche alors la ré-export par réouverture
+				// (`-process -noanalysis`, jamais une ré-analyse) et on attend un
+				// délai borné ; au-delà, l'état d'attente est explicite et
+				// réessayable, jamais un `engine-down` permanent.
+				if (!engine.needsMigration(id, binaryPath)) {
+					return apiError("engine-down", "The Ghidra analysis is not finished for this project.", 503);
+				}
+				await engine.start(id, binaryPath);
+				const migrated = await Promise.race([
+					engine.completion(id),
+					new Promise<false>((resolve) => setTimeout(() => resolve(false), GHIDRA_MIGRATION_WAIT_MS)),
+				]);
+				if (!migrated) {
+					return apiError(
+						"engine-restarting",
+						"The Ghidra model is being re-exported for this project; retry shortly.",
+						503,
+					);
+				}
 			}
 			this.#activeProjectId = id;
 			return json({ engine: "ghidra" });
@@ -3797,3 +3818,10 @@ function lastScriptError(log: string): string {
 		.at(-1);
 	return line ? line.replace(/^.*ApplyEdit: ERROR /, "").trim() : "no explicit error in the script log";
 }
+
+/**
+ * Délai maximal d'attente d'une ré-export de modèle Ghidra à l'ouverture
+ * (migration de version) : au-delà, `open` répond `engine-restarting` (503) et
+ * l'interface peut réessayer, plutôt que de bloquer sur un PE de 191 Mo.
+ */
+const GHIDRA_MIGRATION_WAIT_MS = 120_000;

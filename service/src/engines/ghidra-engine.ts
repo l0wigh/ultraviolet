@@ -16,7 +16,7 @@
  *   le service relit ses propres fichiers sans problème de droits. Le dossier
  *   `ghidra/` est créé par le service avant le lancement.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
@@ -263,7 +263,35 @@ export class GhidraEngine implements Engine {
 		return this.#complete(job.modelPath);
 	}
 
-	/** Santé : `model.json` présent **et** complet (écriture atomique du script). */
+	/**
+	 * Version de format lue dans l'**en-tête** de `model.json` (`modelVersion`
+	 * est la première clé, écrite par `ExportModel`), sans parser le fichier :
+	 * sur un PE le modèle pèse 191 Mo, on ne le relit pas pour ça.
+	 */
+	modelVersionAt(modelPath: string): number | null {
+		let fd: number | null = null;
+		try {
+			fd = openSync(modelPath, "r");
+			const buffer = Buffer.alloc(64);
+			const read = readSync(fd, buffer, 0, buffer.length, 0);
+			const head = buffer.subarray(0, read).toString("utf8");
+			const match = /"modelVersion"\s*:\s*(\d+)/.exec(head);
+			// Pas de champ = modèle v1 (avant l'introduction de la version).
+			return match ? Number.parseInt(match[1]!, 10) : 1;
+		} catch {
+			return null;
+		} finally {
+			if (fd !== null) closeSync(fd);
+		}
+	}
+
+	/** Un modèle existe-t-il mais dans une autre version de format ? */
+	needsMigration(projectId: string, binaryPath: string): boolean {
+		const version = this.modelVersionAt(this.modelPath(projectId, binaryPath));
+		return version !== null && version !== MODEL_FORMAT_VERSION;
+	}
+
+	/** Santé : `model.json` présent, complet **et** de la version courante. */
 	async health(projectId: string): Promise<boolean> {
 		const job = this.#jobs.get(projectId);
 		if (!job) return false;
@@ -280,7 +308,10 @@ export class GhidraEngine implements Engine {
 
 	/** Variante synchrone, utilisée par `start` (idempotence). */
 	healthSync(projectId: string, binaryPath: string): boolean {
-		return this.#complete(this.modelPath(projectId, binaryPath));
+		const modelPath = this.modelPath(projectId, binaryPath);
+		// La version fait partie de la santé : un modèle v1 est « pas prêt »,
+		// ce qui déclenche la ré-export par réouverture dans `start`.
+		return this.#complete(modelPath) && this.modelVersionAt(modelPath) === MODEL_FORMAT_VERSION;
 	}
 
 	async stop(projectId: string): Promise<void> {
