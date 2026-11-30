@@ -811,6 +811,72 @@ export function ghidraStringAt(
 // ---------------------------------------------------------------------------
 
 /** Type de jeton C, mêmes valeurs que le contrat (`rizin-format.ts`). */
+/**
+ * Instantané d'une fonction écrit par `ApplyEdit` juste après une édition. Il
+ * remplace **tous** les champs par fonction exportés par `ExportModel` : sans
+ * les `tokens`, la fonction ré-exportée perd sa coloration et ses cibles
+ * d'édition (régression de la PR #7).
+ */
+export interface GhidraFunctionSnapshot {
+	name: string;
+	signature?: string;
+	params: { name: string; type: string }[];
+	locals: { name: string; type: string; size: number }[];
+	highvars: { name: string; type: string; size: number; param?: boolean }[];
+	tokens: GhidraCTokenRaw[];
+	warnings?: string[];
+	c: string;
+}
+
+/**
+ * Remplace, dans le modèle brut, la fonction `entryHex` par l'instantané.
+ * Renvoie `false` si la fonction n'est pas dans le modèle.
+ */
+export function mergeFunctionSnapshot(
+	functions: Array<Record<string, unknown>>,
+	entryHex: string,
+	snapshot: GhidraFunctionSnapshot,
+): boolean {
+	const entry = entryHex.toLowerCase().padStart(8, "0");
+	const fn = functions.find((candidate) => String(candidate.entry).toLowerCase() === entry);
+	if (!fn) return false;
+	fn.name = snapshot.name;
+	fn.c = snapshot.c;
+	fn.params = snapshot.params;
+	fn.locals = snapshot.locals;
+	fn.highvars = snapshot.highvars;
+	fn.tokens = snapshot.tokens;
+	if (snapshot.warnings) fn.warnings = snapshot.warnings;
+	if (snapshot.signature) fn.signature = snapshot.signature;
+	return true;
+}
+
+/**
+ * Valeur **réellement appliquée** par Ghidra pour une cible de membre, lue dans
+ * l'instantané : un `retype` peut être transformé sur le chemin (`const char *`
+ * devient `char *`, Ghidra n'ayant pas de type `const`). Journaliser la valeur
+ * demandée ferait refuser l'`undo` suivant (`409 history-conflict`).
+ */
+export function appliedMemberValue(
+	snapshot: GhidraFunctionSnapshot,
+	target: string,
+	action: "rename" | "retype",
+): string | null {
+	const param = /\/param\/(\d+)/.exec(target);
+	if (param) {
+		const entry = snapshot.params[Number.parseInt(param[1]!, 10)];
+		if (!entry) return null;
+		return action === "rename" ? entry.name : entry.type;
+	}
+	const local = /\/local\/(.+)$/.exec(target);
+	if (!local) return null;
+	const name = local[1]!;
+	const known =
+		snapshot.locals.find((entry) => entry.name === name) ??
+		snapshot.highvars.find((entry) => entry.name === name);
+	return known ? (action === "rename" ? known.name : known.type) : null;
+}
+
 /** Jeton du C tel que le script l'exporte : adresse et nature facultatives. */
 export interface GhidraCTokenRaw {
 	text: string;

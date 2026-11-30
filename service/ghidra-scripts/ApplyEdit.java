@@ -292,7 +292,7 @@ public class ApplyEdit extends GhidraScript {
      * variables du décompilateur, avec le C. Le service en remplace les entrées
      * du modèle, ce qui garde noms et cibles alignés sur la base.
      */
-    private static String snapshotJson(Function function, String code, DecompileResults results) {
+    private static String snapshotJson(Function function, String code, DecompileResults results, File outDir) {
         StringBuilder b = new StringBuilder();
         b.append("{\"name\":\"").append(esc(function.getName())).append("\"");
         b.append(",\"params\":[");
@@ -332,8 +332,101 @@ public class ApplyEdit extends GhidraScript {
                 b.append(",\"param\":").append(symbol.isParameter()).append("}");
             }
         }
-        b.append("],\"c\":\"").append(esc(code)).append("\"}");
+        // **Jetons du C** : même format et même producteur que `ExportModel`
+        // (`collect` ci-dessous). Sans eux, la fonction ré-exportée perd toute sa
+        // coloration et toutes ses cibles d'édition après la première édition.
+        java.util.List<String> toks = new java.util.ArrayList<>();
+        boolean[] sawAddress = { false };
+        TOKEN_COLUMNS.set(new java.util.HashMap<Integer, Integer>());
+        try {
+            if (results != null) collect(results.getCCodeMarkup(), toks, sawAddress);
+        } catch (Exception e) {
+            // pas de markup : liste vide, la fonction reste éditable
+        }
+        b.append("],\"tokens\":[").append(String.join(",", toks)).append("]");
+        b.append(",\"warnings\":[");
+        java.util.List<String> warnings = warningsOf(code);
+        for (int i = 0; i < warnings.size(); i++) {
+            if (i > 0) b.append(",");
+            b.append("\"").append(esc(warnings.get(i))).append("\"");
+        }
+        b.append("],\"signature\":\"").append(esc(function.getPrototypeString(false, false))).append("\"");
+        b.append(",\"c\":\"").append(esc(code)).append("\"}");
         return b.toString();
+    }
+
+    /** Colonnes par ligne, comme dans `ExportModel` (le C diffère donc on recompte). */
+    private static final ThreadLocal<java.util.Map<Integer, Integer>> TOKEN_COLUMNS =
+        ThreadLocal.withInitial(java.util.HashMap::new);
+
+    /**
+     * Jetons du C, **copie fidèle** de `ExportModel.collect` : même format JSON,
+     * même nature `syntax`, même règle (aucune adresse inventée). Les deux
+     * scripts sont des `GhidraScript` séparés, sans classe partagée possible de
+     * façon sûre ; toute évolution doit être reportée des deux côtés.
+     */
+    private static void collect(ClangNode node, java.util.List<String> out, boolean[] sawAddress) {
+        if (node == null) return;
+        if (node instanceof ClangToken) {
+            ClangToken token = (ClangToken) node;
+            String text = token.getText();
+            if (text == null || text.trim().isEmpty()) return;
+            java.util.Map<Integer, Integer> lineCols = TOKEN_COLUMNS.get();
+            StringBuilder b = new StringBuilder();
+            b.append("{\"text\":\"").append(esc(text)).append("\"");
+            int line = token.getLineParent() == null ? -1 : token.getLineParent().getLineNumber();
+            b.append(",\"line\":").append(line);
+            int prev = lineCols.merge(line, text.length() + 1, Integer::sum);
+            b.append(",\"col\":").append(prev - text.length() - 1);
+            b.append(",\"syntax\":\"").append(syntaxLabel(token)).append("\"");
+            Address min = token.getMinAddress();
+            if (min != null) {
+                b.append(",\"address\":\"").append(min).append("\"");
+                sawAddress[0] = true;
+            }
+            b.append("}");
+            out.add(b.toString());
+            return;
+        }
+        for (int i = 0; i < node.numChildren(); i++) collect(node.Child(i), out, sawAddress);
+    }
+
+    /** Nature d'un jeton, comme `ExportModel.syntaxLabel`. */
+    private static String syntaxLabel(ClangToken token) {
+        switch (token.getSyntaxType()) {
+            case ClangToken.KEYWORD_COLOR:   return "keyword";
+            case ClangToken.TYPE_COLOR:      return "type";
+            case ClangToken.FUNCTION_COLOR:  return "function";
+            case ClangToken.CONST_COLOR:     return "constant";
+            case ClangToken.PARAMETER_COLOR: return "parameter";
+            case ClangToken.VARIABLE_COLOR:  return "variable";
+            case ClangToken.GLOBAL_COLOR:    return "global";
+            case ClangToken.COMMENT_COLOR:   return "comment";
+            default: break;
+        }
+        if (token instanceof ClangCommentToken) return "comment";
+        if (token instanceof ClangFieldToken) return "field";
+        if (token instanceof ClangLabelToken) return "label";
+        if (token instanceof ClangOpToken) return "operator";
+        if (token instanceof ClangTypeToken) return "type";
+        if (token instanceof ClangFuncNameToken) return "function";
+        if (token instanceof ClangVariableToken) return "variable";
+        if (token instanceof ClangSyntaxToken) return "punctuation";
+        return "default";
+    }
+
+    /** Avertissements du décompilateur, extraits du C (copie de `ExportModel`). */
+    private static java.util.List<String> warningsOf(String code) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (code == null) return out;
+        for (String line : code.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("/* WARNING") || trimmed.startsWith("WARNING:")
+                || trimmed.contains("WARNING: ")) {
+                out.add(trimmed);
+            }
+        }
+        return out;
     }
 
     private void exportC(Function function, File outDir) throws Exception {
@@ -367,7 +460,7 @@ public class ApplyEdit extends GhidraScript {
             // inexistante. Même décompilation, donc aucun coût supplémentaire.
             File snapshot = new File(outDir, function.getEntryPoint() + ".json");
             try (Writer writer = new OutputStreamWriter(new FileOutputStream(snapshot), StandardCharsets.UTF_8)) {
-                writer.write(snapshotJson(function, code, results));
+                writer.write(snapshotJson(function, code, results, outDir));
             }
         } finally {
             dec.dispose();

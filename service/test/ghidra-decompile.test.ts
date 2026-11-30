@@ -8,7 +8,12 @@
  * cibles, la vue C de Ghidra reste grise et non éditable.
  */
 import { describe, expect, test } from "bun:test";
-import { ghidraDecompile, parseGhidraModel } from "../src/engines/ghidra-model";
+import {
+	appliedMemberValue,
+	ghidraDecompile,
+	mergeFunctionSnapshot,
+	parseGhidraModel,
+} from "../src/engines/ghidra-model";
 import type { AddressMap } from "../src/engines/address-map";
 
 /** C réel : commentaire, chaîne, paramètres, locale, opérateurs, appel. */
@@ -388,5 +393,128 @@ describe("cibles des variables du décompilateur", () => {
 
 	test("aucune adresse inventée : `lines[].addresses` reste vide sans adresse", () => {
 		expect(hv.lines.every((line) => line.addresses.length === 0)).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-edit-tokens-1` : l'instantané écrit par `ApplyEdit` doit remplacer
+// **tous** les champs de la fonction, jetons compris. Sinon, après une édition,
+// les anciens jetons ne se retrouvent plus dans le nouveau C : la fonction perd
+// sa coloration et toutes ses cibles (régression de la PR #7).
+// ---------------------------------------------------------------------------
+describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
+	const OLD_CODE = ["undefined4 fn(int cVar1)", "{", "  cVar1 = '\\0';", "  return 0;", "}"].join("\n");
+	const NEW_CODE = ["undefined4 fn(int ch)", "{", "  ch = '\\0';", "  return 0;", "}"].join("\n");
+	const baseModel = () => ({
+		modelVersion: 4,
+		program: "ls",
+		imageBase: "0x100000",
+		functions: [
+			{
+				entry: "00106e80",
+				name: "fn",
+				size: 32,
+				c: OLD_CODE,
+				params: [{ name: "cVar1", type: "int" }],
+				locals: [],
+				highvars: [],
+				tokens: [
+					{ text: "undefined4", line: 1, syntax: "type" },
+					{ text: "fn", line: 1, syntax: "function" },
+					{ text: "cVar1", line: 1, syntax: "parameter" },
+					{ text: "cVar1", line: 3, syntax: "variable" },
+					{ text: "'\\0'", line: 3, syntax: "variable" },
+				],
+			},
+		],
+		imports: [],
+		exports: [],
+		segments: [],
+		names: [],
+		strings: [],
+	});
+	const ovMap: AddressMap = {
+		delta: 0x300000,
+		base: 0x400000,
+		format: "elf",
+		toRevng: (address) => address + 0x300000,
+		toEngine: (address) => address - 0x300000,
+		toFileOffset: () => null,
+		toRevngFromOffset: () => null,
+	};
+	const snapshot = {
+		name: "fn",
+		signature: "undefined4 fn(int ch)",
+		params: [{ name: "ch", type: "int" }],
+		locals: [],
+		highvars: [{ name: "ch", type: "int", size: 4, param: true }],
+		tokens: [
+			{ text: "undefined4", line: 1, syntax: "type" },
+			{ text: "fn", line: 1, syntax: "function" },
+			{ text: "ch", line: 1, syntax: "parameter" },
+			{ text: "ch", line: 3, syntax: "variable" },
+			{ text: "'\\0'", line: 3, syntax: "variable" },
+		],
+		warnings: [],
+		c: NEW_CODE,
+	};
+
+	test("après fusion, la fonction garde tous ses spans et la nouvelle cible", () => {
+		const raw = baseModel();
+		expect(mergeFunctionSnapshot(raw.functions as unknown as Array<Record<string, unknown>>, "00106e80", snapshot)).toBe(true);
+		const merged = parseGhidraModel(JSON.stringify(raw))!;
+		const result = ghidraDecompile(merged, ovMap, "/function/0x406e80:Code_x86_64")!;
+		expect(result.code).toBe(NEW_CODE);
+		expect(result.spans.length).toBe(5);
+		const lines = result.code.split("\n");
+		const chSpans = result.spans.filter((s) => lines[s.line]!.slice(s.start, s.end) === "ch");
+		expect(chSpans.length).toBe(2);
+		// `ch` est un **paramètre** : ses deux occurrences (signature et corps)
+		// portent la cible par index, plus précise que `/local/ch`.
+		expect(chSpans.every((span) => span.target === "/function/0x406e80/param/0")).toBe(true);
+	});
+
+	test("sans jetons dans l'instantané, les spans s'effondrent : c'est la régression", () => {
+		const raw = baseModel();
+		// Ancien comportement : `c` et les noms changent, pas les jetons.
+		mergeFunctionSnapshot(raw.functions as unknown as Array<Record<string, unknown>>, "00106e80", {
+			...snapshot,
+			tokens: [],
+		});
+		const merged = parseGhidraModel(JSON.stringify(raw))!;
+		const result = ghidraDecompile(merged, ovMap, "/function/0x406e80:Code_x86_64")!;
+		expect(result.spans.length).toBe(0);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Point 4 du bloc : la valeur **journalisée** doit être celle que Ghidra a
+// réellement appliquée, sinon l'`undo` refuse (`const char *` → `char *`).
+// ---------------------------------------------------------------------------
+describe("valeur réellement appliquée (`appliedMemberValue`)", () => {
+	const snapshot = {
+		name: "fn",
+		params: [{ name: "ch", type: "char" }],
+		locals: [{ name: "local_40", type: "long", size: 8 }],
+		highvars: [{ name: "pcVar7", type: "char *", size: 8, param: false }],
+		tokens: [],
+		c: "",
+	};
+	const target = "/function/0x406e80:Code_x86_64";
+
+	test("le type renvoyé est celui de l'instantané, pas celui demandé", () => {
+		expect(appliedMemberValue(snapshot, `${target}/local/pcVar7`, "retype")).toBe("char *");
+	});
+
+	test("un paramètre donne son nom après rename", () => {
+		expect(appliedMemberValue(snapshot, `${target}/param/0`, "rename")).toBe("ch");
+	});
+
+	test("une locale de pile donne son type", () => {
+		expect(appliedMemberValue(snapshot, `${target}/local/local_40`, "retype")).toBe("long");
+	});
+
+	test("une cible inconnue ne ment pas : null", () => {
+		expect(appliedMemberValue(snapshot, `${target}/local/absent`, "retype")).toBeNull();
 	});
 });
