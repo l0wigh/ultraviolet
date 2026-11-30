@@ -64,6 +64,8 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v10 : `signature` est la forme **lue dans le C** (`void f(void)`), pas la
+ * forme Ghidra brute (`undefined f()`).
  * v9 : les jetons qui référencent une **donnée globale** portent `global: true`
  * (cible `/global/0x…`, rename et retype déjà livrés).
  * v8 : les jetons du **type de retour** de la signature portent
@@ -77,7 +79,7 @@ export interface GhidraFunction {
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 9;
+export const MODEL_FORMAT_VERSION = 10;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */

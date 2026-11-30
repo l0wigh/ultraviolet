@@ -55,7 +55,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 9,
+	modelVersion: 10,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -223,7 +223,7 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		"}",
 	].join("\n");
 	const SYNTAX_MODEL = {
-		modelVersion: 9,
+		modelVersion: 10,
 		program: "ls",
 		imageBase: "0x100000",
 		format: "Executable and Linking Format (ELF)",
@@ -331,7 +331,7 @@ describe("cibles des variables du décompilateur", () => {
 		"}",
 	].join("\n");
 	const HV_MODEL = {
-		modelVersion: 9,
+		modelVersion: 10,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -408,7 +408,7 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 	const OLD_CODE = ["undefined4 fn(int cVar1)", "{", "  cVar1 = '\\0';", "  return 0;", "}"].join("\n");
 	const NEW_CODE = ["undefined4 fn(int ch)", "{", "  ch = '\\0';", "  return 0;", "}"].join("\n");
 	const baseModel = () => ({
-		modelVersion: 9,
+		modelVersion: 10,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -567,7 +567,7 @@ describe("types et état d'édition ghidra", () => {
 // ---------------------------------------------------------------------------
 describe("type de retour", () => {
 	const MODEL_RET = {
-		modelVersion: 9,
+		modelVersion: 10,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -650,7 +650,7 @@ describe("type de retour", () => {
 // ---------------------------------------------------------------------------
 describe("cible du type de retour dans la signature", () => {
 	const MODEL_RET_TOKEN = {
-		modelVersion: 9,
+		modelVersion: 10,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -718,7 +718,7 @@ describe("cible du type de retour dans la signature", () => {
 describe("cible des données globales dans le C", () => {
 	const parsedGlobal = parseGhidraModel(
 		JSON.stringify({
-			modelVersion: 9,
+			modelVersion: 10,
 			program: "ls",
 			imageBase: "0x100000",
 			functions: [
