@@ -44,12 +44,17 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
  * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
  * (`/function/0x…:Code_x86_64`). Une fonction n'a pas de type à changer.
  */
-function editableActions(target: string | null): { rename: boolean; retype: boolean } {
-  if (!target) return { rename: false, retype: false };
-  if (target.startsWith("/rz-var/")) return { rename: true, retype: true };
-  if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { rename: true, retype: true };
-  if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) return { rename: true, retype: false };
-  return { rename: false, retype: false };
+function editableActions(target: string | null): { rename: boolean; retype: boolean; comment: boolean } {
+  if (!target) return { rename: false, retype: false, comment: false };
+  if (target.startsWith("/rz-var/")) return { rename: true, retype: true, comment: false };
+  // type de retour (`int`/`void` de la signature) : type seulement
+  if (/^\/function\/[^/]+\/return$/.test(target)) return { rename: false, retype: true, comment: false };
+  if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { rename: true, retype: true, comment: false };
+  // la fonction elle-même : renommage et commentaire de fonction
+  if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
+    return { rename: true, retype: false, comment: true };
+  }
+  return { rename: false, retype: false, comment: false };
 }
 
 const ROW_HEIGHT = 20;
@@ -376,7 +381,14 @@ export function RizinWorkspace({
       event.preventDefault();
       event.stopPropagation();
       setSelectedSpan(target);
-      setEditMenu({ x: event.clientX, y: event.clientY, target, rename: allowed.rename, retype: allowed.retype, comment: false });
+      setEditMenu({
+        x: event.clientX,
+        y: event.clientY,
+        target,
+        rename: allowed.rename,
+        retype: allowed.retype,
+        comment: allowed.comment,
+      });
       return;
     }
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
@@ -1158,14 +1170,14 @@ export function RizinWorkspace({
             <button type="button" role="menuitem"
               onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("comment", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-              Comment
+              {editMenu.target.startsWith("/address/") ? "Comment" : "Comment function…"}
             </button>
           ) : null}
           {editMenu.retype ? (
             <button type="button" role="menuitem"
               onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("retype", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-              Change type…
+              {editMenu.target.endsWith("/return") ? "Change return type…" : "Change type…"}
             </button>
           ) : null}
         </div>

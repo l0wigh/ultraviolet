@@ -320,3 +320,75 @@ it("formate un opérande immédiat du désassemblage en décimal", async () => {
   await pickDecimal(user, token);
   await waitFor(() => expect(view.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"));
 });
+
+it("Change return type… est prérempli et envoie retype sur /return", async () => {
+  const { service, view, user } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target$="/return"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 10, clientY: 10 });
+  const item = await screen.findByRole("menuitem", { name: "Change return type…" });
+  await user.click(item);
+
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("void"));
+  await user.clear(field);
+  await user.type(field, "size_t{Enter}");
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("retype");
+    expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+\/return$/i);
+    expect(body.value).toBe("size_t");
+  });
+});
+
+it("Comment function… préremplit et envoie un commentaire vide quand on efface", async () => {
+  const { service, view, user } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target^="/function/"]:not([data-span-target*="/param/"]):not([data-span-target*="/local/"]):not([data-span-target$="/return"])') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 10, clientY: 10 });
+  const item = await screen.findByRole("menuitem", { name: "Comment function…" });
+  await user.click(item);
+
+  const field = (await screen.findByLabelText("Comment")) as HTMLTextAreaElement;
+  await user.clear(field);
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("comment");
+    expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+(:Code_x86_64)?$/i);
+    expect(body.value).toBe("");
+  });
+});
+
+it("affiche l'erreur du service sous le champ du type de retour", async () => {
+  const service = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
+  service.nextEditError = { status: 409, code: "invalid-return-type", message: "Not a valid return type" };
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const { fireEvent } = await import("@testing-library/react");
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector('[data-span-target$="/return"]')).toBeTruthy());
+
+  fireEvent.contextMenu(view.container.querySelector('[data-span-target$="/return"]') as HTMLElement);
+  await user.click(await screen.findByRole("menuitem", { name: "Change return type…" }));
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "wat{Enter}");
+
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Not a valid return type"));
+});

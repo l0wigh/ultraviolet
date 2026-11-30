@@ -1090,6 +1090,8 @@ export class FakeService {
         { addresses: [] },
       ],
       spans: [
+        // type de retour (`void`) : cible `/function/0x…/return`
+        { line: 0, start: 0, end: 4, token: "c.type" as const, target: `/function/${address}/return` },
         { line: 0, start: 5, end: 9, token: "c.function" as const, target: functionId },
         { line: 0, start: 14, end: 18, token: "c.function_parameter" as const, target: `/function/${address}/param/0` },
         { line: 0, start: 26, end: 30, token: "c.function_parameter" as const, target: `/function/${address}/param/1` },
@@ -1253,6 +1255,8 @@ export class FakeService {
 
   /** Type par défaut d'une cible, quand le service en connaît un. */
   private defaultType(target: string): string | undefined {
+    // type de retour d'une fonction ghidra
+    if (/^\/function\/[^/]+\/return$/.test(target)) return "void";
     // ghidra nomme ses variables locales et paramètres ainsi
     if (/^\/function\/[^/]+\/(?:local|param)\//.test(target)) return "undefined8";
     if (/^\/(local|stack-frame)-variable\//.test(target)) return "generic64_t";
