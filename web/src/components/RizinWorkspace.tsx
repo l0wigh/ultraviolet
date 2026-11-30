@@ -67,6 +67,8 @@ export interface RizinWorkspaceProps {
   indexSource?: IndexSource;
   /** Édition par `/edits`, exactement comme rev.ng (N, Y, `;`, undo/redo). */
   onEdit?: (action: "rename" | "retype" | "comment", target: string, value: string) => Promise<void>;
+  /** Nom du moteur, pour les messages destinés à l'utilisateur. */
+  engineLabel?: string;
   /** Cible des appelants (touche X sur la fonction courante). */
   onShowCallers?: (functionId: string) => void;
   /** Renomme la fonction courante (route `rz/rename`). */
@@ -101,6 +103,7 @@ export function RizinWorkspace({
   epochToken,
   onNavigate,
   onShowCallers,
+  engineLabel = "Rizin",
   nav,
   indexSource,
   onEdit,
@@ -267,7 +270,7 @@ export function RizinWorkspace({
       const target = selectedSpan;
       const allowed = editableActions(target);
       if (!target || (action === "rename" ? !allowed.rename : !allowed.retype)) {
-        setNotice("This name can't be edited with the Rizin engine");
+        setNotice(`This name can't be edited with the ${engineLabel} engine`);
         return;
       }
       if (!onEdit) {

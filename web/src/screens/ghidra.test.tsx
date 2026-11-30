@@ -180,3 +180,14 @@ it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/
   });
   prompt.mockRestore();
 });
+
+it("refuse l'édition d'un nom non éditable avec le message Ghidra", async () => {
+  await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+
+  // aucun nom sélectionné : le raccourci refuse et nomme le moteur courant
+  fireEvent.keyDown(window, { key: "y" });
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("This name can't be edited with the Ghidra engine"),
+  );
+});
