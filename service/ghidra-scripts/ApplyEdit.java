@@ -112,6 +112,10 @@ public class ApplyEdit extends GhidraScript {
         // programme (« type inconnu: char ») : on passe par les singletons de
         // `ghidra.program.model.data`, ramenés dans l'archive du programme par
         // `resolve`. Les alias (size_t, uint8_t…) sont des typedefs explicites.
+        // Type générique de Ghidra (`undefined`) : c'est `DataType.DEFAULT`.
+        // Le résoudre en `undefined1` changerait le nom écrit dans le C, donc
+        // l'undo ne rendrait pas exactement l'original.
+        if ("undefined".equals(text)) return DataType.DEFAULT;
         String baseName = aliasOf(text);
         if (baseName == null) throw new Exception("type inconnu: " + text);
         DataType underlying = baseType(baseName, dtm);
@@ -126,9 +130,6 @@ public class ApplyEdit extends GhidraScript {
             case "char": case "long": case "int": case "uint": case "ushort":
             case "ulong": case "void": case "undefined1":
                 return text;
-            // Ghidra nomme le type de retour générique `undefined` : c'est le
-            // même type que `undefined1`, qu'on sait résoudre.
-            case "undefined": return "undefined1";
             case "size_t": case "uint64_t": return "ulong";
             case "ssize_t": case "int64_t": return "long";
             case "uint8_t": case "int8_t": return "undefined1";
