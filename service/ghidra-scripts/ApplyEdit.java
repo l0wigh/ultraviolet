@@ -130,6 +130,10 @@ public class ApplyEdit extends GhidraScript {
         switch (text) {
             case "char": case "long": case "int": case "uint": case "ushort":
             case "ulong": case "void": case "undefined1":
+            // Types non typés de Ghidra rencontrés comme **types de données**
+            // (globale `undefined8` par exemple) : ils doivent se résoudre pour
+            // qu'un undo puisse restaurer l'état d'origine.
+            case "undefined2": case "undefined4": case "undefined8":
                 return text;
             case "size_t": case "uint64_t": return "ulong";
             case "ssize_t": case "int64_t": return "long";
@@ -147,6 +151,9 @@ public class ApplyEdit extends GhidraScript {
         switch (name) {
             case "char": type = new CharDataType(dtm); break;
             case "undefined1": type = new Undefined1DataType(dtm); break;
+            case "undefined2": type = Undefined.getUndefinedDataType(2); break;
+            case "undefined4": type = Undefined.getUndefinedDataType(4); break;
+            case "undefined8": type = Undefined.getUndefinedDataType(8); break;
             case "ulong": type = new UnsignedLongDataType(dtm); break;
             case "long": type = new LongDataType(dtm); break;
             case "int": type = new IntegerDataType(dtm); break;
