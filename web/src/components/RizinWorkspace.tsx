@@ -13,6 +13,7 @@ import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
+import { editorSeed } from "../lib/editor-seed";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable } from "./PtmlView";
@@ -50,6 +51,10 @@ function editableActions(target: string | null): { rename: boolean; retype: bool
   // type de retour (`int`/`void` de la signature) : type seulement
   if (/^\/function\/[^/]+\/return$/.test(target)) return { rename: false, retype: true, comment: false };
   if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { rename: true, retype: true, comment: false };
+  // globale : nom et type (ghidra) ; le service peut refuser en 409
+  if (/^\/global\/0x[0-9a-f]+$/i.test(target)) return { rename: true, retype: true, comment: false };
+  // segment : renommage du bloc (ghidra), refusé en 422 pour un bloc overlay
+  if (/^\/segment\/0x[0-9a-f]+$/i.test(target)) return { rename: true, retype: false, comment: false };
   // la fonction elle-même : renommage et commentaire de fonction
   if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
     return { rename: true, retype: false, comment: true };
@@ -144,6 +149,8 @@ export function RizinWorkspace({
   const scroller = useRef<HTMLDivElement | null>(null);
   /** Un éditeur en ligne est-il ouvert ? (le clavier lui appartient alors) */
   const editorRef = useRef(false);
+  /** Garde synchrone : une édition à la fois (le service met 35-40 s). */
+  const submitting = useRef(false);
   /** Conteneur du C en split (défilement de suivi). */
   const cScroller = useRef<HTMLDivElement | null>(null);
   /** Liste du panneau Xrefs : y placer le focus à l'ouverture. */
@@ -319,23 +326,21 @@ export function RizinWorkspace({
   }, [current]);
 
   /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
-  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
+  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; text: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
 
   /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
   const openEditor = useCallback(
-    async (action: "rename" | "retype" | "comment", target: string) => {
+    async (action: "rename" | "retype" | "comment", target: string, tokenText?: string) => {
       // valeur courante et types du service (mêmes routes que rev.ng)
       const types = action === "retype" ? await service.getTypes().then((payload) => payload.types).catch(() => []) : [];
-      const current = await service
-        .getCurrentValue(target)
-        .then((payload) => {
-          // ghidra renvoie `type` pour une variable, `name` pour un nom
-          if (action === "retype") return payload.type ?? "";
-          // un commentaire ne se préremplit jamais avec le nom de la cible
-          if (action === "comment") return payload.comment ?? "";
-          return payload.name ?? target.split("/").filter(Boolean).pop() ?? "";
-        })
-        .catch(() => "");
+      const payload = await service.getCurrentValue(target).catch(() => null);
+      // le texte du jeton cliqué fait foi (`stdout` plutôt que `/global/0x427288`) ;
+      // à défaut seulement, le nom courant du service, puis la cible elle-même
+      const text =
+        tokenText ??
+        document.querySelector<HTMLElement>(`[data-span-target="${target}"]`)?.textContent ??
+        "";
+      const current = editorSeed({ action, target, tokenText: text, current: payload ?? {} });
       setEditor({ action, target, value: current, error: null, saving: false, types });
     },
     [],
@@ -343,7 +348,8 @@ export function RizinWorkspace({
 
   /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
   const submitEditor = useCallback(async () => {
-    if (!editor || !onEdit) return;
+    if (!editor || !onEdit || submitting.current) return;
+    submitting.current = true;
     setEditor((current) => (current ? { ...current, saving: true, error: null } : current));
     try {
       await onEdit(editor.action, editor.target, editor.value);
@@ -352,6 +358,8 @@ export function RizinWorkspace({
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       setEditor((current) => (current ? { ...current, saving: false, error: message } : current));
+    } finally {
+      submitting.current = false;
     }
   }, [editor, onEdit]);
 
@@ -387,6 +395,7 @@ export function RizinWorkspace({
         x: event.clientX,
         y: event.clientY,
         target,
+        text: span.textContent ?? "",
         rename: allowed.rename,
         retype: allowed.retype,
         comment: allowed.comment,
@@ -398,7 +407,7 @@ export function RizinWorkspace({
     if (!address) return;
     event.preventDefault();
     event.stopPropagation();
-    setEditMenu({ x: event.clientX, y: event.clientY, target: `/address/${address}`, rename: false, retype: false, comment: true });
+    setEditMenu({ x: event.clientX, y: event.clientY, target: `/address/${address}`, text: "", rename: false, retype: false, comment: true });
   }, []);
 
   useEffect(() => {
@@ -1146,6 +1155,7 @@ export function RizinWorkspace({
             value={editor.value}
             error={editor.error}
             saving={editor.saving}
+            disabled={editor.saving}
             types={editor.types}
             onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
             onSubmit={() => void submitEditor()}
@@ -1163,21 +1173,21 @@ export function RizinWorkspace({
         >
           {editMenu.rename ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("rename", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("rename", target, editMenu.text); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Rename
             </button>
           ) : null}
           {editMenu.comment ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("comment", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("comment", target, editMenu.text); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               {editMenu.target.startsWith("/address/") ? "Comment" : "Comment function…"}
             </button>
           ) : null}
           {editMenu.retype ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("retype", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("retype", target, editMenu.text); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               {editMenu.target.endsWith("/return") ? "Change return type…" : "Change type…"}
             </button>

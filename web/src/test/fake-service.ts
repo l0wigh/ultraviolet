@@ -351,6 +351,18 @@ export class FakeService {
     return engine;
   }
 
+  /** Suspend les POST `/edits` jusqu'à `releaseEdits()` (double soumission). */
+  deferEdits = false;
+
+  private pendingEdits: (() => void)[] = [];
+
+  /** Libère les POST `/edits` suspendus par `deferEdits`. */
+  releaseEdits(): void {
+    const waiters = this.pendingEdits;
+    this.pendingEdits = [];
+    for (const resolve of waiters) resolve();
+  }
+
   /** Moteur du projet actif (le relais et `/edits` n'existent que pour lui). */
   private activeEngine(): Engine | null {
     return this.activeProjectId ? this.engineFor(this.activeProjectId) : null;
@@ -794,6 +806,9 @@ export class FakeService {
     if (path === "/api/uv/edits" && method === "POST") {
       if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
       const body = JSON.parse(String(init?.body ?? "{}")) as { action?: EditAction; target?: string; value?: string };
+      if (this.deferEdits) {
+        await new Promise<void>((resolve) => this.pendingEdits.push(resolve));
+      }
       return this.applyEdit(body);
     }
 
@@ -1077,6 +1092,7 @@ export class FakeService {
       `{`,
       `    int32_t var_4 = 0x28;`,
       `    helper();`,
+      `    stdout = 0x28;`,
       `}`,
     ].join("\n");
     return {
@@ -1087,6 +1103,8 @@ export class FakeService {
         { addresses: [] },
         { addresses: [] },
         { addresses: ["0x1008"] },
+        { addresses: [] },
+        { addresses: ["0x100c"] },
         { addresses: [] },
       ],
       spans: [
@@ -1099,6 +1117,8 @@ export class FakeService {
         { line: 2, start: 4, end: 11, token: "c.type" as const },
         { line: 2, start: 12, end: 17, token: "c.variable" as const, target: `/function/${address}/local/var_4` },
         { line: 2, start: 20, end: 24, token: "c.constant" as const },
+        // globale ghidra : la cible porte l'adresse de la donnée
+        { line: 4, start: 4, end: 10, token: "c.variable" as const, target: "/global/0x427288" },
       ],
     };
   }

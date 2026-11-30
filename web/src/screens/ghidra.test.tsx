@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
 import { FakeService } from "../test/fake-service";
+import { editorSeed } from "../lib/editor-seed";
 
 let fake: FakeService | null = null;
 
@@ -418,4 +419,245 @@ it("Comment function… préremplit avec le commentaire courant du service", asy
 
   const field = (await screen.findByLabelText("Comment")) as HTMLTextAreaElement;
   await waitFor(() => expect(field.value).toBe("already documented"));
+});
+
+it("clic droit sur une globale → Rename et Change type…, POST sur /global/0x…", async () => {
+  const { service, view, user } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target^="/global/"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 10, clientY: 10 });
+  expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeTruthy();
+  await user.click(screen.getByRole("menuitem", { name: "Change type…" }));
+
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "char[[32]{Enter}");
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("retype");
+    expect(body.target).toBe("/global/0x427288");
+    expect(body.value).toBe("char[32]");
+  });
+});
+
+
+/* ------------------------------------------------------------------------- *
+ * U2c (suite) : préremplissage par le jeton, renommage de segment,
+ * rafraîchissement après succès, double soumission.
+ * ------------------------------------------------------------------------- */
+
+/** Projet rev.ng, pour vérifier que le renommage de segment reste à ghidra. */
+const revngProject = { ...ghidraProject, id: "r1", name: "revng-ls", engine: "revng" as const };
+
+it("Rename d'une globale est prérempli avec le texte du jeton cliqué", async () => {
+  // le service connaît un autre nom pour cette globale : le jeton doit gagner
+  const service = new FakeService({
+    projects: [ghidraProject],
+    functionCount: 2,
+    currentValues: { "/global/0x427288": { name: "ancien_nom" } },
+  }).install();
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  const { fireEvent } = await import("@testing-library/react");
+
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target="/global/0x427288"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(span.textContent).toBe("stdout");
+  fireEvent.contextMenu(span, { clientX: 10, clientY: 10 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("stdout"));
+});
+
+it("sans texte de jeton, le préremplissage retombe sur le nom courant", () => {
+  const seed = editorSeed({
+    action: "rename",
+    target: "/global/0x427288",
+    tokenText: "   ",
+    current: { name: "ancien_nom" },
+  });
+  expect(seed).toBe("ancien_nom");
+  expect(editorSeed({ action: "rename", target: "/global/0x427288", current: {} })).toBe("0x427288");
+  expect(editorSeed({ action: "rename", target: "/global/0x10", tokenText: "stdout", current: { name: "x" } })).toBe("stdout");
+});
+
+/** Ouvre le projet et bascule sur l'onglet Segments. */
+async function openSegments(project = ghidraProject, currentValues: Record<string, { name?: string }> = {}) {
+  const service = new FakeService({ projects: [project], functionCount: 2, currentValues }).install();
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: /^segments/i }));
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-segment="0x401000"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  const { fireEvent } = await import("@testing-library/react");
+  return { service, view, user, row, fireEvent };
+}
+
+it("clic droit sur un segment ghidra → Rename prérempli par /edits/current", async () => {
+  const { service, row, user, fireEvent } = await openSegments(ghidraProject, {
+    "/segment/0x401000": { name: "seg_renamed" },
+  });
+
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("seg_renamed"));
+  const called = service.calls.find((call) => call.url.startsWith("/api/uv/edits/current"));
+  expect(decodeURIComponent(called?.url ?? "")).toContain("/segment/0x401000");
+});
+
+it("sans nom courant, le renommage de segment est prérempli avec entry.name", async () => {
+  const { row, user, fireEvent } = await openSegments();
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe(".text"));
+});
+
+it("Rename de segment : POST /edits avec le start repris tel quel", async () => {
+  const { service, row, user, fireEvent } = await openSegments();
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, ".code{Enter}");
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toEqual({
+      action: "rename",
+      target: "/segment/0x401000",
+      value: ".code",
+    });
+  });
+});
+
+it("pas de Rename de segment sur un projet rev.ng", async () => {
+  const service = new FakeService({ projects: [revngProject], functionCount: 2 }).install();
+  fake = service;
+  window.location.hash = "#/project/r1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: /^segments/i }));
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-segment="0x401000"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  const { fireEvent } = await import("@testing-library/react");
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull());
+});
+
+it.each([
+  [422, "unsupported-target", "This target cannot be renamed"],
+  [409, "name-conflict", "This name is already used"],
+  [400, "invalid-name", "A name cannot be empty"],
+])("erreur %i du service affichée sous le champ de segment", async (status, code, message) => {
+  const { service, row, user, fireEvent } = await openSegments();
+  service.nextEditError = { status, code, message };
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "seg{Enter}");
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(message));
+});
+
+it("un segment renommé recharge la liste des segments", async () => {
+  const { service, row, user, fireEvent } = await openSegments(ghidraProject, {
+    "/segment/0x401000": { name: ".text" },
+  });
+  const before = service.calls.filter((call) => call.url.startsWith("/api/uv/index/segments")).length;
+
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  // nom d'identifiant valide : le faux service refuse « not a valid C identifier »
+  await user.type(field, "code_seg{Enter}");
+
+  await waitFor(() =>
+    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/index/segments")).length).toBeGreaterThan(before),
+  );
+});
+
+it("une globale renommée recharge le C courant", async () => {
+  const service0 = new FakeService({
+    projects: [ghidraProject],
+    functionCount: 2,
+    currentValues: { "/global/0x427288": { name: "stdout" } },
+  }).install();
+  fake = service0;
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  const service = service0;
+  const { fireEvent } = await import("@testing-library/react");
+  const before = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length;
+
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target="/global/0x427288"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 10, clientY: 10 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "out{Enter}");
+
+  await waitFor(() =>
+    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length).toBeGreaterThan(before),
+  );
+});
+
+it("deux Entrée pendant l'attente → un seul POST, puis le champ se réactive", async () => {
+  const { service, row, user, fireEvent } = await openSegments();
+  service.deferEdits = true;
+  service.nextEditError = { status: 409, code: "name-conflict", message: "This name is already used" };
+
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "seg");
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.keyDown(field, { key: "Enter" });
+
+  // une seule requête part tant que la première est en vol
+  await waitFor(() =>
+    expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(1),
+  );
+  expect((screen.getByLabelText("New name") as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
+
+  service.releaseEdits();
+
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("This name is already used"));
+  expect((screen.getByLabelText("New name") as HTMLInputElement).disabled).toBe(false);
+  expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(1);
 });

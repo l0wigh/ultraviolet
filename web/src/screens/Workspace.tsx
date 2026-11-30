@@ -708,6 +708,8 @@ export function Workspace({
             setHexTarget(offset);
             setTab("hex");
           }}
+          onEdit={demo ? undefined : applyEdit}
+          onSegmentRenamed={() => setReloadTick((tick) => tick + 1)}
           loadingFunctions={loading}
           errorFunctions={error}
         />

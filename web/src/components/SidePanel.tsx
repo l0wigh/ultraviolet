@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDefaultStubName, isHiddenRelay, relaySuffix } from "../lib/relays";
 import type {
   ExportEntry,
@@ -13,6 +13,8 @@ import type { IndexSource } from "../api/indexSource";
 import { filterBy } from "../lib/fuzzy";
 import { formatBytes } from "../lib/format";
 import { useIndex } from "../lib/useIndex";
+import { service } from "../api/service";
+import { InlineEditor } from "./InlineEditor";
 import { VirtualList } from "./VirtualList";
 
 export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments";
@@ -47,6 +49,13 @@ interface Props {
   onOpenName: (entry: NameEntry) => void;
   /** Ouvre le hex viewer au début d'un segment. */
   onOpenSegment: (entry: SegmentEntry) => void;
+  /**
+   * Édition (ghidra uniquement) : renommage d'un segment via `POST /edits`.
+   * Absent = pas d'édition (projet rev.ng, démo).
+   */
+  onEdit?: (action: "rename", target: string, value: string) => Promise<void>;
+  /** Appelé après un renommage réussi : la liste des segments se relit. */
+  onSegmentRenamed?: () => void;
   loadingFunctions: boolean;
   errorFunctions?: string | null;
 }
@@ -71,6 +80,8 @@ export function SidePanel({
   nav,
   onOpenName,
   onOpenSegment,
+  onEdit,
+  onSegmentRenamed,
   loadingFunctions,
   errorFunctions,
   engine = "revng",
@@ -84,6 +95,18 @@ export function SidePanel({
   const [names, setNames] = useState<NameEntry[] | null>(null);
   const [exports, setExports] = useState<ExportEntry[] | null>(null);
   const [segments, setSegments] = useState<SegmentEntry[] | null>(null);
+  /** Menu contextuel d'un segment (ghidra) et éditeur de renommage ouvert. */
+  const [segmentMenu, setSegmentMenu] = useState<{ x: number; y: number; item: SegmentEntry } | null>(null);
+  const [segmentEditor, setSegmentEditor] = useState<{
+    target: string;
+    x: number;
+    y: number;
+    value: string;
+    error: string | null;
+    saving: boolean;
+  } | null>(null);
+  /** Garde synchrone : deux Entrée pendant l'attente ne font qu'un POST. */
+  const segmentBusy = useRef(false);
   const [navError, setNavError] = useState<string | null>(null);
   /** Les relais PLT sont masqués par défaut ; le choix est mémorisé. */
   const [showStubs, setShowStubs] = useState<boolean>(() => {
@@ -143,6 +166,51 @@ export function SidePanel({
     if (needle.length === 0) return exports ?? [];
     return (exports ?? []).filter((entry) => entry.name.toLowerCase().includes(needle));
   }, [exports, query]);
+
+  /** Clic droit sur un segment : édition réservée au moteur ghidra. */
+  const openSegmentMenu = useCallback(
+    (event: React.MouseEvent<HTMLElement>, item: SegmentEntry) => {
+      if (engine !== "ghidra" || !onEdit) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSegmentMenu({ x: event.clientX, y: event.clientY, item });
+    },
+    [engine, onEdit],
+  );
+
+  /** Ouvre l'éditeur de renommage, prérempli par le nom courant du service. */
+  const openSegmentEditor = useCallback(async (item: SegmentEntry, at: { x: number; y: number }) => {
+    const target = `/segment/${item.start}`;
+    const current = await service
+      .getCurrentValue(target)
+      .then((payload) => payload.name ?? "")
+      .catch(() => "");
+    setSegmentEditor({
+      target,
+      x: at.x,
+      y: at.y,
+      value: current.length > 0 ? current : item.name,
+      error: null,
+      saving: false,
+    });
+  }, []);
+
+  /** Valide le renommage : un seul POST à la fois, erreurs sous le champ. */
+  const submitSegmentRename = useCallback(async () => {
+    if (!segmentEditor || !onEdit || segmentBusy.current) return;
+    segmentBusy.current = true;
+    setSegmentEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit("rename", segmentEditor.target, segmentEditor.value);
+      setSegmentEditor(null);
+      onSegmentRenamed?.();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setSegmentEditor((current) => (current ? { ...current, saving: false, error: message } : current));
+    } finally {
+      segmentBusy.current = false;
+    }
+  }, [onEdit, onSegmentRenamed, segmentEditor]);
 
   const filteredSegments = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -448,7 +516,9 @@ export function SidePanel({
                 renderRow={(item) => (
                   <button
                     type="button"
+                    data-segment={item.start}
                     onClick={() => onOpenSegment(item)}
+                    onContextMenu={(event) => openSegmentMenu(event, item)}
                     title={`${item.name} — ${item.start}..${item.end} (${item.perms})`}
                     className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[12px] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
                   >
@@ -520,6 +590,46 @@ export function SidePanel({
           )
         ) : null}
       </div>
+
+      {segmentMenu ? (
+        <div
+          role="menu"
+          aria-label="Segment edit"
+          style={{ position: "fixed", left: segmentMenu.x, top: segmentMenu.y }}
+          className="z-50 min-w-[160px] rounded border border-glass-white-10 bg-night-violet p-1 text-[12px] shadow-lg"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const { item, x, y } = segmentMenu;
+              setSegmentMenu(null);
+              void openSegmentEditor(item, { x, y });
+            }}
+            className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
+          >
+            Rename
+          </button>
+        </div>
+      ) : null}
+
+      {segmentEditor ? (
+        <div
+          style={{ position: "fixed", left: segmentEditor.x, top: segmentEditor.y, zIndex: 50, width: 340 }}
+        >
+          <InlineEditor
+            action="rename"
+            variant="inline"
+            value={segmentEditor.value}
+            error={segmentEditor.error}
+            saving={segmentEditor.saving}
+            disabled={segmentEditor.saving}
+            onChange={(value) => setSegmentEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitSegmentRename()}
+            onCancel={() => setSegmentEditor(null)}
+          />
+        </div>
+      ) : null}
     </aside>
   );
 }
