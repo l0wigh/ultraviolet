@@ -17,7 +17,7 @@ import type { AddressMap } from "../src/engines/address-map";
 /** Modèle minimal : une fonction avec un `MOV` immédiat et un `CALL` résolu. */
 const MODEL = {
 	program: "sample",
-	modelVersion: 7,
+	modelVersion: 8,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -138,7 +138,7 @@ describe("tokenisation du désassemblage ghidra", () => {
 // ---------------------------------------------------------------------------
 describe("réécriture des adresses d'opérandes", () => {
 	const REBASE = {
-		modelVersion: 7,
+		modelVersion: 8,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [

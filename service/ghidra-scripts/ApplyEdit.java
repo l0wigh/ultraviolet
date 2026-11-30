@@ -467,6 +467,11 @@ public class ApplyEdit extends GhidraScript {
      * façon sûre ; toute évolution doit être reportée des deux côtés.
      */
     private static void collect(ClangNode node, java.util.List<String> out, boolean[] sawAddress) {
+        collect(node, out, sawAddress, false);
+    }
+
+    /** @param returnType vrai pour les jetons du **type de retour** de la signature. */
+    private static void collect(ClangNode node, java.util.List<String> out, boolean[] sawAddress, boolean returnType) {
         if (node == null) return;
         if (node instanceof ClangToken) {
             ClangToken token = (ClangToken) node;
@@ -480,6 +485,7 @@ public class ApplyEdit extends GhidraScript {
             int prev = lineCols.merge(line, text.length() + 1, Integer::sum);
             b.append(",\"col\":").append(prev - text.length() - 1);
             b.append(",\"syntax\":\"").append(syntaxLabel(token)).append("\"");
+            if (returnType) b.append(",\"returnType\":true");
             Address min = token.getMinAddress();
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
@@ -489,7 +495,10 @@ public class ApplyEdit extends GhidraScript {
             out.add(b.toString());
             return;
         }
-        for (int i = 0; i < node.numChildren(); i++) collect(node.Child(i), out, sawAddress);
+        boolean inReturnType = returnType || node instanceof ClangReturnType;
+        for (int i = 0; i < node.numChildren(); i++) {
+            collect(node.Child(i), out, sawAddress, inReturnType);
+        }
     }
 
     /** Nature d'un jeton, comme `ExportModel.syntaxLabel`. */

@@ -55,7 +55,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 7,
+	modelVersion: 8,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -223,7 +223,7 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		"}",
 	].join("\n");
 	const SYNTAX_MODEL = {
-		modelVersion: 7,
+		modelVersion: 8,
 		program: "ls",
 		imageBase: "0x100000",
 		format: "Executable and Linking Format (ELF)",
@@ -331,7 +331,7 @@ describe("cibles des variables du décompilateur", () => {
 		"}",
 	].join("\n");
 	const HV_MODEL = {
-		modelVersion: 7,
+		modelVersion: 8,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -408,7 +408,7 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 	const OLD_CODE = ["undefined4 fn(int cVar1)", "{", "  cVar1 = '\\0';", "  return 0;", "}"].join("\n");
 	const NEW_CODE = ["undefined4 fn(int ch)", "{", "  ch = '\\0';", "  return 0;", "}"].join("\n");
 	const baseModel = () => ({
-		modelVersion: 7,
+		modelVersion: 8,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -567,7 +567,7 @@ describe("types et état d'édition ghidra", () => {
 // ---------------------------------------------------------------------------
 describe("type de retour", () => {
 	const MODEL_RET = {
-		modelVersion: 7,
+		modelVersion: 8,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -640,5 +640,72 @@ describe("type de retour", () => {
 	test("un instantané sans type de retour ne prétend rien", () => {
 		const snapshot = { name: "f", params: [], locals: [], highvars: [], tokens: [], c: "" };
 		expect(appliedMemberValue(snapshot, "/function/0x406e80:Code_x86_64/return", "retype")).toBeNull();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-edits-s2b` (ajout) : le jeton du **type de retour** de la signature
+// doit porter la cible `/function/0x…/return`, sinon le menu « Change return
+// type… » ne peut pas s'ouvrir sur un vrai binaire.
+// ---------------------------------------------------------------------------
+describe("cible du type de retour dans la signature", () => {
+	const MODEL_RET_TOKEN = {
+		modelVersion: 8,
+		program: "ls",
+		imageBase: "0x100000",
+		functions: [
+			{
+				entry: "00106e80",
+				name: "FUN_00106e80",
+				size: 0x40,
+				c: "char *FUN_00106e80(void)\n{\n  return 0;\n}",
+				returnType: "char *",
+				params: [],
+				locals: [],
+				highvars: [],
+				tokens: [
+					{ text: "char", line: 1, syntax: "type", returnType: true },
+					{ text: "*", line: 1, syntax: "operator", returnType: true },
+					{ text: "FUN_00106e80", line: 1, syntax: "function" },
+					{ text: "(", line: 1, syntax: "punctuation" },
+				],
+			},
+		],
+		imports: [],
+		exports: [],
+		segments: [],
+		names: [],
+		strings: [],
+	};
+	const retMap2: AddressMap = {
+		delta: 0x300000,
+		base: 0x400000,
+		format: "elf",
+		toRevng: (address) => address + 0x300000,
+		toEngine: (address) => address - 0x300000,
+		toFileOffset: () => null,
+		toRevngFromOffset: () => null,
+	};
+	const parsed = parseGhidraModel(JSON.stringify(MODEL_RET_TOKEN))!;
+	const result = ghidraDecompile(parsed, retMap2, "/function/0x406e80:Code_x86_64")!;
+	const onSignature = result.spans.filter((span) => span.line === 0);
+	const textOf = (span: { line: number; start: number; end: number }) =>
+		result.code.split("\n")[span.line]!.slice(span.start, span.end);
+
+	test("le type de retour porte la cible /return, y compris un type composé", () => {
+		const typeSpan = onSignature.find((span) => textOf(span) === "char")!;
+		const starSpan = onSignature.find((span) => textOf(span) === "*")!;
+		expect(typeSpan.target).toBe("/function/0x406e80/return");
+		expect(starSpan.target).toBe("/function/0x406e80/return");
+	});
+
+	test("le nom de la fonction garde sa cible de fonction, pas /return", () => {
+		const nameSpan = onSignature.find((span) => textOf(span) === "FUN_00106e80")!;
+		expect(nameSpan.target).toBe("/function/0x406e80:Code_x86_64");
+	});
+
+	test("aucun span non aligné après l'ajout de la cible", () => {
+		const lines = result.code.split("\n");
+		expect(result.spans.every((span) => lines[span.line]!.slice(span.start, span.end).length > 0)).toBe(true);
 	});
 });
