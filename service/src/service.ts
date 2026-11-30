@@ -216,6 +216,11 @@ export interface ServiceOptions {
 	daemonWaiter?: typeof waitForDaemon;
 }
 
+/** Comparaison de signatures tolérante aux espaces (`char*` = `char *`). */
+function squashSpaces(value: string): string {
+	return value.replace(/\s+/g, " ").replace(/\s*\*\s*/g, " *").trim();
+}
+
 export class UltravioletService {
 	readonly #store: ProjectStore;
 	readonly #projectsDir: string;
@@ -544,7 +549,7 @@ export class UltravioletService {
 	 * C ré-exporté. Aucune écriture sans effet : un `applyEdit` qui n'a rien
 	 * changé répond `409 type-ignored`.
 	 */
-	async #ghidraApply(activeId: string, action: "rename" | "comment" | "retype", target: string, value: string): Promise<Response> {
+	async #ghidraApply(activeId: string, action: "rename" | "comment" | "retype" | "signature", target: string, value: string): Promise<Response> {
 		const context = await this.#ghidraContext();
 		if (context instanceof Response) return context;
 		const imageBase = imageBaseOf(context.model);
@@ -559,6 +564,16 @@ export class UltravioletService {
 			? ""
 			: this.#ghidraValueOf(context.model, imageBase, context.map.base, action, target);
 		if (before === null) return apiError("unsupported-target", `"${target}" is not editable in this engine.`, 422);
+		if (action === "signature") {
+			// Cible : une **fonction** (avec ou sans `:Code_x86_64`), rien d'autre.
+			if (!/\/function\/0x[0-9a-fA-F]+(:Code_x86_64)?$/.test(target)) {
+				return apiError("unsupported-target", `"${target}" is not a function: a full signature only applies to one.`, 422);
+			}
+			// Signature identique à l'actuelle : 200, sans entrée d'historique.
+			if (squashSpaces(value) === squashSpaces(before)) {
+				return json({ action, target, before, after: before, engine: "ghidra", code: null });
+			}
+		}
 		if (action === "rename") {
 			// Validation du contrat, puis conflit de nom **avant** d'appeler Ghidra :
 			// il accepte un nom existant sans rien appliquer (200 + entrée de
@@ -590,7 +605,15 @@ export class UltravioletService {
 			value,
 		});
 		if (!result.ok) {
-			return apiError("type-ignored", `Ghidra did not apply the edit: ${lastScriptError(result.log)}`, 409);
+			const detail = lastScriptError(result.log);
+			// La signature porte ses propres codes de contrat : un prototype
+			// inanalysable n'est pas un « type ignoré ».
+			const coded = /signature refuse: (invalid-signature|invalid-name|name-conflict|edit-not-applied): (.+)$/.exec(detail);
+			if (coded) {
+				const status = coded[1] === "invalid-signature" || coded[1] === "invalid-name" ? 400 : 409;
+				return apiError(coded[1]!, coded[2]!, status);
+			}
+			return apiError("type-ignored", `Ghidra did not apply the edit: ${detail}`, 409);
 		}
 		// Une **globale** ou un **segment** touché change le C de plusieurs
 		// fonctions : l'instantané d'une seule ne suffit pas, on relance un
@@ -614,7 +637,14 @@ export class UltravioletService {
 		// (`const char *` → `char *`). Journaliser la demande ferait refuser
 		// l'undo suivant.
 		let applied: string;
-		if (needsFullExport) {
+		if (action === "signature") {
+			// `after` = signature **telle que Ghidra l'a appliquée**, jamais la
+			// chaîne envoyée (Ghidra normalise `char*` en `char *`, les `...`…).
+			applied = result.snapshot?.signature ?? value;
+			if (squashSpaces(applied) === squashSpaces(before)) {
+				return apiError("edit-not-applied", "Ghidra did not change the signature.", 409);
+			}
+		} else if (needsFullExport) {
 			const fresh = await this.#ghidraContext();
 			applied =
 				fresh instanceof Response
@@ -630,7 +660,8 @@ export class UltravioletService {
 		// Garde-fou : une valeur « appliquée » identique à l'ancienne alors que la
 		// demande différait signifie que le moteur n'a rien fait. Jamais de 200
 		// silencieux, jamais d'entrée de journal qui rendrait `canUndo` menteur.
-		const noOp = action === "comment" ? null : noOpRenameError(before, value, applied);
+		const noOp =
+			action === "comment" || action === "signature" ? null : noOpRenameError(before, value, applied);
 		if (noOp !== null) return apiError("type-ignored", noOp, 409);
 		const history = this.#history.load(activeId);
 		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: applied, at: new Date().toISOString() })));
@@ -728,7 +759,7 @@ export class UltravioletService {
 	}
 
 	/** Valeur courante d'une cible, lue dans le modèle (nom, type ou commentaire). */
-	#ghidraValueOf(model: GhidraModel, imageBase: number, base: number, action: "rename" | "comment" | "retype", target: string): string | null {
+	#ghidraValueOf(model: GhidraModel, imageBase: number, base: number, action: "rename" | "comment" | "retype" | "signature", target: string): string | null {
 		const address = /0x([0-9a-fA-F]+)/.exec(target);
 		if (!address) return null;
 		const wanted = Number.parseInt(address[1]!, 16);
@@ -784,6 +815,9 @@ export class UltravioletService {
 			return fn.name;
 		}
 		if (action === "comment") return fn.comment ?? "";
+		// Signature complète : la chaîne canonique du modèle, telle que Ghidra
+		// l'a appliquée (préremplissage de « Edit signature… »).
+		if (action === "signature") return fn.signature ?? null;
 		// Type de **retour** : `/function/0x…/return`.
 		if (/\/return$/.test(target)) {
 			return fn.returnType ? canonicalTypeSpacing(fn.returnType) : null;
@@ -2322,12 +2356,17 @@ export class UltravioletService {
 			return apiError("invalid-request", "The body must be a JSON object.", 400);
 		}
 		const { action, target, value } = body as { action?: unknown; target?: unknown; value?: unknown };
-		if (action !== "rename" && action !== "comment" && action !== "retype") {
+		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature") {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment and retype).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype and signature).`,
 				422,
 			);
+		}
+		// La signature complète n'existe que côté ghidra : rizin et rev.ng la
+		// refusent comme le reste de leurs éditions non portées.
+		if (action === "signature" && this.#engineOf(activeId) !== "ghidra") {
+			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
 		}
 		if (this.#engineOf(activeId) === "ghidra") {
 			if (typeof target !== "string" || target.length === 0) {
@@ -2338,6 +2377,11 @@ export class UltravioletService {
 		}
 		if (typeof target !== "string" || target.length === 0) {
 			return apiError("invalid-request", "The target must be a PTML location string.", 400);
+		}
+		// Inatteignable : la signature a déjà répondu plus haut (ghidra seul).
+		// Ce garde ne sert qu'à rétrécir le type pour la suite.
+		if (action === "signature") {
+			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
 		}
 		const validation = action === "rename" ? validateRename(value) : validateComment(value);
 		if (!validation.ok) return apiError(validation.code, validation.message, 400);
@@ -3351,7 +3395,7 @@ export class UltravioletService {
 		return json({ epoch: snapshot.epoch, types: [...primitives.filter((entry) => entry.name !== "void"), ...named] });
 	}
 
-	/** `GET /api/uv/edits/current?target=…` — nom et type courants d'une cible. */
+/** `GET /api/uv/edits/current?target=…` — nom et type courants d'une cible. */
 	async editCurrent(target: string | null): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
@@ -3389,7 +3433,14 @@ export class UltravioletService {
 					const raw = parseHex(candidate.entry);
 					return raw !== null && raw - (imageBaseOf(context.model) ?? 0) + context.map.base === wantedFunction;
 				});
-				return json({ target, kind, name: value, comment: owner?.comment ?? "" });
+				// `signature` : chaîne canonique, préremplissage de « Edit signature… ».
+				return json({
+					target,
+					kind,
+					name: value,
+					comment: owner?.comment ?? "",
+					signature: owner?.signature ?? "",
+				});
 			}
 			return json({ target, kind, type: value });
 		}

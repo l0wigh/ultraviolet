@@ -168,7 +168,7 @@ export class GhidraEngine implements Engine {
 				}
 			}
 		}
-		const ok = exitCode === 0 && /ApplyEdit: (RETYPE OK|RENAME|COMMENT)/.test(log) && !/ApplyEdit: ERROR/.test(log);
+		const ok = exitCode === 0 && /ApplyEdit: (RETYPE OK|RENAME|COMMENT|SIGNATURE OK)/.test(log) && !/ApplyEdit: ERROR/.test(log);
 		return { ok, log, code, snapshot };
 	}
 

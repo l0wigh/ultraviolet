@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { buildTypeObject, formatTypeObject, parseTypeExpression, type TypeObject } from "./model-types";
 import { dirname, join } from "node:path";
 
-export type EditAction = "rename" | "comment" | "retype";
+export type EditAction = "rename" | "comment" | "retype" | "signature";
 
 /** Entrée d'historique (docs/CONTRACT-edit.md). */
 export interface Edit {
