@@ -397,11 +397,18 @@ public class ExportModel extends GhidraScript {
      * Le jeton désigne-t-il une **donnée globale** ? Vrai quand sa variable de
      * haut niveau est une `HighGlobal` (symbole en mémoire, pas de pile).
      */
-    private static boolean isGlobalRef(ClangToken t) {
-        if (!(t instanceof ClangVariableToken)) return false;
+    private static String globalRefAddress(ClangToken t) {
+        if (!(t instanceof ClangVariableToken)) return null;
         ghidra.program.model.pcode.HighVariable variable =
             ((ClangVariableToken) t).getHighVariable();
-        return variable instanceof ghidra.program.model.pcode.HighGlobal;
+        if (!(variable instanceof ghidra.program.model.pcode.HighGlobal)) return null;
+        ghidra.program.model.pcode.HighSymbol symbol =
+            ((ghidra.program.model.pcode.HighGlobal) variable).getSymbol();
+        if (symbol == null) return null;
+        ghidra.program.model.listing.VariableStorage storage = symbol.getStorage();
+        if (storage == null || !storage.isMemoryStorage()) return null;
+        Address address = storage.getMinAddress();
+        return address == null ? null : address.toString();
     }
 
     private static String syntaxLabel(ClangToken t) {
@@ -478,7 +485,13 @@ public class ExportModel extends GhidraScript {
             if (returnType) b.append(",\"returnType\":true");
             // Référence à une **donnée globale** : le service en fait une cible
             // `/global/0x<adresse>` (rename + retype livrés en S2b).
-            if (isGlobalRef(t)) b.append(",\"global\":true");
+            // Adresse de la **donnée** globale (pas celle du site d'utilisation :
+            // `ClangToken.getMinAddress()` donne l'instruction, ce qui a produit
+            // `/global/0x4048c8` sur `stdout` — mesuré).
+            String globalAddress = globalRefAddress(t);
+            if (globalAddress != null) {
+                b.append(",\"global\":\"").append(globalAddress).append("\"");
+            }
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
                 sawAddress[0] = true;

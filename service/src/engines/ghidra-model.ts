@@ -27,8 +27,8 @@ export interface GhidraToken {
 	syntax?: string;
 	/** Jeton du **type de retour** de la signature (cible `/function/0x…/return`). */
 	returnType?: boolean;
-	/** Jeton qui référence une **donnée globale** (cible `/global/0x…`). */
-	global?: boolean;
+	/** Adresse Ghidra de la **donnée** globale référencée (cible `/global/0x…`). */
+	global?: string;
 }
 
 export interface GhidraFunction {
@@ -1444,7 +1444,7 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		// le reste, ce qui ouvre rename et retype sur `stdout`, `DAT_…`, `PTR_…`.
 		// Le jeton porte l'adresse de la **donnée** (pas de l'instruction) :
 		// `token.address` est le minimum address du jeton, rebasé vers le service.
-		const globalRaw = token.global ? parseHex(token.address ?? "") : null;
+		const globalRaw = token.global === undefined ? null : parseHex(token.global);
 		const globalAddress = globalRaw === null ? null : toServiceAddress(model, map, globalRaw);
 		const target = token.returnType
 			? `${functionId}/return`

@@ -736,7 +736,7 @@ describe("cible des données globales dans le C", () => {
 						{ text: "void", line: 1, syntax: "type", returnType: true },
 						{ text: "usage", line: 1, syntax: "function" },
 						{ text: "fflush", line: 3, address: "00104220", syntax: "function" },
-						{ text: "stdout", line: 3, address: "00127288", syntax: "variable", global: true },
+						{ text: "stdout", line: 3, address: "001044aa", syntax: "variable", global: "00127288" },
 						{ text: "status", line: 3, syntax: "variable" },
 					],
 				},
