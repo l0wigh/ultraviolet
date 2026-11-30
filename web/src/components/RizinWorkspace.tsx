@@ -141,6 +141,8 @@ export function RizinWorkspace({
   const editorRef = useRef(false);
   /** Conteneur du C en split (défilement de suivi). */
   const cScroller = useRef<HTMLDivElement | null>(null);
+  /** Liste du panneau Xrefs : y placer le focus à l'ouverture. */
+  const xrefList = useRef<HTMLUListElement | null>(null);
   const requestToken = useRef(0);
   /** Sérialise Tab : deux appuis rapprochés ne lisent pas le même état périmé. */
   const switching = useRef(false);
@@ -283,10 +285,20 @@ export function RizinWorkspace({
 
   /** Registre surligné (toutes ses occurrences) et panneau Xrefs. */
   const [registerHighlight, setRegisterHighlight] = useState<string | null>(null);
+  /** Référence active dans le panneau Xrefs (navigation ↑/↓/Entrée). */
+  const [xrefIndex, setXrefIndex] = useState(0);
+  /** Dernier jeton numérique cliqué (H/R agissent dessus en priorité). */
+  const [lastNumberPosition, setLastNumberPosition] = useState<number | null>(null);
   const [addressXrefs, setAddressXrefs] = useState<{
     address: string;
     refs: { kind: string; address: string; text?: string; function?: string }[];
   } | null>(null);
+
+  // à l'ouverture du panneau Xrefs, le focus passe dans la liste
+  useEffect(() => {
+    if (addressXrefs) xrefList.current?.focus({ preventScroll: true });
+  }, [addressXrefs]);
+
 
   /** X : références vers l'adresse de l'instruction (ou la cible d'un appel). */
   const openAddressXrefs = useCallback(async () => {
@@ -294,6 +306,7 @@ export function RizinWorkspace({
     const address = current.target && current.kind && current.kind !== "other" ? current.target : current.address;
     try {
       const payload = await serviceDisasmSource.xrefs(address);
+      setXrefIndex(0);
       setAddressXrefs({ address, refs: payload.refs ?? [] });
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : String(cause));
@@ -466,6 +479,10 @@ export function RizinWorkspace({
     }
   }, [functionId, rizin]);
 
+  /** Dernier jeton numérique cliqué dans le désassemblage (adresse + index). */
+  const numberSelection =
+    lastNumberPosition === null ? null : { address: current?.address ?? "", position: lastNumberPosition };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // un éditeur ouvert capture le clavier (suggestions, Échap, Entrée)
@@ -481,12 +498,47 @@ export function RizinWorkspace({
         setCallsTab("callees");
         return;
       }
+      if (addressXrefs) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setXrefIndex((index) => Math.min(addressXrefs.refs.length - 1, index + 1));
+          return;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          setXrefIndex((index) => Math.max(0, index - 1));
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          const ref = addressXrefs.refs[xrefIndex];
+          if (ref) {
+            if (ref.function && ref.function !== functionId) onNavigate(ref.function, ref.address);
+            else setSelected(ref.address);
+            setAddressXrefs(null);
+            scroller.current?.focus({ preventScroll: true });
+          }
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setAddressXrefs(null);
+          scroller.current?.focus({ preventScroll: true });
+          return;
+        }
+      }
+
       const pageRows = Math.max(1, Math.floor((scroller.current?.clientHeight || 400) / ROW_HEIGHT));
       /** Clé de format du premier opérande immédiat de l'instruction courante. */
       const immediateKey = (): string | null => {
         if (!current) return null;
-        const index = (current.tokens ?? []).findIndex((token) => parseLiteral(token.text));
-        return index < 0 ? null : `rz-asm:${current.address}:${index}`;
+        const tokens = current.tokens ?? [];
+        const fallback = tokens.findIndex((token) => parseLiteral(token.text));
+        const chosen =
+          numberSelection && numberSelection.address === current.address
+            ? numberSelection.position
+            : fallback;
+        return chosen === null || chosen < 0 ? null : `rz-asm:${current.address}:${chosen}`;
       };
 
       switch (event.key) {
@@ -662,6 +714,7 @@ export function RizinWorkspace({
                     data-token={token.token}
                     data-number-key={`rz-asm:${instruction.address}:${position}`}
                     data-number-text={token.text}
+                    onClick={() => setLastNumberPosition(position)}
                   >
                     {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`rz-asm:${instruction.address}:${position}`))}
                   </span>
@@ -1041,13 +1094,25 @@ export function RizinWorkspace({
               ×
             </button>
           </div>
-          <ul className="max-h-40 overflow-auto px-2 pb-1 text-[12px] text-ash-lilac">
+          <ul
+            ref={xrefList}
+            tabIndex={-1}
+            aria-label="Xrefs list"
+            className="max-h-40 overflow-auto px-2 pb-1 text-[12px] text-ash-lilac"
+          >
             {addressXrefs.refs.length === 0 ? <li className="text-dim-fog">No reference</li> : null}
             {addressXrefs.refs.map((ref, position) => (
-              <li key={`${ref.address}-${position}`} className="truncate">
+              <li
+                key={`${ref.address}-${position}`}
+                data-active={position === xrefIndex ? "true" : "false"}
+                className={position === xrefIndex ? "truncate bg-glass-white-04" : "truncate"}
+              >
                 <button
                   type="button"
-                  onClick={() => setSelected(ref.address)}
+                  onClick={() => {
+                    if (ref.function && ref.function !== functionId) onNavigate(ref.function, ref.address);
+                    else setSelected(ref.address);
+                  }}
                   className="w-full text-left hover:text-soft-quartz"
                 >
                   {ref.kind} {ref.address} {ref.text ?? ""}
