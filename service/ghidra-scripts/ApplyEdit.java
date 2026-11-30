@@ -183,7 +183,18 @@ public class ApplyEdit extends GhidraScript {
 
     /** Ré-export du C d'une fonction, pour la preuve immédiate. */
     private void exportC(Function function, File outDir) throws Exception {
+        // Configuration du décompilateur **identique à la GUI** : sans
+        // `grabFromProgram`, Ghidra applique ses valeurs par défaut et rend un C
+        // différent de l'interface (mesuré : 14 fonctions sur 173, ex. `_DT_INIT`
+        // sortait `(*(code *)PTR___gmon_start__…)()` au lieu de
+        // `__gmon_start__()`). Les trois bascules sont celles de la GUI.
         DecompInterface dec = new DecompInterface();
+        DecompileOptions options = new DecompileOptions();
+        options.grabFromProgram(currentProgram);
+        dec.setOptions(options);
+        dec.toggleCCode(true);
+        dec.toggleSyntaxTree(true);
+        dec.setSimplificationStyle("decompile");
         dec.openProgram(currentProgram);
         try {
             DecompileResults results = dec.decompileFunction(function, 60, monitor);

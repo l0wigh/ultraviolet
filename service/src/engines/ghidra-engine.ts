@@ -22,7 +22,7 @@ import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
 import { buildAddressMap } from "./address-map";
 import type { Engine, EngineFunction } from "./engine";
-import { ghidraFunctions, parseGhidraModel, type GhidraModel } from "./ghidra-model";
+import { MODEL_FORMAT_VERSION, ghidraFunctions, parseGhidraModel, type GhidraModel } from "./ghidra-model";
 
 /** Nom du projet Ghidra **persistant** (`.gpr` conservé entre les sessions). */
 const PROJECT_NAME = "uv";
@@ -98,6 +98,13 @@ export class GhidraEngine implements Engine {
 		const hit = this.#cache.get(modelPath);
 		if (hit && hit.stamp === stamp.stamp) return hit.model;
 		const model = parseGhidraModel(this.#readModel(modelPath));
+		// Modèle d'une autre version de format (ancien C, options du décompilateur
+		// différentes) : on le traite comme absent. `start` verra le `.gpr` et
+		// fera une ré-export par réouverture, sans ré-analyser.
+		if (model && (model.modelVersion ?? 1) !== MODEL_FORMAT_VERSION) {
+			this.#cache.delete(modelPath);
+			return null;
+		}
 		if (model) this.#cache.set(modelPath, { stamp: stamp.stamp, model });
 		else this.#cache.delete(modelPath);
 		return model;

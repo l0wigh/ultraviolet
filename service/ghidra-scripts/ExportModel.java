@@ -30,6 +30,9 @@ import java.util.*;
 
 public class ExportModel extends GhidraScript {
 
+    /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
+    static final int MODEL_VERSION = 2;
+
     private static String esc(String s) {
         if (s == null) return "";
         StringBuilder b = new StringBuilder();
@@ -83,7 +86,12 @@ public class ExportModel extends GhidraScript {
         if (parent != null) parent.mkdirs();
 
         StringBuilder json = new StringBuilder();
-        json.append("{\"program\":\"").append(esc(currentProgram.getName())).append("\",");
+        // Version de format : le service refuse un `model.json` d'une autre
+        // version et déclenche une ré-export par réouverture (jamais une
+        // ré-analyse). À incrémenter quand la **sortie** change de forme ou de
+        // contenu (ce bloc : options du décompilateur).
+        json.append("{\"modelVersion\":").append(MODEL_VERSION).append(",");
+        json.append("\"program\":\"").append(esc(currentProgram.getName())).append("\",");
         json.append("\"imageBase\":\"").append(currentProgram.getImageBase()).append("\",");
         json.append("\"format\":\"").append(esc(currentProgram.getExecutableFormat())).append("\",");
         json.append("\"language\":\"").append(esc(currentProgram.getLanguageID().toString())).append("\",");
@@ -107,7 +115,18 @@ public class ExportModel extends GhidraScript {
 
         // --- fonctions : C, tokens adressés, params, locals, avertissements
         json.append("\"functions\":[");
+        // Configuration du décompilateur **identique à la GUI** : sans
+        // `grabFromProgram`, Ghidra applique ses valeurs par défaut et rend un C
+        // différent de l'interface (mesuré : 14 fonctions sur 173, ex. `_DT_INIT`
+        // sortait `(*(code *)PTR___gmon_start__…)()` au lieu de
+        // `__gmon_start__()`). Les trois bascules sont celles de la GUI.
         DecompInterface dec = new DecompInterface();
+        DecompileOptions options = new DecompileOptions();
+        options.grabFromProgram(currentProgram);
+        dec.setOptions(options);
+        dec.toggleCCode(true);
+        dec.toggleSyntaxTree(true);
+        dec.setSimplificationStyle("decompile");
         dec.openProgram(currentProgram);
         boolean firstFn = true;
         int withAddresses = 0;
