@@ -10,6 +10,9 @@ import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
+import { InlineEditor } from "./InlineEditor";
+import { service } from "../api/service";
+import type { TypeEntry } from "../api/types";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable } from "./PtmlView";
@@ -264,6 +267,48 @@ export function RizinWorkspace({
     }
   }, [comment, rizin]);
 
+
+  /** Éditeur en ligne (mêmes dialogues que rev.ng, via `/edits`). */
+  const [editor, setEditor] = useState<{
+    action: "rename" | "retype" | "comment";
+    target: string;
+    value: string;
+    error: string | null;
+    saving: boolean;
+    types: TypeEntry[];
+  } | null>(null);
+
+  /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
+  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
+
+  /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
+  const openEditor = useCallback(
+    async (action: "rename" | "retype" | "comment", target: string) => {
+      // valeur courante et types du service (mêmes routes que rev.ng)
+      const types = action === "retype" ? await service.getTypes().then((payload) => payload.types).catch(() => []) : [];
+      const current = await service
+        .getCurrentValue(target)
+        .then((payload) => (payload as { current?: { name?: string } }).current?.name ?? "")
+        .catch(() => "");
+      setEditor({ action, target, value: current, error: null, saving: false, types });
+    },
+    [],
+  );
+
+  /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
+  const submitEditor = useCallback(async () => {
+    if (!editor || !onEdit) return;
+    setEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit(editor.action, editor.target, editor.value);
+      setEditor(null);
+      setNotice(editor.action === "comment" ? "Comment saved" : "Saved");
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setEditor((current) => (current ? { ...current, saving: false, error: message } : current));
+    }
+  }, [editor, onEdit]);
+
   /** N (renommage) et Y (type) sur le span sélectionné du C (`/rz-var/…`). */
   const editName = useCallback(
     async (action: "rename" | "retype") => {
@@ -277,39 +322,9 @@ export function RizinWorkspace({
         setNotice("Editing is not available.");
         return;
       }
-      const value = window.prompt(action === "rename" ? "New name" : "New type", "");
-      if (!value) return;
-      try {
-        await onEdit(action, target, value);
-        setNotice(action === "rename" ? `Renamed to ${value}` : `Type set to ${value}`);
-      } catch (cause) {
-        setNotice(cause instanceof Error ? cause.message : String(cause));
-      }
+      await openEditor(action, target);
     },
-    [onEdit, selectedSpan],
-  );
-
-  /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
-  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
-
-  /** Applique une action d'édition (même route `/edits` que le reste). */
-  const runEdit = useCallback(
-    async (action: "rename" | "retype" | "comment", target: string) => {
-      if (!onEdit) {
-        setNotice("Editing is not available.");
-        return;
-      }
-      const label = action === "rename" ? "New name" : action === "retype" ? "New type" : "Comment";
-      const value = window.prompt(label, "");
-      if (value === null || value === "") return;
-      try {
-        await onEdit(action, target, value);
-        setNotice(action === "rename" ? `Renamed to ${value}` : action === "retype" ? `Type set to ${value}` : "Comment saved");
-      } catch (cause) {
-        setNotice(cause instanceof Error ? cause.message : String(cause));
-      }
-    },
-    [onEdit],
+    [onEdit, openEditor, selectedSpan],
   );
 
   /** Clic droit : span éditable du C, ou ligne d'instruction (commentaire). */
@@ -896,6 +911,22 @@ export function RizinWorkspace({
         />
       ) : null}
 
+      {editor ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <InlineEditor
+            variant="inline"
+            action={editor.action}
+            value={editor.value}
+            error={editor.error}
+            saving={editor.saving}
+            types={editor.types}
+            onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitEditor()}
+            onCancel={() => setEditor(null)}
+          />
+        </div>
+      ) : null}
+
       {editMenu ? (
         <div
           role="menu"
@@ -905,21 +936,21 @@ export function RizinWorkspace({
         >
           {editMenu.rename ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("rename", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("rename", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Rename
             </button>
           ) : null}
           {editMenu.comment ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("comment", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("comment", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Comment
             </button>
           ) : null}
           {editMenu.retype ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("retype", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("retype", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Change type…
             </button>
