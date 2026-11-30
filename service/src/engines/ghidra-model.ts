@@ -10,6 +10,7 @@
  * sort bien en `0x404d10` comme le reste du service.
  */
 import type { AddressMap } from "./address-map";
+import { tokenizeInstruction, type RzNameContext, type RzToken } from "./rizin-format";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
 import type { EngineFunction } from "./engine";
@@ -793,7 +794,10 @@ export type GhidraCToken =
 	| "c.variable"
 	| "c.constant"
 	| "c.comment"
-	| "c.string_literal";
+	| "c.string_literal"
+	| "c.operator"
+	| "c.punctuation"
+	| "c.field";
 
 /** Forme `RzDecompile` : `code`, `lines[].addresses`, `spans[]`. */
 export interface GhidraDecompile {
@@ -814,6 +818,8 @@ export interface GhidraDisasm {
 		bytes: string;
 		mnemonic: string;
 		operands: string;
+		/** Jetons colorés (`asm.mnemonic`, `asm.register`, `asm.label`…). */
+		tokens?: RzToken[];
 		kind?: "call" | "jump" | "cjump" | "ret" | "other";
 		target?: string;
 		targetFunction?: string;
@@ -830,14 +836,57 @@ function functionStarts(model: GhidraModel, map: AddressMap): Set<number> {
 	return starts;
 }
 
-/** Classe un jeton : fonction, constante, type connu, sinon variable. */
-function classifyToken(text: string, address: number | null, starts: Set<number>): GhidraCToken {
-	if (address !== null && starts.has(address)) return "c.function";
+/** Registres x86_64, pour les jetons d'assemblage (`asm.register`). */
+// TODO: dériver de `model.language` quand un second jeu d'instructions arrivera
+// (le modèle publie `language`, ex. `x86:LE:64:default`).
+const X86_64_REGISTERS: ReadonlySet<string> = new Set(
+	[
+		"rax","rbx","rcx","rdx","rsi","rdi","rbp","rsp","rip",
+		"r8","r9","r10","r11","r12","r13","r14","r15",
+		"eax","ebx","ecx","edx","esi","edi","ebp","esp","eip",
+		"r8d","r9d","r10d","r11d","r12d","r13d","r14d","r15d",
+		"ax","bx","cx","dx","si","di","bp","sp",
+		"r8w","r9w","r10w","r11w","r12w","r13w","r14w","r15w",
+		"al","bl","cl","dl","ah","bh","ch","dh","sil","dil","bpl","spl",
+		"r8b","r9b","r10b","r11b","r12b","r13b","r14b","r15b",
+		"xmm0","xmm1","xmm2","xmm3","xmm4","xmm5","xmm6","xmm7",
+		"xmm8","xmm9","xmm10","xmm11","xmm12","xmm13","xmm14","xmm15",
+		"ymm0","ymm1","ymm2","ymm3","ymm4","ymm5","ymm6","ymm7",
+		"cs","ds","es","fs","gs","ss",
+		"eflags","rflags","mxcsr",
+	].map((name) => name.toLowerCase()),
+);
+
+/**
+ * Classe un jeton C. L'ordre compte : un nom d'appel (`c.function`) et une
+ * constante priment sur le reste ; une chaîne ou un commentaire priment sur tout
+ * (un `"…"` contenant `if` n'est pas un mot-clé).
+ *
+ * `context.params` porte les **noms** de paramètres de la fonction (position
+ * conservée) : un identifiant qui en vient est un `c.function_parameter`.
+ */
+function classifyToken(
+	text: string,
+	address: number | null,
+	starts: Set<number>,
+	context: { params: ReadonlySet<string>; functions?: ReadonlySet<string>; previous?: string } = { params: new Set() },
+): GhidraCToken {
+	if (/^".*"$/s.test(text)) return "c.string_literal";
+	if (/^(\/\*|\/\/)/.test(text)) return "c.comment";
+	// Un **paramètre** prime sur « l'adresse est une entrée de fonction » : un
+	// jeton de la ligne de signature partage cette adresse sans être la fonction.
+	if (context.params.has(text)) return "c.function_parameter";
+	if (context.functions?.has(text)) return "c.function";
 	if (/^(0x[0-9a-f]+|-?\d+[uUlL]*)$/i.test(text)) return "c.constant";
+	if (/^[A-Za-z_]\w*$/.test(text) && (context.previous === "." || context.previous === "->")) return "c.field";
+	if (/^(=|\+|-|\*|\/|%|&|\||\^|~|!|<<|>>|==|!=|<=|>=|<|>|&&|\|\||\?|:)$/.test(text)) return "c.operator";
+	if (/^[(){}\[\],;]$/.test(text)) return "c.punctuation";
 	if (/^(if|else|for|while|do|switch|case|break|continue|return|goto|sizeof|default)$/.test(text)) return "c.keyword";
 	if (/^(undefined\d*|u?int\d*_t|u?int|char|short|long|float|double|void|bool|size_t|ssize_t|byte|word|dword|qword)$/.test(text)) {
 		return "c.type";
 	}
+	// En dernier recours seulement : le jeton appartient à une entrée de fonction.
+	if (address !== null && starts.has(address)) return "c.function";
 	return "c.variable";
 }
 
@@ -900,6 +949,29 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		offsets.push(cursor);
 		cursor += line.length + 1;
 	}
+	// Cibles d'édition (partie C) : un **nom** de paramètre ou de locale ouvre
+	// rename/retype dans l'interface. Construites une fois, avant la boucle.
+	const functionId = `/function/0x${address.toString(16)}`;
+	const paramTarget = new Map<string, string>();
+	fn.params.forEach((param, index) => {
+		if (param.name) paramTarget.set(param.name, `${functionId}/param/${index}`);
+	});
+	const localTarget = new Map<string, string>();
+	for (const local of fn.locals) {
+		if (local.name) localTarget.set(local.name, `${functionId}/local/${local.name}`);
+	}
+	const paramNames = new Set(paramTarget.keys());
+	// Une fonction connue du modèle garde son nom dans le C (`puts`, `fn_b`) :
+	// elle est `c.function` et porte sa cible, même sans xref d'appel.
+	const functionNames = new Set<string>();
+	const functionTarget = new Map<string, string>();
+	for (const candidate of model.functions) {
+		const raw = parseHex(candidate.entry);
+		if (raw === null) continue;
+		functionNames.add(candidate.name);
+		functionTarget.set(candidate.name, `/function/0x${toServiceAddress(model, map, raw).toString(16)}:Code_x86_64`);
+	}
+	let previousText: string | undefined;
 	let searchFrom = 0;
 	for (const token of fn.tokens) {
 		const raw = parseHex(token.address);
@@ -921,12 +993,18 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		// `c.function` : les autres jetons de la ligne gardent leur nature (sinon
 		// `pcVar6` ou `=` héritaient de la cible du `CALL`).
 		const isCalleeName = callee !== undefined && nameByAddress.get(callee) === token.text;
-		const type = isCalleeName ? "c.function" : classifyToken(token.text, instruction, starts);
+		const type = isCalleeName
+			? "c.function"
+			: classifyToken(token.text, instruction, starts, { params: paramNames, functions: functionNames, previous: previousText });
+		// Priorité : fonction appelée → paramètre → locale → entrée de fonction
+		// (et dans ce dernier cas, **seulement** si le jeton EST le nom de la
+		// fonction : `int` ou `=` ne doivent jamais hériter d'une cible).
+		const isFunctionName = starts.has(instruction) && nameByAddress.get(instruction) === token.text;
 		const target = isCalleeName
 			? `/function/0x${callee!.toString(16)}:Code_x86_64`
-			: starts.has(instruction)
-				? `/function/0x${instruction.toString(16)}:Code_x86_64`
-				: undefined;
+			: paramTarget.get(token.text) ?? localTarget.get(token.text) ??
+				functionTarget.get(token.text) ?? (isFunctionName ? `${functionId}:Code_x86_64` : undefined);
+		previousText = token.text;
 		spans.push({
 			line: token.line,
 			start: index - lineStart,
@@ -964,6 +1042,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		});
 	}
 	const block = model.disasm.find((item) => parseHex(item.entry) === parseHex(fn.entry));
+	const context = asmContext(model, map);
 	const instructions = (block?.lines ?? []).map((line) => {
 		const raw = parseHex(line.address);
 		const instruction = raw === null ? null : toServiceAddress(model, map, raw);
@@ -975,12 +1054,36 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 			bytes: line.bytes,
 			mnemonic: line.mnemonic,
 			operands: line.operands,
+			// L'interface colore sur `tokens` : la tokenisation vient de
+			// `rizin-format` (référence partagée), pas d'une copie.
+			tokens: tokenizeInstruction(line.mnemonic, line.operands, context),
 			...(kind ? { kind } : {}),
 			...(to === null ? {} : { target: `0x${to.toString(16)}` }),
 			...(to === null || !starts.has(to) ? {} : { targetFunction: `/function/0x${to.toString(16)}:Code_x86_64` }),
 		};
 	});
 	return { function: `/function/${entry}:Code_x86_64`, name: fn.name, instructions };
+}
+
+/** Contexte de noms pour `tokenizeInstruction`, construit depuis le modèle. */
+function asmContext(model: GhidraModel, map: AddressMap): RzNameContext {
+	const names = new Map<number, string>();
+	const starts = new Set<number>();
+	for (const candidate of model.functions) {
+		const raw = parseHex(candidate.entry);
+		if (raw === null) continue;
+		const address = toServiceAddress(model, map, raw);
+		names.set(address, candidate.name);
+		starts.add(address);
+	}
+	return {
+		nameAt: (address: number) => names.get(address) ?? null,
+		functionAt: (address: number) => (starts.has(address) ? `/function/0x${address.toString(16)}:Code_x86_64` : null),
+		registers: X86_64_REGISTERS,
+		// Aucune variable n'est éditable par ce chemin : les cibles du C sont
+		// posées par `ghidraDecompile` (partie C), pas par la tokenisation asm.
+		varTarget: () => null,
+	};
 }
 
 function mnemonicKind(mnemonic: string): "call" | "jump" | "cjump" | "ret" | "other" {

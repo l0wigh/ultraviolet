@@ -363,10 +363,22 @@ describe("Bloc E — désassemblage ghidra", () => {
 		const disasm = ghidraDisasm(model, map, "/function/0x404d10:Code_x86_64")!;
 		expect(disasm.name).toBe("main");
 		expect(disasm.instructions.length).toBe(3);
-		expect(disasm.instructions[1]).toEqual({
+		// `tokens` fait partie du contrat depuis la coloration (`uv-ghidra-color-1`) :
+		// on vérifie les champs de navigation, puis la tokenisation séparément.
+		const call = disasm.instructions[1]!;
+		expect({
+			address: call.address,
+			bytes: call.bytes,
+			mnemonic: call.mnemonic,
+			operands: call.operands,
+			kind: call.kind,
+			target: call.target,
+			targetFunction: call.targetFunction,
+		}).toEqual({
 			address: "0x404a4b", bytes: "e800000000", mnemonic: "CALL", operands: "getopt_long",
 			kind: "call", target: "0x404260", targetFunction: "/function/0x404260:Code_x86_64",
 		});
+		expect(call.tokens!.map((token) => token.text).join("")).toBe("CALL getopt_long");
 	});
 
 	test("RET est classé `ret`, une instruction inconnue `other`", () => {
