@@ -272,3 +272,4 @@ it("Échap annule l'éditeur sans envoyer d'édition", async () => {
   await waitFor(() => expect(screen.queryByLabelText("New name")).toBeNull());
   expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(0);
 });
+
