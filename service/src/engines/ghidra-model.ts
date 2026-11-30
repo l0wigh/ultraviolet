@@ -980,6 +980,71 @@ export function ghidraEditState(history: { undo: Edit[]; redo: Edit[] }): Record
 	};
 }
 
+/**
+ * Nom déjà pris pour une cible `rename`, ou `null`.
+ *
+ * Ghidra **accepte silencieusement** un renommage vers un nom existant puis
+ * n'applique rien : le service répondait 200, journalisait une entrée
+ * `before === after` et `canUndo` passait à `true` sans aucune modification.
+ * Le contrat attend `409 name-conflict` (comportement rev.ng), donc on le
+ * détecte **avant** d'appeler le moteur.
+ *
+ * Périmètre du conflit : les membres de la même fonction (paramètres, locales,
+ * variables du décompilateur) pour une cible de membre ; les fonctions connues
+ * du modèle pour le nom d'une fonction. La cible elle-même est exclue.
+ */
+export function ghidraNameConflict(
+	model: GhidraModel,
+	imageBase: number,
+	base: number,
+	target: string,
+	value: string,
+): string | null {
+	const address = /0x([0-9a-fA-F]+)/.exec(target);
+	if (!address) return null;
+	const wanted = Number.parseInt(address[1]!, 16);
+	const fn = model.functions.find((candidate) => {
+		const raw = parseHex(candidate.entry);
+		return raw !== null && raw - imageBase + base === wanted;
+	});
+	if (!fn) return null;
+	const param = /\/param\/(\d+)/.exec(target);
+	const local = /\/local\/(.+)$/.exec(target);
+	if (param || local) {
+		const ownName = param
+			? fn.params[Number.parseInt(param[1]!, 10)]?.name
+			: local![1]!;
+		for (const [label, entries] of [
+			["le paramètre", fn.params],
+			["la variable locale", fn.locals],
+			["la variable du décompilateur", fn.highvars],
+		] as const) {
+			for (const entry of entries as Array<{ name?: string }>) {
+				if (entry.name === value && entry.name !== ownName) return `${label} « ${value} »`;
+			}
+		}
+		return null;
+	}
+	// Nom de fonction : conflit avec une autre fonction du programme.
+	for (const candidate of model.functions) {
+		if (candidate.name === value && candidate.entry !== fn.entry) return `la fonction « ${value} »`;
+	}
+	return null;
+}
+
+/**
+ * Message d'erreur quand le moteur n'a **rien changé** alors que la demande
+ * différait, ou `null`. Deuxième ligne de défense après la détection de conflit :
+ * Ghidra peut ignorer un renommage pour d'autres raisons (une entrée de journal
+ * `before === after` rendrait `canUndo` menteur).
+ */
+export function noOpRenameError(before: string, requested: string, applied: string): string | null {
+	if (applied === before && requested !== before) {
+		return `Ghidra did not change « ${before} » : la valeur appliquée est identique à l'ancienne.`;
+	}
+	return null;
+}
+
 /** Nom du segment (section) qui contient une adresse **service**, ou `""`. */
 export function ghidraSectionAt(model: GhidraModel, map: AddressMap, address: number): string {
 	for (const segment of model.segments) {
