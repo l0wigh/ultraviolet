@@ -53,6 +53,8 @@ import {
 	appliedMemberValue,
 	ghidraAddressRefs,
 	ghidraEditState,
+	ghidraNameConflict,
+	noOpRenameError,
 	ghidraSectionAt,
 	ghidraTypeEntries,
 	mergeFunctionSnapshot,
@@ -556,6 +558,21 @@ export class UltravioletService {
 			? ""
 			: this.#ghidraValueOf(context.model, imageBase, context.map.base, action, target);
 		if (before === null) return apiError("unsupported-target", `"${target}" is not editable in this engine.`, 422);
+		if (action === "rename") {
+			// Validation du contrat, puis conflit de nom **avant** d'appeler Ghidra :
+			// il accepte un nom existant sans rien appliquer (200 + entrée de
+			// journal `before === after`), alors que le contrat attend un refus.
+			const validation = validateRename(value);
+			if (!validation.ok) return apiError(validation.code, validation.message, 400);
+			// Même valeur : le contrat dit 200 sans nouvelle entrée.
+			if (value === before) {
+				return json({ action, target, before, after: before, engine: "ghidra", code: null });
+			}
+			const conflict = ghidraNameConflict(context.model, imageBase, context.map.base, target, value);
+			if (conflict !== null) {
+				return apiError("name-conflict", `« ${value} » est déjà utilisé par ${conflict}.`, 409);
+			}
+		}
 		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
 			action,
 			target: converted.target,
@@ -580,6 +597,11 @@ export class UltravioletService {
 			action === "comment" || !result.snapshot
 				? value
 				: (appliedMemberValue(result.snapshot, target, action as "rename" | "retype") ?? value);
+		// Garde-fou : une valeur « appliquée » identique à l'ancienne alors que la
+		// demande différait signifie que le moteur n'a rien fait. Jamais de 200
+		// silencieux, jamais d'entrée de journal qui rendrait `canUndo` menteur.
+		const noOp = action === "comment" ? null : noOpRenameError(before, value, applied);
+		if (noOp !== null) return apiError("type-ignored", noOp, 409);
 		const history = this.#history.load(activeId);
 		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: applied, at: new Date().toISOString() })));
 		return json({ action, target, before, after: applied, engine: "ghidra", code: result.code });
