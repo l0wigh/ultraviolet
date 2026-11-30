@@ -836,15 +836,23 @@ export class UltravioletService {
 			value: intent.value,
 		});
 		if (!result.ok) return apiError("type-ignored", `Ghidra did not apply the ${direction}: ${lastScriptError(result.log)}`, 409);
-		this.#ghidraPatchModel(
-			this.#ghidraEngine().modelPath(activeId, context.path),
-			converted.target,
-			intent.action,
-			entry.target,
-			intent.value,
-			result.code,
-			result.snapshot,
-		);
+		// Même règle que l'édition : une globale ou un segment change le C de
+		// plusieurs fonctions, donc l'instantané d'une seule ne suffit pas et le
+		// modèle doit être ré-exporté entièrement (sinon les noms restent périmés
+		// après un undo, ce qui a été mesuré).
+		if (/\/(global|segment)\//.test(entry.target)) {
+			await this.#ghidraEngine().reexport(activeId, context.path);
+		} else {
+			this.#ghidraPatchModel(
+				this.#ghidraEngine().modelPath(activeId, context.path),
+				converted.target,
+				intent.action,
+				entry.target,
+				intent.value,
+				result.code,
+				result.snapshot,
+			);
+		}
 		const next =
 			direction === "undo"
 				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
