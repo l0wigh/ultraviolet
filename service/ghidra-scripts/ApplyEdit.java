@@ -262,6 +262,80 @@ public class ApplyEdit extends GhidraScript {
     }
 
     /** Ré-export du C d'une fonction, pour la preuve immédiate. */
+    /** Chaîne JSON échappée. */
+    private static String esc(String text) {
+        if (text == null) return "";
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"': out.append("\\\""); break;
+                case '\\': out.append("\\\\"); break;
+                case '\n': out.append("\\n"); break;
+                case '\r': out.append("\\r"); break;
+                case '\t': out.append("\\t"); break;
+                default:
+                    if (c < 0x20) out.append(String.format("\\u%04x", (int) c));
+                    else out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** Nom de variable utilisable dans une cible `/local/<nom>`. */
+    private static String safeName(String name) {
+        return name == null ? "" : name.replace("\\", "");
+    }
+
+    /**
+     * Instantané de la fonction après édition : nom, paramètres, locales et
+     * variables du décompilateur, avec le C. Le service en remplace les entrées
+     * du modèle, ce qui garde noms et cibles alignés sur la base.
+     */
+    private static String snapshotJson(Function function, String code, DecompileResults results) {
+        StringBuilder b = new StringBuilder();
+        b.append("{\"name\":\"").append(esc(function.getName())).append("\"");
+        b.append(",\"params\":[");
+        Parameter[] parameters = function.getParameters();
+        boolean first = true;
+        for (int i = 0; i < parameters.length; i++) {
+            Parameter parameter = parameters[i];
+            if (parameter == null) continue;
+            if (!first) b.append(",");
+            first = false;
+            b.append("{\"name\":\"").append(esc(safeName(parameter.getName()))).append("\"");
+            b.append(",\"type\":\"").append(esc(parameter.getDataType().getName())).append("\"}");
+        }
+        b.append("],\"locals\":[");
+        first = true;
+        for (Variable variable : function.getLocalVariables()) {
+            if (!first) b.append(",");
+            first = false;
+            b.append("{\"name\":\"").append(esc(safeName(variable.getName()))).append("\"");
+            b.append(",\"type\":\"").append(esc(variable.getDataType().getName())).append("\"");
+            b.append(",\"size\":").append(variable.getDataType().getLength()).append("}");
+        }
+        b.append("],\"highvars\":[");
+        boolean firstHigh = true;
+        HighFunction highFunction = results == null ? null : results.getHighFunction();
+        if (highFunction != null) {
+            java.util.Iterator<HighSymbol> it = highFunction.getLocalSymbolMap().getSymbols();
+            while (it.hasNext()) {
+                HighSymbol symbol = it.next();
+                String name = symbol.getName();
+                if (name == null || name.isEmpty()) continue;
+                if (!firstHigh) b.append(",");
+                firstHigh = false;
+                b.append("{\"name\":\"").append(esc(name)).append("\"");
+                b.append(",\"type\":\"").append(esc(symbol.getDataType().getDisplayName())).append("\"");
+                b.append(",\"size\":").append(symbol.getSize());
+                b.append(",\"param\":").append(symbol.isParameter()).append("}");
+            }
+        }
+        b.append("],\"c\":\"").append(esc(code)).append("\"}");
+        return b.toString();
+    }
+
     private void exportC(Function function, File outDir) throws Exception {
         // Configuration du décompilateur **identique à la GUI** : sans
         // `grabFromProgram`, Ghidra applique ses valeurs par défaut et rend un C
@@ -286,6 +360,15 @@ public class ApplyEdit extends GhidraScript {
                 writer.write(code);
             }
             println("ApplyEdit: C exporté -> " + out.getPath());
+            // **Instantané** de la fonction juste après l'édition : les noms
+            // auto-générés par Ghidra (`cVar1`, `pcVar6`…) sont renumérotés dès
+            // qu'un nom utilisateur est committé. Sans cet instantané, le modèle
+            // garde des noms périmés et l'édition suivante vise une variable
+            // inexistante. Même décompilation, donc aucun coût supplémentaire.
+            File snapshot = new File(outDir, function.getEntryPoint() + ".json");
+            try (Writer writer = new OutputStreamWriter(new FileOutputStream(snapshot), StandardCharsets.UTF_8)) {
+                writer.write(snapshotJson(function, code, results));
+            }
         } finally {
             dec.dispose();
         }
