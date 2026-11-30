@@ -50,6 +50,10 @@ const GH_COVERED = new Set([
 	// garde-fou 501 les bloquait.
 	"/api/uv/display",
 	"/api/uv/xrefs/address",
+	// `DisasmLines` (adresse, section, octets) : servi aussi depuis le modèle
+	// Ghidra, sinon la console de l'interface affichait un 501 pendant
+	// l'ouverture d'une fonction.
+	"/api/uv/disasm/lines",
 ]);
 
 const RZ_COVERED = new Set([

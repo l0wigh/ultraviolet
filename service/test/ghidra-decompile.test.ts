@@ -11,6 +11,8 @@ import { describe, expect, test } from "bun:test";
 import {
 	appliedMemberValue,
 	ghidraDecompile,
+	ghidraEditState,
+	ghidraTypeEntries,
 	mergeFunctionSnapshot,
 	parseGhidraModel,
 } from "../src/engines/ghidra-model";
@@ -516,5 +518,46 @@ describe("valeur réellement appliquée (`appliedMemberValue`)", () => {
 
 	test("une cible inconnue ne ment pas : null", () => {
 		expect(appliedMemberValue(snapshot, `${target}/local/absent`, "retype")).toBeNull();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-contract-fix` : `/api/uv/types` doit rendre des `TypeEntry`
+// (`{ name, kind }`), pas des chaînes — sinon l'éditeur de type plante
+// (`name.toLowerCase` sur `undefined`).
+// ---------------------------------------------------------------------------
+describe("types et état d'édition ghidra", () => {
+	test("`ghidraTypeEntries` rend des `TypeEntry` triés, primitifs reconnus", () => {
+		const entries = ghidraTypeEntries(["size_t", "char", "_IO_FILE *", "char[1536]", "char"]);
+		expect(entries.every((entry) => typeof entry.name === "string" && typeof entry.kind === "string")).toBe(true);
+		// Trié comme rizin (`localeCompare`), sans doublon (`char` apparaissait deux fois).
+		expect(entries).toHaveLength(4);
+		const names = entries.map((entry) => entry.name);
+		expect([...names].sort((left, right) => left.localeCompare(right))).toEqual(names);
+		expect(entries.find((entry) => entry.name === "char")!.kind).toBe("primitive");
+		expect(entries.find((entry) => entry.name === "size_t")!.kind).toBe("primitive");
+		// Nom non primitif : `typedef` comme rizin, jamais un `struct` inventé.
+		expect(entries.find((entry) => entry.name === "_IO_FILE *")!.kind).toBe("typedef");
+		expect(entries.find((entry) => entry.name === "char[1536]")!.kind).toBe("typedef");
+	});
+
+	test("aucune taille inventée", () => {
+		expect(ghidraTypeEntries(["char"]).every((entry) => entry.size === undefined)).toBe(true);
+	});
+
+	test("`ghidraEditState` expose canUndo/canRedo et l'ordre du contrat", () => {
+		const entry = (id: string) => ({ id, action: "rename" as const, target: "/x", label: id, before: "a", after: "b", at: "" });
+		const state = ghidraEditState({ undo: [entry("1"), entry("2")], redo: [entry("3"), entry("4")] });
+		expect(state.canUndo).toBe(true);
+		expect(state.canRedo).toBe(true);
+		expect((state.undo as Array<{ id: string }>).map((item) => item.id)).toEqual(["1", "2"]);
+		// `redo` : le prochain rétablissement en dernier.
+		expect((state.redo as Array<{ id: string }>).map((item) => item.id)).toEqual(["4", "3"]);
+	});
+
+	test("journal vide : ni undo ni redo", () => {
+		const state = ghidraEditState({ undo: [], redo: [] });
+		expect(state.canUndo).toBe(false);
+		expect(state.canRedo).toBe(false);
 	});
 });
