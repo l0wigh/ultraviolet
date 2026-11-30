@@ -42,6 +42,10 @@ export interface GhidraFunction {
 	 * paramètres, déjà ciblés par leur index.
 	 */
 	highvars: { name: string; type: string; size: number; param?: boolean }[];
+	/** Type de retour (`void`, `int`, `undefined8`…), cible `/function/0x…/return`. */
+	returnType?: string;
+	/** Commentaire « plate » de la fonction (chaîne vide si absent). */
+	comment?: string;
 }
 
 /**
@@ -54,10 +58,14 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v6 : le **commentaire de fonction** est exporté (`comment`), pour qu'un
+ * commentaire puisse être annulé (il faut connaître la valeur d'avant).
+ * v5 : le **type de retour** de chaque fonction est exporté (`returnType`), cible
+ * d'édition `/function/0x…/return`.
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 4;
+export const MODEL_FORMAT_VERSION = 6;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -115,6 +123,8 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 			params: Array.isArray(f.params) ? f.params : [],
 			locals: Array.isArray(f.locals) ? f.locals : [],
 			highvars: Array.isArray(f.highvars) ? f.highvars : [],
+			returnType: typeof f.returnType === "string" ? f.returnType : undefined,
+			comment: typeof f.comment === "string" ? f.comment : "",
 		})),
 		format: typeof model.format === "string" ? model.format : undefined,
 		language: typeof model.language === "string" ? model.language : undefined,
@@ -910,6 +920,8 @@ export interface GhidraFunctionSnapshot {
 	params: { name: string; type: string }[];
 	locals: { name: string; type: string; size: number }[];
 	highvars: { name: string; type: string; size: number; param?: boolean }[];
+	returnType?: string;
+	comment?: string;
 	tokens: GhidraCTokenRaw[];
 	warnings?: string[];
 	c: string;
@@ -933,6 +945,8 @@ export function mergeFunctionSnapshot(
 	fn.locals = snapshot.locals;
 	fn.highvars = snapshot.highvars;
 	fn.tokens = snapshot.tokens;
+	if (snapshot.returnType) fn.returnType = snapshot.returnType;
+	if (typeof snapshot.comment === "string") fn.comment = snapshot.comment;
 	if (snapshot.warnings) fn.warnings = snapshot.warnings;
 	if (snapshot.signature) fn.signature = snapshot.signature;
 	return true;
@@ -954,6 +968,10 @@ export function appliedMemberValue(
 		const entry = snapshot.params[Number.parseInt(param[1]!, 10)];
 		if (!entry) return null;
 		return action === "rename" ? entry.name : entry.type;
+	}
+	if (/\/return$/.test(target)) {
+		if (!snapshot.returnType) return null;
+		return snapshot.returnType;
 	}
 	const local = /\/local\/(.+)$/.exec(target);
 	if (!local) return null;
@@ -1015,19 +1033,19 @@ export function ghidraNameConflict(
 			? fn.params[Number.parseInt(param[1]!, 10)]?.name
 			: local![1]!;
 		for (const [label, entries] of [
-			["le paramètre", fn.params],
-			["la variable locale", fn.locals],
-			["la variable du décompilateur", fn.highvars],
+			["the parameter", fn.params],
+			["the local variable", fn.locals],
+			["the decompiler variable", fn.highvars],
 		] as const) {
 			for (const entry of entries as Array<{ name?: string }>) {
-				if (entry.name === value && entry.name !== ownName) return `${label} « ${value} »`;
+				if (entry.name === value && entry.name !== ownName) return `${label} "${value}"`;
 			}
 		}
 		return null;
 	}
 	// Nom de fonction : conflit avec une autre fonction du programme.
 	for (const candidate of model.functions) {
-		if (candidate.name === value && candidate.entry !== fn.entry) return `la fonction « ${value} »`;
+		if (candidate.name === value && candidate.entry !== fn.entry) return `the function "${value}"`;
 	}
 	return null;
 }
@@ -1040,7 +1058,7 @@ export function ghidraNameConflict(
  */
 export function noOpRenameError(before: string, requested: string, applied: string): string | null {
 	if (applied === before && requested !== before) {
-		return `Ghidra did not change « ${before} » : la valeur appliquée est identique à l'ancienne.`;
+		return `Ghidra did not rename "${before}": the applied value is identical to the previous one.`;
 	}
 	return null;
 }

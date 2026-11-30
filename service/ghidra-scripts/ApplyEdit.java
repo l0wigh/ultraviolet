@@ -112,6 +112,10 @@ public class ApplyEdit extends GhidraScript {
         // programme (« type inconnu: char ») : on passe par les singletons de
         // `ghidra.program.model.data`, ramenés dans l'archive du programme par
         // `resolve`. Les alias (size_t, uint8_t…) sont des typedefs explicites.
+        // Type générique de Ghidra (`undefined`) : c'est `DataType.DEFAULT`.
+        // Le résoudre en `undefined1` changerait le nom écrit dans le C, donc
+        // l'undo ne rendrait pas exactement l'original.
+        if ("undefined".equals(text)) return DataType.DEFAULT;
         String baseName = aliasOf(text);
         if (baseName == null) throw new Exception("type inconnu: " + text);
         DataType underlying = baseType(baseName, dtm);
@@ -351,6 +355,12 @@ public class ApplyEdit extends GhidraScript {
             b.append("\"").append(esc(warnings.get(i))).append("\"");
         }
         b.append("],\"signature\":\"").append(esc(function.getPrototypeString(false, false))).append("\"");
+        // Type de retour (`/function/0x…/return`) et commentaire « plate »
+        // (action `comment` sur la fonction) : le service en a besoin pour
+        // connaître la valeur d'avant et celle réellement appliquée.
+        b.append(",\"returnType\":\"").append(esc(function.getReturnType().getName())).append("\"");
+        String flatComment = function.getComment();
+        b.append(",\"comment\":\"").append(esc(flatComment == null ? "" : flatComment)).append("\"");
         b.append(",\"c\":\"").append(esc(code)).append("\"}");
         return b.toString();
     }
@@ -546,6 +556,25 @@ public class ApplyEdit extends GhidraScript {
         if ("retype".equals(action)) {
             if (value == null || value.isEmpty()) {
                 println("ApplyEdit: ERROR retype sans value");
+                return;
+            }
+            if (target.contains("/return")) {
+                // Type de **retour** : `Function.setReturnType`, même résolveur
+                // de types libres que les paramètres et les locales.
+                try {
+                    Function owner = functionOf(target.substring(0, target.indexOf("/return")));
+                    if (owner == null) throw new Exception("fonction introuvable: " + target);
+                    String before = owner.getReturnType().getName();
+                    DataType type = resolveType(value);
+                    owner.setReturnType(type, SourceType.USER_DEFINED);
+                    println("ApplyEdit: RETYPE retour " + before + " -> "
+                        + owner.getReturnType().getName() + " sur " + owner.getEntryPoint());
+                    exportC(owner, outDir);
+                    println("ApplyEdit: RETYPE OK " + owner.getReturnType().getName()
+                        + " sur " + owner.getEntryPoint());
+                } catch (Exception error) {
+                    println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+                }
                 return;
             }
             try {

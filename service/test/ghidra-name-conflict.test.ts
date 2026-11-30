@@ -6,9 +6,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import { ghidraNameConflict, noOpRenameError, parseGhidraModel } from "../src/engines/ghidra-model";
+import { invertEdit, replayEdit } from "../src/engines/ghidra-edits";
 
 const MODEL = {
-	modelVersion: 4,
+	modelVersion: 6,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [
@@ -57,19 +58,19 @@ const FN = "/function/0x406e80:Code_x86_64";
 describe("ghidraNameConflict", () => {
 	test("une locale vers une autre locale existante", () => {
 		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, `${FN}/local/local_40`, "local_48")).toContain(
-			"variable locale",
+			"local variable",
 		);
 	});
 
 	test("une locale vers un paramètre existant", () => {
 		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, `${FN}/local/local_40`, "param_1")).toContain(
-			"paramètre",
+			"parameter",
 		);
 	});
 
 	test("un paramètre vers une variable du décompilateur existante", () => {
 		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, `${FN}/param/0`, "pcVar6")).toContain(
-			"décompilateur",
+			"decompiler",
 		);
 	});
 
@@ -78,7 +79,7 @@ describe("ghidraNameConflict", () => {
 	});
 
 	test("le nom d'une fonction vers une autre fonction du programme", () => {
-		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, FN, "main")).toContain("fonction");
+		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, FN, "main")).toContain("function");
 	});
 
 	test("garder son propre nom n'est pas un conflit", () => {
@@ -113,5 +114,45 @@ describe("noOpRenameError", () => {
 
 	test("même valeur demandée : ce n'est pas une erreur (200 sans entrée)", () => {
 		expect(noOpRenameError("local_40", "local_40", "local_40")).toBeNull();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-edits-s2a` : annuler la pose **et** la suppression d'un
+// commentaire de fonction. Un commentaire vide est une valeur légitime.
+// ---------------------------------------------------------------------------
+describe("undo/redo d'un commentaire de fonction", () => {
+	const entry = (before: string, after: string) => ({
+		id: "comment",
+		action: "comment" as const,
+		target: "/function/0x406e80:Code_x86_64",
+		label: "Comment",
+		before,
+		after,
+		at: "",
+	});
+
+	test("vider un commentaire peut être annulé (retour au texte précédent)", () => {
+		expect(invertEdit(entry("texte", ""))).toEqual({
+			action: "comment",
+			target: "/function/0x406e80:Code_x86_64",
+			value: "texte",
+		});
+	});
+
+	test("rétablir un vidage rejoue bien la valeur vide", () => {
+		expect(replayEdit(entry("texte", ""))).toEqual({
+			action: "comment",
+			target: "/function/0x406e80:Code_x86_64",
+			value: "",
+		});
+	});
+
+	test("poser un commentaire puis l'annuler", () => {
+		expect(invertEdit(entry("", "nouveau"))).toMatchObject({ value: "" });
+	});
+
+	test("un renommage vers un nom vide reste refusé", () => {
+		expect(invertEdit({ ...entry("", ""), action: "rename" })).toBeNull();
 	});
 });

@@ -570,7 +570,7 @@ export class UltravioletService {
 			}
 			const conflict = ghidraNameConflict(context.model, imageBase, context.map.base, target, value);
 			if (conflict !== null) {
-				return apiError("name-conflict", `« ${value} » est déjà utilisé par ${conflict}.`, 409);
+				return apiError("name-conflict", `"${value}" is already used by ${conflict}.`, 409);
 			}
 		}
 		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
@@ -718,7 +718,11 @@ export class UltravioletService {
 			}
 			return fn.name;
 		}
-		if (action === "comment") return "";
+		if (action === "comment") return fn.comment ?? "";
+		// Type de **retour** : `/function/0x…/return`.
+		if (/\/return$/.test(target)) {
+			return fn.returnType ? canonicalTypeSpacing(fn.returnType) : null;
+		}
 		const param = /\/param\/(\d+)/.exec(target);
 		if (param) return fn.params[Number.parseInt(param[1]!, 10)]?.type ?? null;
 		const local = /\/local\/(.+)$/.exec(target);
@@ -3282,8 +3286,23 @@ export class UltravioletService {
 		if (this.#engineOf(activeId) === "ghidra") {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
-			const kind = /\/local\//.test(target) ? "variable" : /\/param\//.test(target) ? "argument" : "function";
-			const value = this.#ghidraValueOf(context.model, imageBaseOf(context.model) ?? 0, context.map.base, kind === "function" ? "rename" : "retype", target);
+			// `/function/0x…/return` porte un **type**, pas un nom : la cible se lit
+			// comme une variable (c'est ce que l'éditeur de type attend).
+			const isReturn = /\/return$/.test(target);
+			const kind = isReturn
+				? "variable"
+				: /\/local\//.test(target)
+					? "variable"
+					: /\/param\//.test(target)
+						? "argument"
+						: "function";
+			const value = this.#ghidraValueOf(
+				context.model,
+				imageBaseOf(context.model) ?? 0,
+				context.map.base,
+				kind === "function" ? "rename" : "retype",
+				target,
+			);
 			if (value === null) return apiError("unsupported-target", `"${target}" is not known in this engine.`, 422);
 			return json({ target, kind, ...(kind === "function" ? { name: value } : { type: value }) });
 		}

@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 4;
+    static final int MODEL_VERSION = 6;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -142,6 +142,11 @@ public class ExportModel extends GhidraScript {
             json.append("\"name\":\"").append(esc(f.getName())).append("\",");
             json.append("\"size\":").append(f.getBody().getNumAddresses()).append(",");
             json.append("\"signature\":\"").append(esc(f.getPrototypeString(false, false))).append("\",");
+            // Commentaire « plate » de la fonction (`Function.getComment`).
+            String flatComment = f.getComment();
+            json.append("\"comment\":\"").append(esc(flatComment == null ? "" : flatComment)).append("\",");
+            // Type de retour : cible d'édition `/function/0x…/return`.
+            json.append("\"returnType\":\"").append(esc(f.getReturnType().getName())).append("\",");
             json.append("\"c\":\"").append(esc(c)).append("\",");
             json.append("\"decompiled\":").append(completed).append(",");
 
