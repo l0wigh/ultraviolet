@@ -91,7 +91,11 @@ export function historyMatches(edit: Edit, current: string | null): boolean {
 
 /** Comparaison de types tolérante aux espaces (`uint8_t **` = `uint8_t* *`). */
 function normalise(value: string): string {
-	return value.replace(/\s+/g, " ").replace(/\s*\*\s*/g, " *").trim();
+	// `undefined` et `undefined1` sont **le même type** chez Ghidra (nommage du
+	// type générique) : sans cette équivalence, un aller-retour de type de retour
+	// se terminerait en `409 history-conflict`.
+	const text = value.replace(/\s+/g, " ").replace(/\s*\*\s*/g, " *").trim();
+	return text === "undefined1" ? "undefined" : text;
 }
 
 /** Entrée de journal, au format attendu par le service (`edits.json`). */

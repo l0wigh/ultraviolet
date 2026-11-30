@@ -126,6 +126,9 @@ public class ApplyEdit extends GhidraScript {
             case "char": case "long": case "int": case "uint": case "ushort":
             case "ulong": case "void": case "undefined1":
                 return text;
+            // Ghidra nomme le type de retour générique `undefined` : c'est le
+            // même type que `undefined1`, qu'on sait résoudre.
+            case "undefined": return "undefined1";
             case "size_t": case "uint64_t": return "ulong";
             case "ssize_t": case "int64_t": return "long";
             case "uint8_t": case "int8_t": return "undefined1";
