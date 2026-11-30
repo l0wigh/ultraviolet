@@ -539,7 +539,13 @@ export class UltravioletService {
 		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
 		const converted = toGhidraTarget(target, imageBase, context.map);
 		if (!converted) return apiError("unsupported-target", `The location "${target}" is not supported by the ghidra engine.`, 422);
-		const before = this.#ghidraValueOf(context.model, imageBase, context.map.base, action, target);
+		// Un commentaire d'**instruction** vise `/address/<adresse>` : la cible
+		// n'est pas une fonction, donc pas de valeur courante à lire — mais
+		// l'édition est légitime (l'UI commente les lignes du désassemblage).
+		const isAddressComment = action === "comment" && target.startsWith("/address/");
+		const before = isAddressComment
+			? ""
+			: this.#ghidraValueOf(context.model, imageBase, context.map.base, action, target);
 		if (before === null) return apiError("unsupported-target", `"${target}" is not editable in this engine.`, 422);
 		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
 			action,
