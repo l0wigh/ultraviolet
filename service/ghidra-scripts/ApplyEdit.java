@@ -486,6 +486,13 @@ public class ApplyEdit extends GhidraScript {
             b.append(",\"col\":").append(prev - text.length() - 1);
             b.append(",\"syntax\":\"").append(syntaxLabel(token)).append("\"");
             if (returnType) b.append(",\"returnType\":true");
+            // Adresse de la **donnée** globale (pas celle du site d'utilisation :
+            // `ClangToken.getMinAddress()` donne l'instruction, ce qui a produit
+            // `/global/0x4048c8` sur `stdout` — mesuré).
+            String globalAddress = globalRefAddress(token);
+            if (globalAddress != null) {
+                b.append(",\"global\":\"").append(globalAddress).append("\"");
+            }
             Address min = token.getMinAddress();
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
@@ -502,6 +509,21 @@ public class ApplyEdit extends GhidraScript {
     }
 
     /** Nature d'un jeton, comme `ExportModel.syntaxLabel`. */
+    /** Vrai pour un jeton qui référence une **donnée globale** (`HighGlobal`). */
+    private static String globalRefAddress(ClangToken token) {
+        if (!(token instanceof ClangVariableToken)) return null;
+        ghidra.program.model.pcode.HighVariable variable =
+            ((ClangVariableToken) token).getHighVariable();
+        if (!(variable instanceof ghidra.program.model.pcode.HighGlobal)) return null;
+        ghidra.program.model.pcode.HighSymbol symbol =
+            ((ghidra.program.model.pcode.HighGlobal) variable).getSymbol();
+        if (symbol == null) return null;
+        ghidra.program.model.listing.VariableStorage storage = symbol.getStorage();
+        if (storage == null || !storage.isMemoryStorage()) return null;
+        Address address = storage.getMinAddress();
+        return address == null ? null : address.toString();
+    }
+
     private static String syntaxLabel(ClangToken token) {
         switch (token.getSyntaxType()) {
             case ClangToken.KEYWORD_COLOR:   return "keyword";

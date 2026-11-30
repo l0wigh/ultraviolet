@@ -27,6 +27,8 @@ export interface GhidraToken {
 	syntax?: string;
 	/** Jeton du **type de retour** de la signature (cible `/function/0x…/return`). */
 	returnType?: boolean;
+	/** Adresse Ghidra de la **donnée** globale référencée (cible `/global/0x…`). */
+	global?: string;
 }
 
 export interface GhidraFunction {
@@ -62,6 +64,8 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v9 : les jetons qui référencent une **donnée globale** portent `global: true`
+ * (cible `/global/0x…`, rename et retype déjà livrés).
  * v8 : les jetons du **type de retour** de la signature portent
  * `returnType: true`, donc une cible d'édition `/function/0x…/return`.
  * v7 : les **globales typées** (`globals` : adresse, nom, type, taille) sont
@@ -73,7 +77,7 @@ export interface GhidraFunction {
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 8;
+export const MODEL_FORMAT_VERSION = 9;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -1436,9 +1440,17 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 			instruction !== null && starts.has(instruction) && nameByAddress.get(instruction) === token.text;
 		// Le jeton du **type de retour** de la signature porte la cible `/return`
 		// (menu « Change return type… »), et rien d'autre ne la lui dispute.
+		// Une donnée globale porte la sienne : `/global/0x…`, rebasée comme tout
+		// le reste, ce qui ouvre rename et retype sur `stdout`, `DAT_…`, `PTR_…`.
+		// Le jeton porte l'adresse de la **donnée** (pas de l'instruction) :
+		// `token.address` est le minimum address du jeton, rebasé vers le service.
+		const globalRaw = token.global === undefined ? null : parseHex(token.global);
+		const globalAddress = globalRaw === null ? null : toServiceAddress(model, map, globalRaw);
 		const target = token.returnType
 			? `${functionId}/return`
-			: isCalleeName
+			: globalAddress !== null
+				? `/global/0x${globalAddress.toString(16)}`
+				: isCalleeName
 				? `/function/0x${callee!.toString(16)}:Code_x86_64`
 				: paramTarget.get(token.text) ?? localTarget.get(token.text) ??
 					functionTarget.get(token.text) ?? (isFunctionName ? `${functionId}:Code_x86_64` : undefined);

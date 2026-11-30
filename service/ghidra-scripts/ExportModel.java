@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 8;
+    static final int MODEL_VERSION = 9;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -393,6 +393,24 @@ public class ExportModel extends GhidraScript {
      * que les couleurs de la GUI), affinée par la sous-classe pour ce que le
      * type de syntaxe ne distingue pas (champ, étiquette, opérateur, ponctuation).
      */
+    /**
+     * Le jeton désigne-t-il une **donnée globale** ? Vrai quand sa variable de
+     * haut niveau est une `HighGlobal` (symbole en mémoire, pas de pile).
+     */
+    private static String globalRefAddress(ClangToken t) {
+        if (!(t instanceof ClangVariableToken)) return null;
+        ghidra.program.model.pcode.HighVariable variable =
+            ((ClangVariableToken) t).getHighVariable();
+        if (!(variable instanceof ghidra.program.model.pcode.HighGlobal)) return null;
+        ghidra.program.model.pcode.HighSymbol symbol =
+            ((ghidra.program.model.pcode.HighGlobal) variable).getSymbol();
+        if (symbol == null) return null;
+        ghidra.program.model.listing.VariableStorage storage = symbol.getStorage();
+        if (storage == null || !storage.isMemoryStorage()) return null;
+        Address address = storage.getMinAddress();
+        return address == null ? null : address.toString();
+    }
+
     private static String syntaxLabel(ClangToken t) {
         int syntax = t.getSyntaxType();
         switch (syntax) {
@@ -465,6 +483,15 @@ public class ExportModel extends GhidraScript {
             // texte. Le service la traduit en `data-token`.
             b.append(",\"syntax\":\"").append(syntaxLabel(t)).append("\"");
             if (returnType) b.append(",\"returnType\":true");
+            // Référence à une **donnée globale** : le service en fait une cible
+            // `/global/0x<adresse>` (rename + retype livrés en S2b).
+            // Adresse de la **donnée** globale (pas celle du site d'utilisation :
+            // `ClangToken.getMinAddress()` donne l'instruction, ce qui a produit
+            // `/global/0x4048c8` sur `stdout` — mesuré).
+            String globalAddress = globalRefAddress(t);
+            if (globalAddress != null) {
+                b.append(",\"global\":\"").append(globalAddress).append("\"");
+            }
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
                 sawAddress[0] = true;
