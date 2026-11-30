@@ -22,25 +22,19 @@ import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
 import { buildAddressMap } from "./address-map";
 import type { Engine, EngineFunction } from "./engine";
-import { MODEL_FORMAT_VERSION, ghidraFunctions, parseGhidraModel, type GhidraModel } from "./ghidra-model";
+import {
+	MODEL_FORMAT_VERSION,
+	ghidraFunctions,
+	parseGhidraModel,
+	type GhidraFunctionSnapshot,
+	type GhidraModel,
+} from "./ghidra-model";
+export type { GhidraFunctionSnapshot };
 
 /** Nom du projet Ghidra **persistant** (`.gpr` conservé entre les sessions). */
 const PROJECT_NAME = "uv";
 /** Sous-dossier du projet Ghidra dans le dossier du projet Ultraviolet. */
 const GPR_DIR = "ghidra-gpr";
-
-/**
- * Instantané d'une fonction écrit par `ApplyEdit` juste après une édition : les
- * noms auto-générés par Ghidra sont renumérotés dès qu'un nom utilisateur est
- * committé, donc le modèle doit être remplacé par cet état-là.
- */
-export interface GhidraFunctionSnapshot {
-	name: string;
-	params: { name: string; type: string }[];
-	locals: { name: string; type: string; size: number }[];
-	highvars: { name: string; type: string; size: number; param?: boolean }[];
-	c: string;
-}
 
 interface Job {
 	process: Subprocess<"ignore", number, number>;

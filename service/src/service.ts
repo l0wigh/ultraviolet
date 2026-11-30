@@ -48,7 +48,8 @@ import {
 	type TranslationContext,
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
-import { GhidraEngine, type GhidraFunctionSnapshot } from "./engines/ghidra-engine";
+import { GhidraEngine } from "./engines/ghidra-engine";
+import { appliedMemberValue, mergeFunctionSnapshot, type GhidraFunctionSnapshot } from "./engines/ghidra-model";
 import { parseHex } from "./engines/ghidra-model";
 import {
 	historyMatches,
@@ -564,9 +565,16 @@ export class UltravioletService {
 			result.code,
 			result.snapshot,
 		);
+		// Valeur **réellement appliquée** : Ghidra peut transformer la demande
+		// (`const char *` → `char *`). Journaliser la demande ferait refuser
+		// l'undo suivant.
+		const applied =
+			action === "comment" || !result.snapshot
+				? value
+				: (appliedMemberValue(result.snapshot, target, action as "rename" | "retype") ?? value);
 		const history = this.#history.load(activeId);
-		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: value, at: new Date().toISOString() })));
-		return json({ action, target, before, after: value, engine: "ghidra", code: result.code });
+		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: applied, at: new Date().toISOString() })));
+		return json({ action, target, before, after: applied, engine: "ghidra", code: result.code });
 	}
 
 	/**
@@ -605,13 +613,9 @@ export class UltravioletService {
 			// `ApplyEdit` a ré-exporté la fonction : son instantané est la **seule**
 			// source juste après une édition, parce que Ghidra renumérote les noms
 			// auto-générés (`cVar1` → `cVar8`…) dès qu'un nom utilisateur est
-			// committé. Sans lui, l'édition suivante viserait un nom disparu.
-			fn.name = snapshot.name;
-			fn.params = snapshot.params;
-			fn.locals = snapshot.locals;
-			fn.highvars = snapshot.highvars;
-			fn.c = snapshot.c;
-			writeFileSync(modelPath, JSON.stringify(model));
+			// committé. Il remplace **tous** les champs de la fonction — jetons
+			// compris, sinon la coloration et les cibles disparaissent.
+			if (mergeFunctionSnapshot(functions, entry, snapshot)) writeFileSync(modelPath, JSON.stringify(model));
 			return;
 		}
 		if (action === "rename") {
@@ -691,11 +695,13 @@ export class UltravioletService {
 		if (local) {
 			// Une locale de pile est dans `locals` ; une variable du décompilateur
 			// (`cVar1`, `pcVar6`…) est dans `highvars`. Les deux sont éditables.
-			return (
+			const type =
 				fn.locals.find((entry) => entry.name === local[1])?.type ??
 				fn.highvars.find((entry) => entry.name === local[1])?.type ??
-				null
-			);
+				null;
+			// Un **seul** formateur de type, comme pour rev.ng : sans cela la même
+			// variable s'affiche `char * *` ici et `char **` ailleurs.
+			return type === null ? null : canonicalTypeSpacing(type);
 		}
 		return null;
 	}
