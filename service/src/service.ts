@@ -592,7 +592,23 @@ export class UltravioletService {
 		const entry = hex.toLowerCase().padStart(8, "0");
 		const fn = functions.find((candidate) => String(candidate.entry).toLowerCase() === entry);
 		if (!fn) return;
-		if (action === "rename") fn.name = value;
+		if (action === "rename") {
+			const param = /\/param\/(\d+)/.exec(target);
+			const local = /\/local\/(.+)$/.exec(target);
+			if (param) {
+				const params = (fn.params ?? []) as Array<{ name?: string }>;
+				const item = params[Number.parseInt(param[1]!, 10)];
+				if (item) item.name = value;
+			} else if (local) {
+				for (const list of ["locals", "highvars"] as const) {
+					const entries = (fn[list] ?? []) as Array<{ name?: string }>;
+					const item = entries.find((candidate) => candidate.name === local[1]);
+					if (item) item.name = value;
+				}
+			} else {
+				fn.name = value;
+			}
+		}
 		if (action === "retype") {
 			const param = /\/param\/(\d+)/.exec(target);
 			const local = /\/local\/(.+)$/.exec(target);
@@ -605,6 +621,10 @@ export class UltravioletService {
 				const locals = (fn.locals ?? []) as Array<{ name?: string; type?: string }>;
 				const item = locals.find((candidate) => candidate.name === local[1]);
 				if (item) item.type = value;
+				// Variable du décompilateur : la déclaration est dans `highvars`.
+				const highvars = (fn.highvars ?? []) as Array<{ name?: string; type?: string }>;
+				const high = highvars.find((candidate) => candidate.name === local[1]);
+				if (high) high.type = value;
 			}
 		}
 		if (code) fn.c = code;
@@ -633,7 +653,15 @@ export class UltravioletService {
 		const param = /\/param\/(\d+)/.exec(target);
 		if (param) return fn.params[Number.parseInt(param[1]!, 10)]?.type ?? null;
 		const local = /\/local\/(.+)$/.exec(target);
-		if (local) return fn.locals.find((entry) => entry.name === local[1])?.type ?? null;
+		if (local) {
+			// Une locale de pile est dans `locals` ; une variable du décompilateur
+			// (`cVar1`, `pcVar6`…) est dans `highvars`. Les deux sont éditables.
+			return (
+				fn.locals.find((entry) => entry.name === local[1])?.type ??
+				fn.highvars.find((entry) => entry.name === local[1])?.type ??
+				null
+			);
+		}
 		return null;
 	}
 

@@ -25,6 +25,9 @@ import ghidra.app.decompiler.*;
 import ghidra.program.model.address.*;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.symbol.*;
+import ghidra.program.model.pcode.HighFunction;
+import ghidra.program.model.pcode.HighFunctionDBUtil;
+import ghidra.program.model.pcode.HighSymbol;
 import ghidra.program.model.data.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -81,6 +84,10 @@ public class ApplyEdit extends GhidraScript {
      */
     private DataType resolveType(String spec) throws Exception {
         String text = spec.trim();
+        // `const char *` : les qualificatifs ne changent pas le type Ghidra.
+        while (text.startsWith("const ") || text.startsWith("volatile ")) {
+            text = text.substring(text.indexOf(' ') + 1).trim();
+        }
         DataTypeManager dtm = currentProgram.getDataTypeManager();
         if (text.endsWith("]")) {
             int open = text.lastIndexOf('[');
@@ -181,6 +188,79 @@ public class ApplyEdit extends GhidraScript {
         throw new Exception("cible retype sans /param/ ou /local/ : " + target);
     }
 
+    /** Décompilation complète d'une fonction (symboles de haut niveau). */
+    private HighFunction highFunctionOf(Function function) throws Exception {
+        DecompInterface dec = new DecompInterface();
+        DecompileOptions options = new DecompileOptions();
+        options.grabFromProgram(currentProgram);
+        dec.setOptions(options);
+        dec.toggleCCode(false);
+        dec.toggleSyntaxTree(true);
+        dec.setSimplificationStyle("decompile");
+        dec.openProgram(currentProgram);
+        try {
+            DecompileResults results = dec.decompileFunction(function, 120, monitor);
+            return (results != null && results.decompileCompleted()) ? results.getHighFunction() : null;
+        } finally {
+            dec.dispose();
+        }
+    }
+
+    /** Variable du décompilateur (`cVar1`, `puVar2`…) par son nom, ou null. */
+    private HighSymbol highSymbolOf(Function function, String name) throws Exception {
+        HighFunction highFunction = highFunctionOf(function);
+        if (highFunction == null) return null;
+        return highFunction.getLocalSymbolMap().getNameToSymbolMap().get(name);
+    }
+
+    /** Nom porté par une cible `/param/N` ou `/local/<nom>` (null sinon). */
+    private static String localNameOf(String target) {
+        int marker = target.indexOf("/local/");
+        return marker < 0 ? null : target.substring(marker + "/local/".length()).trim();
+    }
+
+    /**
+     * Rename d'un **membre** (paramètre, locale de pile, variable du
+     * décompilateur). Une locale de pile existe dans la base de la fonction ; une
+     * variable du décompilateur (registre, temporaire) n'y existe pas et se
+     * committe avec `HighFunctionDBUtil.updateDBVariable`.
+     */
+    private void renameMember(String target, String value, File outDir) throws Exception {
+        String functionPart = target.split("/param/|/local/")[0];
+        Function function = functionOf(functionPart);
+        if (function == null) throw new Exception("fonction introuvable: " + functionPart);
+        int paramMarker = target.indexOf("/param/");
+        if (paramMarker > 0) {
+            int index = Integer.parseInt(target.substring(paramMarker + "/param/".length()).trim());
+            Parameter[] parameters = function.getParameters();
+            if (index < 0 || index >= parameters.length) {
+                throw new Exception("paramètre " + index + " inexistant (" + parameters.length + ")");
+            }
+            Parameter parameter = parameters[index];
+            if (parameter == null) throw new Exception("paramètre " + index + " sans storage");
+            String before = parameter.getName();
+            parameter.setName(value, SourceType.USER_DEFINED);
+            println("ApplyEdit: RENAME paramètre " + index + " " + before + " -> " + parameter.getName());
+            exportC(function, outDir);
+            return;
+        }
+        String name = localNameOf(target);
+        if (name == null) throw new Exception("cible rename sans /param/ ou /local/ : " + target);
+        for (Variable variable : function.getLocalVariables()) {
+            if (variable.getName().equals(name)) {
+                variable.setName(value, SourceType.USER_DEFINED);
+                println("ApplyEdit: RENAME locale " + name + " -> " + variable.getName());
+                exportC(function, outDir);
+                return;
+            }
+        }
+        HighSymbol symbol = highSymbolOf(function, name);
+        if (symbol == null) throw new Exception("variable introuvable: " + name);
+        HighFunctionDBUtil.updateDBVariable(symbol, value, symbol.getDataType(), SourceType.USER_DEFINED);
+        println("ApplyEdit: RENAME variable décompilateur " + name + " -> " + value);
+        exportC(function, outDir);
+    }
+
     /** Ré-export du C d'une fonction, pour la preuve immédiate. */
     private void exportC(Function function, File outDir) throws Exception {
         // Configuration du décompilateur **identique à la GUI** : sans
@@ -237,6 +317,14 @@ public class ApplyEdit extends GhidraScript {
                 println("ApplyEdit: ERROR rename sans value");
                 return;
             }
+            if (target.contains("/param/") || target.contains("/local/")) {
+                try {
+                    renameMember(target, value, outDir);
+                } catch (Exception error) {
+                    println("ApplyEdit: ERROR rename refuse: " + error.getMessage());
+                }
+                return;
+            }
             Function function = functionOf(target);
             if (function != null) {
                 String before = function.getName();
@@ -290,7 +378,26 @@ public class ApplyEdit extends GhidraScript {
                 String functionPart = target.split("/param/|/local/")[0];
                 Function owner = functionOf(functionPart);
                 if (owner == null) throw new Exception("fonction introuvable: " + functionPart);
-                Variable variable = variableOf(target);
+                Variable variable = null;
+                try {
+                    variable = variableOf(target);
+                } catch (Exception notInDatabase) {
+                    // Pas une variable de la base : peut-être une variable du
+                    // décompilateur (`cVar1`, `pcVar6`…).
+                    String name = localNameOf(target);
+                    HighSymbol symbol = name == null ? null : highSymbolOf(owner, name);
+                    if (symbol == null) throw notInDatabase;
+                    DataType decompilerType = resolveType(value);
+                    String previous = symbol.getDataType().getName();
+                    HighFunctionDBUtil.updateDBVariable(
+                        symbol, symbol.getName(), decompilerType, SourceType.USER_DEFINED);
+                    println("ApplyEdit: RETYPE variable décompilateur " + name + " : "
+                        + previous + " -> " + decompilerType.getName());
+                    exportC(owner, outDir);
+                    println("ApplyEdit: RETYPE OK " + decompilerType.getName()
+                        + " sur " + owner.getEntryPoint());
+                    return;
+                }
                 String before = variable.getDataType().getName();
                 DataType type = resolveType(value);
                 variable.setDataType(type, SourceType.USER_DEFINED);
