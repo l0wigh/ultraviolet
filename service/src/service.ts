@@ -3380,7 +3380,18 @@ export class UltravioletService {
 				target,
 			);
 			if (value === null) return apiError("unsupported-target", `"${target}" is not known in this engine.`, 422);
-			return json({ target, kind, ...(kind === "function" ? { name: value } : { type: value }) });
+			// Une fonction expose aussi son **commentaire** : l'interface préremplit
+			// « Comment function… » avec. Forme stable : `""` quand il n'y en a pas,
+			// pour les deux écritures de cible (avec et sans `:Code_x86_64`).
+			if (kind === "function") {
+				const wantedFunction = Number.parseInt((/0x([0-9a-fA-F]+)/.exec(target) ?? ["", "0"])[1]!, 16);
+				const owner = context.model.functions.find((candidate) => {
+					const raw = parseHex(candidate.entry);
+					return raw !== null && raw - (imageBaseOf(context.model) ?? 0) + context.map.base === wantedFunction;
+				});
+				return json({ target, kind, name: value, comment: owner?.comment ?? "" });
+			}
+			return json({ target, kind, type: value });
 		}
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();

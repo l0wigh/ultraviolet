@@ -653,7 +653,11 @@ public class ApplyEdit extends GhidraScript {
             }
             Function function = functionOf(target);
             if (function != null) {
-                function.setComment(value);
+                // **`null` et non `""`** : une chaîne vide laisse un bloc
+                // `/*  */` dans le C ré-exporté (mesuré), alors que `null`
+                // supprime réellement le commentaire — c'est aussi ce qui
+                // répare un projet déjà pollué par l'ancien comportement.
+                function.setComment(value.isEmpty() ? null : value);
                 println("ApplyEdit: COMMENT fonction @ " + function.getEntryPoint() + " = " + value);
                 exportC(function, outDir);
                 return;
@@ -664,7 +668,7 @@ public class ApplyEdit extends GhidraScript {
                 println("ApplyEdit: ERROR cible introuvable " + target);
                 return;
             }
-            unit.setComment(CommentType.EOL, value);
+            unit.setComment(CommentType.EOL, value.isEmpty() ? null : value);
             println("ApplyEdit: COMMENT instruction @ " + unit.getAddress() + " = " + value);
             return;
         }
