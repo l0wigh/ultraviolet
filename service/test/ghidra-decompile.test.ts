@@ -101,11 +101,28 @@ const map: AddressMap = {
 const model = parseGhidraModel(JSON.stringify(MODEL))!;
 const decompile = ghidraDecompile(model, map, "/function/0x400000:Code_x86_64")!;
 
-/** Texte réel du span, découpé dans le C (la colonne n'est jamais supposée). */
+/**
+ * Texte réel du span, découpé dans le C. **`spans[].line` est 0-based** (contrat
+ * `RzDecompile` : l'UI compare `span.line === index` sur `code.split("\n")`),
+ * alors que le script Ghidra fournit des lignes 1-based — d'où le bug corrigé ici.
+ */
+const CODE_LINES = CODE.split("\n");
 const textOf = (span: { line: number; start: number; end: number }): string =>
-	CODE.split("\n")[span.line - 1]!.slice(span.start, span.end);
+	CODE_LINES[span.line]!.slice(span.start, span.end);
 
 describe("coloration C ghidra (partie B)", () => {
+	test("invariant : `spans[].line` est 0-based, chaque span découpe un texte non vide", () => {
+		expect(decompile.spans.length).toBeGreaterThan(10);
+		for (const span of decompile.spans) {
+			expect(span.line).toBeGreaterThanOrEqual(0);
+			expect(span.line).toBeLessThan(CODE_LINES.length);
+			const text = CODE_LINES[span.line]!.slice(span.start, span.end);
+			expect(text).not.toBe("");
+			// Le span ne doit pas chevaucher la fin de la ligne (décalage +1).
+			expect(text.length).toBe(span.end - span.start);
+		}
+	});
+
 	test("chaque span découpe bien le texte annoncé", () => {
 		expect(decompile.spans.length).toBeGreaterThan(10);
 		for (const span of decompile.spans) {

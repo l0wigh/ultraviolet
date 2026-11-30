@@ -326,9 +326,11 @@ describe("Bloc E — C décompilé et clic C→asm", () => {
 	test("un token de code porte l'adresse de son instruction", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
 		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
-		const span = decompile.spans.find((s) => s.start === 2 && s.line === 3)!;
+		// `spans[].line` est 0-based (fix `ghidra-span-line`) : la 3ᵉ ligne du C
+		// est l'index 2, et se découpe avec `code.split("\n")[span.line]`.
+		const span = decompile.spans.find((s) => s.start === 2 && s.line === 2)!;
 		expect(span).toBeDefined();
-		expect(decompile.code.split("\n")[2]!.slice(span.start, span.end)).toBe("getopt_long");
+		expect(decompile.code.split("\n")[span.line]!.slice(span.start, span.end)).toBe("getopt_long");
 	});
 
 	test("lines[].addresses donne l'inverse : instruction → ligne C", () => {
@@ -345,13 +347,13 @@ describe("Bloc E — C décompilé et clic C→asm", () => {
 		// 6 tokens, 4 adressés (`int` et `(` n'ont pas d'adresse) → 4 spans,
 		// et aucun span ne porte un texte de séparateur.
 		expect(decompile.spans.length).toBe(4);
-		expect(decompile.spans.every((s) => decompile.code.split("\n")[s.line - 1]!.slice(s.start, s.end) !== "(")).toBe(true);
+		expect(decompile.spans.every((s) => decompile.code.split("\n")[s.line]!.slice(s.start, s.end) !== "(")).toBe(true);
 	});
 
 	test("un token qui désigne une fonction reçoit une cible canonique", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
 		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
-		const span = decompile.spans.find((s) => s.start === 4 && s.line === 1)!;
+		const span = decompile.spans.find((s) => s.start === 4 && s.line === 0)!;
 		expect(span.token).toBe("c.function");
 		expect(span.target).toBe("/function/0x404d10:Code_x86_64");
 	});

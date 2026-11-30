@@ -1006,7 +1006,11 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 				functionTarget.get(token.text) ?? (isFunctionName ? `${functionId}:Code_x86_64` : undefined);
 		previousText = token.text;
 		spans.push({
-			line: token.line,
+			// `spans[].line` est **0-based** (contrat `RzDecompile` : l'UI compare
+			// `span.line === index` sur `code.split("\n")`). Le script Ghidra
+			// fournit des lignes 1-based ; `line` est déjà l'index 0-based utilisé
+			// pour découper le texte, c'est celui qu'il faut publier.
+			line,
 			start: index - lineStart,
 			end: index - lineStart + token.text.length,
 			token: type,
