@@ -192,6 +192,7 @@ it("refuse l'édition d'un nom non éditable avec le message Ghidra", async () =
   const { fireEvent } = await import("@testing-library/react");
 
   // aucun nom sélectionné : le raccourci refuse et nomme le moteur courant
+  (document.activeElement as HTMLElement | null)?.blur?.();
   fireEvent.keyDown(window, { key: "y" });
   await waitFor(() =>
     expect(screen.getByRole("status").textContent).toBe("This name can't be edited with the Ghidra engine"),
@@ -343,7 +344,7 @@ it("Change return type… est prérempli et envoie retype sur /return", async ()
     expect(call).toBeTruthy();
     const body = JSON.parse(String(call!.body));
     expect(body.action).toBe("retype");
-    expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+\/return$/i);
+    expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+(?::Code_x86_64)?\/return$/i);
     expect(body.value).toBe("size_t");
   });
 });
@@ -361,6 +362,8 @@ it("Comment function… préremplit et envoie un commentaire vide quand on effac
   await user.click(item);
 
   const field = (await screen.findByLabelText("Comment")) as HTMLTextAreaElement;
+  // sans commentaire courant, le champ est vide — jamais le nom de la fonction
+  await waitFor(() => expect(field.value).toBe(""));
   await user.clear(field);
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
 
@@ -391,4 +394,28 @@ it("affiche l'erreur du service sous le champ du type de retour", async () => {
   await user.type(field, "wat{Enter}");
 
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Not a valid return type"));
+});
+
+it("Comment function… préremplit avec le commentaire courant du service", async () => {
+  const target = "/function/0x1000:Code_x86_64";
+  const service = new FakeService({
+    projects: [ghidraProject],
+    functionCount: 2,
+    currentValues: { [target]: { comment: "already documented" } },
+  }).install();
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const { fireEvent } = await import("@testing-library/react");
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(`[data-span-target="${target}"]`)).toBeTruthy());
+
+  fireEvent.contextMenu(view.container.querySelector(`[data-span-target="${target}"]`) as HTMLElement, {
+    clientX: 10,
+    clientY: 10,
+  });
+  await user.click(await screen.findByRole("menuitem", { name: "Comment function…" }));
+
+  const field = (await screen.findByLabelText("Comment")) as HTMLTextAreaElement;
+  await waitFor(() => expect(field.value).toBe("already documented"));
 });

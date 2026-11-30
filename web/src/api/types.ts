@@ -147,6 +147,8 @@ export interface CurrentValue {
   name?: string;
   /** Expression de type courante, si la cible en a une. */
   type?: string;
+  /** Commentaire courant, si la cible en a un (`""` s'il n'y en a pas). */
+  comment?: string;
 }
 
 /** Historique du projet et epoch du moteur après la dernière opération. */

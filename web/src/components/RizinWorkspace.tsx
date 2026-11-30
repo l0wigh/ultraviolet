@@ -331,6 +331,8 @@ export function RizinWorkspace({
         .then((payload) => {
           // ghidra renvoie `type` pour une variable, `name` pour un nom
           if (action === "retype") return payload.type ?? "";
+          // un commentaire ne se préremplit jamais avec le nom de la cible
+          if (action === "comment") return payload.comment ?? "";
           return payload.name ?? target.split("/").filter(Boolean).pop() ?? "";
         })
         .catch(() => "");

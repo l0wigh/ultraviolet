@@ -94,7 +94,7 @@ export interface FakeServiceOptions {
   /** Types proposés par `GET /api/uv/types` (autocomplétion de « Change type… »). */
   types?: TypeEntry[];
   /** Valeur courante (nom, type) par cible, pour `/edits/current`. */
-  currentValues?: Record<string, { name?: string; type?: string }>;
+  currentValues?: Record<string, { name?: string; type?: string; comment?: string }>;
   /** Familles de cibles refusées par le service (`422 unsupported-target`). */
   unsupportedTargets?: string[];
   /** Expressions de type que le service refuse en `409 type-conflict`. */
@@ -218,7 +218,7 @@ export class FakeService {
   private stringsCalls = 0;
   private binaryOptions: NonNullable<FakeServiceOptions["binary"]>;
   private readonly typeList: TypeEntry[];
-  private readonly currentValues: Record<string, { name?: string; type?: string }>;
+  private readonly currentValues: Record<string, { name?: string; type?: string; comment?: string }>;
   private readonly unsupportedTargets: string[];
   private readonly retypeConflicts: string[];
   private readonly disasmLineCount: number;
@@ -1091,7 +1091,8 @@ export class FakeService {
       ],
       spans: [
         // type de retour (`void`) : cible `/function/0x…/return`
-        { line: 0, start: 0, end: 4, token: "c.type" as const, target: `/function/${address}/return` },
+        // forme réelle du service : id de fonction **avec** suffixe d'architecture
+        { line: 0, start: 0, end: 4, token: "c.type" as const, target: `${functionId}/return` },
         { line: 0, start: 5, end: 9, token: "c.function" as const, target: functionId },
         { line: 0, start: 14, end: 18, token: "c.function_parameter" as const, target: `/function/${address}/param/0` },
         { line: 0, start: 26, end: 30, token: "c.function_parameter" as const, target: `/function/${address}/param/1` },
@@ -1236,10 +1237,12 @@ export class FakeService {
     const configured = this.currentValues[target];
     const name = configured?.name ?? this.defaultName(target);
     const type = engine.types.get(target) ?? configured?.type ?? this.defaultType(target);
+    const comment = configured?.comment ?? engine.comments.get(target.toLowerCase());
     return {
       target,
       ...(name === undefined ? {} : { name }),
       ...(type === undefined ? {} : { type }),
+      ...(comment === undefined ? {} : { comment }),
     };
   }
 
