@@ -5,7 +5,7 @@
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import App from "../App";
 import { FakeService } from "../test/fake-service";
 
@@ -115,8 +115,10 @@ it("Rename du menu sur un paramètre ghidra appelle onEdit(rename, …/param/0)"
   });
   fireEvent.contextMenu(span, { clientX: 40, clientY: 60 });
   const item = await screen.findByRole("menuitem", { name: "Rename" });
-  const prompt = vi.spyOn(window, "prompt").mockReturnValue("count");
   fireEvent.click(item);
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "count" } });
+  fireEvent.keyDown(field, { key: "Enter" });
 
   await waitFor(() => {
     const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
@@ -126,7 +128,7 @@ it("Rename du menu sur un paramètre ghidra appelle onEdit(rename, …/param/0)"
     expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+\/param\/0$/i);
     expect(body.value).toBe("count");
   });
-  prompt.mockRestore();
+
 });
 
 it("Change type… du menu sur une locale ghidra appelle onEdit(retype, …/local/var_4)", async () => {
@@ -140,8 +142,10 @@ it("Change type… du menu sur une locale ghidra appelle onEdit(retype, …/loca
   });
   fireEvent.contextMenu(span, { clientX: 40, clientY: 60 });
   const item = await screen.findByRole("menuitem", { name: "Change type…" });
-  const prompt = vi.spyOn(window, "prompt").mockReturnValue("int32_t *");
   fireEvent.click(item);
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "int32_t *" } });
+  fireEvent.keyDown(field, { key: "Enter" });
 
   await waitFor(() => {
     const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
@@ -151,7 +155,7 @@ it("Change type… du menu sur une locale ghidra appelle onEdit(retype, …/loca
     expect(body.target).toMatch(/^\/function\/0x[0-9a-f]+\/local\/var_4$/i);
     expect(body.value).toBe("int32_t *");
   });
-  prompt.mockRestore();
+
 });
 
 it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/…)", async () => {
@@ -168,8 +172,10 @@ it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/
   const { fireEvent } = await import("@testing-library/react");
   fireEvent.contextMenu(row, { clientX: 30, clientY: 40 });
   const item = await screen.findByRole("menuitem", { name: "Comment" });
-  const prompt = vi.spyOn(window, "prompt").mockReturnValue("instr");
   await user.click(item);
+  const field = (await screen.findByLabelText("Comment")) as HTMLTextAreaElement;
+  fireEvent.change(field, { target: { value: "instr" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
 
   await waitFor(() => {
     const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
@@ -178,5 +184,139 @@ it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/
     expect(body.action).toBe("comment");
     expect(body.target).toMatch(/^\/address\/0x[0-9a-f]+$/);
   });
-  prompt.mockRestore();
+
+});
+
+it("refuse l'édition d'un nom non éditable avec le message Ghidra", async () => {
+  await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+
+  // aucun nom sélectionné : le raccourci refuse et nomme le moteur courant
+  fireEvent.keyDown(window, { key: "y" });
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("This name can't be edited with the Ghidra engine"),
+  );
+});
+
+/** Ouvre le menu d'édition sur la locale ghidra et clique un item. */
+async function openEditorOn(target: string, item: string) {
+  const { service, view, user } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+  const span = await waitFor(() => {
+    const element = view.container.querySelector(`[data-span-target="${target}"]`) as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 20, clientY: 20 });
+  await user.click(await screen.findByRole("menuitem", { name: item }));
+  return { service, view, user };
+}
+
+it("Change type… est prérempli avec le type courant du service", async () => {
+  const target = "/function/0x1000/local/var_4";
+  const { service } = await openEditorOn(target, "Change type…");
+
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("undefined8"));
+  const current = service.calls.find((call) => call.url.startsWith("/api/uv/edits/current"));
+  expect(current?.url).toContain(encodeURIComponent(target));
+});
+
+it("Rename est prérempli avec le nom courant", async () => {
+  const { } = await openEditorOn("/function/0x1000/local/var_4", "Rename");
+
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("var_4"));
+});
+
+it("taper dans le champ type garde le formulaire et propose size_t", async () => {
+  const { view, user } = await openEditorOn("/function/0x1000/local/var_4", "Change type…");
+
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "size_");
+
+  await waitFor(() => expect(view.container.querySelector("form")).toBeTruthy());
+  const suggestions = await screen.findByLabelText("Type suggestions");
+  expect(suggestions.textContent ?? "").toContain("size_t");
+});
+
+it("affiche l'erreur name-conflict du service sous le champ", async () => {
+  const service = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
+  service.nextEditError = { status: 409, code: "name-conflict", message: "This name is already used" };
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const { fireEvent } = await import("@testing-library/react");
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector('[data-span-target="/function/0x1000/local/var_4"]')).toBeTruthy());
+
+  const span = view.container.querySelector('[data-span-target="/function/0x1000/local/var_4"]') as HTMLElement;
+  fireEvent.contextMenu(span, { clientX: 20, clientY: 20 });
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "taken{Enter}");
+
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("This name is already used"));
+});
+
+it("Échap annule l'éditeur sans envoyer d'édition", async () => {
+  const { service, user } = await openEditorOn("/function/0x1000/local/var_4", "Rename");
+
+  const field = (await screen.findByLabelText("New name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "abandon"); // on remplit sans valider
+  await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(screen.queryByLabelText("New name")).toBeNull());
+  expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(0);
+});
+
+
+/** Ouvre le menu de format et choisit « Decimal » (vrai clic). */
+async function pickDecimal(user: ReturnType<typeof userEvent.setup>, element: HTMLElement) {
+  const { fireEvent } = await import("@testing-library/react");
+  fireEvent.contextMenu(element, { clientX: 20, clientY: 30 });
+  await waitFor(() => expect(screen.getByRole("menu", { name: "Number format" })).toBeTruthy());
+  await user.click(screen.getByText("Decimal"));
+}
+
+it("formate une constante du C en décimal et le garde après remontage", async () => {
+  const { service, view, user } = await openGhidraC();
+  const selector = '[data-token="c.constant"]';
+
+  const constant = await waitFor(() => {
+    const element = view.container.querySelector<HTMLElement>(selector);
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(constant.textContent).toBe("0x28");
+  await pickDecimal(user, constant);
+
+  await waitFor(() => expect(view.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"));
+  const put = service.calls.find((call) => call.method === "PUT" && call.url === "/api/uv/display");
+  expect(put).toBeTruthy();
+
+  // remontage : le format vient du service, pas d'un état local
+  view.unmount();
+  const again = render(<App />);
+  await waitFor(() =>
+    expect(again.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"),
+  );
+});
+
+it("formate un opérande immédiat du désassemblage en décimal", async () => {
+  const { view, user } = await openGhidraC();
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  const selector = '[data-token="asm.immediate-value"]';
+
+  const token = await waitFor(() => {
+    const element = view.container.querySelector<HTMLElement>(selector);
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(token.textContent).toBe("0x28");
+  await pickDecimal(user, token);
+  await waitFor(() => expect(view.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"));
 });

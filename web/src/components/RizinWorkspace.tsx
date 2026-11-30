@@ -10,6 +10,9 @@ import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
+import { InlineEditor } from "./InlineEditor";
+import { service } from "../api/service";
+import type { TypeEntry } from "../api/types";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable } from "./PtmlView";
@@ -67,6 +70,8 @@ export interface RizinWorkspaceProps {
   indexSource?: IndexSource;
   /** Édition par `/edits`, exactement comme rev.ng (N, Y, `;`, undo/redo). */
   onEdit?: (action: "rename" | "retype" | "comment", target: string, value: string) => Promise<void>;
+  /** Nom du moteur, pour les messages destinés à l'utilisateur. */
+  engineLabel?: string;
   /** Cible des appelants (touche X sur la fonction courante). */
   onShowCallers?: (functionId: string) => void;
   /** Renomme la fonction courante (route `rz/rename`). */
@@ -101,6 +106,7 @@ export function RizinWorkspace({
   epochToken,
   onNavigate,
   onShowCallers,
+  engineLabel = "Rizin",
   nav,
   indexSource,
   onEdit,
@@ -131,6 +137,8 @@ export function RizinWorkspace({
   /** Ligne C visée par Tab (et sélection de ligne dans le C). */
   const [cJump, setCJump] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  /** Un éditeur en ligne est-il ouvert ? (le clavier lui appartient alors) */
+  const editorRef = useRef(false);
   /** Conteneur du C en split (défilement de suivi). */
   const cScroller = useRef<HTMLDivElement | null>(null);
   const requestToken = useRef(0);
@@ -261,52 +269,88 @@ export function RizinWorkspace({
     }
   }, [comment, rizin]);
 
+
+  /** Éditeur en ligne (mêmes dialogues que rev.ng, via `/edits`). */
+  const [editor, setEditor] = useState<{
+    action: "rename" | "retype" | "comment";
+    target: string;
+    value: string;
+    error: string | null;
+    saving: boolean;
+    types: TypeEntry[];
+  } | null>(null);
+  editorRef.current = editor !== null;
+
+  /** Registre surligné (toutes ses occurrences) et panneau Xrefs. */
+  const [registerHighlight, setRegisterHighlight] = useState<string | null>(null);
+  const [addressXrefs, setAddressXrefs] = useState<{
+    address: string;
+    refs: { kind: string; address: string; text?: string; function?: string }[];
+  } | null>(null);
+
+  /** X : références vers l'adresse de l'instruction (ou la cible d'un appel). */
+  const openAddressXrefs = useCallback(async () => {
+    if (!current) return;
+    const address = current.target && current.kind && current.kind !== "other" ? current.target : current.address;
+    try {
+      const payload = await serviceDisasmSource.xrefs(address);
+      setAddressXrefs({ address, refs: payload.refs ?? [] });
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [current]);
+
+  /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
+  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
+
+  /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
+  const openEditor = useCallback(
+    async (action: "rename" | "retype" | "comment", target: string) => {
+      // valeur courante et types du service (mêmes routes que rev.ng)
+      const types = action === "retype" ? await service.getTypes().then((payload) => payload.types).catch(() => []) : [];
+      const current = await service
+        .getCurrentValue(target)
+        .then((payload) => {
+          // ghidra renvoie `type` pour une variable, `name` pour un nom
+          if (action === "retype") return payload.type ?? "";
+          return payload.name ?? target.split("/").filter(Boolean).pop() ?? "";
+        })
+        .catch(() => "");
+      setEditor({ action, target, value: current, error: null, saving: false, types });
+    },
+    [],
+  );
+
+  /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
+  const submitEditor = useCallback(async () => {
+    if (!editor || !onEdit) return;
+    setEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit(editor.action, editor.target, editor.value);
+      setEditor(null);
+      setNotice(editor.action === "comment" ? "Comment saved" : "Saved");
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setEditor((current) => (current ? { ...current, saving: false, error: message } : current));
+    }
+  }, [editor, onEdit]);
+
   /** N (renommage) et Y (type) sur le span sélectionné du C (`/rz-var/…`). */
   const editName = useCallback(
     async (action: "rename" | "retype") => {
       const target = selectedSpan;
       const allowed = editableActions(target);
       if (!target || (action === "rename" ? !allowed.rename : !allowed.retype)) {
-        setNotice("This name can't be edited with the Rizin engine");
+        setNotice(`This name can't be edited with the ${engineLabel} engine`);
         return;
       }
       if (!onEdit) {
         setNotice("Editing is not available.");
         return;
       }
-      const value = window.prompt(action === "rename" ? "New name" : "New type", "");
-      if (!value) return;
-      try {
-        await onEdit(action, target, value);
-        setNotice(action === "rename" ? `Renamed to ${value}` : `Type set to ${value}`);
-      } catch (cause) {
-        setNotice(cause instanceof Error ? cause.message : String(cause));
-      }
+      await openEditor(action, target);
     },
-    [onEdit, selectedSpan],
-  );
-
-  /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
-  const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
-
-  /** Applique une action d'édition (même route `/edits` que le reste). */
-  const runEdit = useCallback(
-    async (action: "rename" | "retype" | "comment", target: string) => {
-      if (!onEdit) {
-        setNotice("Editing is not available.");
-        return;
-      }
-      const label = action === "rename" ? "New name" : action === "retype" ? "New type" : "Comment";
-      const value = window.prompt(label, "");
-      if (value === null || value === "") return;
-      try {
-        await onEdit(action, target, value);
-        setNotice(action === "rename" ? `Renamed to ${value}` : action === "retype" ? `Type set to ${value}` : "Comment saved");
-      } catch (cause) {
-        setNotice(cause instanceof Error ? cause.message : String(cause));
-      }
-    },
-    [onEdit],
+    [onEdit, openEditor, selectedSpan],
   );
 
   /** Clic droit : span éditable du C, ou ligne d'instruction (commentaire). */
@@ -424,7 +468,8 @@ export function RizinWorkspace({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (focusIsEditable()) return;
+      // un éditeur ouvert capture le clavier (suggestions, Échap, Entrée)
+      if (editorRef.current || focusIsEditable()) return;
       if (goTo !== null) {
         if (event.key === "Escape") setGoTo(null);
         return;
@@ -436,7 +481,45 @@ export function RizinWorkspace({
         setCallsTab("callees");
         return;
       }
+      const pageRows = Math.max(1, Math.floor((scroller.current?.clientHeight || 400) / ROW_HEIGHT));
+      /** Clé de format du premier opérande immédiat de l'instruction courante. */
+      const immediateKey = (): string | null => {
+        if (!current) return null;
+        const index = (current.tokens ?? []).findIndex((token) => parseLiteral(token.text));
+        return index < 0 ? null : `rz-asm:${current.address}:${index}`;
+      };
+
       switch (event.key) {
+        case "PageDown":
+          event.preventDefault();
+          move(pageRows);
+          return;
+        case "PageUp":
+          event.preventDefault();
+          move(-pageRows);
+          return;
+        case "Home":
+          event.preventDefault();
+          if (instructions.length > 0) setSelected(instructions[0].address);
+          return;
+        case "End":
+          event.preventDefault();
+          if (instructions.length > 0) setSelected(instructions[instructions.length - 1].address);
+          return;
+        case "h":
+        case "H": {
+          event.preventDefault();
+          const key = immediateKey();
+          if (key) void numbers.setFormat(key, "dec");
+          return;
+        }
+        case "r":
+        case "R": {
+          event.preventDefault();
+          const key = immediateKey();
+          if (key) void numbers.setFormat(key, "char");
+          return;
+        }
         case "ArrowDown":
           event.preventDefault();
           move(1);
@@ -453,6 +536,22 @@ export function RizinWorkspace({
         case "G":
           event.preventDefault();
           setGoTo("");
+          return;
+        case "x":
+        case "X":
+          event.preventDefault();
+          void openAddressXrefs();
+          return;
+        case "Escape":
+          if (addressXrefs) {
+            setAddressXrefs(null);
+            scroller.current?.focus({ preventScroll: true });
+            return;
+          }
+          if (registerHighlight) {
+            setRegisterHighlight(null);
+            return;
+          }
           return;
         case "n":
         case "N":
@@ -480,7 +579,23 @@ export function RizinWorkspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [comment, current, goTo, move, onNavigate, renameFunction, onShowCallers, rizin, switchView]);
+  }, [
+    addressXrefs,
+    comment,
+    current,
+    editName,
+    goTo,
+    instructions,
+    move,
+    numbers,
+    onNavigate,
+    openAddressXrefs,
+    registerHighlight,
+    renameFunction,
+    onShowCallers,
+    rizin,
+    switchView,
+  ]);
 
   const column = useMemo(() => {
     const longest = instructions.reduce(
@@ -551,7 +666,21 @@ export function RizinWorkspace({
                     {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`rz-asm:${instruction.address}:${position}`))}
                   </span>
                 ) : (
-                  <span key={`${position}-${token.text}`} data-token={token.token || undefined}>
+                  <span
+                    key={`${position}-${token.text}`}
+                    data-token={token.token || undefined}
+                    data-register={token.token === "asm.register" ? token.text : undefined}
+                    onClick={
+                      token.token === "asm.register" ? () => setRegisterHighlight(token.text) : undefined
+                    }
+                    className={
+                      token.token === "asm.register"
+                        ? registerHighlight === token.text
+                          ? "cursor-pointer bg-horizon-glow/30"
+                          : "cursor-pointer"
+                        : undefined
+                    }
+                  >
                     {token.text}
                   </span>
                 )
@@ -893,6 +1022,58 @@ export function RizinWorkspace({
         />
       ) : null}
 
+      {addressXrefs ? (
+        <aside className="shrink-0 border-b border-glass-white-10" aria-label="Xrefs">
+          <div className="flex items-center gap-2 px-2 py-1">
+            <p className="truncate text-[11px] uppercase tracking-[1px] text-dim-fog">
+              Xrefs to {addressXrefs.address}
+            </p>
+            <button
+              type="button"
+              aria-label="Close xrefs"
+              title="Close (Esc)"
+              onClick={() => {
+                setAddressXrefs(null);
+                scroller.current?.focus({ preventScroll: true });
+              }}
+              className="ml-auto rounded px-1 text-dim-fog hover:text-soft-quartz"
+            >
+              ×
+            </button>
+          </div>
+          <ul className="max-h-40 overflow-auto px-2 pb-1 text-[12px] text-ash-lilac">
+            {addressXrefs.refs.length === 0 ? <li className="text-dim-fog">No reference</li> : null}
+            {addressXrefs.refs.map((ref, position) => (
+              <li key={`${ref.address}-${position}`} className="truncate">
+                <button
+                  type="button"
+                  onClick={() => setSelected(ref.address)}
+                  className="w-full text-left hover:text-soft-quartz"
+                >
+                  {ref.kind} {ref.address} {ref.text ?? ""}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      ) : null}
+
+      {editor ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <InlineEditor
+            variant="inline"
+            action={editor.action}
+            value={editor.value}
+            error={editor.error}
+            saving={editor.saving}
+            types={editor.types}
+            onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitEditor()}
+            onCancel={() => setEditor(null)}
+          />
+        </div>
+      ) : null}
+
       {editMenu ? (
         <div
           role="menu"
@@ -902,21 +1083,21 @@ export function RizinWorkspace({
         >
           {editMenu.rename ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("rename", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("rename", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Rename
             </button>
           ) : null}
           {editMenu.comment ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("comment", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("comment", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Comment
             </button>
           ) : null}
           {editMenu.retype ? (
             <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void runEdit("retype", target); }}
+              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("retype", target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Change type…
             </button>

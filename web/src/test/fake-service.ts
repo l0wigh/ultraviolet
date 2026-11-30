@@ -486,7 +486,8 @@ export class FakeService {
       const functionId = decodeURIComponent(params.get("function") ?? "");
 
       if (path.startsWith("/api/uv/rz/disasm")) {
-        return this.json(this.rzDisasm(functionId));
+        const engineNow = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
+        return this.json(engineNow === "ghidra" ? this.ghidraDisasm(functionId) : this.rzDisasm(functionId));
       }
       if (path.startsWith("/api/uv/rz/decompile")) {
         const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
@@ -1074,7 +1075,7 @@ export class FakeService {
     const code = [
       `void main(int argc, char **argv)`,
       `{`,
-      `    int32_t var_4 = argc;`,
+      `    int32_t var_4 = 0x28;`,
       `    helper();`,
       `}`,
     ].join("\n");
@@ -1094,6 +1095,33 @@ export class FakeService {
         { line: 0, start: 26, end: 30, token: "c.function_parameter" as const, target: `/function/${address}/param/1` },
         { line: 2, start: 4, end: 11, token: "c.type" as const },
         { line: 2, start: 12, end: 17, token: "c.variable" as const, target: `/function/${address}/local/var_4` },
+        { line: 2, start: 20, end: 24, token: "c.constant" as const },
+      ],
+    };
+  }
+
+  /** Désassemblage Ghidra simulé : un opérande immédiat `0x28` à formater. */
+  private ghidraDisasm(functionId: string) {
+    return {
+      function: functionId,
+      name: "main",
+      instructions: [
+        { address: "0x1000", bytes: "f30f1efa", mnemonic: "endbr64", operands: "", kind: "other" as const },
+        {
+          address: "0x1004",
+          bytes: "bf28000000",
+          mnemonic: "mov",
+          operands: "edi, 0x28",
+          kind: "other" as const,
+          tokens: [
+            { text: "mov", token: "asm.mnemonic" },
+            { text: " ", token: "" },
+            { text: "edi", token: "asm.register" },
+            { text: ", ", token: "" },
+            { text: "0x28", token: "asm.immediate-value" },
+          ],
+        },
+        { address: "0x1008", bytes: "c3", mnemonic: "ret", operands: "", kind: "ret" as const },
       ],
     };
   }
@@ -1215,6 +1243,9 @@ export class FakeService {
 
   /** Nom par défaut d'une cible de variable (var_0, var_1…). */
   private defaultName(target: string): string | undefined {
+    // cibles ghidra : `/function/0x…/local/<nom>` et `…/param/<n>`
+    const ghidra = /^\/function\/[^/]+\/(?:local|param)\/([^/]+)$/.exec(target);
+    if (ghidra) return ghidra[1];
     if (!/^\/(local|stack-frame)-variable\//.test(target)) return undefined;
     const last = target.split("/").filter(Boolean).pop() ?? "";
     return /^\d+$/.test(last) ? `var_${last}` : last;
@@ -1222,6 +1253,8 @@ export class FakeService {
 
   /** Type par défaut d'une cible, quand le service en connaît un. */
   private defaultType(target: string): string | undefined {
+    // ghidra nomme ses variables locales et paramètres ainsi
+    if (/^\/function\/[^/]+\/(?:local|param)\//.test(target)) return "undefined8";
     if (/^\/(local|stack-frame)-variable\//.test(target)) return "generic64_t";
     if (target.startsWith("/segment/")) return "uint8_t";
     if (target.startsWith("/struct-field/")) return "generic64_t";

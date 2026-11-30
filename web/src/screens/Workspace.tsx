@@ -823,6 +823,7 @@ export function Workspace({
                   onSelect(id);
                 }}
                 onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
+                engineLabel={ENGINE_LABEL[engine]}
                 onRenamed={() => onFunctionsChanged?.()}
               />
             ) : tab === "hex" ? (

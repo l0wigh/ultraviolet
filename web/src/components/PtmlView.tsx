@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sanitizePtml, tokenInventory } from "../lib/sanitize";
 import type { TypeEntry } from "../api/types";
 import type { CapabilityStore } from "../lib/capabilities";
-import { completeType, filterTypes } from "../lib/type-expr";
 import { rangeForLine } from "../lib/c-line";
 import { applyNumberFormats, numberKeyAt, tooltipForToken } from "../lib/number-dom";
 import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
+import { InlineEditor } from "./InlineEditor";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { followRectIntoView } from "../lib/follow";
 import { clearSyncHighlight, setSyncHighlight } from "../lib/highlight";
@@ -736,114 +736,20 @@ export function PtmlView({
       ) : null}
 
       {editor ? (
-        <form
-          ref={editorRef}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-          style={{ left: editor.x, top: editor.y }}
-          className="absolute z-20 flex w-[340px] flex-col gap-2 rounded-xl border border-horizon-glow/50 bg-night-violet p-3 shadow-lg"
-        >
-          <label className="text-[11px] uppercase tracking-[1px] text-dim-fog" htmlFor="editable-value">
-            {editor.action === "rename" ? "New name" : editor.action === "retype" ? "New type" : "Comment"}
-          </label>
-          {editor.action === "comment" ? (
-            <textarea
-              id="editable-value"
-              name="value"
-              aria-label="Comment"
-              autoFocus
-              rows={4}
-              value={editor.value}
-              disabled={disabled}
-              placeholder="Leave empty to remove the comment"
-              onChange={(event) =>
-                setEditor((current) => (current ? { ...current, value: event.target.value } : current))
-              }
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  setEditor(null);
-                }
-                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-              className="w-full rounded-lg border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none"
-            />
-          ) : (
-            <input
-              id="editable-value"
-              name="value"
-              aria-label={editor.action === "retype" ? "New type" : "New name"}
-              aria-autocomplete={editor.action === "retype" ? "list" : undefined}
-              autoFocus
-              value={editor.value}
-              disabled={disabled}
-              placeholder={editor.action === "retype" ? "int32_t *" : undefined}
-              onChange={(event) =>
-                setEditor((current) => (current ? { ...current, value: event.target.value } : current))
-              }
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  setEditor(null);
-                }
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-              className="rounded-lg border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none"
-            />
-          )}
-          {editor.action === "retype" ? (
-            <ul aria-label="Type suggestions" className="max-h-[132px] overflow-y-auto">
-              {filterTypes(types.current, editor.value, 6).map((type) => (
-                <li key={type.name}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditor((current) =>
-                        current ? { ...current, value: completeType(current.value, type.name) } : current,
-                      )
-                    }
-                    className="flex w-full items-center gap-2 px-1 py-[2px] text-left font-mono text-[12px] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
-                  >
-                    <span className="truncate">{type.name}</span>
-                    <span className="ml-auto text-[10px] text-dim-fog">{type.kind}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {editor.error ? (
-            <p role="alert" className="text-[12px] text-red-300">
-              {editor.error}
-            </p>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              disabled={disabled}
-              className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[3px] text-[12px] text-soft-quartz disabled:opacity-50"
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditor(null)}
-              className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac"
-            >
-              Cancel
-            </button>
-            <span className="ml-auto text-[11px] text-dim-fog">
-              {editor.action === "comment" ? "Ctrl+Enter to save" : "Enter to save"}
-            </span>
-          </div>
-        </form>
+        <InlineEditor
+          formRef={editorRef}
+          action={editor.action}
+          value={editor.value}
+          error={editor.error}
+          saving={saving}
+          disabled={disabled}
+          x={editor.x}
+          y={editor.y}
+          types={types.current}
+          onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
+          onSubmit={() => void submit()}
+          onCancel={() => setEditor(null)}
+        />
       ) : null}
     </div>
   );

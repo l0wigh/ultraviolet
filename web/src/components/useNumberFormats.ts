@@ -36,6 +36,8 @@ export interface NumberFormats {
   menu: NumberMenuState | null;
   close: () => void;
   pick: (format: NumberFormat | null) => Promise<void>;
+  /** Applique un format à une clé sans passer par le menu (raccourcis H/R). */
+  setFormat: (baseKey: string, format: NumberFormat | null) => Promise<void>;
 }
 
 export function useNumberFormats(store: DisplayStore | null | undefined): NumberFormats {
@@ -67,10 +69,10 @@ export function useNumberFormats(store: DisplayStore | null | undefined): Number
 
   const close = useCallback(() => setMenu(null), []);
 
-  const pick = useCallback(
-    async (format: NumberFormat | null) => {
-      if (!menu || !store) return;
-      const stored = storeNumberFormat(menu.baseKey, format);
+  const setFormat = useCallback(
+    async (baseKey: string, format: NumberFormat | null) => {
+      if (!store) return;
+      const stored = storeNumberFormat(baseKey, format);
       const previous = operands;
       // Optimiste : le littéral change tout de suite, puis on adopte l'état du service.
       const next = { ...operands };
@@ -93,11 +95,19 @@ export function useNumberFormats(store: DisplayStore | null | undefined): Number
         setOperands(previous);
       }
     },
-    [menu, operands, store],
+    [operands, store],
+  );
+
+  const pick = useCallback(
+    async (format: NumberFormat | null) => {
+      if (!menu) return;
+      await setFormat(menu.baseKey, format);
+    },
+    [menu, setFormat],
   );
 
   return useMemo(
-    () => ({ operands, formatOf, open, menu, close, pick }),
+    () => ({ operands, formatOf, open, menu, close, pick, setFormat }),
     [operands, formatOf, open, menu, close, pick],
   );
 }
