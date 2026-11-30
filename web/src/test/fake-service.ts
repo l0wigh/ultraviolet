@@ -351,6 +351,18 @@ export class FakeService {
     return engine;
   }
 
+  /** Suspend les POST `/edits` jusqu'à `releaseEdits()` (double soumission). */
+  deferEdits = false;
+
+  private pendingEdits: (() => void)[] = [];
+
+  /** Libère les POST `/edits` suspendus par `deferEdits`. */
+  releaseEdits(): void {
+    const waiters = this.pendingEdits;
+    this.pendingEdits = [];
+    for (const resolve of waiters) resolve();
+  }
+
   /** Moteur du projet actif (le relais et `/edits` n'existent que pour lui). */
   private activeEngine(): Engine | null {
     return this.activeProjectId ? this.engineFor(this.activeProjectId) : null;
@@ -794,6 +806,9 @@ export class FakeService {
     if (path === "/api/uv/edits" && method === "POST") {
       if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
       const body = JSON.parse(String(init?.body ?? "{}")) as { action?: EditAction; target?: string; value?: string };
+      if (this.deferEdits) {
+        await new Promise<void>((resolve) => this.pendingEdits.push(resolve));
+      }
       return this.applyEdit(body);
     }
 
