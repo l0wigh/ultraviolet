@@ -462,7 +462,45 @@ export function RizinWorkspace({
         setCallsTab("callees");
         return;
       }
+      const pageRows = Math.max(1, Math.floor((scroller.current?.clientHeight || 400) / ROW_HEIGHT));
+      /** Clé de format du premier opérande immédiat de l'instruction courante. */
+      const immediateKey = (): string | null => {
+        if (!current) return null;
+        const index = (current.tokens ?? []).findIndex((token) => parseLiteral(token.text));
+        return index < 0 ? null : `rz-asm:${current.address}:${index}`;
+      };
+
       switch (event.key) {
+        case "PageDown":
+          event.preventDefault();
+          move(pageRows);
+          return;
+        case "PageUp":
+          event.preventDefault();
+          move(-pageRows);
+          return;
+        case "Home":
+          event.preventDefault();
+          if (instructions.length > 0) setSelected(instructions[0].address);
+          return;
+        case "End":
+          event.preventDefault();
+          if (instructions.length > 0) setSelected(instructions[instructions.length - 1].address);
+          return;
+        case "h":
+        case "H": {
+          event.preventDefault();
+          const key = immediateKey();
+          if (key) void numbers.setFormat(key, "dec");
+          return;
+        }
+        case "r":
+        case "R": {
+          event.preventDefault();
+          const key = immediateKey();
+          if (key) void numbers.setFormat(key, "char");
+          return;
+        }
         case "ArrowDown":
           event.preventDefault();
           move(1);
