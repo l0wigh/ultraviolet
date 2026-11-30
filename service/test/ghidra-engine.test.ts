@@ -561,3 +561,45 @@ describe("GhidraEngine — version de format du modèle", () => {
 		await expect(stale.functions("p", "/data/p/ls")).rejects.toThrow();
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Migration de version du modèle (`uv-ghidra-migration-1`) : un modèle v1 sur un
+// projet `ready` doit être vu comme **périmé** (et non « absent »), pour que
+// `open` déclenche la ré-export par réouverture au lieu de servir un 503 à vie.
+// ---------------------------------------------------------------------------
+describe("GhidraEngine — détection de migration", () => {
+	const dir = mkdtempSync(join(tmpdir(), "uv-ghidra-migr-"));
+
+	test("modelVersionAt lit l'en-tête : v2 explicite, absence = v1", () => {
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y" });
+		const v2 = join(dir, "v2-model.json");
+		const v1 = join(dir, "v1-model.json");
+		writeFileSync(v2, JSON.stringify({ modelVersion: 2, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		writeFileSync(v1, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		expect(engine.modelVersionAt(v2)).toBe(2);
+		expect(engine.modelVersionAt(v1)).toBe(1);
+		expect(engine.modelVersionAt(join(dir, "absent.json"))).toBeNull();
+	});
+
+	test("healthSync refuse un modèle v1, accepte un modèle v2", () => {
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y" });
+		mkdirSync(join(dir, "mig1"), { recursive: true });
+		writeFileSync(join(dir, "mig1", "ls"), "binaire", "utf8");
+		mkdirSync(join(dir, "mig1", "ghidra"), { recursive: true });
+		const modelPath = join(dir, "mig1", "ghidra", "model.json");
+		writeFileSync(modelPath, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(false);
+		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(true);
+		writeFileSync(modelPath, JSON.stringify({ modelVersion: 2, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(true);
+		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(false);
+	});
+
+	test("sans model.json, il n'y a rien à migrer (analyse non terminée)", () => {
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y" });
+		mkdirSync(join(dir, "mig2"), { recursive: true });
+		writeFileSync(join(dir, "mig2", "ls"), "binaire", "utf8");
+		expect(engine.needsMigration("mig2", `${dir}/mig2/ls`)).toBe(false);
+		expect(engine.healthSync("mig2", `${dir}/mig2/ls`)).toBe(false);
+	});
+});

@@ -16,7 +16,7 @@
  *   le service relit ses propres fichiers sans problème de droits. Le dossier
  *   `ghidra/` est créé par le service avant le lancement.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
@@ -233,6 +233,9 @@ export class GhidraEngine implements Engine {
 		// Projet `.gpr` déjà présent : **réouverture** (`-process -noanalysis`),
 		// jamais une seconde analyse. C'est ce qui rend l'édition utilisable.
 		const reopening = existsSync(join(gpr, `${PROJECT_NAME}.gpr`));
+		// Migration de version : le script a changé, donc le cache de compilation
+		// du volume doit tomber avant de relancer (sinon l'ancien `.class` gagne).
+		if (this.needsMigration(projectId, binaryPath)) this.#clearScriptCache();
 		const args = reopening
 			? this.reopenArgs(binaryPath, modelPath)
 			: this.analysisArgs(binaryPath, modelPath);
@@ -260,10 +263,60 @@ export class GhidraEngine implements Engine {
 		const job = this.#jobs.get(projectId);
 		if (!job) return false;
 		await job.exited.catch(() => undefined);
-		return this.#complete(job.modelPath);
+		// La **version** fait partie du succès : une ré-export qui produit encore
+		// l'ancien format (cache de script périmé) ne doit pas passer pour finie.
+		return this.#complete(job.modelPath) && this.modelVersionAt(job.modelPath) === MODEL_FORMAT_VERSION;
 	}
 
-	/** Santé : `model.json` présent **et** complet (écriture atomique du script). */
+	/**
+	 * Version de format lue dans l'**en-tête** de `model.json` (`modelVersion`
+	 * est la première clé, écrite par `ExportModel`), sans parser le fichier :
+	 * sur un PE le modèle pèse 191 Mo, on ne le relit pas pour ça.
+	 */
+	modelVersionAt(modelPath: string): number | null {
+		let fd: number | null = null;
+		try {
+			fd = openSync(modelPath, "r");
+			const buffer = Buffer.alloc(64);
+			const read = readSync(fd, buffer, 0, buffer.length, 0);
+			const head = buffer.subarray(0, read).toString("utf8");
+			const match = /"modelVersion"\s*:\s*(\d+)/.exec(head);
+			// Pas de champ = modèle v1 (avant l'introduction de la version).
+			return match ? Number.parseInt(match[1]!, 10) : 1;
+		} catch {
+			return null;
+		} finally {
+			if (fd !== null) closeSync(fd);
+		}
+	}
+
+	/**
+	 * Ghidra compile les scripts dans `$HOME/.config/ghidra/ghidra_*_PUBLIC/osgi/
+	 * compiled-bundles` — **sur le volume**, donc le `.class` d'une version
+	 * précédente survit à la mise à jour de l'image et ré-exporte l'ancien
+	 * format (constaté : réouverture OK, `model.json` toujours v1). On purge ce
+	 * cache uniquement lors d'une migration : c'est exactement le cas où le
+	 * script a changé.
+	 */
+	#clearScriptCache(): void {
+		const configDir = join(process.env.HOME ?? "/data/home", ".config", "ghidra");
+		if (!existsSync(configDir)) return;
+		for (const entry of readdirSync(configDir)) {
+			const bundles = join(configDir, entry, "osgi", "compiled-bundles");
+			if (existsSync(bundles)) {
+				rmSync(bundles, { recursive: true, force: true });
+				this.#log(`cache de scripts compilés purgé (${bundles})`);
+			}
+		}
+	}
+
+	/** Un modèle existe-t-il mais dans une autre version de format ? */
+	needsMigration(projectId: string, binaryPath: string): boolean {
+		const version = this.modelVersionAt(this.modelPath(projectId, binaryPath));
+		return version !== null && version !== MODEL_FORMAT_VERSION;
+	}
+
+	/** Santé : `model.json` présent, complet **et** de la version courante. */
 	async health(projectId: string): Promise<boolean> {
 		const job = this.#jobs.get(projectId);
 		if (!job) return false;
@@ -280,7 +333,10 @@ export class GhidraEngine implements Engine {
 
 	/** Variante synchrone, utilisée par `start` (idempotence). */
 	healthSync(projectId: string, binaryPath: string): boolean {
-		return this.#complete(this.modelPath(projectId, binaryPath));
+		const modelPath = this.modelPath(projectId, binaryPath);
+		// La version fait partie de la santé : un modèle v1 est « pas prêt »,
+		// ce qui déclenche la ré-export par réouverture dans `start`.
+		return this.#complete(modelPath) && this.modelVersionAt(modelPath) === MODEL_FORMAT_VERSION;
 	}
 
 	async stop(projectId: string): Promise<void> {
