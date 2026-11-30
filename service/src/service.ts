@@ -53,6 +53,7 @@ import {
 	appliedMemberValue,
 	ghidraAddressRefs,
 	ghidraEditState,
+	ghidraGlobalNameConflict,
 	ghidraNameConflict,
 	noOpRenameError,
 	ghidraSectionAt,
@@ -568,7 +569,17 @@ export class UltravioletService {
 			if (value === before) {
 				return json({ action, target, before, after: before, engine: "ghidra", code: null });
 			}
-			const conflict = ghidraNameConflict(context.model, imageBase, context.map.base, target, value);
+			const globalAddress = /\/global\/0x([0-9a-fA-F]+)$/.exec(target);
+			const conflict =
+				globalAddress !== null
+					? ghidraGlobalNameConflict(
+							context.model,
+							imageBase,
+							context.map.base,
+							Number.parseInt(globalAddress[1]!, 16),
+							value,
+						)
+					: ghidraNameConflict(context.model, imageBase, context.map.base, target, value);
 			if (conflict !== null) {
 				return apiError("name-conflict", `"${value}" is already used by ${conflict}.`, 409);
 			}
@@ -581,22 +592,41 @@ export class UltravioletService {
 		if (!result.ok) {
 			return apiError("type-ignored", `Ghidra did not apply the edit: ${lastScriptError(result.log)}`, 409);
 		}
-		this.#ghidraPatchModel(
-			this.#ghidraEngine().modelPath(activeId, context.path),
-			converted.target,
-			action,
-			target,
-			value,
-			result.code,
-			result.snapshot,
-		);
+		// Une **globale** ou un **segment** touché change le C de plusieurs
+		// fonctions : l'instantané d'une seule ne suffit pas, on relance un
+		// export complet (réouverture, jamais une réanalyse) et on mesure.
+		const needsFullExport = /\/(global|segment)\//.test(target);
+		let reexportMs: number | null = null;
+		if (needsFullExport) {
+			reexportMs = await this.#ghidraEngine().reexport(activeId, context.path);
+		} else {
+			this.#ghidraPatchModel(
+				this.#ghidraEngine().modelPath(activeId, context.path),
+				converted.target,
+				action,
+				target,
+				value,
+				result.code,
+				result.snapshot,
+			);
+		}
 		// Valeur **réellement appliquée** : Ghidra peut transformer la demande
 		// (`const char *` → `char *`). Journaliser la demande ferait refuser
 		// l'undo suivant.
-		const applied =
-			action === "comment" || !result.snapshot
-				? value
-				: (appliedMemberValue(result.snapshot, target, action as "rename" | "retype") ?? value);
+		let applied: string;
+		if (needsFullExport) {
+			const fresh = await this.#ghidraContext();
+			applied =
+				fresh instanceof Response
+					? value
+					: (this.#ghidraValueOf(fresh.model, imageBaseOf(fresh.model) ?? 0, fresh.map.base, action, target) ??
+						value);
+		} else {
+			applied =
+				action === "comment" || !result.snapshot
+					? value
+					: (appliedMemberValue(result.snapshot, target, action as "rename" | "retype") ?? value);
+		}
 		// Garde-fou : une valeur « appliquée » identique à l'ancienne alors que la
 		// demande différait signifie que le moteur n'a rien fait. Jamais de 200
 		// silencieux, jamais d'entrée de journal qui rendrait `canUndo` menteur.
@@ -604,7 +634,15 @@ export class UltravioletService {
 		if (noOp !== null) return apiError("type-ignored", noOp, 409);
 		const history = this.#history.load(activeId);
 		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: applied, at: new Date().toISOString() })));
-		return json({ action, target, before, after: applied, engine: "ghidra", code: result.code });
+		return json({
+			action,
+			target,
+			before,
+			after: applied,
+			engine: "ghidra",
+			code: result.code,
+			...(reexportMs === null ? {} : { reexportMs }),
+		});
 	}
 
 	/**
@@ -698,6 +736,33 @@ export class UltravioletService {
 		// l'espace du service avant de comparer (même formule que `toServiceAddress`).
 		// Les entrées du modèle sont en hexadécimal **sans** préfixe `0x`
 		// (`00104070`) : `parseHex` est la seule lecture correcte.
+		// Les globales et les segments n'appartiennent à aucune fonction : on les
+		// traite **avant** la recherche de fonction, sinon `!fn` rendrait `null`.
+		// Globale : son **nom** (rename) ou son **type** (retype).
+		const global = /\/global\/0x([0-9a-fA-F]+)$/.exec(target);
+		if (global) {
+			const wantedGlobal = Number.parseInt(global[1]!, 16);
+			const addressOfGlobal = (entry: string): number | null => {
+				const raw = parseHex(entry);
+				return raw === null ? null : raw - imageBase + base;
+			};
+			if (action === "rename") {
+				const symbol = model.names.find((entry) => addressOfGlobal(entry.address) === wantedGlobal);
+				return symbol?.name ?? null;
+			}
+			const data = model.globals.find((entry) => addressOfGlobal(entry.address) === wantedGlobal);
+			return data ? canonicalTypeSpacing(data.type) : null;
+		}
+		// Segment : son nom, repéré par l'adresse de **début** du bloc.
+		const segment = /\/segment\/0x([0-9a-fA-F]+)$/.exec(target);
+		if (segment) {
+			const wantedSegment = Number.parseInt(segment[1]!, 16);
+			const block = model.segments.find((entry) => {
+				const start = parseHex(entry.start);
+				return start !== null && start - imageBase + base === wantedSegment;
+			});
+			return block?.name ?? null;
+		}
 		const fn = model.functions.find((candidate) => {
 			const raw = parseHex(candidate.entry);
 			if (raw === null) return false;

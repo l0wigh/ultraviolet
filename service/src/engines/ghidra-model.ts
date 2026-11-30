@@ -58,6 +58,8 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v7 : les **globales typées** (`globals` : adresse, nom, type, taille) sont
+ * exportées, cibles `/global/0x…` (rename + retype).
  * v6 : le **commentaire de fonction** est exporté (`comment`), pour qu'un
  * commentaire puisse être annulé (il faut connaître la valeur d'avant).
  * v5 : le **type de retour** de chaque fonction est exporté (`returnType`), cible
@@ -65,7 +67,7 @@ export interface GhidraFunction {
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 6;
+export const MODEL_FORMAT_VERSION = 7;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -80,6 +82,8 @@ export interface GhidraModel {
 	segments: GhidraSegment[];
 	strings: GhidraString[];
 	names: GhidraName[];
+	/** Données définies portant un symbole primaire (cibles `/global/0x…`). */
+	globals: { address: string; name: string; type: string; size: number }[];
 	literals: GhidraLiteral[];
 	calls: GhidraCall[];
 	xrefs: { from: string; to: string; type: string; isCall?: boolean; targetFunction?: string | null }[];
@@ -133,6 +137,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 		segments: Array.isArray(model.segments) ? model.segments : [],
 		strings: Array.isArray(model.strings) ? model.strings : [],
 		names: Array.isArray(model.names) ? model.names : [],
+		globals: Array.isArray(model.globals) ? model.globals : [],
 		literals: Array.isArray(model.literals) ? model.literals : [],
 		calls: Array.isArray(model.calls) ? model.calls : [],
 		xrefs: Array.isArray(model.xrefs) ? model.xrefs : [],
@@ -1059,6 +1064,28 @@ export function ghidraNameConflict(
 export function noOpRenameError(before: string, requested: string, applied: string): string | null {
 	if (applied === before && requested !== before) {
 		return `Ghidra did not rename "${before}": the applied value is identical to the previous one.`;
+	}
+	return null;
+}
+
+/**
+ * Nom pris **au niveau programme** par un autre symbole que celui de `address`
+ * (cible `/global/0x…`), ou `null`. Ghidra refuse un doublon, mais le service
+ * doit répondre `409 name-conflict` avant d'écrire.
+ */
+export function ghidraGlobalNameConflict(
+	model: GhidraModel,
+	imageBase: number,
+	base: number,
+	address: number,
+	value: string,
+): string | null {
+	for (const entry of model.names) {
+		const raw = parseHex(entry.address);
+		if (raw === null) continue;
+		if (entry.name !== value) continue;
+		if (raw - imageBase + base === address) continue; // c'est la cible elle-même
+		return `the symbol "${value}"`;
 	}
 	return null;
 }

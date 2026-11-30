@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 6;
+    static final int MODEL_VERSION = 7;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -312,6 +312,26 @@ public class ExportModel extends GhidraScript {
             json.append("{\"address\":\"").append(s.getAddress()).append("\",\"name\":\"")
                 .append(esc(s.getName())).append("\",\"type\":\"")
                 .append(esc(s.getSymbolType().toString())).append("\"}");
+        }
+        json.append("],");
+
+        // --- globales typées : données définies portant un symbole primaire
+        // (cible `/global/0x…` : rename + retype)
+        json.append("\"globals\":[");
+        boolean firstGlobal = true;
+        ghidra.program.model.listing.DataIterator git = currentProgram.getListing().getDefinedData(true);
+        while (git.hasNext()) {
+            ghidra.program.model.listing.Data d = git.next();
+            if (d == null) continue;
+            Symbol primary = currentProgram.getSymbolTable().getPrimarySymbol(d.getAddress());
+            if (primary == null) continue;
+            if (primary.getSymbolType() == SymbolType.FUNCTION) continue;
+            if (!firstGlobal) json.append(",");
+            firstGlobal = false;
+            json.append("{\"address\":\"").append(d.getAddress()).append("\",\"name\":\"")
+                .append(esc(primary.getName())).append("\",\"type\":\"")
+                .append(esc(d.getDataType().getName())).append("\",\"size\":")
+                .append(d.getLength()).append("}");
         }
         json.append("],");
 
