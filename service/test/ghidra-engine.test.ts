@@ -28,7 +28,7 @@ import { readWholeFile } from "../src/binary";
 /** `model.json` réduit : deux fonctions, dont `main` à l'adresse de Ghidra. */
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 2,
+	modelVersion: 3,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -188,7 +188,7 @@ const RICH = {
 	program: "ls",
 	format: "Executable and Linking Format (ELF)",
 	language: "x86:LE:64:default",
-	modelVersion: 2,
+	modelVersion: 3,
 	imageBase: "0x100000",
 	functions: [
 		{ entry: "00104d10", name: "main", size: 100, signature: "int main()", c: "", tokens: [], params: [], locals: [] },
@@ -346,10 +346,16 @@ describe("Bloc E — C décompilé et clic C→asm", () => {
 	test("les séparateurs n'ont pas d'adresse inventée", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
 		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
-		// 6 tokens, 4 adressés (`int` et `(` n'ont pas d'adresse) → 4 spans,
-		// et aucun span ne porte un texte de séparateur.
-		expect(decompile.spans.length).toBe(4);
-		expect(decompile.spans.every((s) => decompile.code.split("\n")[s.line]!.slice(s.start, s.end) !== "(")).toBe(true);
+		// Les 6 tokens deviennent des spans — y compris `int` et `(`, qui n'ont
+		// **pas** d'adresse : ils sont colorés, mais n'alimentent jamais
+		// `lines[].addresses` (aucune adresse inventée).
+		expect(decompile.spans.length).toBe(6);
+		const addresses = decompile.lines.flatMap((line) => line.addresses);
+		expect(addresses).not.toContain("0x0");
+		expect(new Set(addresses).size).toBe(addresses.length); // pas de doublon
+		const openSpan = decompile.spans.find((s) => decompile.code.split("\n")[s.line]!.slice(s.start, s.end) === "(");
+		expect(openSpan).toBeDefined();
+		expect(openSpan!.target).toBeUndefined();
 	});
 
 	test("un token qui désigne une fonction reçoit une cible canonique", () => {
@@ -514,7 +520,7 @@ describe("GhidraEngine — version de format du modèle", () => {
 		const engine = new GhidraEngine({
 			analyze: "x",
 			scripts: "y",
-			readModel: () => JSON.stringify({ ...RICH, modelVersion: 2 }),
+			readModel: () => JSON.stringify({ ...RICH, modelVersion: 3 }),
 			statModel: () => ({ stamp: "1:1" }),
 		});
 		expect(await engine.model("p", "/data/p/ls")).not.toBeNull();
@@ -574,9 +580,9 @@ describe("GhidraEngine — détection de migration", () => {
 		const engine = new GhidraEngine({ analyze: "x", scripts: "y" });
 		const v2 = join(dir, "v2-model.json");
 		const v1 = join(dir, "v1-model.json");
-		writeFileSync(v2, JSON.stringify({ modelVersion: 2, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		writeFileSync(v2, JSON.stringify({ modelVersion: 3, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		writeFileSync(v1, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
-		expect(engine.modelVersionAt(v2)).toBe(2);
+		expect(engine.modelVersionAt(v2)).toBe(3);
 		expect(engine.modelVersionAt(v1)).toBe(1);
 		expect(engine.modelVersionAt(join(dir, "absent.json"))).toBeNull();
 	});
@@ -590,7 +596,7 @@ describe("GhidraEngine — détection de migration", () => {
 		writeFileSync(modelPath, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(false);
 		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(true);
-		writeFileSync(modelPath, JSON.stringify({ modelVersion: 2, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		writeFileSync(modelPath, JSON.stringify({ modelVersion: 3, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(true);
 		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(false);
 	});
