@@ -548,6 +548,25 @@ public class ApplyEdit extends GhidraScript {
                 println("ApplyEdit: ERROR retype sans value");
                 return;
             }
+            if (target.contains("/return")) {
+                // Type de **retour** : `Function.setReturnType`, même résolveur
+                // de types libres que les paramètres et les locales.
+                try {
+                    Function owner = functionOf(target.substring(0, target.indexOf("/return")));
+                    if (owner == null) throw new Exception("fonction introuvable: " + target);
+                    String before = owner.getReturnType().getName();
+                    DataType type = resolveType(value);
+                    owner.setReturnType(type, SourceType.USER_DEFINED);
+                    println("ApplyEdit: RETYPE retour " + before + " -> "
+                        + owner.getReturnType().getName() + " sur " + owner.getEntryPoint());
+                    exportC(owner, outDir);
+                    println("ApplyEdit: RETYPE OK " + owner.getReturnType().getName()
+                        + " sur " + owner.getEntryPoint());
+                } catch (Exception error) {
+                    println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+                }
+                return;
+            }
             try {
                 // La fonction propriétaire vient de la **même** cible : pas de
                 // recherche heuristique après coup.

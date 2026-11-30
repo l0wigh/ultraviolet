@@ -570,7 +570,7 @@ export class UltravioletService {
 			}
 			const conflict = ghidraNameConflict(context.model, imageBase, context.map.base, target, value);
 			if (conflict !== null) {
-				return apiError("name-conflict", `« ${value} » est déjà utilisé par ${conflict}.`, 409);
+				return apiError("name-conflict", `"${value}" is already used by ${conflict}.`, 409);
 			}
 		}
 		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
@@ -719,6 +719,10 @@ export class UltravioletService {
 			return fn.name;
 		}
 		if (action === "comment") return "";
+		// Type de **retour** : `/function/0x…/return`.
+		if (/\/return$/.test(target)) {
+			return fn.returnType ? canonicalTypeSpacing(fn.returnType) : null;
+		}
 		const param = /\/param\/(\d+)/.exec(target);
 		if (param) return fn.params[Number.parseInt(param[1]!, 10)]?.type ?? null;
 		const local = /\/local\/(.+)$/.exec(target);

@@ -55,7 +55,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 4,
+	modelVersion: 5,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -223,7 +223,7 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		"}",
 	].join("\n");
 	const SYNTAX_MODEL = {
-		modelVersion: 4,
+		modelVersion: 5,
 		program: "ls",
 		imageBase: "0x100000",
 		format: "Executable and Linking Format (ELF)",
@@ -331,7 +331,7 @@ describe("cibles des variables du décompilateur", () => {
 		"}",
 	].join("\n");
 	const HV_MODEL = {
-		modelVersion: 4,
+		modelVersion: 5,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -408,7 +408,7 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 	const OLD_CODE = ["undefined4 fn(int cVar1)", "{", "  cVar1 = '\\0';", "  return 0;", "}"].join("\n");
 	const NEW_CODE = ["undefined4 fn(int ch)", "{", "  ch = '\\0';", "  return 0;", "}"].join("\n");
 	const baseModel = () => ({
-		modelVersion: 4,
+		modelVersion: 5,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -559,5 +559,86 @@ describe("types et état d'édition ghidra", () => {
 		const state = ghidraEditState({ undo: [], redo: [] });
 		expect(state.canUndo).toBe(false);
 		expect(state.canRedo).toBe(false);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-edits-s2a` : type de retour (`/function/0x…/return`).
+// ---------------------------------------------------------------------------
+describe("type de retour", () => {
+	const MODEL_RET = {
+		modelVersion: 5,
+		program: "ls",
+		imageBase: "0x100000",
+		functions: [
+			{
+				entry: "00106e80",
+				name: "FUN_00106e80",
+				size: 0x40,
+				c: "void FUN_00106e80(void)\n{\n  return;\n}",
+				signature: "void FUN_00106e80(void)",
+				returnType: "void",
+				params: [],
+				locals: [],
+				highvars: [],
+				tokens: [
+					{ text: "void", line: 1, syntax: "type" },
+					{ text: "FUN_00106e80", line: 1, syntax: "function" },
+				],
+			},
+		],
+		imports: [],
+		exports: [],
+		segments: [],
+		names: [],
+		strings: [],
+	};
+	const retMap: AddressMap = {
+		delta: 0x300000,
+		base: 0x400000,
+		format: "elf",
+		toRevng: (address) => address + 0x300000,
+		toEngine: (address) => address - 0x300000,
+		toFileOffset: () => null,
+		toRevngFromOffset: () => null,
+	};
+
+	test("`returnType` est lu dans le modèle", () => {
+		const parsed = parseGhidraModel(JSON.stringify(MODEL_RET))!;
+		expect(parsed.functions[0]!.returnType).toBe("void");
+	});
+
+	test("l'instantané remplace le type de retour", () => {
+		const raw = JSON.parse(JSON.stringify(MODEL_RET)) as { functions: Array<Record<string, unknown>> };
+		const merged = mergeFunctionSnapshot(raw.functions, "00106e80", {
+			name: "FUN_00106e80",
+			params: [],
+			locals: [],
+			highvars: [],
+			returnType: "int",
+			tokens: [],
+			c: "int FUN_00106e80(void)\n{\n  return 0;\n}",
+		});
+		expect(merged).toBe(true);
+		const parsed = parseGhidraModel(JSON.stringify(raw))!;
+		expect(parsed.functions[0]!.returnType).toBe("int");
+	});
+
+	test("`appliedMemberValue` lit le type de retour appliqué", () => {
+		const snapshot = {
+			name: "FUN_00106e80",
+			params: [],
+			locals: [],
+			highvars: [],
+			returnType: "char *",
+			tokens: [],
+			c: "",
+		};
+		expect(appliedMemberValue(snapshot, "/function/0x406e80:Code_x86_64/return", "retype")).toBe("char *");
+	});
+
+	test("un instantané sans type de retour ne prétend rien", () => {
+		const snapshot = { name: "f", params: [], locals: [], highvars: [], tokens: [], c: "" };
+		expect(appliedMemberValue(snapshot, "/function/0x406e80:Code_x86_64/return", "retype")).toBeNull();
 	});
 });

@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { ghidraNameConflict, noOpRenameError, parseGhidraModel } from "../src/engines/ghidra-model";
 
 const MODEL = {
-	modelVersion: 4,
+	modelVersion: 5,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [
@@ -57,19 +57,19 @@ const FN = "/function/0x406e80:Code_x86_64";
 describe("ghidraNameConflict", () => {
 	test("une locale vers une autre locale existante", () => {
 		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, `${FN}/local/local_40`, "local_48")).toContain(
-			"variable locale",
+			"local variable",
 		);
 	});
 
 	test("une locale vers un paramètre existant", () => {
 		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, `${FN}/local/local_40`, "param_1")).toContain(
-			"paramètre",
+			"parameter",
 		);
 	});
 
 	test("un paramètre vers une variable du décompilateur existante", () => {
 		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, `${FN}/param/0`, "pcVar6")).toContain(
-			"décompilateur",
+			"decompiler",
 		);
 	});
 
@@ -78,7 +78,7 @@ describe("ghidraNameConflict", () => {
 	});
 
 	test("le nom d'une fonction vers une autre fonction du programme", () => {
-		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, FN, "main")).toContain("fonction");
+		expect(ghidraNameConflict(model, IMAGE_BASE, BASE, FN, "main")).toContain("function");
 	});
 
 	test("garder son propre nom n'est pas un conflit", () => {
