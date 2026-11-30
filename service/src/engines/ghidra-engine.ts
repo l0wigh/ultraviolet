@@ -29,6 +29,19 @@ const PROJECT_NAME = "uv";
 /** Sous-dossier du projet Ghidra dans le dossier du projet Ultraviolet. */
 const GPR_DIR = "ghidra-gpr";
 
+/**
+ * Instantané d'une fonction écrit par `ApplyEdit` juste après une édition : les
+ * noms auto-générés par Ghidra sont renumérotés dès qu'un nom utilisateur est
+ * committé, donc le modèle doit être remplacé par cet état-là.
+ */
+export interface GhidraFunctionSnapshot {
+	name: string;
+	params: { name: string; type: string }[];
+	locals: { name: string; type: string; size: number }[];
+	highvars: { name: string; type: string; size: number; param?: boolean }[];
+	c: string;
+}
+
 interface Job {
 	process: Subprocess<"ignore", number, number>;
 	/** Résolution à la fin du processus (code de sortie). */
@@ -122,7 +135,7 @@ export class GhidraEngine implements Engine {
 		projectId: string,
 		binaryPath: string,
 		intent: { action: string; target: string; value: string },
-	): Promise<{ ok: boolean; log: string; code: string | null }> {
+	): Promise<{ ok: boolean; log: string; code: string | null; snapshot: GhidraFunctionSnapshot | null }> {
 		const work = this.#workDir(projectId, binaryPath);
 		const intentPath = join(work, "edit-intent.json");
 		const outDir = join(work, "edit-out");
@@ -144,16 +157,25 @@ export class GhidraEngine implements Engine {
 		const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
 		const address = /0x([0-9a-fA-F]+)/.exec(intent.target);
 		let code: string | null = null;
+		let snapshot: GhidraFunctionSnapshot | null = null;
 		if (address) {
 			for (const name of readdirSync(outDir)) {
-				if (name.toLowerCase().endsWith(".c") && name.toLowerCase().includes(address[1]!.toLowerCase())) {
+				const matches = name.toLowerCase().includes(address[1]!.toLowerCase());
+				if (!matches) continue;
+				if (name.toLowerCase().endsWith(".c")) {
 					code = readFileSync(join(outDir, name), "utf8");
-					break;
+				}
+				if (name.toLowerCase().endsWith(".json")) {
+					try {
+						snapshot = JSON.parse(readFileSync(join(outDir, name), "utf8")) as GhidraFunctionSnapshot;
+					} catch {
+						snapshot = null; // instantané illisible : le service gardera le modèle d'avant
+					}
 				}
 			}
 		}
 		const ok = exitCode === 0 && /ApplyEdit: (RETYPE OK|RENAME|COMMENT)/.test(log) && !/ApplyEdit: ERROR/.test(log);
-		return { ok, log, code };
+		return { ok, log, code, snapshot };
 	}
 
 	/** Vide le cache d'un projet (les tests s'en servent, les éditions aussi). */

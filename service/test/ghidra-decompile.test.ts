@@ -48,7 +48,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 3,
+	modelVersion: 4,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -76,6 +76,7 @@ const MODEL = {
 			tokens: [],
 			params: [],
 			locals: [],
+			highvars: [],
 		},
 	],
 	imports: [],
@@ -215,7 +216,7 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		"}",
 	].join("\n");
 	const SYNTAX_MODEL = {
-		modelVersion: 3,
+		modelVersion: 4,
 		program: "ls",
 		imageBase: "0x100000",
 		format: "Executable and Linking Format (ELF)",
@@ -302,5 +303,90 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		for (const span of result.spans) {
 			expect(lines[span.line]!.slice(span.start, span.end)).not.toBe("");
 		}
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-highvars-1` : les variables du **décompilateur** (`cVar1`,
+// `pcVar6`…) n'existent pas dans la base de la fonction ; sans cible, le clic
+// droit ne propose ni Rename ni Change type. Elles prennent le même schéma
+// `/function/0x…/local/<nom>` que les locales de pile, que l'interface accepte.
+// ---------------------------------------------------------------------------
+describe("cibles des variables du décompilateur", () => {
+	const HV_CODE = [
+		"undefined4 FUN_00106e80(void)",
+		"{",
+		"  char cVar1;",
+		"  char *pcVar6;",
+		"  cVar1 = '\\0';",
+		"  pcVar6 = (char *)0x30U;",
+		"  return 0;",
+		"}",
+	].join("\n");
+	const HV_MODEL = {
+		modelVersion: 4,
+		program: "ls",
+		imageBase: "0x100000",
+		functions: [
+			{
+				entry: "00106e80",
+				name: "FUN_00106e80",
+				size: 64,
+				c: HV_CODE,
+				params: [],
+				locals: [{ name: "local_40", type: "undefined4", size: 4 }],
+				highvars: [
+					{ name: "cVar1", type: "char", size: 1, param: false },
+					{ name: "pcVar6", type: "char *", size: 8, param: false },
+					{ name: "param_1", type: "int", size: 4, param: true },
+				],
+				tokens: [
+					{ text: "undefined4", line: 1, syntax: "type" },
+					{ text: "FUN_00106e80", line: 1, syntax: "function" },
+					{ text: "char", line: 3, syntax: "type" },
+					{ text: "cVar1", line: 3, syntax: "variable" },
+					{ text: "char", line: 4, syntax: "type" },
+					{ text: "pcVar6", line: 4, syntax: "variable" },
+					{ text: "cVar1", line: 5, syntax: "variable" },
+					{ text: "0x30U", line: 6, syntax: "variable" },
+				],
+			},
+		],
+		imports: [],
+		exports: [],
+		segments: [],
+		names: [],
+		strings: [],
+	};
+	const hvMap: AddressMap = {
+		delta: 0x300000,
+		base: 0x400000,
+		format: "elf",
+		toRevng: (address) => address + 0x300000,
+		toEngine: (address) => address - 0x300000,
+		toFileOffset: () => null,
+		toRevngFromOffset: () => null,
+	};
+	const hvModel = parseGhidraModel(JSON.stringify(HV_MODEL))!;
+	const hv = ghidraDecompile(hvModel, hvMap, "/function/0x406e80:Code_x86_64")!;
+	const at = (text: string, line: number) =>
+		hv.spans.find((s) => hv.code.split("\n")[s.line]!.slice(s.start, s.end) === text && s.line === line);
+
+	test("le nom d'une variable du décompilateur en déclaration porte sa cible", () => {
+		expect(at("cVar1", 2)?.target).toBe("/function/0x406e80/local/cVar1");
+	});
+
+	test("elle porte aussi sa cible dans le corps de la fonction", () => {
+		expect(at("pcVar6", 3)?.target).toBe("/function/0x406e80/local/pcVar6");
+		expect(at("cVar1", 4)?.target).toBe("/function/0x406e80/local/cVar1");
+	});
+
+	test("un type ou un littéral ne reçoit jamais de cible", () => {
+		expect(at("char", 2)?.target).toBeUndefined();
+		expect(at("0x30U", 5)?.target).toBeUndefined();
+	});
+
+	test("aucune adresse inventée : `lines[].addresses` reste vide sans adresse", () => {
+		expect(hv.lines.every((line) => line.addresses.length === 0)).toBe(true);
 	});
 });

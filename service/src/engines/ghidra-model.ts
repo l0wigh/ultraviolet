@@ -33,6 +33,12 @@ export interface GhidraFunction {
 	decompiled?: boolean;
 	params: { name: string; type: string }[];
 	locals: { name: string; type: string; size: number }[];
+	/**
+	 * Variables du **décompilateur** (registres, temporaires) : elles n'existent
+	 * pas dans la base de la fonction, d'où une liste à part. `param` reprend les
+	 * paramètres, déjà ciblés par leur index.
+	 */
+	highvars: { name: string; type: string; size: number; param?: boolean }[];
 }
 
 /**
@@ -45,8 +51,10 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
+ * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 3;
+export const MODEL_FORMAT_VERSION = 4;
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -103,6 +111,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 			decompiled: f.decompiled !== false,
 			params: Array.isArray(f.params) ? f.params : [],
 			locals: Array.isArray(f.locals) ? f.locals : [],
+			highvars: Array.isArray(f.highvars) ? f.highvars : [],
 		})),
 		format: typeof model.format === "string" ? model.format : undefined,
 		language: typeof model.language === "string" ? model.language : undefined,
@@ -1031,8 +1040,17 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		if (param.name) paramTarget.set(param.name, `${functionId}/param/${index}`);
 	});
 	const localTarget = new Map<string, string>();
+	// Locales de pile (`local_40`…) : elles existent dans la base de la fonction.
 	for (const local of fn.locals) {
 		if (local.name) localTarget.set(local.name, `${functionId}/local/${local.name}`);
+	}
+	// Variables du **décompilateur** (`cVar1`, `puVar2`, `pcVar6`…) : même schéma
+	// `/local/<nom>`, que l'interface accepte déjà (rename + retype). Les
+	// paramètres de cette liste gardent leur cible par **index**, plus précise.
+	for (const high of fn.highvars) {
+		if (!high.name || high.param) continue;
+		if (localTarget.has(high.name)) continue; // la base fait foi
+		localTarget.set(high.name, `${functionId}/local/${high.name}`);
 	}
 	const paramNames = new Set(paramTarget.keys());
 	// Une fonction connue du modèle garde son nom dans le C (`puts`, `fn_b`) :

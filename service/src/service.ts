@@ -48,7 +48,7 @@ import {
 	type TranslationContext,
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
-import { GhidraEngine } from "./engines/ghidra-engine";
+import { GhidraEngine, type GhidraFunctionSnapshot } from "./engines/ghidra-engine";
 import { parseHex } from "./engines/ghidra-model";
 import {
 	historyMatches,
@@ -562,6 +562,7 @@ export class UltravioletService {
 			target,
 			value,
 			result.code,
+			result.snapshot,
 		);
 		const history = this.#history.load(activeId);
 		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: value, at: new Date().toISOString() })));
@@ -576,7 +577,15 @@ export class UltravioletService {
 	 * éditions utilisables, et ce qui permet à `edits/current` de voir l'état
 	 * réel — sans quoi undo/redo répondent `409 history-conflict` à juste titre.
 	 */
-	#ghidraPatchModel(modelPath: string, ghidraEntry: string, action: string, target: string, value: string, code: string | null): void {
+	#ghidraPatchModel(
+		modelPath: string,
+		ghidraEntry: string,
+		action: string,
+		target: string,
+		value: string,
+		code: string | null,
+		snapshot: GhidraFunctionSnapshot | null = null,
+	): void {
 		if (!existsSync(modelPath)) return;
 		let model: { functions?: Array<Record<string, unknown>> };
 		try {
@@ -592,7 +601,36 @@ export class UltravioletService {
 		const entry = hex.toLowerCase().padStart(8, "0");
 		const fn = functions.find((candidate) => String(candidate.entry).toLowerCase() === entry);
 		if (!fn) return;
-		if (action === "rename") fn.name = value;
+		if (snapshot) {
+			// `ApplyEdit` a ré-exporté la fonction : son instantané est la **seule**
+			// source juste après une édition, parce que Ghidra renumérote les noms
+			// auto-générés (`cVar1` → `cVar8`…) dès qu'un nom utilisateur est
+			// committé. Sans lui, l'édition suivante viserait un nom disparu.
+			fn.name = snapshot.name;
+			fn.params = snapshot.params;
+			fn.locals = snapshot.locals;
+			fn.highvars = snapshot.highvars;
+			fn.c = snapshot.c;
+			writeFileSync(modelPath, JSON.stringify(model));
+			return;
+		}
+		if (action === "rename") {
+			const param = /\/param\/(\d+)/.exec(target);
+			const local = /\/local\/(.+)$/.exec(target);
+			if (param) {
+				const params = (fn.params ?? []) as Array<{ name?: string }>;
+				const item = params[Number.parseInt(param[1]!, 10)];
+				if (item) item.name = value;
+			} else if (local) {
+				for (const list of ["locals", "highvars"] as const) {
+					const entries = (fn[list] ?? []) as Array<{ name?: string }>;
+					const item = entries.find((candidate) => candidate.name === local[1]);
+					if (item) item.name = value;
+				}
+			} else {
+				fn.name = value;
+			}
+		}
 		if (action === "retype") {
 			const param = /\/param\/(\d+)/.exec(target);
 			const local = /\/local\/(.+)$/.exec(target);
@@ -605,6 +643,10 @@ export class UltravioletService {
 				const locals = (fn.locals ?? []) as Array<{ name?: string; type?: string }>;
 				const item = locals.find((candidate) => candidate.name === local[1]);
 				if (item) item.type = value;
+				// Variable du décompilateur : la déclaration est dans `highvars`.
+				const highvars = (fn.highvars ?? []) as Array<{ name?: string; type?: string }>;
+				const high = highvars.find((candidate) => candidate.name === local[1]);
+				if (high) high.type = value;
 			}
 		}
 		if (code) fn.c = code;
@@ -628,12 +670,33 @@ export class UltravioletService {
 			return raw - imageBase + base === wanted;
 		});
 		if (!fn) return null;
-		if (action === "rename") return fn.name;
+		if (action === "rename") {
+			// Un **membre** (paramètre, locale, variable du décompilateur) porte
+			// son propre nom : c'est lui qu'on renomme, pas la fonction.
+			const paramIndex = /\/param\/(\d+)/.exec(target);
+			if (paramIndex) return fn.params[Number.parseInt(paramIndex[1]!, 10)]?.name ?? null;
+			const memberName = /\/local\/(.+)$/.exec(target);
+			if (memberName) {
+				const known =
+					fn.locals.find((entry) => entry.name === memberName[1]) ??
+					fn.highvars.find((entry) => entry.name === memberName[1]);
+				return known?.name ?? null;
+			}
+			return fn.name;
+		}
 		if (action === "comment") return "";
 		const param = /\/param\/(\d+)/.exec(target);
 		if (param) return fn.params[Number.parseInt(param[1]!, 10)]?.type ?? null;
 		const local = /\/local\/(.+)$/.exec(target);
-		if (local) return fn.locals.find((entry) => entry.name === local[1])?.type ?? null;
+		if (local) {
+			// Une locale de pile est dans `locals` ; une variable du décompilateur
+			// (`cVar1`, `pcVar6`…) est dans `highvars`. Les deux sont éditables.
+			return (
+				fn.locals.find((entry) => entry.name === local[1])?.type ??
+				fn.highvars.find((entry) => entry.name === local[1])?.type ??
+				null
+			);
+		}
 		return null;
 	}
 
@@ -648,14 +711,19 @@ export class UltravioletService {
 		if (!intent) return apiError("history-conflict", "This entry cannot be replayed.", 409);
 		const context = await this.#ghidraContext();
 		if (context instanceof Response) return context;
-		const current = this.#ghidraValueOf(context.model, imageBaseOf(context.model) ?? 0, context.map.base, entry.action === "comment" ? "comment" : entry.action, entry.target);
 		const expected = direction === "undo" ? entry.after : entry.before;
+		// Renommer un **membre** change la cible elle-même (`/local/cVar1` devient
+		// `/local/ch`) : on vérifie et on rejoue sur le nom attendu, sinon toute
+		// annulation d'un rename de membre finirait en `409 history-conflict`.
+		const member = /^(.*\/(?:param\/\d+|local\/))(.+)$/.exec(entry.target);
+		const currentTarget = entry.action === "rename" && member ? `${member[1]}${expected}` : entry.target;
+		const current = this.#ghidraValueOf(context.model, imageBaseOf(context.model) ?? 0, context.map.base, entry.action === "comment" ? "comment" : entry.action, currentTarget);
 		if (entry.action !== "comment" && !historyMatches({ ...entry, after: expected }, current)) {
 			return apiError("history-conflict", "The target no longer matches the journal entry.", 409);
 		}
 		const imageBase = imageBaseOf(context.model);
 		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
-		const converted = toGhidraTarget(intent.target, imageBase, context.map);
+		const converted = toGhidraTarget(currentTarget, imageBase, context.map);
 		if (!converted) return apiError("unsupported-target", `"${entry.target}" is not editable.`, 422);
 		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
 			action: intent.action,
@@ -670,6 +738,7 @@ export class UltravioletService {
 			entry.target,
 			intent.value,
 			result.code,
+			result.snapshot,
 		);
 		const next =
 			direction === "undo"

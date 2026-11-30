@@ -13,7 +13,7 @@ import type { AddressMap } from "../src/engines/address-map";
 /** Modèle minimal : une fonction avec un `MOV` immédiat et un `CALL` résolu. */
 const MODEL = {
 	program: "sample",
-	modelVersion: 3,
+	modelVersion: 4,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -25,6 +25,7 @@ const MODEL = {
 			tokens: [],
 			params: [],
 			locals: [],
+			highvars: [],
 		},
 		{
 			entry: "00100040",
@@ -35,6 +36,7 @@ const MODEL = {
 			tokens: [],
 			params: [],
 			locals: [],
+			highvars: [],
 		},
 	],
 	imports: [],

@@ -24,6 +24,8 @@ import ghidra.app.decompiler.*;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.symbol.*;
 import ghidra.program.model.mem.*;
+import ghidra.program.model.pcode.HighFunction;
+import ghidra.program.model.pcode.HighSymbol;
 import ghidra.program.model.address.*;
 import java.io.*;
 import java.util.*;
@@ -31,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 3;
+    static final int MODEL_VERSION = 4;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -161,6 +163,19 @@ public class ExportModel extends GhidraScript {
             for (int i = 0; i < warnings.size(); i++) {
                 if (i > 0) json.append(",");
                 json.append("\"").append(esc(warnings.get(i))).append("\"");
+            }
+            json.append("],");
+
+            // Variables du **décompilateur** (registres, temporaires) : elles
+            // n'existent pas dans la base de la fonction, donc sans cela elles
+            // n'ont aucune cible d'édition dans l'interface.
+            json.append("\"highvars\":[");
+            if (completed) {
+                try {
+                    writeHighVars(r.getHighFunction(), json);
+                } catch (Exception e) {
+                    // pas de symboles : liste vide, la fonction reste exportée
+                }
             }
             json.append("],");
 
@@ -376,6 +391,25 @@ public class ExportModel extends GhidraScript {
         if (t instanceof ClangVariableToken) return "variable";
         if (t instanceof ClangSyntaxToken) return "punctuation";
         return "default";
+    }
+
+    /** Variables du décompilateur d'une fonction (`getLocalSymbolMap`). */
+    private static void writeHighVars(HighFunction highFunction, StringBuilder json) {
+        if (highFunction == null) return;
+        java.util.Iterator<HighSymbol> it = highFunction.getLocalSymbolMap().getSymbols();
+        boolean first = true;
+        while (it.hasNext()) {
+            HighSymbol symbol = it.next();
+            String name = symbol.getName();
+            if (name == null || name.isEmpty()) continue;
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"name\":\"").append(esc(name)).append("\"");
+            json.append(",\"type\":\"").append(esc(symbol.getDataType().getDisplayName())).append("\"");
+            json.append(",\"size\":").append(symbol.getSize());
+            json.append(",\"param\":").append(symbol.isParameter());
+            json.append("}");
+        }
     }
 
     private void collect(ClangNode node, List<String> out, boolean[] sawAddress) {

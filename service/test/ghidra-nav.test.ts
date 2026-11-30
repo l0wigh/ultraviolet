@@ -32,7 +32,7 @@ const map: AddressMap = {
 /** Deux fonctions : `main` (0x404d10) appelle `helper` (0x404260) et lit une chaîne. */
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 3,
+	modelVersion: 4,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -44,6 +44,7 @@ const FIXTURE = {
 			tokens: [],
 			params: [],
 			locals: [],
+			highvars: [],
 		},
 		{
 			entry: "00104260",
@@ -54,6 +55,7 @@ const FIXTURE = {
 			tokens: [],
 			params: [],
 			locals: [],
+			highvars: [],
 		},
 		{
 			entry: "00104300",
@@ -64,6 +66,7 @@ const FIXTURE = {
 			tokens: [],
 			params: [],
 			locals: [],
+			highvars: [],
 		},
 	],
 	imports: [{ name: "puts" }],
@@ -184,6 +187,7 @@ describe("ghidra — callgraph", () => {
 			tokens: [],
 			params: [],
 			locals: [],
+			highvars: [],
 		});
 		deep.calls = [
 			{ entry: "00104d10", callees: [{ site: "00104d20", to: "00104260", name: "helper" }] },
