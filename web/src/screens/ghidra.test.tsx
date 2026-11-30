@@ -419,3 +419,30 @@ it("Comment function… préremplit avec le commentaire courant du service", asy
   const field = (await screen.findByLabelText("Comment")) as HTMLTextAreaElement;
   await waitFor(() => expect(field.value).toBe("already documented"));
 });
+
+it("clic droit sur une globale → Rename et Change type…, POST sur /global/0x…", async () => {
+  const { service, view, user } = await openGhidraC();
+  const { fireEvent } = await import("@testing-library/react");
+  const span = await waitFor(() => {
+    const element = view.container.querySelector('[data-span-target^="/global/"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(span, { clientX: 10, clientY: 10 });
+  expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeTruthy();
+  await user.click(screen.getByRole("menuitem", { name: "Change type…" }));
+
+  const field = (await screen.findByLabelText("New type")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "char[[32]{Enter}");
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("retype");
+    expect(body.target).toBe("/global/0x427288");
+    expect(body.value).toBe("char[32]");
+  });
+});
+

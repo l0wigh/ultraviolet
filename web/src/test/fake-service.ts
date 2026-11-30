@@ -1077,6 +1077,7 @@ export class FakeService {
       `{`,
       `    int32_t var_4 = 0x28;`,
       `    helper();`,
+      `    stdout = 0x28;`,
       `}`,
     ].join("\n");
     return {
@@ -1087,6 +1088,8 @@ export class FakeService {
         { addresses: [] },
         { addresses: [] },
         { addresses: ["0x1008"] },
+        { addresses: [] },
+        { addresses: ["0x100c"] },
         { addresses: [] },
       ],
       spans: [
@@ -1099,6 +1102,8 @@ export class FakeService {
         { line: 2, start: 4, end: 11, token: "c.type" as const },
         { line: 2, start: 12, end: 17, token: "c.variable" as const, target: `/function/${address}/local/var_4` },
         { line: 2, start: 20, end: 24, token: "c.constant" as const },
+        // globale ghidra : la cible porte l'adresse de la donnée
+        { line: 4, start: 4, end: 10, token: "c.variable" as const, target: "/global/0x427288" },
       ],
     };
   }

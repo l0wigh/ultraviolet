@@ -50,6 +50,10 @@ function editableActions(target: string | null): { rename: boolean; retype: bool
   // type de retour (`int`/`void` de la signature) : type seulement
   if (/^\/function\/[^/]+\/return$/.test(target)) return { rename: false, retype: true, comment: false };
   if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { rename: true, retype: true, comment: false };
+  // globale : nom et type (ghidra) ; le service peut refuser en 409
+  if (/^\/global\/0x[0-9a-f]+$/i.test(target)) return { rename: true, retype: true, comment: false };
+  // segment : renommage du bloc (ghidra), refusé en 422 pour un bloc overlay
+  if (/^\/segment\/0x[0-9a-f]+$/i.test(target)) return { rename: true, retype: false, comment: false };
   // la fonction elle-même : renommage et commentaire de fonction
   if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
     return { rename: true, retype: false, comment: true };
@@ -144,6 +148,8 @@ export function RizinWorkspace({
   const scroller = useRef<HTMLDivElement | null>(null);
   /** Un éditeur en ligne est-il ouvert ? (le clavier lui appartient alors) */
   const editorRef = useRef(false);
+  /** Garde synchrone : une édition à la fois (le service met 35-40 s). */
+  const submitting = useRef(false);
   /** Conteneur du C en split (défilement de suivi). */
   const cScroller = useRef<HTMLDivElement | null>(null);
   /** Liste du panneau Xrefs : y placer le focus à l'ouverture. */
@@ -343,7 +349,8 @@ export function RizinWorkspace({
 
   /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
   const submitEditor = useCallback(async () => {
-    if (!editor || !onEdit) return;
+    if (!editor || !onEdit || submitting.current) return;
+    submitting.current = true;
     setEditor((current) => (current ? { ...current, saving: true, error: null } : current));
     try {
       await onEdit(editor.action, editor.target, editor.value);
@@ -352,6 +359,8 @@ export function RizinWorkspace({
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       setEditor((current) => (current ? { ...current, saving: false, error: message } : current));
+    } finally {
+      submitting.current = false;
     }
   }, [editor, onEdit]);
 
@@ -1146,6 +1155,7 @@ export function RizinWorkspace({
             value={editor.value}
             error={editor.error}
             saving={editor.saving}
+            disabled={editor.saving}
             types={editor.types}
             onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
             onSubmit={() => void submitEditor()}
