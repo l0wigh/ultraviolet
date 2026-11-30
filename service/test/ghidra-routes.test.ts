@@ -16,6 +16,8 @@ const app = createApp(
 		activeEngine: () => "ghidra",
 		displayState: async () => json({ operands: { "0x404070:0:1": "dec" } }),
 		setDisplay: async () => json({ operands: { "0x404070:0:1": "dec" } }),
+		disasmLines: async (functionParam: string | null) =>
+			json({ epoch: 0, engine: "ghidra", function: functionParam, lines: [] }),
 		xrefsAddress: async (address: string | null) =>
 			json({ epoch: 0, engine: "ghidra", address, refs: [] }),
 	} as unknown as UltravioletService,
@@ -41,6 +43,13 @@ describe("garde-fou 501 en ghidra", () => {
 	test("GET /api/uv/xrefs/address répond 200 (panneau Xrefs)", async () => {
 		const response = await app.fetch(
 			new Request("http://127.0.0.1:7777/api/uv/xrefs/address?address=0x41d838"),
+		);
+		expect(response.status).toBe(200);
+	});
+
+	test("GET /api/uv/disasm/lines répond 200 (contrat DisasmLines)", async () => {
+		const response = await app.fetch(
+			new Request("http://127.0.0.1:7777/api/uv/disasm/lines?function=/function/0x40e360"),
 		);
 		expect(response.status).toBe(200);
 	});

@@ -11,6 +11,8 @@
  */
 import type { AddressMap } from "./address-map";
 import type { AddressRef } from "../read-index";
+import type { TypeEntry } from "../model-types";
+import type { Edit } from "../edits";
 import { tokenizeInstruction, type RzNameContext, type RzToken } from "./rizin-format";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
@@ -960,6 +962,63 @@ export function appliedMemberValue(
 		snapshot.locals.find((entry) => entry.name === name) ??
 		snapshot.highvars.find((entry) => entry.name === name);
 	return known ? (action === "rename" ? known.name : known.type) : null;
+}
+
+/**
+ * État d'édition (`GET /api/uv/edits`) pour un projet ghidra, tiré du journal
+ * `edits.json` — même forme que la réponse rev.ng/rizin : `undo` ordonné du plus
+ * ancien au plus récent, `redo` du plus récent au plus ancien.
+ */
+export function ghidraEditState(history: { undo: Edit[]; redo: Edit[] }): Record<string, unknown> {
+	return {
+		epoch: 0,
+		engine: "ghidra",
+		undo: history.undo,
+		redo: [...history.redo].reverse(),
+		canUndo: history.undo.length > 0,
+		canRedo: history.redo.length > 0,
+	};
+}
+
+/** Nom du segment (section) qui contient une adresse **service**, ou `""`. */
+export function ghidraSectionAt(model: GhidraModel, map: AddressMap, address: number): string {
+	for (const segment of model.segments) {
+		const start = parseHex(segment.start);
+		const end = parseHex(segment.end);
+		if (start === null || end === null) continue;
+		if (address >= toServiceAddress(model, map, start) && address <= toServiceAddress(model, map, end)) {
+			return segment.name;
+		}
+	}
+	return "";
+}
+
+/** Primitifs C que le modèle nomme tels quels (liste fermée, pas de devinette). */
+const GHIDRA_PRIMITIVES = new Set([
+	"void", "bool", "char", "short", "int", "long", "long long", "uint", "ulong", "ushort", "unsigned int",
+	"byte", "word", "dword", "qword", "undefined", "undefined1", "undefined2", "undefined4", "undefined8",
+	"float", "double", "size_t", "ssize_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
+	"int8_t", "int16_t", "int32_t", "int64_t",
+]);
+
+/**
+ * Types du modèle Ghidra au format `TypeEntry` du contrat (`/api/uv/types`).
+ *
+ * Le modèle ne donne que des **noms affichés** (`char`, `size_t`, `_IO_FILE *`,
+ * `char[1536]`, `struct foo *`) : on déclare `primitive` ce qui est un primitif
+ * C connu, et `typedef` le reste — même repli que rizin, jamais un `struct`/`enum`
+ * inventé. Aucune taille n'est annoncée faute de source fiable.
+ */
+export function ghidraTypeEntries(names: Iterable<string>): TypeEntry[] {
+	const entries: TypeEntry[] = [];
+	const seen = new Set<string>();
+	for (const name of names) {
+		const text = name.trim();
+		if (!text || seen.has(text)) continue;
+		seen.add(text);
+		entries.push({ name: text, kind: GHIDRA_PRIMITIVES.has(text) ? "primitive" : "typedef" });
+	}
+	return entries.sort((left, right) => left.name.localeCompare(right.name));
 }
 
 /** Jeton du C tel que le script l'exporte : adresse et nature facultatives. */

@@ -52,6 +52,9 @@ import { GhidraEngine } from "./engines/ghidra-engine";
 import {
 	appliedMemberValue,
 	ghidraAddressRefs,
+	ghidraEditState,
+	ghidraSectionAt,
+	ghidraTypeEntries,
 	mergeFunctionSnapshot,
 	type GhidraFunctionSnapshot,
 } from "./engines/ghidra-model";
@@ -2188,6 +2191,12 @@ export class UltravioletService {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		if (this.#engineOf(activeId) === "rizin") return json(this.#rzEditState(activeId));
+		if (this.#engineOf(activeId) === "ghidra") {
+			// Le journal ghidra est déjà sur disque (`edits.json`) : aucun daemon à
+			// interroger. Sans cette branche, l'ouverture d'un projet ghidra déjà
+			// édité répondait 503 et les boutons Undo/Redo étaient faux.
+			return json(ghidraEditState(this.#history.load(activeId)));
+		}
 
 		if (!this.#daemonServes(activeId)) {
 			const ensured = await this.#ensureDaemon(activeId, "fail-fast");
@@ -2929,6 +2938,25 @@ export class UltravioletService {
 
 	/** `GET /api/uv/disasm/lines?function=` — instructions, octets réels, commentaires. */
 	async disasmLines(functionParam: string | null): Promise<Response> {
+		const activeLinesId = this.#activeProjectId;
+		if (activeLinesId && this.#engineOf(activeLinesId) === "ghidra") {
+			// Contrat `DisasmLines` (adresse, section, octets) : le modèle Ghidra
+			// le fournit directement, sans index de lecture rev.ng.
+			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return context;
+			const disasm = ghidraDisasm(context.model, context.map, functionParam);
+			if (!disasm) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+			const lines = disasm.instructions.map((instruction) => {
+				const address = Number.parseInt(instruction.address.replace(/^0x/, ""), 16);
+				return {
+					address: instruction.address,
+					section: ghidraSectionAt(context.model, context.map, address),
+					bytes: instruction.bytes,
+				};
+			});
+			return json({ epoch: 0, engine: "ghidra", function: disasm.function, lines });
+		}
 		const active = this.#activeBinary();
 		if (active instanceof Response) return active;
 		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
@@ -3169,7 +3197,10 @@ export class UltravioletService {
 			for (const fn of context.model.functions) {
 				for (const item of [...fn.params, ...fn.locals]) seen.add(item.type);
 			}
-			return json({ epoch: 0, engine: "ghidra", types: [...seen].sort() });
+			// Contrat `TypeEntry { name, kind }` : l'interface lit `kind` et
+			// `name.toLowerCase()`. Des chaînes nues faisaient planter l'éditeur
+			// de type (« Change type… » → PAGEERROR).
+			return json({ epoch: 0, engine: "ghidra", types: ghidraTypeEntries(seen) });
 		}
 		const activeIdForTypes = this.#activeProjectId;
 		if (activeIdForTypes && this.#engineOf(activeIdForTypes) === "rizin") {

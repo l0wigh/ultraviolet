@@ -9,14 +9,15 @@
 import { describe, expect, test } from "bun:test";
 import type { AddressMap } from "../src/engines/address-map";
 import {
+	ghidraAddressRefs,
+	ghidraCallNode,
 	ghidraCallees,
 	ghidraCallers,
-	ghidraCallNode,
+	ghidraSectionAt,
 	ghidraStringUses,
 	parseGhidraModel,
 	searchGhidraModel,
 	type GhidraModel,
-	ghidraAddressRefs,
 } from "../src/engines/ghidra-model";
 
 /** `imageBase` 0x100000, `map.base` 0x400000 : `+0x300000` comme sur /bin/ls. */
@@ -364,5 +365,25 @@ describe("ghidraAddressRefs", () => {
 
 	test("une adresse sans référence donne une liste vide", () => {
 		expect(ghidraAddressRefs(parsed, map, 0x400000)).toEqual([]);
+	});
+});
+
+describe("ghidraSectionAt", () => {
+	const parsed = parseGhidraModel(
+		JSON.stringify({
+			...FIXTURE,
+			segments: [
+				{ name: ".text", start: "00100000", end: "0013ffff", size: 0x40000, r: true, w: false, x: true, initialized: true },
+				{ name: ".rodata", start: "00140000", end: "0014ffff", size: 0x10000, r: true, w: false, x: false, initialized: true },
+			],
+		}),
+	)!;
+
+	test("une adresse d'instruction tombe dans `.text`", () => {
+		expect(ghidraSectionAt(parsed, map, 0x404000)).toBe(".text");
+	});
+
+	test("une adresse hors segment ne rend pas de section inventée", () => {
+		expect(ghidraSectionAt(parsed, map, 0x900000)).toBe("");
 	});
 });
