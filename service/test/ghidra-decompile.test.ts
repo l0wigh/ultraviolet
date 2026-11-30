@@ -55,7 +55,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 8,
+	modelVersion: 9,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -223,7 +223,7 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		"}",
 	].join("\n");
 	const SYNTAX_MODEL = {
-		modelVersion: 8,
+		modelVersion: 9,
 		program: "ls",
 		imageBase: "0x100000",
 		format: "Executable and Linking Format (ELF)",
@@ -331,7 +331,7 @@ describe("cibles des variables du décompilateur", () => {
 		"}",
 	].join("\n");
 	const HV_MODEL = {
-		modelVersion: 8,
+		modelVersion: 9,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -408,7 +408,7 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 	const OLD_CODE = ["undefined4 fn(int cVar1)", "{", "  cVar1 = '\\0';", "  return 0;", "}"].join("\n");
 	const NEW_CODE = ["undefined4 fn(int ch)", "{", "  ch = '\\0';", "  return 0;", "}"].join("\n");
 	const baseModel = () => ({
-		modelVersion: 8,
+		modelVersion: 9,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -567,7 +567,7 @@ describe("types et état d'édition ghidra", () => {
 // ---------------------------------------------------------------------------
 describe("type de retour", () => {
 	const MODEL_RET = {
-		modelVersion: 8,
+		modelVersion: 9,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -650,7 +650,7 @@ describe("type de retour", () => {
 // ---------------------------------------------------------------------------
 describe("cible du type de retour dans la signature", () => {
 	const MODEL_RET_TOKEN = {
-		modelVersion: 8,
+		modelVersion: 9,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -707,5 +707,75 @@ describe("cible du type de retour dans la signature", () => {
 	test("aucun span non aligné après l'ajout de la cible", () => {
 		const lines = result.code.split("\n");
 		expect(result.spans.every((span) => lines[span.line]!.slice(span.start, span.end).length > 0)).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-global-targets` : un jeton qui référence une donnée globale porte
+// la cible `/global/0x<adresse service>`, sinon rename/retype livrés en S2b sont
+// inatteignables depuis le C.
+// ---------------------------------------------------------------------------
+describe("cible des données globales dans le C", () => {
+	const parsedGlobal = parseGhidraModel(
+		JSON.stringify({
+			modelVersion: 9,
+			program: "ls",
+			imageBase: "0x100000",
+			functions: [
+				{
+					// `001044aa` (Ghidra) → `0x4044aa` (service) : delta +0x300000.
+					entry: "001044aa",
+					name: "usage",
+					size: 0x40,
+					c: "void usage(int status)\n{\n  fflush(stdout);\n}",
+					returnType: "void",
+					params: [{ index: 0, name: "status", type: "int" }],
+					locals: [],
+					highvars: [],
+					tokens: [
+						{ text: "void", line: 1, syntax: "type", returnType: true },
+						{ text: "usage", line: 1, syntax: "function" },
+						{ text: "fflush", line: 3, address: "00104220", syntax: "function" },
+						{ text: "stdout", line: 3, address: "00127288", syntax: "variable", global: true },
+						{ text: "status", line: 3, syntax: "variable" },
+					],
+				},
+			],
+			imports: [],
+			exports: [],
+			segments: [],
+			names: [],
+			globals: [{ address: "00127288", name: "stdout", type: "FILE *", size: 8 }],
+			strings: [],
+		}),
+	)!;
+	const globalMap: AddressMap = {
+		delta: 0x300000,
+		base: 0x400000,
+		format: "elf",
+		toRevng: (address) => address + 0x300000,
+		toEngine: (address) => address - 0x300000,
+		toFileOffset: () => null,
+		toRevngFromOffset: () => null,
+	};
+	const result = ghidraDecompile(parsedGlobal, globalMap, "/function/0x4044aa:Code_x86_64")!;
+	const codeLines = result.code.split("\n");
+	const spanOf = (text: string) =>
+		result.spans.find(
+			(span) => codeLines[span.line]!.slice(span.start, span.end) === text,
+		);
+
+	test("`stdout` porte /global/0x427288 (adresse rebasée)", () => {
+		expect(spanOf("stdout")?.target).toBe("/global/0x427288");
+	});
+
+	test("une locale et un paramètre gardent leur cible, pas /global", () => {
+		expect(spanOf("status")?.target ?? null).not.toBe("/global/0x427288");
+	});
+
+	test("aucun span non aligné", () => {
+		expect(
+			result.spans.every((span) => codeLines[span.line]!.slice(span.start, span.end).length > 0),
+		).toBe(true);
 	});
 });

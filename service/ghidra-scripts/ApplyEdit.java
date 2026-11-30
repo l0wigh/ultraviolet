@@ -486,6 +486,7 @@ public class ApplyEdit extends GhidraScript {
             b.append(",\"col\":").append(prev - text.length() - 1);
             b.append(",\"syntax\":\"").append(syntaxLabel(token)).append("\"");
             if (returnType) b.append(",\"returnType\":true");
+            if (isGlobalRef(token)) b.append(",\"global\":true");
             Address min = token.getMinAddress();
             if (min != null) {
                 b.append(",\"address\":\"").append(min).append("\"");
@@ -502,6 +503,14 @@ public class ApplyEdit extends GhidraScript {
     }
 
     /** Nature d'un jeton, comme `ExportModel.syntaxLabel`. */
+    /** Vrai pour un jeton qui référence une **donnée globale** (`HighGlobal`). */
+    private static boolean isGlobalRef(ClangToken token) {
+        if (!(token instanceof ClangVariableToken)) return false;
+        ghidra.program.model.pcode.HighVariable variable =
+            ((ClangVariableToken) token).getHighVariable();
+        return variable instanceof ghidra.program.model.pcode.HighGlobal;
+    }
+
     private static String syntaxLabel(ClangToken token) {
         switch (token.getSyntaxType()) {
             case ClangToken.KEYWORD_COLOR:   return "keyword";

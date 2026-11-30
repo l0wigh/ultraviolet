@@ -31,7 +31,7 @@ const map: AddressMap = {
 
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 8,
+	modelVersion: 9,
 	imageBase: "0x100000",
 	format: "Executable and Linking Format (ELF)",
 	language: "x86:LE:64:default",
