@@ -633,6 +633,7 @@ export function RizinWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     addressXrefs,
+    xrefIndex,
     comment,
     current,
     editName,

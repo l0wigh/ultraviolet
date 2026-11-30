@@ -147,3 +147,37 @@ it("H agit sur le dernier jeton numérique cliqué, sinon sur le premier", async
   await user.keyboard("r");
   await waitFor(() => expect(numbers()[0].textContent).toBe("'('"));
 });
+
+it("Entrée suit la référence active, pas la première (3 refs, 2 fonctions)", async () => {
+  const service = new FakeService({
+    projects: [project],
+    functionCount: 2,
+    addressRefs: {
+      "0x1000": [
+        { kind: "call", function: "/function/0x1000:Code_x86_64", address: "0x1000", text: "CALL first" },
+        { kind: "call", function: "/function/0x1000:Code_x86_64", address: "0x1004", text: "CALL second" },
+        { kind: "call", function: "/function/0x2000:Code_x86_64", address: "0x2004", text: "CALL third" },
+      ],
+    },
+  }).install();
+  fake = service;
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
+
+  await user.keyboard("x");
+  const panel = await screen.findByLabelText("Xrefs");
+  expect([...panel.querySelectorAll("li")].length).toBe(3);
+
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  const active = [...panel.querySelectorAll("li")].find((item) => item.getAttribute("data-active") === "true");
+  expect(active?.textContent).toContain("0x2004");
+
+  await user.keyboard("{Enter}");
+  // la 3ᵉ référence appartient à une autre fonction : on l'ouvre, sur son adresse
+  await waitFor(() => expect(window.location.hash).toContain("0x2000"));
+  await waitFor(() => expect(screen.queryByLabelText("Xrefs")).toBeNull());
+});
