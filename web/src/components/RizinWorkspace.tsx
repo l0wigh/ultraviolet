@@ -281,6 +281,25 @@ export function RizinWorkspace({
   } | null>(null);
   editorRef.current = editor !== null;
 
+  /** Registre surligné (toutes ses occurrences) et panneau Xrefs. */
+  const [registerHighlight, setRegisterHighlight] = useState<string | null>(null);
+  const [addressXrefs, setAddressXrefs] = useState<{
+    address: string;
+    refs: { kind: string; address: string; text?: string; function?: string }[];
+  } | null>(null);
+
+  /** X : références vers l'adresse de l'instruction (ou la cible d'un appel). */
+  const openAddressXrefs = useCallback(async () => {
+    if (!current) return;
+    const address = current.target && current.kind && current.kind !== "other" ? current.target : current.address;
+    try {
+      const payload = await serviceDisasmSource.xrefs(address);
+      setAddressXrefs({ address, refs: payload.refs ?? [] });
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [current]);
+
   /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
   const [editMenu, setEditMenu] = useState<{ x: number; y: number; target: string; rename: boolean; retype: boolean; comment: boolean } | null>(null);
 
@@ -518,6 +537,22 @@ export function RizinWorkspace({
           event.preventDefault();
           setGoTo("");
           return;
+        case "x":
+        case "X":
+          event.preventDefault();
+          void openAddressXrefs();
+          return;
+        case "Escape":
+          if (addressXrefs) {
+            setAddressXrefs(null);
+            scroller.current?.focus({ preventScroll: true });
+            return;
+          }
+          if (registerHighlight) {
+            setRegisterHighlight(null);
+            return;
+          }
+          return;
         case "n":
         case "N":
         case "y":
@@ -544,7 +579,23 @@ export function RizinWorkspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [comment, current, goTo, move, onNavigate, renameFunction, onShowCallers, rizin, switchView]);
+  }, [
+    addressXrefs,
+    comment,
+    current,
+    editName,
+    goTo,
+    instructions,
+    move,
+    numbers,
+    onNavigate,
+    openAddressXrefs,
+    registerHighlight,
+    renameFunction,
+    onShowCallers,
+    rizin,
+    switchView,
+  ]);
 
   const column = useMemo(() => {
     const longest = instructions.reduce(
@@ -615,7 +666,21 @@ export function RizinWorkspace({
                     {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`rz-asm:${instruction.address}:${position}`))}
                   </span>
                 ) : (
-                  <span key={`${position}-${token.text}`} data-token={token.token || undefined}>
+                  <span
+                    key={`${position}-${token.text}`}
+                    data-token={token.token || undefined}
+                    data-register={token.token === "asm.register" ? token.text : undefined}
+                    onClick={
+                      token.token === "asm.register" ? () => setRegisterHighlight(token.text) : undefined
+                    }
+                    className={
+                      token.token === "asm.register"
+                        ? registerHighlight === token.text
+                          ? "cursor-pointer bg-horizon-glow/30"
+                          : "cursor-pointer"
+                        : undefined
+                    }
+                  >
                     {token.text}
                   </span>
                 )
@@ -955,6 +1020,42 @@ export function RizinWorkspace({
           onOpenFunction={(id, address) => onNavigate(id, address)}
           onOpenAddress={(address) => setSelected(address)}
         />
+      ) : null}
+
+      {addressXrefs ? (
+        <aside className="shrink-0 border-b border-glass-white-10" aria-label="Xrefs">
+          <div className="flex items-center gap-2 px-2 py-1">
+            <p className="truncate text-[11px] uppercase tracking-[1px] text-dim-fog">
+              Xrefs to {addressXrefs.address}
+            </p>
+            <button
+              type="button"
+              aria-label="Close xrefs"
+              title="Close (Esc)"
+              onClick={() => {
+                setAddressXrefs(null);
+                scroller.current?.focus({ preventScroll: true });
+              }}
+              className="ml-auto rounded px-1 text-dim-fog hover:text-soft-quartz"
+            >
+              ×
+            </button>
+          </div>
+          <ul className="max-h-40 overflow-auto px-2 pb-1 text-[12px] text-ash-lilac">
+            {addressXrefs.refs.length === 0 ? <li className="text-dim-fog">No reference</li> : null}
+            {addressXrefs.refs.map((ref, position) => (
+              <li key={`${ref.address}-${position}`} className="truncate">
+                <button
+                  type="button"
+                  onClick={() => setSelected(ref.address)}
+                  className="w-full text-left hover:text-soft-quartz"
+                >
+                  {ref.kind} {ref.address} {ref.text ?? ""}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
       ) : null}
 
       {editor ? (

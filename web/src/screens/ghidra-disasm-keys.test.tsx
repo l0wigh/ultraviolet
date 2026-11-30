@@ -77,3 +77,35 @@ it("H affiche l'opérande immédiat en décimal et le persiste, R en caractère"
   await user.keyboard("r");
   await waitFor(() => expect(token()?.textContent).toBe("'('"));
 });
+
+it("surligne les occurrences du registre cliqué, et Échap les retire", async () => {
+  const { view, user } = await open();
+  const registers = () =>
+    [...view.container.querySelectorAll<HTMLElement>('[data-register="edi"]')];
+
+  await waitFor(() => expect(registers().length).toBeGreaterThan(0));
+  await user.click(registers()[0]);
+  await waitFor(() => expect(registers()[0].className).toContain("bg-horizon-glow/30"));
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(registers()[0].className).not.toContain("bg-horizon-glow/30"));
+});
+
+it("X liste les références de l'instruction et Échap ferme le panneau", async () => {
+  const { user } = await open();
+
+  await user.keyboard("x");
+  const panel = await screen.findByLabelText("Xrefs");
+  expect(panel.textContent ?? "").toContain("Xrefs to");
+
+  await user.click(screen.getByLabelText("Close xrefs"));
+  await waitFor(() => expect(screen.queryByLabelText("Xrefs")).toBeNull());
+  // le focus revient à la vue
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Disassembly");
+
+  // Échap ferme aussi, après réouverture
+  await user.keyboard("x");
+  await screen.findByLabelText("Xrefs");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByLabelText("Xrefs")).toBeNull());
+});
