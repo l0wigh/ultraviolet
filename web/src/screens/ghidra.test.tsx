@@ -273,3 +273,50 @@ it("Échap annule l'éditeur sans envoyer d'édition", async () => {
   expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(0);
 });
 
+
+/** Ouvre le menu de format et choisit « Decimal » (vrai clic). */
+async function pickDecimal(user: ReturnType<typeof userEvent.setup>, element: HTMLElement) {
+  const { fireEvent } = await import("@testing-library/react");
+  fireEvent.contextMenu(element, { clientX: 20, clientY: 30 });
+  await waitFor(() => expect(screen.getByRole("menu", { name: "Number format" })).toBeTruthy());
+  await user.click(screen.getByText("Decimal"));
+}
+
+it("formate une constante du C en décimal et le garde après remontage", async () => {
+  const { service, view, user } = await openGhidraC();
+  const selector = '[data-token="c.constant"]';
+
+  const constant = await waitFor(() => {
+    const element = view.container.querySelector<HTMLElement>(selector);
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(constant.textContent).toBe("0x28");
+  await pickDecimal(user, constant);
+
+  await waitFor(() => expect(view.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"));
+  const put = service.calls.find((call) => call.method === "PUT" && call.url === "/api/uv/display");
+  expect(put).toBeTruthy();
+
+  // remontage : le format vient du service, pas d'un état local
+  view.unmount();
+  const again = render(<App />);
+  await waitFor(() =>
+    expect(again.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"),
+  );
+});
+
+it("formate un opérande immédiat du désassemblage en décimal", async () => {
+  const { view, user } = await openGhidraC();
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  const selector = '[data-token="asm.immediate-value"]';
+
+  const token = await waitFor(() => {
+    const element = view.container.querySelector<HTMLElement>(selector);
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(token.textContent).toBe("0x28");
+  await pickDecimal(user, token);
+  await waitFor(() => expect(view.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"));
+});
