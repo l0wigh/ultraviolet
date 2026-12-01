@@ -161,6 +161,22 @@ export interface CommandHelp {
   commands: CommandHelpEntry[];
 }
 
+/** Une suggestion de `GET /api/uv/command/complete`. */
+export interface CommandCompletionItem {
+  /** Texte à insérer dans la ligne (`"afn "`), jamais exécuté tel quel. */
+  insert: string;
+  usage: string;
+  description: string;
+  /** Faux : la commande existe mais n'est pas permise sur ce moteur/mode. */
+  allowed: boolean;
+}
+
+export interface CommandCompletion {
+  items: CommandCompletionItem[];
+  /** Aide de la commande en cours de frappe (usage, description, exemple). */
+  current: { usage: string; description: string; example?: string } | null;
+}
+
 export interface CommandResult {
   ok: true;
   command: string;

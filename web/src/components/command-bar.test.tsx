@@ -5,7 +5,7 @@
  * envoie la ligne sur `POST /api/uv/command`, l'historique est par projet, Tab
  * complète les commandes puis les noms de fonctions.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
@@ -129,13 +129,16 @@ it("Running… et saisie désactivée pendant une requête différée", async ()
   await waitFor(() =>
     expect((document.querySelector("[data-command-bar]") as HTMLElement).textContent).toContain("Running…"),
   );
-  expect((screen.getByLabelText("Command line") as HTMLInputElement).disabled).toBe(true);
+  // `readOnly` et non `disabled` : le disabled ferait perdre le focus
+  const runningInput = screen.getByLabelText("Command line") as HTMLInputElement;
+  expect(runningInput.readOnly).toBe(true);
+  expect(runningInput.disabled).toBe(false);
 
   service.releaseCommands();
   await waitFor(() =>
     expect((document.querySelector("[data-command-bar]") as HTMLElement).textContent).not.toContain("Running…"),
   );
-  expect((screen.getByLabelText("Command line") as HTMLInputElement).disabled).toBe(false);
+  expect((screen.getByLabelText("Command line") as HTMLInputElement).readOnly).toBe(false);
 });
 
 it("functionsChanged recharge la liste des fonctions", async () => {
@@ -206,4 +209,123 @@ it("normalizeEditState accepte la forme réelle du service ghidra", async () => 
   expect(undoLabel(full)).toBe("Rename a → b");
   // une forme vide ne lève jamais
   expect(normalizeEditState(undefined)).toEqual({ epoch: 0, undo: [], redo: [], canUndo: false, canRedo: false });
+});
+
+/* ------------------------------------------------------------------------- *
+ * C1 : focus conservé et autocomplétion expliquée.
+ * ------------------------------------------------------------------------- */
+
+/** Attend que le popup de complétion apparaisse (debounce 120 ms). */
+async function waitPopup() {
+  return waitFor(() => {
+    const list = document.querySelector('[aria-label="Command completions"]') as HTMLElement | null;
+    expect(list).toBeTruthy();
+    return list!;
+  });
+}
+
+it("le focus reste dans la barre après un succès", async () => {
+  const { user } = await open();
+  const input = await focusBar();
+  await user.type(input, "p 0x10017c0{Enter}");
+
+  await waitFor(() => expect(screen.queryByText("Running…")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
+});
+
+it("le focus reste dans la barre après une erreur", async () => {
+  const { service, user } = await open();
+  service.nextCommandError = { status: 403, code: "forbidden-command", message: "Nope." };
+  const input = await focusBar();
+  await user.type(input, "!id{Enter}");
+
+  await waitFor(() => expect(document.querySelector('[data-log-entry="error"]')).toBeTruthy());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
+});
+
+it("le focus reste dans la barre quand la commande navigue vers une fonction", async () => {
+  const { user } = await open();
+  const input = await focusBar();
+  await user.type(input, "p 0x10017c0{Enter}");
+
+  await waitFor(() => expect(window.location.hash).toContain("0x10017c0"));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
+});
+
+it("le popup apparaît sur « af », ↓ puis Tab insère l'entrée", async () => {
+  const { user } = await open("rizin");
+  const input = await focusBar();
+  await user.type(input, "af");
+
+  const list = await waitPopup();
+  const options = within(list).getAllByRole("option");
+  expect(options.length).toBeGreaterThan(1);
+  // aucune sélection : ↓ sélectionne « af », un second ↓ passe à « afn »
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  await waitFor(() => expect(options[0].getAttribute("aria-selected")).toBe("true"));
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  await waitFor(() => expect(options[1].getAttribute("aria-selected")).toBe("true"));
+  fireEvent.keyDown(input, { key: "Tab" });
+
+  await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("afn "));
+  // le popup s'est fermé et le focus est resté dans la barre
+  expect(document.querySelector('[aria-label="Command completions"]')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByLabelText("Command line"));
+});
+
+it("la ligne d'aide de la commande courante s'affiche", async () => {
+  const { user } = await open("rizin");
+  const input = await focusBar();
+  await user.type(input, "af");
+
+  await waitFor(() => {
+    const help = document.querySelector("[data-completion-help]") as HTMLElement | null;
+    expect(help?.textContent).toContain("af @ <addr>");
+  });
+  // elle reste pendant la frappe des arguments
+  await user.type(input, " @ 0x10019a0");
+  await waitFor(() => {
+    const help = document.querySelector("[data-completion-help]") as HTMLElement | null;
+    expect(help?.textContent).toContain("afn <new name> @ <addr>");
+  });
+});
+
+it("Échap ferme le popup sans perdre le focus, le second le rend à la vue", async () => {
+  const { user } = await open("rizin");
+  const input = await focusBar();
+  await user.type(input, "af");
+  await waitPopup();
+
+  fireEvent.keyDown(input, { key: "Escape" });
+  await waitFor(() => expect(document.querySelector('[aria-label="Command completions"]')).toBeNull());
+  expect(document.activeElement).toBe(screen.getByLabelText("Command line"));
+
+  fireEvent.keyDown(input, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).not.toBe(screen.getByLabelText("Command line")));
+});
+
+it("popup fermé, ↑ rappelle l'historique", async () => {
+  const { user } = await open();
+  const input = await focusBar();
+  await user.type(input, "x 0x1000{Enter}");
+  await waitFor(() => expect(readHistory("p1")).toEqual(["x 0x1000"]));
+  // on efface et on ferme le popup
+  await user.clear(input);
+  await waitFor(() => expect(document.querySelector('[aria-label="Command completions"]')).toBeNull());
+
+  fireEvent.keyDown(input, { key: "ArrowUp" });
+  await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("x 0x1000"));
+});
+
+it("une erreur de /complete ne montre rien et ne bloque pas la saisie", async () => {
+  const { service, user } = await open("rizin");
+  service.completeFails = true;
+  const input = await focusBar();
+  await user.type(input, "af");
+  await new Promise((resolve) => setTimeout(resolve, 250));
+
+  expect(document.querySelector('[aria-label="Command completions"]')).toBeNull();
+  expect(document.querySelector("[data-completion-help]")).toBeNull();
+  expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("af");
+  expect(document.querySelectorAll('[role="alert"]')).toHaveLength(0);
 });

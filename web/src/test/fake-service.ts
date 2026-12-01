@@ -553,6 +553,14 @@ export class FakeService {
         return this.json(this.linear(address, before, after));
       }
 
+      if (path.startsWith("/api/uv/command/complete")) {
+        if (this.completeFails) return this.error("engine-down", "Completion unavailable", 503);
+        const query = new URLSearchParams(path.split("?")[1] ?? "");
+        const line = query.get("line") ?? "";
+        const mode = query.get("mode") ?? "uv";
+        return this.json(this.completion(line, mode));
+      }
+
       if (path === "/api/uv/command/help") {
         return this.json({
           commands: [
@@ -1210,6 +1218,42 @@ export class FakeService {
       });
     return { epoch: 1, engine, address: `0x${base.toString(16)}`, lines };
   }
+
+  /**
+   * `GET /command/complete` : suggestions de la ligne en cours. Le faux service
+   * reprend les commandes rizin du bloc B4 (`af`, `afn`, `af-`…) pour que les
+   * tests aient un popup réaliste à piloter.
+   */
+  private completion(line: string, mode: string) {
+    const text = line.replace(/\s+$/, "");
+    const segment = mode === "rizin" ? text.split(";").pop() ?? "" : text;
+    const tokens = segment.trim().split(/\s+/).filter(Boolean);
+    const head = tokens[0] ?? "";
+    const items = (entries: { insert: string; usage: string; description: string }[]) =>
+      entries.map((entry) => ({ ...entry, allowed: true }));
+
+    if (tokens.length <= 1) {
+      const catalogue = items([
+        { insert: "af ", usage: "af @ <addr>", description: "Analyze function at address" },
+        { insert: "afn ", usage: "afn <new name> @ <addr>", description: "Rename function at current seek" },
+        { insert: "af- ", usage: "af- @ <addr>", description: "Delete function at address" },
+        { insert: "pdg ", usage: "pdg @ <addr>", description: "Decompile function to C" },
+        { insert: "p ", usage: "p <addr> [name]", description: "Create a function" },
+      ]);
+      const matching = catalogue.filter((entry) => entry.insert.startsWith(head));
+      return {
+        items: matching.length > 0 ? matching : catalogue,
+        current: { usage: "af @ <addr>", description: "Analyze function at address", example: "af @ 0x10019a0" },
+      };
+    }
+    return {
+      items: [],
+      current: { usage: "afn <new name> @ <addr>", description: "Rename function at current seek", example: "afn op_add @ 0x10019a0" },
+    };
+  }
+
+  /** Panne simulée de `/command/complete` (le popup doit rester muet). */
+  completeFails = false;
 
   /** Réponse de `POST /command` : effet par commande, comme le service. */
   private commandResult(line: string) {
