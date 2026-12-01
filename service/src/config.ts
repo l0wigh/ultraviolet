@@ -18,6 +18,14 @@ export const LOGS_DIR = `${DATA_DIR}/logs`;
 
 /** Limite de temps d'une analyse (30 min par défaut). */
 export const ANALYSIS_TIMEOUT_MS = int(process.env.UV_ANALYSIS_TIMEOUT_MS, 30 * 60_000);
+
+/**
+ * Plancher de délai pour `analysis: "full"` : les analyseurs supplémentaires
+ * allongent nettement l'analyse (mesuré : voir `docs/CONTRACT-analysis.md`).
+ * Ne s'applique qu'aux projets `full` ; un `UV_ANALYSIS_TIMEOUT_MS` plus grand
+ * l'emporte.
+ */
+export const FULL_ANALYSIS_TIMEOUT_MS = int(process.env.UV_FULL_ANALYSIS_TIMEOUT_MS, 60 * 60_000);
 /** Taille maximale d'un import (200 Mo par défaut). */
 export const MAX_UPLOAD_BYTES = int(process.env.UV_MAX_UPLOAD_MB, 200) * 1024 * 1024;
 /** Port d'écoute du service dans le conteneur. */
