@@ -171,3 +171,19 @@ it("l'historique est borné à 200 entrées", () => {
   expect(readHistory("borne")[0]).toBe("x 0x32");
   expect(commandHistoryKey("borne")).toBe("uv.commandHistory.borne");
 });
+
+it("une erreur de rendu affiche un message au lieu d'un écran noir", async () => {
+  const { ErrorBoundary } = await import("./ErrorBoundary");
+  const Boom = () => {
+    throw new Error("boom in a view");
+  };
+  const view = render(
+    <ErrorBoundary>
+      <Boom />
+    </ErrorBoundary>,
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Something went wrong");
+  expect(alert.textContent).toContain("boom in a view");
+  expect(view.container.querySelector("[data-error-boundary]")).toBeTruthy();
+});

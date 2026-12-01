@@ -128,7 +128,8 @@ export function LinearListing({
       });
       if (!command) return;
       event.preventDefault();
-      void onCommand(command);
+      // le message d'erreur est déjà affiché par le parent
+      void onCommand(command).catch(() => undefined);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

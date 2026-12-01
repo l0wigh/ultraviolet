@@ -8,6 +8,7 @@ import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
@@ -345,6 +346,22 @@ export function Workspace({
   }, []);
 
   /**
+   * La fonction affichée peut disparaître sous nos pieds (`undo`, `delfunc`,
+   * `U`, Ctrl+Z) : on vérifie auprès de l'index et on retombe sur le listing
+   * linéaire à son adresse plutôt que de garder une vue morte.
+   */
+  const ensureSelectedStillExists = useCallback(async () => {
+    if (!selectedId) return;
+    const address = /0x[0-9a-f]+/i.exec(selectedId)?.[0]?.toLowerCase() ?? null;
+    if (!address) return;
+    const payload = await index.functions().catch(() => null);
+    // index pas encore prêt : on ne conclut rien
+    if (!payload || !payload.ready) return;
+    if (payload.value.some((entry) => entry.id === selectedId)) return;
+    openListing(address);
+  }, [index, openListing, selectedId]);
+
+  /**
    * Une seule porte pour les touches P/U/C/D/A et la barre de commandes :
    * `POST /api/uv/command` ; le service décrit les effets, l'UI les applique.
    */
@@ -366,7 +383,11 @@ export function Workspace({
           onSelect(navigate);
           setTab("c");
         }
-        if (result.effects.functionsChanged) onFunctionsChanged?.();
+        if (result.effects.functionsChanged) {
+          onFunctionsChanged?.();
+          // `undo`, `delfunc` ou `u` peuvent supprimer la fonction affichée
+          void ensureSelectedStillExists();
+        }
         if (result.effects.reload) {
           cache.current.clear();
           setReloadTick((tick) => tick + 1);
@@ -381,7 +402,7 @@ export function Workspace({
         setCommandRunning(false);
       }
     },
-    [onFunctionsChanged, onSelect, openListing],
+    [ensureSelectedStillExists, onFunctionsChanged, onSelect, openListing],
   );
 
   const stepHistory = useCallback(
@@ -391,6 +412,8 @@ export function Workspace({
       setHistoryNotice(null);
       try {
         afterEdit(direction === "undo" ? await service.undoEdit() : await service.redoEdit());
+        // l'annulation peut supprimer la fonction affichée
+        void ensureSelectedStillExists();
       } catch (cause) {
         setHistoryNotice(cause instanceof Error ? cause.message : String(cause));
       } finally {
@@ -928,7 +951,9 @@ export function Workspace({
           </div>
 
           {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
-              défilement, ce conteneur ne fait que clipper. */}
+              défilement, ce conteneur ne fait que clipper. La garde de rendu
+              évite qu'une vue en erreur laisse un écran noir. */}
+          <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
           <div className="min-h-0 flex-1 overflow-hidden">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
@@ -1118,6 +1143,7 @@ export function Workspace({
               <p className="p-4 text-[13px] text-dim-fog">Loading…</p>
             )}
           </div>
+          </ErrorBoundary>
 
           <CalledBy
             index={index}

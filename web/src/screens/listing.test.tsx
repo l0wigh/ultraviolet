@@ -198,3 +198,47 @@ it("le listing normalise les adresses, fusionne les pages et échappe le texte",
   ]);
   expect(escapeHtml("<script>alert('x')</script>")).toBe("&lt;script&gt;alert('x')&lt;/script&gt;");
 });
+
+/* ------------------------------------------------------------------------- *
+ * Régression : la fonction affichée disparaît (undo / delfunc) — pas d'écran
+ * noir, on bascule sur le listing linéaire à son adresse.
+ * ------------------------------------------------------------------------- */
+
+/** Ouvre le projet, crée une fonction avec `p`, revient dessus dans la barre. */
+async function createAndShow(address = "0x10017c0") {
+  const { service, view, user } = await openDisasm();
+  fireEvent.keyDown(window, { key: ":" });
+  const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
+  await user.type(input, `p ${address}{Enter}`);
+  // la fonction créée s'ouvre (navigate)
+  await waitFor(() => expect(window.location.hash).toContain("0x10017c0"));
+  return { service, view, user, address };
+}
+
+/** Envoie une ligne dans la barre de commandes. */
+async function barCommand(user: ReturnType<typeof userEvent.setup>, line: string) {
+  const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
+  await user.click(input);
+  await user.type(input, `${line}{Enter}`);
+}
+
+it("undo de la fonction affichée : pas d'écran noir, le listing s'ouvre à son adresse", async () => {
+  const { view, user } = await createAndShow();
+
+  await barCommand(user, "undo");
+
+  // l'application reste vivante : la barre de commandes est toujours là
+  await waitFor(() => expect(document.querySelector("[data-command-bar]")).toBeTruthy());
+  await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy());
+  expect(view.container.querySelector('[data-linear-row="0x10017c0"]')).toBeTruthy();
+});
+
+it("delfunc sur la fonction affichée : même repli sur le listing", async () => {
+  const { view, user } = await createAndShow("0x10017c0");
+
+  await barCommand(user, "delfunc 0x10017c0");
+
+  await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy());
+  await waitFor(() => expect(document.querySelector("[data-command-bar]")).toBeTruthy());
+  expect(view.container.textContent ?? "").not.toContain("Something went wrong");
+});

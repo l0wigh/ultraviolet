@@ -151,6 +151,10 @@ interface Engine {
   comments: Map<string, string>;
   undo: Edit[];
   redo: Edit[];
+  /** Fonctions créées par `p <addr>` (l'undo les supprime). */
+  created: string[];
+  /** Fonctions supprimées : absentes de `index/functions`. */
+  deleted: Set<string>;
 }
 
 export interface RecordedCall {
@@ -346,6 +350,8 @@ export class FakeService {
       functionCount: content.functionCount ?? this.functionCount,
       artifactDelayMs: content.artifactDelayMs ?? this.artifactDelayMs,
       renames: new Map(),
+      created: [],
+      deleted: new Set<string>(),
       types: new Map(),
       comments: new Map(),
       undo: [...(content.edits?.undo ?? this.initialEdits.undo)],
@@ -373,6 +379,8 @@ export class FakeService {
   nextCommandError: { status: number; code: string; message: string } | null = null;
 
   private pendingCommands: (() => void)[] = [];
+  /** Fonctions retirées par un undo, rendues par le redo. */
+  private deletedInHistory: string[] = [];
 
   /** Libère les POST `/command` suspendus par `deferCommands`. */
   releaseCommands(): void {
@@ -722,12 +730,24 @@ export class FakeService {
         const names = this.currentNames();
         const functions: { id: string; address: string; name: string; size: number; relayOf?: string }[] = Array.from(
           names.entries(),
-        ).map(([id, name]) => ({
-          id,
-          address: id.replace("/function/", "").split(":")[0],
-          name,
-          size: 32,
-        }));
+        )
+          .filter(([id]) => !engine.deleted.has(id))
+          .map(([id, name]) => ({
+            id,
+            address: id.replace("/function/", "").split(":")[0],
+            name,
+            size: 32,
+          }));
+        // fonctions créées par `p <addr>` : elles apparaissent dans la liste
+        for (const id of engine.created) {
+          if (engine.deleted.has(id)) continue;
+          functions.push({
+            id,
+            address: id.replace("/function/", "").split(":")[0],
+            name: engine.renames.get(id) ?? "FUN_created",
+            size: 64,
+          });
+        }
         for (const relay of this.relayList) {
           functions.push({
             id: `/function/${relay.address}:Code_x86_64`,
@@ -1189,28 +1209,41 @@ export class FakeService {
     const [verb, ...rest] = line.trim().split(/\s+/);
     const address = rest[0] ?? "0x10017c0";
     switch (verb) {
-      case "p":
-        // le faux service ne crée pas de vraie fonction : il navigue vers la
-        // première du projet, seule fonction connue de la fixture
+      case "p": {
+        // fonction réellement créée : elle entre dans l'index et undoing la
+        // supprime (cas de l'écran noir quand elle était affichée)
+        const engine = this.activeEngine() ?? this.engineFor("__none__");
+        const id = `/function/${address}:Code_x86_64`;
+        if (!engine.created.includes(id)) engine.created.push(id);
+        engine.deleted.delete(id);
         return this.json({
           ok: true,
           command: "create-function",
-          output: "",
+          output: `create-function at ${address}`,
           effects: {
             reload: true,
             functionsChanged: true,
-            navigate: "/function/0x1000:Code_x86_64",
+            navigate: id,
             edit: this.editState(),
           },
         });
+      }
       case "delfunc":
-      case "u":
+      case "u": {
+        // la fonction visée sort de l'index (cas delfunc sur la fonction affichée)
+        const engine = this.activeEngine() ?? this.engineFor("__none__");
+        const id = `/function/${address}:Code_x86_64`;
+        engine.deleted.add(id);
+        const at = engine.created.indexOf(id);
+        if (at >= 0) engine.created.splice(at, 1);
+        engine.epoch += 1;
         return this.json({
           ok: true,
           command: verb === "u" ? "undefine" : "delete-function",
           output: "",
           effects: { reload: true, functionsChanged: true, navigate: null, edit: this.editState() },
         });
+      }
       case "c":
         return this.json({
           ok: true,
@@ -1232,6 +1265,27 @@ export class FakeService {
           output: "",
           effects: { reload: true, functionsChanged: false, navigate: null },
         });
+      case "undo":
+      case "redo": {
+        const engine = this.activeEngine() ?? this.engineFor("__none__");
+        if (verb === "undo" && engine.created.length > 0) {
+          const removed = engine.created.pop() as string;
+          engine.deleted.add(removed);
+          this.deletedInHistory.push(removed);
+          engine.epoch += 1;
+        } else if (verb === "redo" && this.deletedInHistory.length > 0) {
+          const restored = this.deletedInHistory.pop() as string;
+          engine.deleted.delete(restored);
+          engine.created.push(restored);
+          engine.epoch += 1;
+        }
+        return this.json({
+          ok: true,
+          command: verb,
+          output: "",
+          effects: { reload: true, functionsChanged: true, navigate: null, edit: this.editState() },
+        });
+      }
       case "g":
         return this.json({
           ok: true,
@@ -1663,6 +1717,21 @@ export class FakeService {
       return this.error(failure.code, failure.message, failure.status);
     }
     const engine = this.activeEngine() ?? this.engineFor("__none__");
+    // une fonction créée par `p` est supprimée par l'undo (et rendue par le redo)
+    if (direction === "undo" && engine.created.length > 0) {
+      const removed = engine.created.pop() as string;
+      engine.deleted.add(removed);
+      engine.epoch += 1;
+      this.deletedInHistory.push(removed);
+      return this.json(this.editState()) as Response;
+    }
+    if (direction === "redo" && this.deletedInHistory.length > 0) {
+      const restored = this.deletedInHistory.pop() as string;
+      engine.deleted.delete(restored);
+      engine.created.push(restored);
+      engine.epoch += 1;
+      return this.json(this.editState()) as Response;
+    }
     const from = direction === "undo" ? engine.undo : engine.redo;
     const to = direction === "undo" ? engine.redo : engine.undo;
     if (from.length === 0) {
