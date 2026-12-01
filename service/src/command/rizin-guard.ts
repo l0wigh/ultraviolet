@@ -33,7 +33,8 @@ const READ_HEADS = [
 	"axf", // xrefs depuis
 	"iz", // chaînes
 	"/", // recherche
-	"?", // aide et évaluation
+	"?", // aide (et évaluation, quand la commande existe)
+	"echo", // `?e` n'existe pas dans notre rizin 0.9.1 ; `echo` écrit sur stdout
 ];
 
 /**

@@ -31,6 +31,8 @@ describe("arguments d'analyzeHeadless selon la profondeur", () => {
 			"-import",
 			"/data/p/ls",
 			"-postScript",
+			"CreateMainFromEntry.java",
+			"-postScript",
 			"ExportModel.java",
 			"/data/p/ghidra/model.json",
 		]);
@@ -45,6 +47,25 @@ describe("arguments d'analyzeHeadless selon la profondeur", () => {
 		expect(args.indexOf("-scriptPath")).toBeLessThan(args.indexOf("-preScript"));
 		expect(args.indexOf("-preScript")).toBeLessThan(args.indexOf("-import"));
 		expect(args).toContain("ExportModel.java");
+	});
+
+	test("CreateMainFromEntry passe avant ExportModel, dans les deux modes", () => {
+		for (const mode of ["default", "full"] as const) {
+			const args = engine.analysisArgs("/data/p/ls", "/data/p/ghidra/model.json", mode);
+			const main = args.indexOf("CreateMainFromEntry.java");
+			const exportModel = args.indexOf("ExportModel.java");
+			expect(main).toBeGreaterThan(-1);
+			// Le script est bien un `-postScript` et il précède l'export.
+			expect(args[main - 1]).toBe("-postScript");
+			expect(main).toBeLessThan(exportModel);
+			// Il est postérieur à l'import : il analyse le programme importé.
+			expect(args.indexOf("-import")).toBeLessThan(main);
+		}
+	});
+
+	test("la réouverture ne recrée pas main (pas de migration)", () => {
+		const reopen = engine.reopenArgs("/data/p/ls", "/data/p/ghidra/model.json");
+		expect(reopen).not.toContain("CreateMainFromEntry.java");
 	});
 
 	test("analysis `full` ne s'applique qu'à la création, pas au preScript des éditions", () => {
