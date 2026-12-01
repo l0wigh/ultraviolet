@@ -15,6 +15,7 @@ import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
+import { commandForKey } from "../lib/command-keys";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable } from "./PtmlView";
@@ -94,6 +95,10 @@ export interface RizinWorkspaceProps {
   engineLabel?: string;
   /** Moteur du projet : « Edit signature… » n'existe qu'en ghidra. */
   engine?: Engine;
+  /** Adresse hors fonction : ouvrir le listing linéaire. */
+  onOpenListing?: (address: string) => void;
+  /** Touches P/U/C/A : une ligne de commande à la fois. */
+  onCommand?: (line: string) => Promise<void>;
   /** Cible des appelants (touche X sur la fonction courante). */
   onShowCallers?: (functionId: string) => void;
   /** Renomme la fonction courante (route `rz/rename`). */
@@ -130,6 +135,8 @@ export function RizinWorkspace({
   onShowCallers,
   engineLabel = "Rizin",
   engine = "revng",
+  onOpenListing,
+  onCommand,
   nav,
   indexSource,
   onEdit,
@@ -299,6 +306,27 @@ export function RizinWorkspace({
   }, [disasm, functionId]);
 
   const instructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
+  /** Touches de correction (P/U/C/A) sur l'instruction sélectionnée. */
+  useEffect(() => {
+    if (!onCommand) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      const address = selected ?? instructions[0]?.address ?? null;
+      if (!address) return;
+      const command = commandForKey(event.key, {
+        address,
+        functionStart: address.toLowerCase() === instructions[0]?.address?.toLowerCase(),
+      });
+      if (!command) return;
+      event.preventDefault();
+      void onCommand(command);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [instructions, onCommand, selected]);
+
 
   useEffect(() => {
     if (instructions.length === 0) return;
@@ -567,6 +595,14 @@ export function RizinWorkspace({
           instruction.label?.toLowerCase() === text,
       );
       if (!match) {
+        // hors de cette fonction : le listing linéaire sait désassembler là
+        const address = /^(0x)?[0-9a-f]+$/.test(text) ? (text.startsWith("0x") ? text : `0x${text}`) : null;
+        if (address && onOpenListing) {
+          setNotice(null);
+          setGoTo(null);
+          onOpenListing(address);
+          return;
+        }
         setNotice("Address not in this function");
         return;
       }
@@ -574,7 +610,7 @@ export function RizinWorkspace({
       setSelected(match.address);
       setGoTo(null);
     },
-    [instructions],
+    [instructions, onOpenListing],
   );
 
   /** Tab : bascule entre les deux vues à la position correspondante (via `lines`). */

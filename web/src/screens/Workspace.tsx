@@ -6,6 +6,7 @@ import { followIntoView } from "../lib/follow";
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
+import { LinearListing } from "../components/LinearListing";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
@@ -23,7 +24,7 @@ import { CapabilityStore } from "../lib/capabilities";
 import { buildSyncMap, nearestCLine, type SyncMap } from "../lib/sync";
 import { sanitizePtml } from "../lib/sanitize";
 
-type Tab = "c" | "disassembly" | "hex";
+type Tab = "c" | "disassembly" | "hex" | "listing";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "c", label: "C" },
@@ -206,6 +207,13 @@ export function Workspace({
   const [editBusy, setEditBusy] = useState(false);
   /** Erreur d'historique (undo/redo), affichée discrètement dans la barre. */
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  /** Adresse du listing linéaire ouvert (hors fonction). */
+  const [listingAddress, setListingAddress] = useState<string | null>(null);
+  /** Message de la dernière commande (sortie ou erreur 4xx, non bloquante). */
+  const [commandNotice, setCommandNotice] = useState<string | null>(null);
+  const [commandRunning, setCommandRunning] = useState(false);
+  /** Une seule commande à la fois (Ghidra prend 10 à 18 s). */
+  const commandBusy = useRef(false);
   /** Position de défilement à restaurer après un rechargement (top **et** left). */
   const pendingScroll = useRef<ScrollPosition | null>(null);
   /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
@@ -224,7 +232,7 @@ export function Workspace({
     [epoch, projectId],
   );
   const currentDocKey = current ? `${projectId}:${epoch}:${current.id}` : "";
-  const cacheKey = current ? `${projectId}:${epoch}:${tab}:${current.id}` : null;
+  const cacheKey = current && tab !== "listing" ? `${projectId}:${epoch}:${tab}:${current.id}` : null;
 
   useEffect(
     () => () => {
@@ -319,6 +327,49 @@ export function Workspace({
     [afterEdit],
   );
 
+  /** Ouvre le listing linéaire à cette adresse (aucune fonction ne la porte). */
+  const openListing = useCallback((address: string) => {
+    setListingAddress(address);
+    setFocusLine(null);
+    setTab("listing");
+  }, []);
+
+  /**
+   * Une seule porte pour les touches P/U/C/D/A et la barre de commandes :
+   * `POST /api/uv/command` ; le service décrit les effets, l'UI les applique.
+   */
+  const runLine = useCallback(
+    async (line: string) => {
+      if (commandBusy.current) return;
+      commandBusy.current = true;
+      setCommandRunning(true);
+      setCommandNotice(null);
+      try {
+        const result = await service.runCommand(line);
+        if (result.output) setCommandNotice(result.output);
+        const navigate = result.effects.navigate;
+        if (navigate && navigate.startsWith("/address/")) {
+          openListing(navigate.slice("/address/".length));
+        } else if (navigate) {
+          onSelect(navigate);
+          setTab("c");
+        }
+        if (result.effects.functionsChanged) onFunctionsChanged?.();
+        if (result.effects.reload) {
+          cache.current.clear();
+          setReloadTick((tick) => tick + 1);
+        }
+      } catch (cause) {
+        // 400/403/422 : le message du service suffit, la vue reste utilisable
+        setCommandNotice(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        commandBusy.current = false;
+        setCommandRunning(false);
+      }
+    },
+    [onFunctionsChanged, onSelect, openListing],
+  );
+
   const stepHistory = useCallback(
     async (direction: "undo" | "redo") => {
       if (editBusy) return;
@@ -400,6 +451,14 @@ export function Workspace({
   useEffect(() => {
     if (tab === "hex") {
       // l'onglet Hex lit le binaire, pas un artefact du moteur
+      setContent(null);
+      setFailure(null);
+      setBusy(false);
+      return;
+    }
+
+    if (tab === "listing") {
+      // le listing linéaire vient de `/disasm/linear`, pas d'un artefact PTML
       setContent(null);
       setFailure(null);
       setBusy(false);
@@ -767,6 +826,22 @@ export function Workspace({
               </button>
               );
             })}
+            {listingAddress ? (
+              <button
+                type="button"
+                onClick={() => setTab("listing")}
+                aria-pressed={tab === "listing"}
+                title={`Linear listing at ${listingAddress}`}
+                className={[
+                  "rounded-full px-3 py-[3px] text-[12px] transition",
+                  tab === "listing"
+                    ? "bg-glass-white-04 text-soft-quartz halo-active"
+                    : "text-ash-lilac hover:text-soft-quartz",
+                ].join(" ")}
+              >
+                Listing
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => applySplit(!split)}
@@ -777,8 +852,26 @@ export function Workspace({
               Split
             </button>
             <span className="pr-1 font-mono text-[11px] text-dim-fog">
-              {editBusy ? "Saving…" : busy ? "Loading…" : failure?.engine ? "engine error" : ""}
+              {commandRunning
+                ? "Running…"
+                : editBusy
+                  ? "Saving…"
+                  : busy
+                    ? "Loading…"
+                    : failure?.engine
+                      ? "engine error"
+                      : ""}
             </span>
+            {commandNotice ? (
+              <span
+                role="status"
+                data-command-notice=""
+                className="max-w-[280px] truncate pr-1 text-[11px] text-ash-lilac"
+                title={commandNotice}
+              >
+                {commandNotice}
+              </span>
+            ) : null}
             {syncNotice ? (
               <span role="status" className="max-w-[260px] truncate pr-1 text-[11px] text-lilac-beam" title={syncNotice}>
                 {syncNotice}
@@ -833,7 +926,26 @@ export function Workspace({
           <div className="min-h-0 flex-1 overflow-hidden">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
-            {engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
+            {tab === "listing" && listingAddress ? (
+              <LinearListing
+                address={listingAddress}
+                onOpenFunction={(id) => {
+                  onSelect(id);
+                  setTab("c");
+                }}
+                onCommand={demo ? async () => undefined : runLine}
+                busy={commandRunning}
+                load={(address, options) =>
+                  service.linearDisasm(address, options).then((payload) => payload.lines)
+                }
+                loadType={
+                  demo
+                    ? undefined
+                    : async (address) =>
+                        (await service.getCurrentValue(`/address/${address}`).catch(() => null))?.type ?? ""
+                }
+              />
+            ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 displayStore={displayStore}
                 projectId={projectId}
@@ -856,6 +968,8 @@ export function Workspace({
                 onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
                 engineLabel={ENGINE_LABEL[engine]}
                 engine={engine}
+                onOpenListing={openListing}
+                onCommand={demo ? undefined : runLine}
                 onRenamed={() => onFunctionsChanged?.()}
               />
             ) : tab === "hex" ? (
@@ -975,6 +1089,8 @@ export function Workspace({
                 onEdit={demo ? undefined : applyEdit}
                 editBusy={editBusy}
                 onBack={() => window.history.back()}
+                onOpenListing={openListing}
+                onCommand={demo ? undefined : runLine}
               />
             ) : content && content.tab === tab ? (
               <PtmlView

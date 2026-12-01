@@ -8,9 +8,12 @@
  * message du service plutôt qu'une paraphrase.
  */
 import type {
+  CommandMode,
+  CommandResult,
   CurrentValue,
   EditAction,
   EditState,
+  LinearListing,
   Project,
   ServiceErrorBody,
   SourceKind,
@@ -100,6 +103,33 @@ export const service = {
     // `analysis` n'est envoyé que si l'appelant le demande (ghidra)
     if (options.analysis) body.append("analysis", options.analysis);
     return request<Project>("/projects", { method: "POST", body, signal: options.signal });
+  },
+
+  /**
+   * `GET /api/uv/disasm/linear` — listing linéaire autour d'une adresse, y
+   * compris hors fonction (pages `before`/`after` bornées par le service).
+   */
+  linearDisasm(
+    address: string,
+    options: { before?: number; after?: number; signal?: AbortSignal } = {},
+  ): Promise<LinearListing> {
+    const params = new URLSearchParams({ address });
+    if (options.before !== undefined) params.set("before", String(options.before));
+    if (options.after !== undefined) params.set("after", String(options.after));
+    return request<LinearListing>(`/disasm/linear?${params.toString()}`, { signal: options.signal });
+  },
+
+  /**
+   * `POST /api/uv/command` — une seule porte pour les touches P/U/C/D/A et la
+   * barre de commandes : le service parse, applique et décrit les effets.
+   */
+  runCommand(line: string, mode: CommandMode = "uv", signal?: AbortSignal): Promise<CommandResult> {
+    return request<CommandResult>("/command", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ line, mode }),
+      signal,
+    });
   },
 
   /** `GET /api/uv/projects/:id`. */
