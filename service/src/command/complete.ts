@@ -42,12 +42,6 @@ export function splitLine(line: string): { segment: string; word: string; inArgu
 	return { segment: trimmed, word, inArguments };
 }
 
-/** Préfixe d'aide à interroger : 1 à 2 caractères (contrat). */
-export function helpPrefix(word: string): string | null {
-	if (word.length === 0) return null;
-	return word.slice(0, 2);
-}
-
 /**
  * Une ligne d'aide rizin : `│ af [<name>]   # Analyze functions recursively`.
  * Renvoie `null` pour les lignes d'en-tête (`Usage: …`) et les lignes vides.
@@ -63,7 +57,11 @@ export function parseHelpLine(line: string): CompletionItem | null {
 	// La tête est le premier mot de l'usage (`af [<name>]` → `af`).
 	const head = usage.split(/\s+/, 1)[0] ?? "";
 	if (head === "") return null;
-	return { insert: `${head} `, usage, description, allowed: true };
+	// `insert` est ce que l'utilisateur insère : les variantes d'aide entre
+	// crochets (`pd[jqt]`, `afns[j]`) ne sont **pas** des commandes tapables.
+	const typable = head.replace(/\[[^\]]*\]/g, "");
+	if (typable === "" || !/^[A-Za-z?%\/.]+$/.test(typable)) return null;
+	return { insert: `${typable} `, usage, description, allowed: true };
 }
 
 /**
@@ -88,6 +86,108 @@ export function parseHelp(
 		if (items.length >= limit) break;
 	}
 	return items;
+}
+
+/**
+ * Entrées d'aide rizin dont la **tête commence par le mot tapé** : `afn` ne
+ * propose que `afn`, `afna`, `afns`. Le préfixe de 2 caractères ne sert qu'à
+ * borner le cache, jamais à filtrer.
+ */
+export function completeRizin(
+	output: string,
+	word: string,
+	filter: (head: string) => boolean,
+	limit = MAX_ITEMS,
+): CompletionItem[] {
+	const wanted = word.toLowerCase();
+	const seen = new Set<string>();
+	const items: CompletionItem[] = [];
+	for (const line of output.split("\n")) {
+		const item = parseHelpLine(line);
+		if (!item) continue;
+		const head = item.usage.split(/\s+/, 1)[0]!;
+		if (!head.toLowerCase().startsWith(wanted)) continue;
+		if (seen.has(head)) continue;
+		seen.add(head);
+		if (!filter(head)) continue;
+		items.push(item);
+		if (items.length >= limit) break;
+	}
+	return items;
+}
+
+/** Valeurs concrètes pour les placeholders d'usage (`<new name>`, `<addr>`…). */
+const PLACEHOLDERS: Record<string, string> = {
+	"new name": "my_func",
+	name: "my_func",
+	addr: "0x10017c0",
+	address: "0x10017c0",
+	"tbl_addr": "0x10017c0",
+	type: "int32_t",
+	n_instrs: "5",
+	len: "16",
+	length: "16",
+	size: "4",
+	elements: "4",
+	expr: "1+1",
+};
+
+/**
+ * Exemple **valide** construit sur l'usage : groupes optionnels retirés,
+ * placeholders remplacés, puis ` @ 0x10017c0` si la commande mute.
+ */
+export function exampleFromUsage(usage: string, mutating: boolean): string {
+	// Groupes optionnels **sans** placeholder : retirés (`[jqt]`). Groupes qui en
+	// contiennent un : on garde le contenu (`[<n_instrs>]` → `5`), sinon un
+	// exemple `pd` perdrait son argument le plus utile.
+	const concrete = usage
+		.replace(/\[([^\]]*)\]/g, (_match, inner: string) => (/<[^>]+>/.test(inner) ? inner : ""))
+		.replace(/\s+/g, " ")
+		.trim()
+		.replace(/<([^>]+)>/g, (_match, name: string) => PLACEHOLDERS[name.trim().toLowerCase()] ?? "0x10017c0");
+	const needsAddress = mutating && !/@\s*\S+/.test(concrete);
+	return needsAddress ? `${concrete} @ 0x10017c0` : concrete;
+}
+
+/**
+ * `current` en mode rizin, à partir de l'**entrée d'aide exacte** du premier mot :
+ * usage d'origine (plus ` @ <addr>` si mutation), description réelle, et exemple
+ * valide. Repli générique seulement si l'aide ne dit rien de cette commande.
+ */
+export function currentFromHelp(segment: string, help: string | null): CompletionCurrent | null {
+	const head = segment.split(/\s+/, 1)[0] ?? "";
+	if (head === "") return null;
+	const wanted = head.toLowerCase();
+	let match: { usage: string; description: string } | null = null;
+	if (help !== null) {
+		for (const line of help.split("\n")) {
+			const item = parseHelpLine(line);
+			if (!item) continue;
+			if ((item.usage.split(/\s+/, 1)[0] ?? "").toLowerCase() === wanted) {
+				match = { usage: item.usage, description: item.description };
+				break;
+			}
+		}
+	}
+	const mutating = isMutatingHead(head) || isMutatingHead(wanted) || /^(afn|af-|af|C|Cd|Cs|C-|CC)/.test(head);
+	if (match === null) {
+		const usage = mutating && !/@\s*\S+/.test(segment) ? `${segment} @ <addr>` : segment;
+		return {
+			usage,
+			description: mutating
+				? "Mutating rizin command (needs an explicit @ address)"
+				: "Rizin command (no help entry for this name)",
+			example: exampleFromUsage(head, mutating),
+		};
+	}
+	const withAddress = mutating && !/@\s+<addr>/.test(match.usage) ? `${match.usage} @ <addr>` : match.usage;
+	return {
+		usage: withAddress,
+		description: mutating
+			? `${match.description} (mutating: needs an explicit @ address)`
+			: match.description,
+		example: exampleFromUsage(match.usage, mutating),
+	};
 }
 
 /** Table `uv` : commandes dont le nom commence par le mot en cours. */
@@ -130,15 +230,3 @@ export function isMutatingHead(head: string): boolean {
 	return false;
 }
 
-/** `current` en mode rizin : usage enrichi d'un ` @ <addr>` si la commande mute. */
-export function currentRizin(segment: string, example: string | null): CompletionCurrent | null {
-	const head = segment.split(/\s+/, 1)[0] ?? "";
-	if (head === "") return null;
-	const mutating = isMutatingHead(head);
-	const usage = mutating && !/@\s*\S+/.test(segment) ? `${segment} @ <addr>` : segment;
-	return {
-		usage,
-		description: mutating ? "Mutating rizin command (needs an explicit @ address)" : "Rizin command",
-		example: example ?? (mutating ? `${head} @ 0x10017c0` : `${head}`),
-	};
-}

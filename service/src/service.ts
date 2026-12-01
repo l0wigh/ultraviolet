@@ -141,11 +141,10 @@ import { guardRizin } from "./command/rizin-guard";
 import { commandHelp, parseCommand, type Command } from "./command/parse";
 import {
 	MAX_ITEMS,
+	completeRizin,
 	completeUv,
-	currentRizin,
+	currentFromHelp,
 	currentUv,
-	helpPrefix,
-	parseHelp,
 	splitLine,
 } from "./command/complete";
 
@@ -3028,21 +3027,40 @@ export class UltravioletService {
 		if (this.#engineOf(activeId) !== "rizin") {
 			// L'aide native n'existe pas hors rizin : on ne propose rien plutôt
 			// que d'inventer, et `current` décrit quand même la ligne tapée.
-			return json({ items: [], current: inArguments ? currentRizin(segment, null) : null });
+			return json({ items: [], current: inArguments ? currentFromHelp(segment, null) : null });
 		}
-		const prefix = inArguments ? null : helpPrefix(word);
+		// Le **mot tapé** commande : `afn?` pour `afn`, repli sur le parent
+		// (`af?`) seulement si l'aide du mot est vide.
+		const allowed = (head: string): boolean => guardRizin(`${head} @ 0x10017c0`).ok || guardRizin(head).ok;
 		let items: Array<{ insert: string; usage: string; description: string; allowed: boolean }> = [];
-		if (prefix !== null) {
-			const help = await this.#rzHelp(activeId, prefix);
-			items = help === null ? [] : parseHelp(help, (head) => guardRizin(`${head} @ 0x0`).ok || guardRizin(head).ok, MAX_ITEMS);
+		let help: string | null = null;
+		if (!inArguments && word !== "") {
+			help = await this.#rzHelp(activeId, word);
+			items = help === null ? [] : completeRizin(help, word, allowed, MAX_ITEMS);
+			if (items.length === 0 && word.length > 2) {
+				// Parent : on garde le mot comme filtre, on ne propose jamais plus
+				// large que ce qui est tapé.
+				const parent = await this.#rzHelp(activeId, word.slice(0, 2));
+				if (parent !== null) {
+					items = completeRizin(parent, word, allowed, MAX_ITEMS);
+					help = help ?? parent;
+				}
+			}
+		} else if (inArguments) {
+			help = await this.#rzHelp(activeId, word);
 		}
-		return json({ items, current: inArguments ? currentRizin(segment, null) : null });
+		return json({ items, current: inArguments ? currentFromHelp(segment, help) : null });
 	}
 
-	/** Sortie de `<préfixe>?`, en cache pour la vie du service. */
+	/**
+	 * Sortie de `<mot>?`, en cache pour la vie du service. La clé est la chaîne
+	 * interrogée ; le cache est borné pour qu'une frappe longue ne le fasse pas
+	 * grossir sans fin (les entrées d'aide pèsent quelques Ko).
+	 */
 	async #rzHelp(projectId: string, prefix: string): Promise<string | null> {
 		const cached = this.#rzHelpCache.get(prefix);
 		if (cached !== undefined) return cached;
+		if (this.#rzHelpCache.size >= 64) this.#rzHelpCache.clear();
 		const active = this.#rzActive();
 		if (active instanceof Response) return null;
 		try {
