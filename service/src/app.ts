@@ -56,6 +56,8 @@ const GH_COVERED = new Set([
 	"/api/uv/disasm/lines",
 	// Listing linéaire : valable pour les trois moteurs (rizin sans analyse).
 	"/api/uv/disasm/linear",
+	"/api/uv/command",
+	"/api/uv/command/help",
 ]);
 
 const RZ_COVERED = new Set([
@@ -86,6 +88,8 @@ const RZ_COVERED = new Set([
 	"/api/uv/rz/rename",
 	"/api/uv/rz/comment",
 	"/api/uv/disasm/linear",
+	"/api/uv/command",
+	"/api/uv/command/help",
 ]);
 
 const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open))?$/;
@@ -234,6 +238,14 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/index/segments") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.indexSegments();
+			}
+			if (path === "/api/uv/command") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.command(request);
+			}
+			if (path === "/api/uv/command/help") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.commandHelpList();
 			}
 			if (path === "/api/uv/disasm/linear") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);

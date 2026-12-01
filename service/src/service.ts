@@ -137,6 +137,25 @@ import {
 	type RzTarget,
 } from "./engines/rizin-journal";
 import type { RzStructureAction } from "./engines/rizin-journal";
+import { guardRizin } from "./command/rizin-guard";
+import { commandHelp, parseCommand, type Command } from "./command/parse";
+
+/** Commandes du langage `uv` qui écrivent dans le projet. */
+type CommandEdit = Extract<
+	Command,
+	{
+		kind:
+			| "create-function"
+			| "delete-function"
+			| "disassemble"
+			| "undefine"
+			| "define-data"
+			| "define-string"
+			| "rename"
+			| "comment"
+			| "signature";
+	}
+>;
 import { functionLocation, parseAddressTarget, type EngineName } from "./engines/engine";
 import { buildAddressMap } from "./engines/address-map";
 import {
@@ -198,6 +217,9 @@ import { ProjectStore } from "./store";
 
 const hex = (value: number): string => `0x${value.toString(16)}`;
 import { apiError, json, type Project } from "./types";
+
+/** Troncature des sorties de la barre de commandes (256 Kio). */
+const COMMAND_OUTPUT_LIMIT = 256 * 1024;
 
 export interface ServiceOptions {
 	dataDir?: string;
@@ -2742,6 +2764,214 @@ export class UltravioletService {
 		return outcome;
 	}
 
+	/**
+	 * `POST /api/uv/command` — barre de commandes : langage `uv` (tous moteurs)
+	 * ou rizin natif (projet rizin, sous garde). Le parseur et la garde sont purs ;
+	 * ici on résout les cibles et on réutilise les chemins existants (`applyEdit`,
+	 * undo/redo, `resolve`) pour ne pas dupliquer validations ni historique.
+	 */
+	async command(request: Request): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+
+		let body: unknown;
+		try {
+			body = await request.json();
+		} catch {
+			return apiError("invalid-request", "The body must be a JSON object.", 400);
+		}
+		if (typeof body !== "object" || body === null) {
+			return apiError("invalid-request", "The body must be a JSON object.", 400);
+		}
+		const { line, mode } = body as { line?: unknown; mode?: unknown };
+		if (typeof line !== "string") return apiError("invalid-request", "A `line` string is required.", 400);
+		const wantedMode = mode === undefined ? "uv" : mode;
+		if (wantedMode !== "uv" && wantedMode !== "rizin") {
+			return apiError("invalid-request", '`mode` must be "uv" or "rizin".', 400);
+		}
+
+		const parsed = parseCommand(line, wantedMode);
+		if (!parsed.ok) return apiError("invalid-command", parsed.message, 400);
+		const command = parsed.command;
+		const engine = this.#engineOf(activeId);
+
+		if (command.kind === "native") {
+			if (engine !== "rizin") {
+				return apiError("unsupported-for-engine", "Native commands are only available for rizin projects.", 422);
+			}
+			const guarded = guardRizin(command.line);
+			if (!guarded.ok) return apiError(guarded.code, guarded.message, guarded.code === "forbidden-command" ? 403 : 400);
+			const active = this.#rzActive();
+			if (active instanceof Response) return active;
+			if (!guarded.mutating) {
+				const output = await this.#rzCommandOutput(active, guarded.commands);
+				return json({ ok: true, command: "native", output, effects: { reload: false, functionsChanged: false, navigate: null } });
+			}
+			// Mutation : sous le même verrou que les éditions, puis journalisée pour
+			// que l'undo repasse par `#rzRebuild` (aucun second mécanisme).
+			await active.engine.persist(active.id);
+			const output = await this.#rzCommandOutput(active, guarded.commands);
+			const journal = journalRecord(this.#rzJournalLoad(activeId), {
+				action: "native",
+				target: `/address/${command.line.match(/@\s*(0x[0-9a-fA-F]+)/)?.[1]?.toLowerCase() ?? "0x0"}`,
+				label: `rizin: ${command.line}`,
+				before: null,
+				after: command.line,
+				commands: guarded.commands,
+			});
+			this.#rzJournalSave(activeId, journal);
+			this.#rzInvalidateLists(activeId);
+			await active.engine.persist(active.id);
+			return json({
+				ok: true,
+				command: "native",
+				output,
+				effects: { reload: true, functionsChanged: true, navigate: null, edit: this.#rzEditState(activeId) },
+			});
+		}
+
+		if (command.kind === "help") {
+			const commands = commandHelp();
+			const wanted = command.topic;
+			const found = wanted === null ? null : commands.find((entry) => entry.name === wanted || entry.aliases.includes(wanted));
+			const output =
+				wanted !== null && found
+					? `${found.name}${found.aliases.length > 0 ? ` (${found.aliases.join(", ")})` : ""}: ${found.usage}`
+					: commands.map((entry) => `${entry.name}${entry.aliases.length > 0 ? ` (${entry.aliases.join(", ")})` : ""} — ${entry.usage}`).join("\n");
+			return json({ ok: true, command: "help", output, effects: { reload: false, functionsChanged: false, navigate: null } });
+		}
+
+		if (command.kind === "undo" || command.kind === "redo") {
+			const response = command.kind === "undo" ? await this.undoEdit() : await this.redoEdit();
+			if (response.status !== 200) return response;
+			const payload = (await response.clone().json()) as unknown;
+			return json({
+				ok: true,
+				command: command.kind,
+				output: `History: ${command.kind}.`,
+				effects: { reload: true, functionsChanged: true, navigate: null, edit: payload },
+			});
+		}
+
+		if (command.kind === "goto") {
+			const resolved = await this.#commandResolve(command.target);
+			if (resolved instanceof Response) return resolved;
+			const navigate = resolved.function ?? `/address/${resolved.address}`;
+			return json({ ok: true, command: "goto", output: navigate, effects: { reload: false, functionsChanged: false, navigate } });
+		}
+
+		if (command.kind === "xrefs") {
+			const response = await this.xrefs(command.target);
+			if (response.status !== 200) return response;
+			const payload = (await response.clone().json()) as { xrefs?: Array<{ from?: string; kind?: string; function?: string }> };
+			const output = (payload.xrefs ?? [])
+				.map((xref) => `${(xref.kind ?? "ref").padEnd(6)} ${xref.from ?? "?"}  ${xref.function ?? ""}`.trim())
+				.join("\n");
+			return json({
+				ok: true,
+				command: "xrefs",
+				output: output === "" ? "No cross-reference." : output,
+				effects: { reload: false, functionsChanged: false, navigate: null },
+			});
+		}
+
+		// Actions d'édition : même chemin que `/edits` (validations, historique,
+		// erreurs relayées telles quelles).
+		const edit = await this.#commandEditTarget(command as CommandEdit);
+		if (edit instanceof Response) return edit;
+		const structural = command.kind === "create-function" || command.kind === "delete-function" || command.kind === "disassemble" || command.kind === "undefine" || command.kind === "define-data" || command.kind === "define-string";
+		const target = structural ? `/address/${edit.address}` : (edit.function ?? `/address/${edit.address}`);
+		const value =
+			command.kind === "create-function"
+				? command.name
+				: command.kind === "define-data"
+					? command.type
+					: command.kind === "rename" || command.kind === "comment" || command.kind === "signature"
+						? command.value
+						: "";
+		const action = command.kind;
+		const request2 = new Request("http://127.0.0.1/api/uv/edits", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ action, target, value }),
+		});
+		const response = await this.applyEdit(request2);
+		if (response.status !== 200) return response;
+		const payload = (await response.clone().json()) as unknown;
+		// Après une création, la fonction est **à l'adresse demandée** : son id se
+		// déduit sans relire l'index (une résolution immédiate pouvait encore voir
+		// l'ancien modèle, d'où un `navigate: null` mesuré sur ghidra et rizin).
+		const navigate = action === "create-function" ? `/function/${edit.address}:Code_x86_64` : null;
+		return json({
+			ok: true,
+			command: action,
+			output: `${action} at ${edit.address}`,
+			effects: {
+				reload: true,
+				functionsChanged:
+					action === "create-function" ||
+					action === "delete-function" ||
+					action === "disassemble" ||
+					action === "undefine" ||
+					action === "define-data" ||
+					action === "define-string" ||
+					action === "rename" ||
+					action === "signature",
+				navigate,
+				edit: payload,
+			},
+		});
+	}
+
+	/** `GET /api/uv/command/help` — aide et autocomplétion. */
+	commandHelpList(): Response {
+		return json({ commands: commandHelp() });
+	}
+
+	/** Sorties concaténées des commandes rizin, tronquées à 256 Kio. */
+	async #rzCommandOutput(
+		active: { id: string; engine: RizinEngine },
+		commands: string[],
+	): Promise<string> {
+		const parts: string[] = [];
+		for (const command of commands) {
+			parts.push(await active.engine.command(active.id, command).catch((error: Error) => `error: ${error.message}`));
+		}
+		let output = parts.join("\n");
+		if (output.length > COMMAND_OUTPUT_LIMIT) output = `${output.slice(0, COMMAND_OUTPUT_LIMIT)}\n… (output truncated)`;
+		return output;
+	}
+
+	/**
+	 * Cible d'une commande : `0x…` est une adresse, tout le reste passe par la
+	 * **même** résolution que `/api/uv/resolve` (aucune logique dupliquée).
+	 */
+	async #commandResolve(target: string): Promise<Response | { address: string; function: string | null }> {
+		const address = /^0x[0-9a-f]+$/i.test(target) ? target.toLowerCase() : null;
+		if (address !== null) {
+			// Une adresse est utilisable **même** quand l'index se construit : la
+			// résolution ne sert qu'à savoir si elle tombe dans une fonction.
+			const response = await this.resolve(address);
+			if (response.status !== 200) return { address, function: null };
+			const payload = (await response.clone().json()) as { function?: string | null; address?: string };
+			return { address: payload.address ?? address, function: payload.function ?? null };
+		}
+		const response = await this.resolve(target);
+		if (response.status !== 200) return response;
+		const payload = (await response.clone().json()) as { function?: string | null; address?: string | null; name?: string };
+		if (!payload.address) {
+			return apiError("invalid-target", `Cannot resolve "${target}".`, 400);
+		}
+		return { address: payload.address, function: payload.function ?? null };
+	}
+
+	/** Résolution pour une action d'édition : adresse normalisée + fonction éventuelle. */
+	async #commandEditTarget(command: CommandEdit): Promise<Response | { address: string; function: string | null }> {
+		const resolved = await this.#commandResolve(command.target);
+		if (resolved instanceof Response) return resolved;
+		return resolved;
+	}
+
 	async undoEdit(): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (activeId && this.#engineOf(activeId) === "ghidra") return this.#ghidraStep(activeId, "undo");
@@ -4025,11 +4255,14 @@ export class UltravioletService {
 		const functions = document?.Functions ?? [];
 		const entry = `0x${address.toString(16)}:Code_x86_64`;
 		const existing = functions.find((item) => (item.Entry ?? "") === entry);
-		const nameOf = (value: string | undefined): string | null => {
-			if (!value) return null;
-			return model.index.functions.get(`/function/${value}`)?.name ?? null;
+		// Nom affiché : celui du modèle ; à défaut l'adresse (c'est ainsi que
+		// rev.ng nomme lui-même ses fonctions, ex. `0x10017a0`).
+		const displayOf = (value: string | undefined): string => {
+			const address = (value ?? entry).split(":")[0] ?? entry;
+			if (!value) return address;
+			return model.index.functions.get(`/function/${value}`)?.name ?? address;
 		};
-		const before = existing ? `function:${nameOf(existing.Entry ?? "") ?? entry}` : null;
+		const before = existing ? `function:${displayOf(existing.Entry)}` : null;
 		if (wantFunction && existing) {
 			return {
 				ok: false,
@@ -4055,11 +4288,19 @@ export class UltravioletService {
 			: [{ kind: "list-remove", path: "/Functions", entry: { Entry: entry } }];
 		const applied = await this.#applyDiff(changes, model.epoch);
 		if (!applied.ok) return applied;
+		// `after`/`before` au format du contrat : `function:<nom affiché>` et
+		// `code`. Le nom affiché vient du modèle **après** application (rev.ng
+		// nomme la fonction lui-même, ex. `0x10017a0`).
+		let displayName: string | null = null;
+		if (wantFunction) {
+			const reread = await this.#readModel();
+			displayName = reread?.index.functions.get(`/function/${entry}`)?.name ?? entry.split(":")[0] ?? entry;
+		}
 		return {
 			ok: true,
 			epoch: applied.epoch,
-			before,
-			after: wantFunction ? `function:${entry}` : null,
+			before: wantFunction ? "code" : before,
+			after: wantFunction ? `function:${displayName ?? entry}` : "code",
 		};
 	}
 

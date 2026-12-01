@@ -8,6 +8,9 @@ import { dirname } from "node:path";
 
 /** Entrée du journal, même forme que `Edit` côté rev.ng. */
 /** Actions structurelles portées sur rizin (B2). */
+/** Commande rizin native tapée dans la barre (mutations déjà validées par la garde). */
+export type RzNativeAction = "native";
+
 export type RzStructureAction =
 	| "create-function"
 	| "delete-function"
@@ -17,7 +20,7 @@ export type RzStructureAction =
 
 export interface RzJournalEntry {
 	id: string;
-	action: "rename" | "comment" | "retype" | RzStructureAction;
+	action: "rename" | "comment" | "retype" | RzStructureAction | RzNativeAction;
 	/**
 	 * Commandes rizin exactes à rejouer, dans l'ordre. Renseigné pour les
 	 * actions **structurelles** : `Cd <taille>` dépend du type résolu au moment
@@ -201,7 +204,8 @@ export interface RzReplayStep {
 		| "retype-var"
 		| "comment"
 		| "comment-remove"
-		| RzStructureAction;
+		| RzStructureAction
+		| RzNativeAction;
 	/** Commande Rizin à exécuter, adresse en hexadécimal. */
 	command: string;
 }
