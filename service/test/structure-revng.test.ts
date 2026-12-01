@@ -85,10 +85,12 @@ describe("create-function (diff de modèle)", () => {
 		};
 		expect(body.epoch).toBe(9);
 		expect(body.canUndo).toBe(true);
+		// Contrat : `code` avant (l'adresse était du code sans fonction), et
+		// `function:<nom affiché>` après — le nom vient du modèle.
 		expect(body.undo.at(-1)).toMatchObject({
 			action: "create-function",
-			before: null,
-			after: `function:${ENTRY}`,
+			before: "code",
+			after: "function:0x401000",
 		});
 		// Effet réel dans le modèle du daemon…
 		expect(context.state.functions.has(ENTRY)).toBe(true);
@@ -119,7 +121,7 @@ describe("delete-function (diff de modèle)", () => {
 		const response = await post(context, { action: "delete-function", target: FREE, value: "" });
 		expect(response.status).toBe(200);
 		const body = (await response.json()) as { undo: Array<{ before: string | null; after: string | null }> };
-		expect(body.undo.at(-1)).toMatchObject({ before: `function:${ENTRY}`, after: null });
+		expect(body.undo.at(-1)).toMatchObject({ before: "function:0x401000", after: "code" });
 		expect(context.state.functions.has(ENTRY)).toBe(false);
 	});
 
