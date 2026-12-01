@@ -80,6 +80,8 @@ export function CommandBar({
   /** Entrée explicitement sélectionnée dans le popup (null = aucune). */
   const [completionIndex, setCompletionIndex] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  /** Entrée sélectionnée du popup, gardée visible pendant ↑/↓. */
+  const selectedItemRef = useRef<HTMLLIElement | null>(null);
   const outputRef = useRef<HTMLDivElement | null>(null);
   /** Une seule commande à la fois (Ghidra : 10 à 18 s). */
   const busy = useRef(false);
@@ -166,6 +168,14 @@ export function CommandBar({
       controller.abort();
     };
   }, [input, mode, open]);
+
+  // l'entrée sélectionnée reste visible dans le popup (8 lignes max)
+  useEffect(() => {
+    const element = selectedItemRef.current;
+    if (element && typeof element.scrollIntoView === "function") {
+      element.scrollIntoView({ block: "nearest" });
+    }
+  }, [completionIndex]);
 
   const append = useCallback((entry: Omit<LogEntry, "id">) => {
     setLog((current) => [...current, { ...entry, id: nextId.current++ }]);
@@ -374,9 +384,18 @@ export function CommandBar({
       </div>
 
       {open && popupOpen ? (
-        <ul role="listbox" aria-label="Command completions" className="border-t border-glass-white-10 bg-night-violet">
+        <ul
+          role="listbox"
+          aria-label="Command completions"
+          className="max-h-[160px] overflow-y-auto border-t border-glass-white-10 bg-night-violet"
+        >
           {items.map((item, index) => (
-            <li key={`${item.insert}-${index}`} role="option" aria-selected={completionIndex === index}>
+            <li
+              key={`${item.insert}-${index}`}
+              role="option"
+              aria-selected={completionIndex === index}
+              ref={completionIndex === index ? selectedItemRef : undefined}
+            >
               <button
                 type="button"
                 onMouseDown={(event) => {

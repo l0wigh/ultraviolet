@@ -219,6 +219,8 @@ export function Workspace({
   const commandBusy = useRef(false);
   /** Incrémenté par `:` : la barre de commandes prend le focus. */
   const [commandFocus, setCommandFocus] = useState(0);
+  /** Élément qui avait le focus avant `:` — rendu par le 2ᵉ Échap. */
+  const previousFocus = useRef<HTMLElement | null>(null);
   /** Position de défilement à restaurer après un rechargement (top **et** left). */
   const pendingScroll = useRef<ScrollPosition | null>(null);
   /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
@@ -253,6 +255,9 @@ export function Workspace({
       if (event.key === ":" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         if (focusIsEditable()) return;
         event.preventDefault();
+        // on retient la vue qui avait le focus pour le rendre au 2ᵉ Échap
+        const active = document.activeElement;
+        previousFocus.current = active instanceof HTMLElement && active !== document.body ? active : null;
         setCommandFocus((tick) => tick + 1);
         return;
       }
@@ -1191,6 +1196,20 @@ export function Workspace({
             : runLine
         }
         focusSignal={commandFocus}
+        onReleaseFocus={() => {
+          // la vue qui avait le focus avant `:`, sinon le panneau courant
+          const remembered = previousFocus.current;
+          if (remembered?.isConnected && typeof remembered.focus === "function") {
+            remembered.focus();
+            return;
+          }
+          const pane = document.querySelector<HTMLElement>(
+            '[data-pane="c"], [data-pane="asm"], [data-pane="listing"]',
+          );
+          if (!pane) return;
+          pane.tabIndex = -1;
+          pane.focus();
+        }}
         busy={commandRunning}
       />
 

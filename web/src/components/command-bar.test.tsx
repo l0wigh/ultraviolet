@@ -301,7 +301,13 @@ it("Échap ferme le popup sans perdre le focus, le second le rend à la vue", as
   expect(document.activeElement).toBe(screen.getByLabelText("Command line"));
 
   fireEvent.keyDown(input, { key: "Escape" });
-  await waitFor(() => expect(document.activeElement).not.toBe(screen.getByLabelText("Command line")));
+  // 2ᵉ Échap : le focus revient à une vue réelle, jamais à <body>
+  await waitFor(() => {
+    const active = document.activeElement as HTMLElement | null;
+    expect(active).not.toBe(screen.getByLabelText("Command line"));
+    expect(active?.tagName).not.toBe("BODY");
+    expect(active?.getAttribute("data-pane")).toBeTruthy();
+  });
 });
 
 it("popup fermé, ↑ rappelle l'historique", async () => {
@@ -328,4 +334,36 @@ it("une erreur de /complete ne montre rien et ne bloque pas la saisie", async ()
   expect(document.querySelector("[data-completion-help]")).toBeNull();
   expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("af");
   expect(document.querySelectorAll('[role="alert"]')).toHaveLength(0);
+});
+
+it("le popup est borné à 8 lignes et garde l'entrée sélectionnée visible", async () => {
+  const { user } = await open("rizin");
+  const input = await focusBar();
+  await user.type(input, "af");
+  const list = await waitPopup();
+
+  // hauteur bornée + défilement interne
+  expect(list.className).toContain("max-h-[160px]");
+  expect(list.className).toContain("overflow-y-auto");
+
+  // ↓ jusqu'à la dernière entrée : elle devient sélectionnée sans déborder
+  const options = within(list).getAllByRole("option");
+  for (let step = 0; step < options.length; step += 1) {
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+  }
+  const selected = options.filter((entry) => entry.getAttribute("aria-selected") === "true");
+  expect(selected).toHaveLength(1);
+  expect(selected[0]).toBe(options[options.length - 1]);
+});
+
+it("le 2ᵉ Échap rend le focus au panneau C quand aucune vue ne l'avait", async () => {
+  await open("ghidra");
+  await focusBar();
+  // aucune vue n'avait le focus avant `:` : repli sur le panneau C
+  fireEvent.keyDown(screen.getByLabelText("Command line"), { key: "Escape" });
+  await waitFor(() => {
+    const active = document.activeElement as HTMLElement | null;
+    expect(active?.tagName).not.toBe("BODY");
+    expect(active?.tagName).not.toBe("INPUT");
+  });
 });
