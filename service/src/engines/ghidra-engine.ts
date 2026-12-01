@@ -32,6 +32,9 @@ import {
 export type { GhidraFunctionSnapshot };
 
 /** Nom du projet Ghidra **persistant** (`.gpr` conservé entre les sessions). */
+/** Script qui crée `main` depuis l'entrée (avant l'export du modèle). */
+export const MAIN_FROM_ENTRY_SCRIPT = "CreateMainFromEntry.java";
+
 /** Analyseurs activés par `analysis: "full"` (script de pré-analyse). */
 export const FULL_ANALYSIS_SCRIPT = "SetFullAnalysisOptions.java";
 
@@ -235,6 +238,8 @@ export class GhidraEngine implements Engine {
 			...(analysis === "full" ? ["-preScript", FULL_ANALYSIS_SCRIPT] : []),
 			"-import",
 			binaryPath,
+			"-postScript",
+			MAIN_FROM_ENTRY_SCRIPT,
 			"-postScript",
 			"ExportModel.java",
 			modelPath,
