@@ -86,6 +86,12 @@ export interface Project {
   status: ProjectStatus;
   /** Moteur d'analyse choisi à l'import (`revng` si absent). */
   engine?: Engine;
+  /**
+   * Profondeur d'analyse (ghidra seulement) : `full` active Decompiler
+   * Parameter ID, Aggressive Instruction Finder et Condense Filler Bytes.
+   * Le service renvoie toujours le champ ; `default` sinon.
+   */
+  analysis?: "default" | "full";
   /** ISO 8601. */
   createdAt: string;
   startedAt?: string;

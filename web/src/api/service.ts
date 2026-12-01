@@ -75,6 +75,8 @@ export interface OpenResult {
 export interface UploadOptions {
   /** Moteur d'analyse demandé (`revng` par défaut, comme le contrat). */
   engine?: Engine;
+  /** Profondeur d'analyse (ghidra seulement) ; ignorée par les autres moteurs. */
+  analysis?: "default" | "full";
   signal?: AbortSignal;
 }
 
@@ -95,6 +97,8 @@ export const service = {
     body.append("file", file, file.name);
     // le service choisit le moteur d'analyse à l'import (`default` ou `rizin`)
     body.append("engine", options.engine ?? "revng");
+    // `analysis` n'est envoyé que si l'appelant le demande (ghidra)
+    if (options.analysis) body.append("analysis", options.analysis);
     return request<Project>("/projects", { method: "POST", body, signal: options.signal });
   },
 
