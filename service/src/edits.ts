@@ -12,7 +12,20 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { buildTypeObject, formatTypeObject, parseTypeExpression, type TypeObject } from "./model-types";
 import { dirname, join } from "node:path";
 
-export type EditAction = "rename" | "comment" | "retype" | "signature";
+export type EditAction =
+	| "rename"
+	| "comment"
+	| "retype"
+	| "signature"
+	// Opérations structurelles (contrat `docs/CONTRACT-structure.md`).
+	| "create-function"
+	| "delete-function"
+	| "disassemble"
+	| "undefine"
+	| "define-data"
+	| "define-string"
+	// Interne : rétablit un état d'unité pour l'undo/redo.
+	| "restore";
 
 /** Entrée d'historique (docs/CONTRACT-edit.md). */
 export interface Edit {

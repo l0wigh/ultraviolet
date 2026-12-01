@@ -135,7 +135,14 @@ export class GhidraEngine implements Engine {
 		projectId: string,
 		binaryPath: string,
 		intent: { action: string; target: string; value: string },
-	): Promise<{ ok: boolean; log: string; code: string | null; snapshot: GhidraFunctionSnapshot | null }> {
+	): Promise<{
+		ok: boolean;
+		log: string;
+		code: string | null;
+		snapshot: GhidraFunctionSnapshot | null;
+		before: string | null;
+		after: string | null;
+	}> {
 		const work = this.#workDir(projectId, binaryPath);
 		const intentPath = join(work, "edit-intent.json");
 		const outDir = join(work, "edit-out");
@@ -174,8 +181,21 @@ export class GhidraEngine implements Engine {
 				}
 			}
 		}
-		const ok = exitCode === 0 && /ApplyEdit: (RETYPE OK|RENAME|COMMENT|SIGNATURE OK)/.test(log) && !/ApplyEdit: ERROR/.test(log);
-		return { ok, log, code, snapshot };
+		const ok =
+			exitCode === 0 &&
+			/ApplyEdit: (RETYPE OK|RENAME|COMMENT|SIGNATURE OK|STRUCTURE OK)/.test(log) &&
+			!/ApplyEdit: ERROR/.test(log);
+		// Opérations structurelles : le script rend les états d'unité, seule
+		// source fiable du `before`/`after` (le modèle ne les porte pas).
+		const structure = /ApplyEdit: STRUCTURE OK before=(\S+) after=(\S+)/.exec(log);
+		return {
+			ok,
+			log,
+			code,
+			snapshot,
+			before: structure ? structure[1]! : null,
+			after: structure ? structure[2]! : null,
+		};
 	}
 
 	/** Vide le cache d'un projet (les tests s'en servent, les éditions aussi). */
