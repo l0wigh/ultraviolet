@@ -538,6 +538,23 @@ export class FakeService {
         return this.json(this.linear(address, before, after));
       }
 
+      if (path === "/api/uv/command/help") {
+        return this.json({
+          commands: [
+            { name: "help", aliases: ["?"], usage: "help [cmd]", engines: ["revng", "rizin", "ghidra"] },
+            { name: "goto", aliases: ["g"], usage: "g <addr|name>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "func", aliases: ["p"], usage: "p <addr> [name]", engines: ["revng", "rizin", "ghidra"] },
+            { name: "delfunc", aliases: [], usage: "delfunc <addr>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "code", aliases: ["c"], usage: "c <addr>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "undef", aliases: ["u"], usage: "u <addr>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "data", aliases: ["d"], usage: "d <addr> <type>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "str", aliases: ["a"], usage: "a <addr>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "xrefs", aliases: ["x"], usage: "x <addr|name>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "rz", aliases: [], usage: "rz <commande rizin>", engines: ["rizin"] },
+          ],
+        });
+      }
+
       if (path === "/api/uv/command" && method === "POST") {
         if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
         const body = JSON.parse(String(init?.body ?? "{}")) as { line?: string; mode?: string };
@@ -1179,7 +1196,12 @@ export class FakeService {
           ok: true,
           command: "create-function",
           output: "",
-          effects: { reload: true, functionsChanged: true, navigate: "/function/0x1000:Code_x86_64" },
+          effects: {
+            reload: true,
+            functionsChanged: true,
+            navigate: "/function/0x1000:Code_x86_64",
+            edit: this.editState(),
+          },
         });
       case "delfunc":
       case "u":
@@ -1187,7 +1209,7 @@ export class FakeService {
           ok: true,
           command: verb === "u" ? "undefine" : "delete-function",
           output: "",
-          effects: { reload: true, functionsChanged: true, navigate: null },
+          effects: { reload: true, functionsChanged: true, navigate: null, edit: this.editState() },
         });
       case "c":
         return this.json({

@@ -143,8 +143,22 @@ export type CommandMode = "uv" | "rizin";
 export interface CommandEffects {
   reload: boolean;
   functionsChanged: boolean;
+  /** État d'historique renvoyé par `/edits` : met Undo/Redo à jour sans second appel. */
+  edit?: EditState;
   /** `true` : identifiant de fonction ; sinon `/address/0x…` (listing linéaire). */
   navigate: string | null;
+}
+
+/** Une entrée de `GET /api/uv/command/help`. */
+export interface CommandHelpEntry {
+  name: string;
+  aliases: string[];
+  usage: string;
+  engines: Engine[];
+}
+
+export interface CommandHelp {
+  commands: CommandHelpEntry[];
 }
 
 export interface CommandResult {

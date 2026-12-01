@@ -162,10 +162,15 @@ it("deux P pendant une requête différée ne produisent qu'un seul POST", async
   await waitFor(() =>
     expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/command")).toHaveLength(1),
   );
-  expect(screen.getByText("Running…")).toBeTruthy();
+  // « Running… » vit dans la barre de commandes (B6), plus dans l'en-tête
+  await waitFor(() =>
+    expect((document.querySelector("[data-command-bar]") as HTMLElement).textContent).toContain("Running…"),
+  );
 
   service.releaseCommands();
-  await waitFor(() => expect(screen.queryByText("Running…")).toBeNull());
+  await waitFor(() =>
+    expect((document.querySelector("[data-command-bar]") as HTMLElement).textContent).not.toContain("Running…"),
+  );
   expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/command")).toHaveLength(1);
 });
 

@@ -8,6 +8,7 @@
  * message du service plutôt qu'une paraphrase.
  */
 import type {
+  CommandHelp,
   CommandMode,
   CommandResult,
   CurrentValue,
@@ -130,6 +131,11 @@ export const service = {
       body: JSON.stringify({ line, mode }),
       signal,
     });
+  },
+
+  /** `GET /api/uv/command/help` — aide et autocomplétion (une fois par session). */
+  commandHelp(signal?: AbortSignal): Promise<CommandHelp> {
+    return request<CommandHelp>("/command/help", { signal });
   },
 
   /** `GET /api/uv/projects/:id`. */

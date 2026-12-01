@@ -1,0 +1,337 @@
+/**
+ * Barre de commandes, en bas de l'espace de travail.
+ *
+ * Un seul point d'entrée (`POST /api/uv/command`) pour les deux modes : `uv`
+ * (commun aux trois moteurs) et `rizin` (brut, sous liste blanche du service).
+ * Le panneau se plie, la sortie se redimensionne, l'état et l'historique sont
+ * mémorisés par projet.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CommandHelp, CommandHelpEntry, CommandMode, CommandResult, Engine, FunctionSummary } from "../api/types";
+import { searchFunctions } from "../lib/fuzzy";
+import { service } from "../api/service";
+
+/** Clé de mémorisation du panneau ouvert/plie. */
+export const COMMAND_BAR_OPEN_KEY = "uv.commandBar.open";
+/** Clé d'historique, suffixée par projet. */
+export const commandHistoryKey = (projectId: string): string => `uv.commandHistory.${projectId}`;
+/** 200 entrées au maximum, la plus récente en dernier. */
+export const HISTORY_LIMIT = 200;
+
+export interface CommandBarProps {
+  projectId: string;
+  engine: Engine;
+  /** Fonctions connues, pour la complétion du 2ᵉ argument. */
+  functions?: FunctionSummary[];
+  /**
+   * Exécute une ligne : le parent applique les effets (`navigate`,
+   * `functionsChanged`, `reload`, `edit`) et renvoie la réponse du service.
+   */
+  onRun: (line: string, mode: CommandMode) => Promise<CommandResult>;
+  /** Reçoit le focus demandé par la touche `:` (ou un clic sur l'invite). */
+  focusSignal?: number;
+  /** Rend le focus à la vue (Échap, ou barre pliée). */
+  onReleaseFocus?: () => void;
+  /** Aide chargée une fois par session ; injectée par les tests. */
+  loadHelp?: () => Promise<CommandHelp>;
+  /** Une commande est déjà en vol côté espace de travail (touches P/U/C/A). */
+  busy?: boolean;
+}
+
+interface LogEntry {
+  id: number;
+  prompt: "uv" | "rz";
+  line: string;
+  output: string;
+  error: boolean;
+}
+
+export function CommandBar({
+  projectId,
+  engine,
+  functions = [],
+  onRun,
+  focusSignal = 0,
+  onReleaseFocus,
+  loadHelp,
+  busy: parentBusy = false,
+}: CommandBarProps) {
+  const storedOpen = typeof window !== "undefined" ? window.localStorage.getItem(COMMAND_BAR_OPEN_KEY) : null;
+  const [open, setOpen] = useState(storedOpen !== "false");
+  const [input, setInput] = useState("");
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const [running, setRunning] = useState(false);
+  const [mode, setMode] = useState<CommandMode>("uv");
+  const [help, setHelp] = useState<CommandHelpEntry[] | null>(null);
+  const [history, setHistory] = useState<string[]>(() => readHistory(projectId));
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const outputRef = useRef<HTMLDivElement | null>(null);
+  /** Une seule commande à la fois (Ghidra : 10 à 18 s). */
+  const busy = useRef(false);
+  const nextId = useRef(1);
+
+  useEffect(() => {
+    window.localStorage.setItem(COMMAND_BAR_OPEN_KEY, open ? "true" : "false");
+  }, [open]);
+
+  useEffect(() => {
+    setHistory(readHistory(projectId));
+    setHistoryIndex(null);
+  }, [projectId]);
+
+  // `:` (Workspace) : on ouvre le panneau et on donne le focus.
+  useEffect(() => {
+    if (focusSignal === 0) return;
+    setOpen(true);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, [focusSignal]);
+
+  // Aide : chargée une fois (table de `help` + complétion).
+  useEffect(() => {
+    let cancelled = false;
+    const load = loadHelp ?? (() => service.commandHelp());
+    load()
+      .then((payload) => {
+        if (!cancelled) setHelp(payload.commands ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setHelp([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadHelp]);
+
+  // La sortie suit le bas.
+  useEffect(() => {
+    const element = outputRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [log, running]);
+
+  const prompt = mode === "rizin" ? "rz" : "uv";
+  /** Une seule commande à la fois, quelle que soit l'origine (barre ou touches). */
+  const isRunning = running || parentBusy;
+
+  const append = useCallback((entry: Omit<LogEntry, "id">) => {
+    setLog((current) => [...current, { ...entry, id: nextId.current++ }]);
+  }, []);
+
+  const run = useCallback(
+    async (raw: string) => {
+      const line = raw.trim();
+      if (line.length === 0 || busy.current) return;
+      busy.current = true;
+      setRunning(true);
+      setInput("");
+      setHistoryIndex(null);
+      const nextHistory = [...readHistory(projectId), line].slice(-HISTORY_LIMIT);
+      writeHistory(projectId, nextHistory);
+      setHistory(nextHistory);
+      try {
+        const result = await onRun(line, mode);
+        append({ prompt, line, output: result.output ?? "", error: false });
+      } catch (cause) {
+        // `403 forbidden-command`, `400 invalid-command`, `422` : message du service
+        append({ prompt, line, output: cause instanceof Error ? cause.message : String(cause), error: true });
+      } finally {
+        busy.current = false;
+        setRunning(false);
+      }
+    },
+    [append, mode, onRun, projectId, prompt],
+  );
+
+  /** Complétion : 1ᵉʳ mot = commande, 2ᵉ = nom de fonction. */
+  const complete = useCallback(() => {
+    const text = input;
+    const parts = text.split(/\s+/);
+    if (parts.length <= 1) {
+      const prefix = (parts[0] ?? "").toLowerCase();
+      const names = (help ?? []).filter((entry) => entry.engines.includes(engine));
+      const match = names
+        .flatMap((entry) => [entry.name, ...entry.aliases])
+        .filter((name) => name.startsWith(prefix))
+        .sort((left, right) => left.localeCompare(right))[0];
+      if (match) setInput(`${match} `);
+      return;
+    }
+    const prefix = parts[parts.length - 1] ?? "";
+    const match = searchFunctions(functions, prefix, 1)[0];
+    if (match) setInput([...parts.slice(0, -1), match.name].join(" "));
+  }, [engine, functions, help, input]);
+
+  const onKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void run(input);
+        return;
+      }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        complete();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        inputRef.current?.blur();
+        onReleaseFocus?.();
+        return;
+      }
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        if (history.length === 0) return;
+        event.preventDefault();
+        const current = historyIndex ?? history.length;
+        const next =
+          event.key === "ArrowUp"
+            ? Math.max(0, current - 1)
+            : Math.min(history.length, current + 1);
+        setHistoryIndex(next === history.length ? null : next);
+        setInput(next === history.length ? "" : history[next]);
+      }
+    },
+    [complete, history, historyIndex, input, onReleaseFocus, run],
+  );
+
+  // `Ctrl+.` bascule uv ↔ rizin, et seulement pour un projet rizin.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key !== ".") return;
+      if (engine !== "rizin") return;
+      event.preventDefault();
+      setMode((current) => (current === "rizin" ? "uv" : "rizin"));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [engine]);
+
+  const helpRows = useMemo(
+    () => (help ?? []).filter((entry) => entry.engines.includes(engine)),
+    [engine, help],
+  );
+
+  return (
+    <section
+      aria-label="Command bar"
+      data-command-bar={open ? "open" : "closed"}
+      className="shrink-0 border-t border-glass-white-10 bg-night-violet"
+    >
+      <div className="flex items-center gap-2 px-2 py-1">
+        <button
+          type="button"
+          aria-label={open ? "Collapse command bar" : "Expand command bar"}
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((current) => !current);
+            if (open) onReleaseFocus?.();
+          }}
+          className="rounded border border-glass-white-10 px-2 text-[11px] text-ash-lilac hover:text-soft-quartz"
+        >
+          {open ? "▾" : "▸"}
+        </button>
+        <span className="font-mono text-[12px] text-lilac-beam">{prompt}&gt;</span>
+        {engine === "rizin" ? (
+          <select
+            aria-label="Command mode"
+            value={mode}
+            onChange={(event) => setMode(event.target.value as CommandMode)}
+            className="rounded-full border border-glass-white-10 bg-glass-white-04 px-2 py-[1px] text-[11px] text-soft-quartz"
+          >
+            <option value="uv">uv</option>
+            <option value="rizin">rizin</option>
+          </select>
+        ) : null}
+        <input
+          ref={inputRef}
+          aria-label="Command line"
+          placeholder={help ? "Type a command (help for the list)" : "Loading commands…"}
+          value={input}
+          disabled={isRunning}
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={onKeyDown}
+          spellCheck={false}
+          autoComplete="off"
+          className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none disabled:opacity-60"
+        />
+        {isRunning ? (
+          <span role="status" className="text-[11px] text-lilac-beam">
+            Running…
+          </span>
+        ) : null}
+        <button
+          type="button"
+          aria-label="Clear output"
+          onClick={() => setLog([])}
+          className="rounded border border-glass-white-10 px-2 text-[11px] text-ash-lilac hover:text-soft-quartz"
+        >
+          Clear
+        </button>
+      </div>
+
+      {open ? (
+        <div
+          ref={outputRef}
+          aria-live="polite"
+          data-command-output=""
+          className="max-h-[160px] min-h-[48px] overflow-auto border-t border-glass-white-10 px-2 py-1 font-mono text-[12px] leading-[18px] resize-y"
+        >
+          {log.length === 0 ? (
+            <p className="text-[11px] text-dim-fog">
+              {helpRows.length} commands for {engine}. Type <span className="text-soft-quartz">help</span> for the table.
+            </p>
+          ) : null}
+          {log.map((entry) => (
+            <div key={entry.id} data-log-entry={entry.error ? "error" : "output"}>
+              <div className="text-lilac-beam">
+                {entry.prompt}&gt; <span className="text-soft-quartz">{entry.line}</span>
+              </div>
+              {entry.output.length > 0 ? (
+                <pre
+                  className={[
+                    "whitespace-pre-wrap",
+                    entry.error ? "text-red-300" : "text-ash-lilac",
+                  ].join(" ")}
+                >
+                  {entry.output}
+                </pre>
+              ) : null}
+            </div>
+          ))}
+          {input.trim() === "help" || input.trim() === "?" ? (
+            <table aria-label="Command help" className="mt-1 w-full text-[11px] text-ash-lilac">
+              <tbody>
+                {helpRows.map((entry) => (
+                  <tr key={entry.name}>
+                    <td className="w-[120px] pr-2 text-soft-quartz">{entry.usage}</td>
+                    <td>{entry.aliases.length > 0 ? `alias ${entry.aliases.join(", ")}` : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** Historique du projet, tolérant au JSON invalide. */
+export function readHistory(projectId: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(commandHistoryKey(projectId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeHistory(projectId: string, entries: string[]): void {
+  try {
+    window.localStorage.setItem(commandHistoryKey(projectId), JSON.stringify(entries.slice(-HISTORY_LIMIT)));
+  } catch {
+    // quota plein : l'historique de session suffit
+  }
+}
