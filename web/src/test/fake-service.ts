@@ -20,6 +20,7 @@ import type {
   NameEntry,
   SegmentEntry,
   EditAction,
+  LinearLine,
   EditState,
   ImportEntry,
   IndexStatus,
@@ -364,6 +365,22 @@ export class FakeService {
   /** Suspend les POST `/edits` jusqu'à `releaseEdits()` (double soumission). */
   deferEdits = false;
 
+  /** Lignes du listing linéaire ; à défaut, un listing déterministe autour de l'adresse. */
+  linearLines: LinearLine[] | null = null;
+  /** Suspend les POST `/command` jusqu'à `releaseCommands()`. */
+  deferCommands = false;
+  /** Erreur unique sur le prochain `POST /command`. */
+  nextCommandError: { status: number; code: string; message: string } | null = null;
+
+  private pendingCommands: (() => void)[] = [];
+
+  /** Libère les POST `/command` suspendus par `deferCommands`. */
+  releaseCommands(): void {
+    const waiters = this.pendingCommands;
+    this.pendingCommands = [];
+    for (const resolve of waiters) resolve();
+  }
+
   private pendingEdits: (() => void)[] = [];
 
   /** Libère les POST `/edits` suspendus par `deferEdits`. */
@@ -512,6 +529,26 @@ export class FakeService {
         return this.json({ engineBase: "/api/uv/engine" });
       }
     }
+
+      if (path.startsWith("/api/uv/disasm/linear")) {
+        const query = new URLSearchParams(path.split("?")[1] ?? "");
+        const address = query.get("address") ?? "0x10017c0";
+        const after = Math.min(Number(query.get("after") ?? 20) || 20, 2000);
+        const before = Math.min(Number(query.get("before") ?? 0) || 0, 200);
+        return this.json(this.linear(address, before, after));
+      }
+
+      if (path === "/api/uv/command" && method === "POST") {
+        if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
+        const body = JSON.parse(String(init?.body ?? "{}")) as { line?: string; mode?: string };
+        if (this.deferCommands) await new Promise<void>((resolve) => this.pendingCommands.push(resolve));
+        if (this.nextCommandError) {
+          const failure = this.nextCommandError;
+          this.nextCommandError = null;
+          return this.error(failure.code, failure.message, failure.status);
+        }
+        return this.commandResult(String(body.line ?? ""));
+      }
 
     /* --- Moteur Rizin (rz-ghidra) --- */
     if (path.startsWith("/api/uv/rz/")) {
@@ -1104,6 +1141,85 @@ export class FakeService {
         },
       ].map(withComments),
     };
+  }
+
+  /** Listing linéaire : `before` lignes avant, `after` à partir de l'adresse. */
+  private linear(address: string, before: number, after: number) {
+    const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine ?? "ghidra";
+    const start = Number.parseInt(address, 16);
+    const base = Number.isFinite(start) ? start : 0x10017c0;
+    const lines: LinearLine[] =
+      this.linearLines ??
+      Array.from({ length: before + after }, (_, index) => {
+        const offset = index - before;
+        const at = `0x${(base + offset * 4).toString(16)}`;
+        // les 3 premières lignes appartiennent à une fonction, le reste est nu
+        const inFunction = offset >= 0 && offset < 3;
+        return {
+          address: at,
+          section: ".text",
+          bytes: offset < 0 ? "90" : "554889e5",
+          disasm: offset < 0 ? "nop" : offset === 0 ? "push rbp" : `mov eax, ${offset}`,
+          function: inFunction ? "/function/0x10017c0:Code_x86_64" : null,
+          kind: offset < 0 ? ("undefined" as const) : ("code" as const),
+        };
+      });
+    return { epoch: 1, engine, address: `0x${base.toString(16)}`, lines };
+  }
+
+  /** Réponse de `POST /command` : effet par commande, comme le service. */
+  private commandResult(line: string) {
+    const [verb, ...rest] = line.trim().split(/\s+/);
+    const address = rest[0] ?? "0x10017c0";
+    switch (verb) {
+      case "p":
+        // le faux service ne crée pas de vraie fonction : il navigue vers la
+        // première du projet, seule fonction connue de la fixture
+        return this.json({
+          ok: true,
+          command: "create-function",
+          output: "",
+          effects: { reload: true, functionsChanged: true, navigate: "/function/0x1000:Code_x86_64" },
+        });
+      case "delfunc":
+      case "u":
+        return this.json({
+          ok: true,
+          command: verb === "u" ? "undefine" : "delete-function",
+          output: "",
+          effects: { reload: true, functionsChanged: true, navigate: null },
+        });
+      case "c":
+        return this.json({
+          ok: true,
+          command: "disassemble",
+          output: "",
+          effects: { reload: true, functionsChanged: false, navigate: null },
+        });
+      case "d":
+        return this.json({
+          ok: true,
+          command: "define-data",
+          output: "",
+          effects: { reload: true, functionsChanged: false, navigate: null },
+        });
+      case "a":
+        return this.json({
+          ok: true,
+          command: "define-string",
+          output: "",
+          effects: { reload: true, functionsChanged: false, navigate: null },
+        });
+      case "g":
+        return this.json({
+          ok: true,
+          command: "goto",
+          output: "",
+          effects: { reload: false, functionsChanged: false, navigate: `/address/${address}` },
+        });
+      default:
+        return this.error("invalid-command", `Unknown command "${verb}".`, 400);
+    }
   }
 
   /** Décompilation Ghidra simulée : paramètre et locale portent leur cible. */

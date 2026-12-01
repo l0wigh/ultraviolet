@@ -110,6 +110,51 @@ export interface ServiceErrorBody {
 }
 
 /* ------------------------------------------------------------------ *
+ * Contrat Listing linéaire — /api/uv/disasm/linear
+ * ------------------------------------------------------------------ */
+
+/** Une ligne du listing linéaire (désassemblée hors fonction). */
+export interface LinearLine {
+  address: string;
+  section: string;
+  bytes: string;
+  /** Texte rendu par rizin (jamais du HTML). */
+  disasm: string;
+  /** Identifiant de la fonction qui contient la ligne, `null` si aucune. */
+  function: string | null;
+  kind: "code" | "data" | "undefined";
+  comment?: string;
+}
+
+export interface LinearListing {
+  epoch: number;
+  engine: Engine;
+  address: string;
+  lines: LinearLine[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Contrat Commandes — /api/uv/command
+ * ------------------------------------------------------------------ */
+
+/** Modes d'exécution : `uv` (portable) ou `rizin` (natif, projets rizin). */
+export type CommandMode = "uv" | "rizin";
+
+export interface CommandEffects {
+  reload: boolean;
+  functionsChanged: boolean;
+  /** `true` : identifiant de fonction ; sinon `/address/0x…` (listing linéaire). */
+  navigate: string | null;
+}
+
+export interface CommandResult {
+  ok: true;
+  command: string;
+  output: string;
+  effects: CommandEffects;
+}
+
+/* ------------------------------------------------------------------ *
  * Contrat Édition — /api/uv/edits
  * ------------------------------------------------------------------ */
 

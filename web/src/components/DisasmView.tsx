@@ -4,20 +4,20 @@ import type { AddressRef, DisasmLine, OperandFormat, ResolveResult } from "../ap
 import type { FunctionSummary } from "../api/types";
 import {
   commentColumn,
-  formatBytes,
-  formatIdaAddress,
   lastAddressIn,
   normalizeAddress,
   parseDisasmRows,
   type DisasmRow,
 } from "../lib/disasm";
 import { sanitizePtml } from "../lib/sanitize";
+import { commandForKey } from "../lib/command-keys";
 import { CallsWindow } from "./CallsWindow";
 import type { NavSource } from "../api/nav";
 import { serviceNavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable, type EditableAction } from "./PtmlView";
 import { NumberFormatMenu } from "./NumberFormatMenu";
+import { DisasmLineRow } from "./DisasmLineRow";
 import {
   formatFor,
   parseLiteral,
@@ -41,6 +41,10 @@ interface Props {
   functions: FunctionSummary[];
   /** Navigation vers une autre fonction, éventuellement à une adresse précise. */
   onNavigate: (functionId: string, address?: string) => void;
+  /** Adresse hors fonction : ouvrir le listing linéaire (touche `G`). */
+  onOpenListing?: (address: string) => void;
+  /** Touches P/U/C/A : une ligne de commande, une seule à la fois. */
+  onCommand?: (line: string) => Promise<void>;
   /** Adresse demandée de l'extérieur (aller à, xref, marque-page). */
   requestedAddress?: string | null;
   /** Édition : commentaire de fin de ligne (action `comment`). */
@@ -77,6 +81,8 @@ export function DisasmView({
   disasm,
   functions,
   onNavigate,
+  onOpenListing,
+  onCommand,
   requestedAddress,
   onEdit,
   editBusy = false,
@@ -320,21 +326,49 @@ export function DisasmView({
       if (text.length === 0) return;
       try {
         const result: ResolveResult = await disasm.resolve(text);
-        if (result.kind === "none" || (!result.function && !result.address)) {
+        if (!result.function && !result.address) {
           setGotoError("Address not in any function");
           return;
         }
         setGotoError(null);
         setGotoOpen(false);
         const target = normalizeAddress(result.address ?? null);
+        // hors de toute fonction : le listing linéaire sait y désassembler, à la
+        // différence de la vue de fonction
+        if (!result.function && target && onOpenListing) {
+          onOpenListing(target);
+          return;
+        }
         if (result.function && result.function !== functionId) onNavigate(result.function, target ?? undefined);
         else if (target) setSelected(target);
       } catch (cause) {
         setGotoError(cause instanceof Error ? cause.message : String(cause));
       }
     },
-    [disasm, functionId, onNavigate],
+    [disasm, functionId, onNavigate, onOpenListing],
   );
+
+  /** Touches de correction (P/U/C/A) sur la ligne sélectionnée, hors saisie. */
+  useEffect(() => {
+    if (!onCommand) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      const address = selected ?? rows[0]?.address ?? null;
+      if (!address) return;
+      const command = commandForKey(event.key, {
+        address,
+        // la première ligne de la vue est l'entrée de la fonction
+        functionStart: address === rows[0]?.address,
+      });
+      if (!command) return;
+      event.preventDefault();
+      void onCommand(command);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCommand, rows, selected]);
 
   const cycleOperand = useCallback(
     async (format: OperandFormat | null) => {
@@ -572,7 +606,7 @@ export function DisasmView({
   ]);
 
   /* --- clics --- */
-  const onRowClick = (event: React.MouseEvent<HTMLDivElement>, row: DisasmRow) => {
+  const onRowClick = (event: React.MouseEvent<HTMLElement>, row: DisasmRow) => {
     setSelected(row.address);
     // Une référence peut ne pas porter de jeton : on accepte les deux.
     const token = (event.target as HTMLElement).closest<HTMLElement>("[data-token], [data-location-references]");
@@ -700,71 +734,26 @@ export function DisasmView({
             const isSelected = row.address === selected;
             const editing = comment?.address === row.address;
             return (
-              <div
+              <DisasmLineRow
                 key={row.location}
-                data-row={row.address}
-                data-selected={isSelected ? "true" : "false"}
-                data-sync={syncAddresses?.includes(row.address) ? "true" : undefined}
-                data-location-references={row.reference ?? undefined}
-                ref={(element) => {
+                row={row}
+                selected={isSelected}
+                highlighted={Boolean(syncAddresses?.includes(row.address))}
+                striped={index % 2 !== 0}
+                showBytes={showBytes}
+                column={column}
+                editingComment={editing}
+                commentValue={comment?.value ?? ""}
+                commentError={comment?.error ?? null}
+                onCommentChange={(value) => setComment((current) => (current ? { ...current, value } : current))}
+                onCommentSubmit={() => void submitComment()}
+                onCommentCancel={() => setComment(null)}
+                onClick={(event) => onRowClick(event, row)}
+                onElement={(element) => {
                   if (element) rowElements.current.set(row.address, element);
                   else rowElements.current.delete(row.address);
                 }}
-                onClick={(event) => onRowClick(event, row)}
-                className={[
-                  "flex w-max min-w-full items-baseline whitespace-pre",
-                  isSelected
-                    ? "bg-ultraviolet-core/30"
-                    : syncAddresses?.includes(row.address)
-                      ? "bg-lilac-beam/15"
-                      : index % 2 === 0
-                        ? ""
-                        : "bg-glass-white-02",
-                ].join(" ")}
-              >
-                <span
-                  aria-hidden="true"
-                  data-selection-bar={isSelected ? "true" : "false"}
-                  className={[
-                    "mr-2 inline-block w-[3px] shrink-0 self-stretch",
-                    isSelected ? "bg-lilac-beam" : "bg-transparent",
-                  ].join(" ")}
-                />
-                <span className="shrink-0 text-dim-fog">{formatIdaAddress(row.section, row.address)}</span>
-                {showBytes ? (
-                  <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(row.bytes)}</span>
-                ) : null}
-                <span
-                  className="ml-2 shrink-0 whitespace-pre"
-                  style={{ minWidth: `${column}ch` }}
-                  dangerouslySetInnerHTML={{ __html: row.html }}
-                />
-                {editing ? (
-                  <input
-                    autoFocus
-                    aria-label="Line comment"
-                    value={comment.value}
-                    onChange={(event) => setComment({ ...comment, value: event.target.value })}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void submitComment();
-                      } else if (event.key === "Escape") {
-                        event.preventDefault();
-                        setComment(null);
-                      }
-                    }}
-                    className="ml-2 w-[220px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none"
-                  />
-                ) : row.comment ? (
-                  <span className="ml-2 text-dim-fog">{`; ${row.comment}`}</span>
-                ) : null}
-                {comment?.error && editing ? (
-                  <span role="alert" className="ml-2 text-[11px] text-red-300">
-                    {comment.error}
-                  </span>
-                ) : null}
-              </div>
+              />
             );
           })}
         </div>
