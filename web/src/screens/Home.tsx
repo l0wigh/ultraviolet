@@ -51,6 +51,11 @@ export function Home({ onOpen, demo = false }: Props) {
   const [dragging, setDragging] = useState(false);
   /** Moteur d'analyse choisi à l'import (`revng` par défaut). */
   const [engine, setEngine] = useState<Engine>("revng");
+  /**
+   * Profondeur d'analyse Ghidra : `full` active trois analyseurs de plus
+   * (~7 % de temps, 3,5× plus de paramètres trouvés) — coché par défaut.
+   */
+  const [fullAnalysis, setFullAnalysis] = useState(true);
   const [confirming, setConfirming] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
 
@@ -97,7 +102,11 @@ export function Home({ onOpen, demo = false }: Props) {
       setError(null);
       setNotice(null);
       try {
-        const project = await service.upload(file, { engine });
+        const project = await service.upload(file, {
+          engine,
+          // `analysis` n'existe que pour ghidra : rien n'est envoyé ailleurs
+          ...(engine === "ghidra" ? { analysis: fullAnalysis ? ("full" as const) : ("default" as const) } : {}),
+        });
         setNotice(`Imported ${project.name} — analysis queued.`);
         await refresh();
       } catch (cause) {
@@ -110,7 +119,7 @@ export function Home({ onOpen, demo = false }: Props) {
         setUploading(false);
       }
     },
-    [engine, refresh],
+    [engine, fullAnalysis, refresh],
   );
 
   const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -212,6 +221,25 @@ export function Home({ onOpen, demo = false }: Props) {
                 <option value="ghidra">Ghidra</option>
               </select>
             </label>
+            {engine === "ghidra" ? (
+              <div className="max-w-[520px]">
+                <label className="flex items-center gap-2 text-caption text-ash-lilac">
+                  <input
+                    type="checkbox"
+                    aria-label="Full analysis"
+                    checked={fullAnalysis}
+                    onChange={(event) => setFullAnalysis(event.target.checked)}
+                    className="h-3 w-3 accent-[var(--horizon-glow,#8b7cf6)]"
+                    disabled={uploading}
+                  />
+                  <span>Full analysis</span>
+                </label>
+                <p className="mt-1 text-caption text-dim-fog">
+                  Enables Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes —
+                  slower, better prototypes.
+                </p>
+              </div>
+            ) : null}
             <p className="max-w-[520px] text-caption text-dim-fog">
               Rizin runs its own disassembly and the Ghidra decompiler. Types, hex view, call graph and
               names/exports/segments are not available with it.

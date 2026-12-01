@@ -211,6 +211,9 @@ export class FakeService {
   private readonly initialEdits: { undo: Edit[]; redo: Edit[] };
   /** Prochaine erreur d'édition à renvoyer (consommée une fois). */
   nextEditError: { status: number; code: string; message: string } | null = null;
+
+  /** Erreur unique sur le prochain `POST /projects` (formulaire d'import). */
+  nextUploadError: { status: number; code: string; message: string } | null = null;
   /** Prochaine erreur d'undo/redo à renvoyer (consommée une fois). */
   nextHistoryError: { status: number; code: string; message: string } | null = null;
   private nextEditId = 1;
@@ -449,6 +452,11 @@ export class FakeService {
     }
 
     if (path === "/api/uv/projects" && method === "POST") {
+      if (this.nextUploadError) {
+        const failure = this.nextUploadError;
+        this.nextUploadError = null;
+        return this.error(failure.code, failure.message, failure.status);
+      }
       const form = init?.body;
       if (!(form instanceof FormData)) return this.error("malformed-request", "Expected multipart form data", 400);
       const file = form.get("file");
@@ -465,6 +473,13 @@ export class FakeService {
         return this.error("invalid-engine", 'engine must be "revng", "rizin" or "ghidra"', 400);
       }
       project.engine = requested;
+      // `analysis` : ghidra seulement, `default` par défaut ; une valeur
+      // inconnue est refusée comme par le vrai service
+      const analysis = form.get("analysis");
+      if (analysis !== null && analysis !== "default" && analysis !== "full") {
+        return this.error("invalid-analysis", 'analysis must be "default" or "full"', 400);
+      }
+      project.analysis = requested === "ghidra" && analysis === "full" ? "full" : "default";
       this.projects.unshift(project);
       return this.json(project, 201);
     }

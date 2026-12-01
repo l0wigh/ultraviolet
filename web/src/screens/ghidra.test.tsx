@@ -796,3 +796,104 @@ it("deux Entrée pendant l'attente → un seul POST de signature", async () => {
   await waitFor(() => expect(screen.queryByLabelText("Signature")).toBeNull());
   expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(1);
 });
+
+/* ------------------------------------------------------------------------- *
+ * Profondeur d'analyse (`analysis`), ghidra seulement.
+ * ------------------------------------------------------------------------- */
+
+it("case « Full analysis » visible et cochée par défaut en ghidra", async () => {
+  fake = new FakeService({ projects: [], functionCount: 1 }).install();
+  window.location.hash = "#/";
+  render(<App />);
+  const user = userEvent.setup();
+
+  const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
+  // rien tant que le moteur n'est pas ghidra
+  expect(screen.queryByLabelText("Full analysis")).toBeNull();
+  await user.selectOptions(select, "ghidra");
+
+  const box = (await screen.findByLabelText("Full analysis")) as HTMLInputElement;
+  expect(box.checked).toBe(true);
+  expect(screen.getByText(/Decompiler Parameter ID/)).toBeTruthy();
+});
+
+it("envoie analysis=full par défaut, et analysis=default si on décoche", async () => {
+  fake = new FakeService({ projects: [], functionCount: 1 }).install();
+  window.location.hash = "#/";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
+  await user.selectOptions(select, "ghidra");
+
+  await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "a.exe"));
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
+    expect(call).toBeTruthy();
+    expect((call!.body as FormData).get("analysis")).toBe("full");
+  });
+});
+
+it("envoie analysis=default quand la case est décochée", async () => {
+  fake = new FakeService({ projects: [], functionCount: 1 }).install();
+  window.location.hash = "#/";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await user.selectOptions((await screen.findByLabelText("Analysis engine")) as HTMLSelectElement, "ghidra");
+  await user.click(await screen.findByLabelText("Full analysis"));
+
+  await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "b.exe"));
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
+    expect(call).toBeTruthy();
+    expect((call!.body as FormData).get("analysis")).toBe("default");
+  });
+});
+
+it("n'envoie rien pour analysis en rizin ou rev.ng", async () => {
+  fake = new FakeService({ projects: [], functionCount: 1 }).install();
+  window.location.hash = "#/";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await user.selectOptions((await screen.findByLabelText("Analysis engine")) as HTMLSelectElement, "rizin");
+  expect(screen.queryByLabelText("Full analysis")).toBeNull();
+
+  await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "c.exe"));
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
+    expect(call).toBeTruthy();
+    expect((call!.body as FormData).get("analysis")).toBeNull();
+  });
+});
+
+it("badge « full » dans l'en-tête d'un projet ghidra analysé en full", async () => {
+  const project = { ...ghidraProject, analysis: "full" as const };
+  fake = new FakeService({ projects: [project], functionCount: 2 }).install();
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  expect(within(view.container).getByText("full")).toBeTruthy();
+});
+
+it("pas de badge « full » en analyse par défaut", async () => {
+  const project = { ...ghidraProject, analysis: "default" as const };
+  fake = new FakeService({ projects: [project], functionCount: 2 }).install();
+  window.location.hash = "#/project/g1";
+  const view = render(<App />);
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  expect(within(view.container).queryByText("full")).toBeNull();
+});
+
+it("une erreur 400 du service s'affiche sous le formulaire", async () => {
+  const service = new FakeService({ projects: [], functionCount: 1 }).install();
+  service.nextUploadError = { status: 400, code: "invalid-analysis", message: 'analysis must be "default" or "full"' };
+  fake = service;
+  window.location.hash = "#/";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await user.selectOptions((await screen.findByLabelText("Analysis engine")) as HTMLSelectElement, "ghidra");
+  await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "d.exe"));
+
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe('analysis must be "default" or "full"'),
+  );
+});

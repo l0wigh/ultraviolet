@@ -46,6 +46,8 @@ interface Props {
   projectId: string;
   /** Nom du projet ouvert, affiché dans l'en-tête. */
   projectName?: string;
+  /** Profondeur d'analyse du projet (`full` = ghidra avec analyseurs en plus). */
+  analysis?: "default" | "full";
   /** Magasin `/display` (injectable pour les tests). */
   displayStore?: DisplayStore;
   /** Source des documents PTML (moteur du projet ouvert, ou démo). */
@@ -101,6 +103,7 @@ export function Workspace({
   functions,
   projectId,
   projectName,
+  analysis = "default",
   displayStore,
   source,
   index,
@@ -674,6 +677,14 @@ export function Workspace({
         >
           {ENGINE_LABEL[engine]}
         </span>
+        {analysis === "full" ? (
+          <span
+            title="Full analysis: Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes"
+            className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-[10px] tracking-[1px] text-lilac-beam"
+          >
+            full
+          </span>
+        ) : null}
         <span className="truncate text-[13px] text-soft-quartz">{current?.name ?? "no function"}</span>
         {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
         <div className="ml-auto flex items-center gap-2 text-[12px]">

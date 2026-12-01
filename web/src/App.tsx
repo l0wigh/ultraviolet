@@ -137,6 +137,7 @@ function ProjectWorkspace({
       functions={functions}
       projectId={projectId}
       engine={project?.engine ?? "revng"}
+      analysis={project?.analysis ?? "default"}
       status={status}
       loading={loading}
       error={error}
