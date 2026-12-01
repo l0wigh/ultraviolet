@@ -1227,8 +1227,10 @@ export class UltravioletService {
 				};
 			}
 			commands.push(`af @ ${at}`);
+			// Sans nom, rizin garde le nom du **flag** de l'adresse
+			// (`data_10017c0` constaté) : on impose un nom de fonction lisible.
 			const name = value.trim();
-			if (name.length > 0) commands.push(`afn ${name} @ ${at}`);
+			commands.push(`afn ${name.length > 0 ? name : `fcn.${at.slice(2)}`} @ ${at}`);
 		} else if (action === "delete-function") {
 			if (!before.startsWith("function:")) {
 				return { ok: false, code: "not-a-function", message: `${at} is not a function.`, status: 409 };
