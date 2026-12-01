@@ -686,6 +686,7 @@ export function DisasmView({
         <div
           ref={scroller}
           onContextMenu={openNumberMenu}
+          data-pane="asm"
           className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[12px] leading-[20px]"
           aria-label="Disassembly"
           tabIndex={0}

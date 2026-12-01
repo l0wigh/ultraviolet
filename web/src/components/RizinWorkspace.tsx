@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { renderCLiteral } from "../lib/number-dom";
@@ -14,6 +14,7 @@ import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
+import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable } from "./PtmlView";
@@ -195,12 +196,46 @@ export function RizinWorkspace({
     };
   }, [functionId, projectId, epochToken, rizin]);
 
+  /**
+   * Défilement conservé quand une édition recharge l'artefact de la **même**
+   * fonction ; un changement de fonction repart du haut.
+   *
+   * La position est lue dans un `useLayoutEffect` sur `epochToken` : il court
+   * avant l'effet de chargement, donc pendant que l'ancien C est encore monté
+   * (jsdom ne calcule pas de mise en page, mais un vrai navigateur si).
+   */
+  const cFullScroller = useRef<HTMLDivElement | null>(null);
+  const cScroll = useRef<ScrollPosition | null>(null);
+  const lastFunction = useRef(functionId);
+  const resetScroll = useRef(false);
+  const firstEpoch = useRef(true);
+
+  useLayoutEffect(() => {
+    if (firstEpoch.current) {
+      firstEpoch.current = false;
+      return;
+    }
+    const pane = cScroller.current ?? cFullScroller.current;
+    if (lastFunction.current !== functionId) {
+      // autre fonction : rien à conserver, on repartira du haut
+      lastFunction.current = functionId;
+      cScroll.current = null;
+      resetScroll.current = true;
+      asmScroll.current = null;
+      asmReset.current = true;
+      return;
+    }
+    if (pane) cScroll.current = { top: pane.scrollTop, left: pane.scrollLeft };
+  }, [epochToken, functionId]);
+
   // Décompilation : même discipline, chargée à la demande.
   useEffect(() => {
     if (!split && tab !== "c") return;
     let cancelled = false;
     const controller = new AbortController();
-    setDecompiled(null);
+    // même fonction : on garde l'ancien C affiché (pas de flash, pas de saut) ;
+    // nouvelle fonction : on vide pour ne pas montrer le C précédent
+    if (lastFunction.current !== functionId) setDecompiled(null);
     rizin
       .decompile(functionId, controller.signal)
       .then((payload) => {
@@ -217,6 +252,51 @@ export function RizinWorkspace({
       controller.abort();
     };
   }, [functionId, projectId, epochToken, rizin, split, tab]);
+
+  // Restaure la position une fois le nouveau C monté (bornée si plus court).
+  useLayoutEffect(() => {
+    const pane = cScroller.current ?? cFullScroller.current;
+    if (!pane) return;
+    if (resetScroll.current) {
+      resetScroll.current = false;
+      cScroll.current = null;
+      pane.scrollTop = 0;
+      pane.scrollLeft = 0;
+      return;
+    }
+    if (cScroll.current) {
+      restoreScroll(pane, cScroll.current);
+      cScroll.current = null;
+    }
+  }, [decompiled, functionId]);
+
+  /**
+   * Même règle pour le désassemblage : une édition qui le recharge garde la
+   * position ; changer de fonction repart du haut.
+   */
+  const asmScroll = useRef<ScrollPosition | null>(null);
+  const asmReset = useRef(false);
+  useLayoutEffect(() => {
+    if (firstEpoch.current) return;
+    if (lastFunction.current === functionId && scroller.current) {
+      asmScroll.current = { top: scroller.current.scrollTop, left: scroller.current.scrollLeft };
+    }
+  }, [epochToken, functionId]);
+  useLayoutEffect(() => {
+    if (asmReset.current) {
+      asmReset.current = false;
+      asmScroll.current = null;
+      if (scroller.current) {
+        scroller.current.scrollTop = 0;
+        scroller.current.scrollLeft = 0;
+      }
+      return;
+    }
+    if (asmScroll.current) {
+      restoreScroll(scroller.current, asmScroll.current);
+      asmScroll.current = null;
+    }
+  }, [disasm, functionId]);
 
   const instructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
 
@@ -1060,6 +1140,7 @@ export function RizinWorkspace({
           <section className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-glass-white-10" aria-label="Rizin C">
             <div
               ref={cScroller}
+              data-pane="c"
               onContextMenu={openNumberMenu}
               className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
             >
@@ -1089,7 +1170,7 @@ export function RizinWorkspace({
             </div>
           </section>
           <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Rizin disassembly">
-            <div ref={scroller} tabIndex={0} aria-label="Disassembly" className="ptml min-h-0 flex-1 overflow-auto px-2 py-1">
+            <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml min-h-0 flex-1 overflow-auto px-2 py-1">
               {instructions.map(renderInstruction)}
             </div>
           </section>
@@ -1098,6 +1179,8 @@ export function RizinWorkspace({
         <div className="min-h-0 flex-1 overflow-hidden">
           {tab === "c" ? (
             <div
+              ref={cFullScroller}
+              data-pane="c"
               onContextMenu={openNumberMenu}
               className="ptml h-full overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
             >
@@ -1121,7 +1204,7 @@ export function RizinWorkspace({
               )}
             </div>
           ) : (
-            <div ref={scroller} tabIndex={0} aria-label="Disassembly" className="ptml h-full overflow-auto px-2 py-1">
+            <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml h-full overflow-auto px-2 py-1">
               {instructions.map(renderInstruction)}
             </div>
           )}

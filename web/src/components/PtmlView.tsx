@@ -29,6 +29,8 @@ interface Props {
   }) => void;
   /** Conteneur exposé au parent (bouton Copy). */
   hostRef?: React.RefObject<HTMLDivElement | null>;
+  /** Rôle du panneau dans les tests/le CSS : `c` ou `asm`. */
+  pane?: "c" | "asm";
   /**
    * Applique une intention d'édition. Le rejet porte le message du service,
    * affiché sous le champ.
@@ -237,6 +239,7 @@ export function PtmlView({
   onNavigate,
   onSanitized,
   hostRef,
+  pane,
   onEdit,
   editBusy = false,
   focusLine,
@@ -673,6 +676,7 @@ export function PtmlView({
         // h-full : sans hauteur définie, la boîte grandit avec le contenu et le
         // parent doit la clipper au lieu de laisser défiler. overflow-auto donne
         // le défilement vertical et horizontal (white-space: pre dans index.css).
+        data-pane={pane}
         className="ptml h-full overflow-auto px-4 py-3 font-mono text-[13px] leading-[20px] text-muted-steel"
         onClick={onClick}
         onMouseOver={onMouseOver}
