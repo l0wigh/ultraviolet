@@ -58,6 +58,7 @@ const GH_COVERED = new Set([
 	"/api/uv/disasm/linear",
 	"/api/uv/command",
 	"/api/uv/command/help",
+	"/api/uv/command/complete",
 ]);
 
 const RZ_COVERED = new Set([
@@ -90,6 +91,7 @@ const RZ_COVERED = new Set([
 	"/api/uv/disasm/linear",
 	"/api/uv/command",
 	"/api/uv/command/help",
+	"/api/uv/command/complete",
 ]);
 
 const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open))?$/;
@@ -242,6 +244,10 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/command") {
 				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.command(request);
+			}
+			if (path === "/api/uv/command/complete") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.completeCommand(url.searchParams.get("line"), url.searchParams.get("mode"));
 			}
 			if (path === "/api/uv/command/help") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
