@@ -9,6 +9,7 @@
  */
 import { normalizeEditState } from "../lib/edit-state";
 import type {
+  CommandCompletion,
   CommandHelp,
   CommandMode,
   CommandResult,
@@ -132,6 +133,15 @@ export const service = {
       body: JSON.stringify({ line, mode }),
       signal,
     });
+  },
+
+  /**
+   * `GET /api/uv/command/complete` — suggestions et aide de la ligne en cours.
+   * Ne bloque jamais la saisie : l'appelant ignore les erreurs.
+   */
+  completeCommand(line: string, mode: CommandMode = "uv", signal?: AbortSignal): Promise<CommandCompletion> {
+    const params = new URLSearchParams({ line, mode });
+    return request<CommandCompletion>(`/command/complete?${params.toString()}`, { signal });
   },
 
   /** `GET /api/uv/command/help` — aide et autocomplétion (une fois par session). */

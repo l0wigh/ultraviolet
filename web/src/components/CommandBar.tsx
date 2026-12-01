@@ -7,7 +7,15 @@
  * mémorisés par projet.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CommandHelp, CommandHelpEntry, CommandMode, CommandResult, Engine, FunctionSummary } from "../api/types";
+import type {
+  CommandCompletion,
+  CommandHelp,
+  CommandHelpEntry,
+  CommandMode,
+  CommandResult,
+  Engine,
+  FunctionSummary,
+} from "../api/types";
 import { searchFunctions } from "../lib/fuzzy";
 import { service } from "../api/service";
 
@@ -15,6 +23,8 @@ import { service } from "../api/service";
 export const COMMAND_BAR_OPEN_KEY = "uv.commandBar.open";
 /** Clé d'historique, suffixée par projet. */
 export const commandHistoryKey = (projectId: string): string => `uv.commandHistory.${projectId}`;
+/** Debounce de la complétion pendant la frappe. */
+export const COMPLETION_DEBOUNCE_MS = 120;
 /** 200 entrées au maximum, la plus récente en dernier. */
 export const HISTORY_LIMIT = 200;
 
@@ -65,7 +75,13 @@ export function CommandBar({
   const [help, setHelp] = useState<CommandHelpEntry[] | null>(null);
   const [history, setHistory] = useState<string[]>(() => readHistory(projectId));
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
+  /** Popup d'autocomplétion de `/command/complete` (null = fermé). */
+  const [completion, setCompletion] = useState<CommandCompletion | null>(null);
+  /** Entrée explicitement sélectionnée dans le popup (null = aucune). */
+  const [completionIndex, setCompletionIndex] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  /** Entrée sélectionnée du popup, gardée visible pendant ↑/↓. */
+  const selectedItemRef = useRef<HTMLLIElement | null>(null);
   const outputRef = useRef<HTMLDivElement | null>(null);
   /** Une seule commande à la fois (Ghidra : 10 à 18 s). */
   const busy = useRef(false);
@@ -110,12 +126,75 @@ export function CommandBar({
   }, [log, running]);
 
   const prompt = mode === "rizin" ? "rz" : "uv";
+  const items = completion?.items ?? [];
+  const popupOpen = items.length > 0;
+  const currentHelp = completion?.current ?? null;
   /** Une seule commande à la fois, quelle que soit l'origine (barre ou touches). */
   const isRunning = running || parentBusy;
+
+  /**
+   * Complétion pendant la frappe : 120 ms de debounce, requête précédente
+   * annulée. Un échec ne montre rien et ne bloque jamais la saisie.
+   */
+  useEffect(() => {
+    if (!open) {
+      setCompletion(null);
+      return;
+    }
+    const segment = mode === "rizin" ? (input.split(";").pop() ?? "") : input;
+    if (segment.trim().length === 0) {
+      setCompletion(null);
+      setCompletionIndex(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      service
+        .completeCommand(segment, mode, controller.signal)
+        .then((payload) => {
+          if (controller.signal.aborted) return;
+          setCompletion(payload);
+          setCompletionIndex(null);
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          // silencieux : la frappe reste possible sans complétion
+          setCompletion(null);
+          setCompletionIndex(null);
+        });
+    }, COMPLETION_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [input, mode, open]);
+
+  // l'entrée sélectionnée reste visible dans le popup (8 lignes max)
+  useEffect(() => {
+    const element = selectedItemRef.current;
+    if (element && typeof element.scrollIntoView === "function") {
+      element.scrollIntoView({ block: "nearest" });
+    }
+  }, [completionIndex]);
 
   const append = useCallback((entry: Omit<LogEntry, "id">) => {
     setLog((current) => [...current, { ...entry, id: nextId.current++ }]);
   }, []);
+
+  /** Insère `insert` à la place du dernier mot en cours de frappe. */
+  const applyInsert = useCallback((insert: string) => {
+    setInput((current) => {
+      // en mode rizin, on ne remplace que le segment après le dernier `;`
+      const cut = mode === "rizin" ? current.lastIndexOf(";") + 1 : 0;
+      const head = current.slice(0, cut);
+      const tail = current.slice(cut);
+      const replaced = tail.replace(/\S*$/, insert);
+      return `${head}${replaced}`;
+    });
+    setCompletion(null);
+    setCompletionIndex(null);
+    inputRef.current?.focus();
+  }, [mode]);
 
   const run = useCallback(
     async (raw: string) => {
@@ -137,6 +216,8 @@ export function CommandBar({
       } finally {
         busy.current = false;
         setRunning(false);
+        // le focus reste dans la barre : succès, erreur, ou navigation comprise
+        inputRef.current?.focus();
       }
     },
     [append, mode, onRun, projectId, prompt],
@@ -170,13 +251,45 @@ export function CommandBar({
       }
       if (event.key === "Tab") {
         event.preventDefault();
+        // popup ouvert : on insère l'entrée (sélectionnée ou la première)
+        if (popupOpen) {
+          applyInsert(items[completionIndex ?? 0]?.insert ?? "");
+          return;
+        }
         complete();
         return;
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        // 1er Échap : ferme le popup ; 2e : rend le focus à la vue
+        if (popupOpen) {
+          setCompletion(null);
+          setCompletionIndex(null);
+          return;
+        }
         inputRef.current?.blur();
         onReleaseFocus?.();
+        return;
+      }
+      if (event.key === "Enter" && popupOpen && completionIndex !== null) {
+        // une entrée est explicitement sélectionnée : on insère
+        event.preventDefault();
+        applyInsert(items[completionIndex]?.insert ?? "");
+        return;
+      }
+      if (popupOpen && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        const last = items.length - 1;
+        const current = completionIndex;
+        const next =
+          event.key === "ArrowDown"
+            ? current === null
+              ? 0
+              : Math.min(last, current + 1)
+            : current === null
+              ? last
+              : Math.max(0, current - 1);
+        setCompletionIndex(next);
         return;
       }
       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -191,7 +304,7 @@ export function CommandBar({
         setInput(next === history.length ? "" : history[next]);
       }
     },
-    [complete, history, historyIndex, input, onReleaseFocus, run],
+    [applyInsert, complete, completionIndex, history, historyIndex, input, items, onReleaseFocus, popupOpen, run],
   );
 
   // `Ctrl+.` bascule uv ↔ rizin, et seulement pour un projet rizin.
@@ -247,12 +360,13 @@ export function CommandBar({
           aria-label="Command line"
           placeholder={help ? "Type a command (help for the list)" : "Loading commands…"}
           value={input}
-          disabled={isRunning}
+          readOnly={isRunning}
+          aria-busy={isRunning}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={onKeyDown}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none disabled:opacity-60"
+          className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none aria-busy:opacity-60"
         />
         {isRunning ? (
           <span role="status" className="text-[11px] text-lilac-beam">
@@ -268,6 +382,50 @@ export function CommandBar({
           Clear
         </button>
       </div>
+
+      {open && popupOpen ? (
+        <ul
+          role="listbox"
+          aria-label="Command completions"
+          className="max-h-[160px] overflow-y-auto border-t border-glass-white-10 bg-night-violet"
+        >
+          {items.map((item, index) => (
+            <li
+              key={`${item.insert}-${index}`}
+              role="option"
+              aria-selected={completionIndex === index}
+              ref={completionIndex === index ? selectedItemRef : undefined}
+            >
+              <button
+                type="button"
+                onMouseDown={(event) => {
+                  // mousedown : on garde le focus dans la saisie
+                  event.preventDefault();
+                  setCompletionIndex(index);
+                }}
+                onClick={() => applyInsert(item.insert)}
+                className={[
+                  "flex w-full items-center gap-2 px-2 py-[2px] text-left",
+                  completionIndex === index ? "bg-glass-white-04" : "",
+                ].join(" ")}
+              >
+                <span className="w-[220px] shrink-0 truncate font-mono text-[12px] text-soft-quartz">{item.usage}</span>
+                <span className="truncate text-[11px] text-dim-fog">{item.description}</span>
+                {item.allowed ? null : <span className="ml-auto text-[10px] text-ash-lilac">not here</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {open && currentHelp ? (
+        <p data-completion-help="" className="border-t border-glass-white-10 px-2 py-[1px] text-[11px] text-dim-fog">
+          <span className="font-mono text-ash-lilac">{currentHelp.usage}</span>
+          {" · "}
+          {currentHelp.description}
+          {currentHelp.example ? ` · e.g. ${currentHelp.example}` : ""}
+        </p>
+      ) : null}
 
       {open ? (
         <div
