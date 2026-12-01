@@ -1,0 +1,2377 @@
+---
+Version: 15
+Architecture: x86_64
+OperatingSystem: Linux
+EntryPoint: "0x1001780:Code_x86_64"
+DefaultABI: SystemV_x86_64
+DefaultPrototype:
+  Kind: DefinedType
+  Definition: "/TypeDefinitions/25-RawFunctionDefinition"
+Binaries:
+  - Index: 0
+    Hash: 163cfbad3f23385359bf69f6f657edd55a881c5eacc59d98097745d47f32cad9
+    Size: 5216
+    CanonicalPath: '/data/projects/fa67a2dc24/revchall'
+AddressSpaces:
+  - Index: 0
+    IsPositionIndependent: false
+Segments:
+  - Binary: "/Binaries/0"
+    StartAddress: "0x1000000:Generic64"
+    VirtualSize: 1920
+    FileSize: 1920
+    IsReadable: true
+    Type:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/0-StructDefinition"
+  - Binary: "/Binaries/0"
+    StartAddress: "0x1001780:Generic64"
+    VirtualSize: 752
+    StartOffset: 1920
+    FileSize: 752
+    IsReadable: true
+    IsExecutable: true
+    Type:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/14-StructDefinition"
+  - Binary: "/Binaries/0"
+    StartAddress: "0x1002a70:Generic64"
+    VirtualSize: 1424
+    StartOffset: 2672
+    FileSize: 512
+    IsReadable: true
+    IsWriteable: true
+    Type:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/19-StructDefinition"
+ImportedLibraries:
+  - libc.so.6
+ImportedDynamicFunctions:
+  - Name: __libc_start_main
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/26-CABIFunctionDefinition"
+    Attributes:
+      - NoReturn
+    Relocations:
+      - Address: "0x1002c08:Generic64"
+        Type: Absolute
+        Size: 8
+  - Name: fflush
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/27-CABIFunctionDefinition"
+    Relocations:
+      - Address: "0x1002c48:Generic64"
+        Type: Absolute
+        Size: 8
+  - Name: fgets
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/28-CABIFunctionDefinition"
+    Relocations:
+      - Address: "0x1002c50:Generic64"
+        Type: Absolute
+        Size: 8
+  - Name: printf
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/101-CABIFunctionDefinition"
+    Relocations:
+      - Address: "0x1002c40:Generic64"
+        Type: Absolute
+        Size: 8
+  - Name: puts
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/29-CABIFunctionDefinition"
+    Relocations:
+      - Address: "0x1002c68:Generic64"
+        Type: Absolute
+        Size: 8
+  - Name: strcspn
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/30-CABIFunctionDefinition"
+    Relocations:
+      - Address: "0x1002c58:Generic64"
+        Type: Absolute
+        Size: 8
+  - Name: strlen
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/31-CABIFunctionDefinition"
+    Relocations:
+      - Address: "0x1002c60:Generic64"
+        Type: Absolute
+        Size: 8
+Functions:
+  - Entry: "0x1001780:Code_x86_64"
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/129-CABIFunctionDefinition"
+    Attributes:
+      - NoReturn
+      - AlwaysInline
+  - Entry: "0x10017c0:Code_x86_64"
+    StackFrame:
+      Type:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/117-StructDefinition"
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/139-CABIFunctionDefinition"
+  - Entry: "0x10019a0:Code_x86_64"
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/140-CABIFunctionDefinition"
+  - Entry: "0x10019b0:Code_x86_64"
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/141-CABIFunctionDefinition"
+  - Entry: "0x10019c0:Code_x86_64"
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/142-CABIFunctionDefinition"
+  - Entry: "0x10019d4:Code_x86_64"
+    StackFrame:
+      Type:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/116-StructDefinition"
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/130-CABIFunctionDefinition"
+    CallSitePrototypes:
+      - CallerBlockAddress: "0x10019e4:Code_x86_64"
+        Prototype:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/138-CABIFunctionDefinition"
+  - Entry: "0x10019ec:Code_x86_64"
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/131-CABIFunctionDefinition"
+  - Entry: "0x1001a10:Code_x86_64"
+    Name: printf_2
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/101-CABIFunctionDefinition"
+    Attributes:
+      - AlwaysInline
+  - Entry: "0x1001a20:Code_x86_64"
+    Name: fflush_2
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/27-CABIFunctionDefinition"
+    Attributes:
+      - AlwaysInline
+  - Entry: "0x1001a30:Code_x86_64"
+    Name: fgets_2
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/28-CABIFunctionDefinition"
+    Attributes:
+      - AlwaysInline
+  - Entry: "0x1001a40:Code_x86_64"
+    Name: strcspn_2
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/30-CABIFunctionDefinition"
+    Attributes:
+      - AlwaysInline
+  - Entry: "0x1001a50:Code_x86_64"
+    Name: strlen_2
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/31-CABIFunctionDefinition"
+    Attributes:
+      - AlwaysInline
+  - Entry: "0x1001a60:Code_x86_64"
+    Name: puts_2
+    Prototype:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/29-CABIFunctionDefinition"
+    Attributes:
+      - AlwaysInline
+TypeDefinitions:
+  - ID: 0
+    Kind: StructDefinition
+    Size: 1920
+    IsSingleton: true
+    Fields:
+      - Offset: 624
+        Name: interp
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/1-StructDefinition"
+      - Offset: 652
+        Name: note_ABI-tag
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/2-StructDefinition"
+      - Offset: 688
+        Name: dynsym
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/3-StructDefinition"
+      - Offset: 952
+        Name: gnu_version
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/4-StructDefinition"
+      - Offset: 976
+        Name: gnu_version_r
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/5-StructDefinition"
+      - Offset: 1024
+        Name: gnu_hash
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/6-StructDefinition"
+      - Offset: 1052
+        Name: hash
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/7-StructDefinition"
+      - Offset: 1148
+        Name: dynstr
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/8-StructDefinition"
+      - Offset: 1272
+        Name: rela_dyn
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/9-StructDefinition"
+      - Offset: 1368
+        Name: rela_plt
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/10-StructDefinition"
+      - Offset: 1520
+        Name: rodata
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/11-StructDefinition"
+      - Offset: 1616
+        Name: eh_frame_hdr
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/12-StructDefinition"
+      - Offset: 1680
+        Name: eh_frame
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/13-StructDefinition"
+  - ID: 1
+    Kind: StructDefinition
+    Size: 28
+    IsSingleton: true
+  - ID: 2
+    Kind: StructDefinition
+    Size: 32
+    IsSingleton: true
+  - ID: 3
+    Kind: StructDefinition
+    Size: 264
+    IsSingleton: true
+  - ID: 4
+    Kind: StructDefinition
+    Size: 22
+    IsSingleton: true
+  - ID: 5
+    Kind: StructDefinition
+    Size: 48
+    IsSingleton: true
+  - ID: 6
+    Kind: StructDefinition
+    Size: 28
+    IsSingleton: true
+  - ID: 7
+    Kind: StructDefinition
+    Size: 96
+    IsSingleton: true
+  - ID: 8
+    Kind: StructDefinition
+    Size: 120
+    IsSingleton: true
+  - ID: 9
+    Kind: StructDefinition
+    Size: 96
+    IsSingleton: true
+  - ID: 10
+    Kind: StructDefinition
+    Size: 144
+    IsSingleton: true
+  - ID: 11
+    Kind: StructDefinition
+    Size: 94
+    IsSingleton: true
+    Fields:
+      - Offset: 70
+        Type:
+          Kind: ArrayType
+          ElementCount: 11
+          ElementType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Unsigned
+            Size: 1
+  - ID: 12
+    Kind: StructDefinition
+    Size: 60
+    IsSingleton: true
+  - ID: 13
+    Kind: StructDefinition
+    Size: 240
+    IsSingleton: true
+  - ID: 14
+    Kind: StructDefinition
+    Size: 752
+    IsSingleton: true
+    CanContainCode: true
+    Fields:
+      - Offset: 0
+        Name: text
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/15-StructDefinition"
+      - Offset: 596
+        Name: init
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/16-StructDefinition"
+      - Offset: 620
+        Name: fini
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/17-StructDefinition"
+      - Offset: 640
+        Name: plt
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/18-StructDefinition"
+  - ID: 15
+    Kind: StructDefinition
+    Size: 596
+    IsSingleton: true
+    CanContainCode: true
+  - ID: 16
+    Kind: StructDefinition
+    Size: 23
+    IsSingleton: true
+    CanContainCode: true
+  - ID: 17
+    Kind: StructDefinition
+    Size: 9
+    IsSingleton: true
+    CanContainCode: true
+  - ID: 18
+    Kind: StructDefinition
+    Size: 112
+    IsSingleton: true
+    CanContainCode: true
+  - ID: 19
+    Kind: StructDefinition
+    Size: 1424
+    IsSingleton: true
+    Fields:
+      - Offset: 0
+        Name: data_rel_ro
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/20-StructDefinition"
+      - Offset: 40
+        Name: dynamic
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/21-StructDefinition"
+      - Offset: 408
+        Name: got
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/22-StructDefinition"
+      - Offset: 440
+        Name: got_plt
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/23-StructDefinition"
+      - Offset: 512
+        Name: relro_padding
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/24-StructDefinition"
+  - ID: 20
+    Kind: StructDefinition
+    Size: 40
+    IsSingleton: true
+  - ID: 21
+    Kind: StructDefinition
+    Size: 368
+    IsSingleton: true
+  - ID: 22
+    Kind: StructDefinition
+    Size: 32
+    IsSingleton: true
+    Fields:
+      - Offset: 8
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+      - Offset: 16
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PointerType
+            PointerSize: 8
+            PointeeType:
+              Kind: DefinedType
+              Definition: "/TypeDefinitions/125-StructDefinition"
+      - Offset: 24
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PointerType
+            PointerSize: 8
+            PointeeType:
+              Kind: DefinedType
+              Definition: "/TypeDefinitions/126-StructDefinition"
+  - ID: 23
+    Kind: StructDefinition
+    Size: 72
+    IsSingleton: true
+  - ID: 24
+    Kind: StructDefinition
+    Size: 912
+    IsSingleton: true
+  - ID: 25
+    Kind: RawFunctionDefinition
+    Architecture: x86_64
+    Arguments:
+      - Location: rcx_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+      - Location: rdx_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+      - Location: rsi_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+      - Location: rdi_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+      - Location: r8_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+      - Location: r9_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+    ReturnValues:
+      - Location: rax_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+      - Location: rdx_x86_64
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: PointerOrNumber
+          Size: 8
+    PreservedRegisters:
+      - rbx_x86_64
+      - rbp_x86_64
+      - r12_x86_64
+      - r13_x86_64
+      - r14_x86_64
+      - r15_x86_64
+    FinalStackOffset: 8
+  - ID: 26
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Name: main_2
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/33-CABIFunctionDefinition"
+      - Index: 1
+        Name: argc
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Index: 2
+        Name: argv
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PointerType
+            PointerSize: 8
+            PointeeType:
+              Kind: PrimitiveType
+              PrimitiveKind: Signed
+              Size: 1
+      - Index: 3
+        Name: init
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/33-CABIFunctionDefinition"
+      - Index: 4
+        Name: fini
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/32-CABIFunctionDefinition"
+      - Index: 5
+        Name: rtld_fini
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/32-CABIFunctionDefinition"
+      - Index: 6
+        Name: stack_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+  - ID: 27
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Name: fp
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+  - ID: 28
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: PrimitiveType
+        PrimitiveKind: Signed
+        Size: 1
+    Arguments:
+      - Index: 0
+        Name: buf
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Index: 1
+        Name: 'n'
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Index: 2
+        Name: fp
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+  - ID: 29
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Name: str
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Signed
+            Size: 1
+  - ID: 30
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/79-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Signed
+            Size: 1
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Signed
+            Size: 1
+  - ID: 31
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/79-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Signed
+            Size: 1
+  - ID: 32
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+  - ID: 33
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PointerType
+            PointerSize: 8
+            PointeeType:
+              Kind: PrimitiveType
+              PrimitiveKind: Signed
+              Size: 1
+      - Index: 2
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PointerType
+            PointerSize: 8
+            PointeeType:
+              Kind: PrimitiveType
+              PrimitiveKind: Signed
+              Size: 1
+  - ID: 34
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/36-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/36-TypedefDefinition"
+      - Index: 2
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 35
+    Kind: TypedefDefinition
+    Name: _IO_seek_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/34-CABIFunctionDefinition"
+  - ID: 36
+    Kind: TypedefDefinition
+    Name: off64_t
+    UnderlyingType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/57-TypedefDefinition"
+  - ID: 37
+    Kind: StructDefinition
+    Size: 16
+    Fields:
+      - Offset: 0
+        Name: lock
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 4
+        Name: cnt
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 8
+        Name: owner
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+  - ID: 38
+    Kind: TypedefDefinition
+    Name: _IO_lock_t
+    UnderlyingType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/37-StructDefinition"
+  - ID: 39
+    Kind: TypedefDefinition
+    Name: wint_t
+    UnderlyingType:
+      Kind: PrimitiveType
+      PrimitiveKind: Unsigned
+      Size: 4
+  - ID: 40
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 41
+    Kind: TypedefDefinition
+    Name: _IO_pbackfail_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/40-CABIFunctionDefinition"
+  - ID: 42
+    Kind: TypedefDefinition
+    Name: FILE_3
+    UnderlyingType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/90-StructDefinition"
+  - ID: 43
+    Kind: TypedefDefinition
+    Name: _IO_write_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/44-CABIFunctionDefinition"
+  - ID: 44
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/91-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Void
+            Size: 0
+      - Index: 2
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/91-TypedefDefinition"
+  - ID: 45
+    Kind: TypedefDefinition
+    Name: _IO_xsgetn_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/46-CABIFunctionDefinition"
+  - ID: 46
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/79-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+      - Index: 2
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/79-TypedefDefinition"
+  - ID: 47
+    Kind: StructDefinition
+    Size: 56
+    Fields:
+      - Offset: 0
+        Name: step
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/83-StructDefinition"
+      - Offset: 8
+        Name: step_data
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/49-StructDefinition"
+  - ID: 48
+    Kind: TypedefDefinition
+    Name: _IO_iconv_t_2
+    UnderlyingType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/47-StructDefinition"
+  - ID: 49
+    Kind: StructDefinition
+    Name: __gconv_step_data
+    Size: 48
+    Fields:
+      - Offset: 0
+        Name: __outbuf
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Unsigned
+            Size: 1
+      - Offset: 8
+        Name: __outbufend
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Unsigned
+            Size: 1
+      - Offset: 16
+        Name: __flags
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 20
+        Name: __invocation_counter
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 24
+        Name: __internal_use
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 32
+        Name: __statep
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/98-TypedefDefinition"
+      - Offset: 40
+        Name: __state
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/98-TypedefDefinition"
+  - ID: 50
+    Kind: TypedefDefinition
+    Name: _IO_overflow_t_3
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/51-CABIFunctionDefinition"
+  - ID: 51
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 52
+    Kind: StructDefinition
+    Name: _IO_jump_t_3
+    Size: 168
+    Fields:
+      - Offset: 0
+        Name: __dummy
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/79-TypedefDefinition"
+      - Offset: 8
+        Name: __dummy2
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/79-TypedefDefinition"
+      - Offset: 16
+        Name: __finish
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/71-TypedefDefinition"
+      - Offset: 24
+        Name: __overflow
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/50-TypedefDefinition"
+      - Offset: 32
+        Name: __underflow
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/61-TypedefDefinition"
+      - Offset: 40
+        Name: __uflow
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/61-TypedefDefinition"
+      - Offset: 48
+        Name: __pbackfail
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/41-TypedefDefinition"
+      - Offset: 56
+        Name: __xsputn
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/69-TypedefDefinition"
+      - Offset: 64
+        Name: __xsgetn
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/45-TypedefDefinition"
+      - Offset: 72
+        Name: __seekoff
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/94-TypedefDefinition"
+      - Offset: 80
+        Name: __seekpos
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/53-TypedefDefinition"
+      - Offset: 88
+        Name: __setbuf
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/58-TypedefDefinition"
+      - Offset: 96
+        Name: __sync
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/89-TypedefDefinition"
+      - Offset: 104
+        Name: __doallocate
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/74-TypedefDefinition"
+      - Offset: 112
+        Name: __read
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/86-TypedefDefinition"
+      - Offset: 120
+        Name: __write
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/43-TypedefDefinition"
+      - Offset: 128
+        Name: __seek
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/35-TypedefDefinition"
+      - Offset: 136
+        Name: __close
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/56-TypedefDefinition"
+      - Offset: 144
+        Name: __stat
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/65-TypedefDefinition"
+      - Offset: 152
+        Name: __showmanyc
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/78-TypedefDefinition"
+      - Offset: 160
+        Name: __imbue
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/63-TypedefDefinition"
+  - ID: 53
+    Kind: TypedefDefinition
+    Name: _IO_seekpos_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/54-CABIFunctionDefinition"
+  - ID: 54
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/36-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/36-TypedefDefinition"
+      - Index: 2
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 55
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+  - ID: 56
+    Kind: TypedefDefinition
+    Name: _IO_close_t_3
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/55-CABIFunctionDefinition"
+  - ID: 57
+    Kind: TypedefDefinition
+    Name: __off64_t
+    UnderlyingType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 8
+  - ID: 58
+    Kind: TypedefDefinition
+    Name: _IO_setbuf_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/59-CABIFunctionDefinition"
+  - ID: 59
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/42-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Index: 2
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/91-TypedefDefinition"
+  - ID: 60
+    Kind: StructDefinition
+    Name: _IO_wide_data_3
+    Size: 232
+    Fields:
+      - Offset: 0
+        Name: _IO_read_ptr
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 8
+        Name: _IO_read_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 16
+        Name: _IO_read_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 24
+        Name: _IO_write_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 32
+        Name: _IO_write_ptr
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 40
+        Name: _IO_write_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 48
+        Name: _IO_buf_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 56
+        Name: _IO_buf_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 64
+        Name: _IO_save_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 72
+        Name: _IO_backup_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 80
+        Name: _IO_save_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 88
+        Name: _IO_state
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/98-TypedefDefinition"
+      - Offset: 96
+        Name: _IO_last_state
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/98-TypedefDefinition"
+      - Offset: 104
+        Name: _codecvt
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/85-StructDefinition"
+      - Offset: 216
+        Name: _shortbuf
+        Type:
+          Kind: ArrayType
+          ElementCount: 1
+          ElementType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/81-TypedefDefinition"
+      - Offset: 224
+        Name: _wide_vtable
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            IsConst: true
+            Definition: "/TypeDefinitions/52-StructDefinition"
+  - ID: 61
+    Kind: TypedefDefinition
+    Name: _IO_underflow_t_3
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/62-CABIFunctionDefinition"
+  - ID: 62
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+  - ID: 63
+    Kind: TypedefDefinition
+    Name: _IO_imbue_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/64-CABIFunctionDefinition"
+  - ID: 64
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+  - ID: 65
+    Kind: TypedefDefinition
+    Name: _IO_stat_t_3
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/66-CABIFunctionDefinition"
+  - ID: 66
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+  - ID: 67
+    Kind: TypedefDefinition
+    Name: __gconv_end_fct
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/68-CABIFunctionDefinition"
+  - ID: 68
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/83-StructDefinition"
+  - ID: 69
+    Kind: TypedefDefinition
+    Name: _IO_xsputn_t_3
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/70-CABIFunctionDefinition"
+  - ID: 70
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/79-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Void
+            Size: 0
+      - Index: 2
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/79-TypedefDefinition"
+  - ID: 71
+    Kind: TypedefDefinition
+    Name: _IO_finish_t_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/72-CABIFunctionDefinition"
+  - ID: 72
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 73
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+  - ID: 74
+    Kind: TypedefDefinition
+    Name: _IO_doallocate_t_3
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/73-CABIFunctionDefinition"
+  - ID: 75
+    Kind: TypedefDefinition
+    Name: __gconv_init_fct_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/76-CABIFunctionDefinition"
+  - ID: 76
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/83-StructDefinition"
+  - ID: 77
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+  - ID: 78
+    Kind: TypedefDefinition
+    Name: _IO_showmanyc_t_3
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/77-CABIFunctionDefinition"
+  - ID: 79
+    Kind: TypedefDefinition
+    Name: size_t
+    UnderlyingType:
+      Kind: PrimitiveType
+      PrimitiveKind: Unsigned
+      Size: 8
+  - ID: 80
+    Kind: StructDefinition
+    Name: _IO_marker_5
+    Size: 24
+    Fields:
+      - Offset: 0
+        Name: _next
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/80-StructDefinition"
+      - Offset: 8
+        Name: _sbuf
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Offset: 16
+        Name: _pos
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 81
+    Kind: TypedefDefinition
+    Name: wchar_t
+    UnderlyingType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+  - ID: 82
+    Kind: TypedefDefinition
+    Name: __off_t
+    UnderlyingType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 8
+  - ID: 83
+    Kind: StructDefinition
+    Name: __gconv_step_2
+    Size: 104
+    Fields:
+      - Offset: 0
+        Name: __shlib_handle
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+      - Offset: 8
+        Name: __modname
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 16
+        Name: __counter
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 24
+        Name: __from_name
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 32
+        Name: __to_name
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 40
+        Name: __fct
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/99-TypedefDefinition"
+      - Offset: 48
+        Name: __btowc_fct
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/92-TypedefDefinition"
+      - Offset: 56
+        Name: __init_fct
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/75-TypedefDefinition"
+      - Offset: 64
+        Name: __end_fct
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/67-TypedefDefinition"
+      - Offset: 72
+        Name: __min_needed_from
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 76
+        Name: __max_needed_from
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 80
+        Name: __min_needed_to
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 84
+        Name: __max_needed_to
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 88
+        Name: __stateful
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 96
+        Name: __data
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+  - ID: 84
+    Kind: TypedefDefinition
+    Name: __ssize_t
+    UnderlyingType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 8
+  - ID: 85
+    Kind: StructDefinition
+    Name: _IO_codecvt_2
+    Size: 112
+    Fields:
+      - Offset: 0
+        Name: __cd_in
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/48-TypedefDefinition"
+      - Offset: 56
+        Name: __cd_out
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/48-TypedefDefinition"
+  - ID: 86
+    Kind: TypedefDefinition
+    Name: _IO_read_t_4
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/87-CABIFunctionDefinition"
+  - ID: 87
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/91-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+      - Index: 2
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/91-TypedefDefinition"
+  - ID: 88
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+  - ID: 89
+    Kind: TypedefDefinition
+    Name: _IO_sync_t_4
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/88-CABIFunctionDefinition"
+  - ID: 90
+    Kind: StructDefinition
+    Name: _IO_FILE_5
+    Size: 216
+    Fields:
+      - Offset: 0
+        Name: _flags
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 8
+        Name: _IO_read_ptr
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 16
+        Name: _IO_read_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 24
+        Name: _IO_read_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 32
+        Name: _IO_write_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 40
+        Name: _IO_write_ptr
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 48
+        Name: _IO_write_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 56
+        Name: _IO_buf_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 64
+        Name: _IO_buf_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 72
+        Name: _IO_save_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 80
+        Name: _IO_backup_base
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 88
+        Name: _IO_save_end
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 96
+        Name: _markers
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/80-StructDefinition"
+      - Offset: 104
+        Name: _chain
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/90-StructDefinition"
+      - Offset: 112
+        Name: _fileno
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 116
+        Name: _flags2
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 120
+        Name: _old_offset
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/82-TypedefDefinition"
+      - Offset: 128
+        Name: _cur_column
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Unsigned
+          Size: 2
+      - Offset: 130
+        Name: _vtable_offset
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 1
+      - Offset: 131
+        Name: _shortbuf
+        Type:
+          Kind: ArrayType
+          ElementCount: 1
+          ElementType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+      - Offset: 136
+        Name: _lock
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/38-TypedefDefinition"
+      - Offset: 144
+        Name: _offset
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/57-TypedefDefinition"
+      - Offset: 152
+        Name: _codecvt
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/85-StructDefinition"
+      - Offset: 160
+        Name: _wide_data
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/60-StructDefinition"
+      - Offset: 168
+        Name: _freeres_list
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/90-StructDefinition"
+      - Offset: 176
+        Name: _freeres_buf
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            PrimitiveKind: Void
+            Size: 0
+      - Offset: 184
+        Name: __pad5
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/79-TypedefDefinition"
+      - Offset: 192
+        Name: _mode
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 196
+        Name: _unused2
+        Type:
+          Kind: ArrayType
+          ElementCount: 20
+          ElementType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+  - ID: 91
+    Kind: TypedefDefinition
+    Name: ssize_t
+    UnderlyingType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/84-TypedefDefinition"
+  - ID: 92
+    Kind: TypedefDefinition
+    Name: __gconv_btowc_fct_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/93-CABIFunctionDefinition"
+  - ID: 93
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/39-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/83-StructDefinition"
+      - Index: 1
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Unsigned
+          Size: 1
+  - ID: 94
+    Kind: TypedefDefinition
+    Name: _IO_seekoff_t_4
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/95-CABIFunctionDefinition"
+  - ID: 95
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/36-TypedefDefinition"
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/42-TypedefDefinition"
+      - Index: 1
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/36-TypedefDefinition"
+      - Index: 2
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Index: 3
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 96
+    Kind: UnionDefinition
+    Fields:
+      - Index: 0
+        Name: __wch
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Unsigned
+          Size: 4
+      - Index: 1
+        Name: __wchb
+        Type:
+          Kind: ArrayType
+          ElementCount: 4
+          ElementType:
+            Kind: PrimitiveType
+            PrimitiveKind: Signed
+            Size: 1
+  - ID: 97
+    Kind: StructDefinition
+    Size: 8
+    Fields:
+      - Offset: 0
+        Name: __count
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Offset: 4
+        Name: __value
+        Type:
+          Kind: DefinedType
+          Definition: "/TypeDefinitions/96-UnionDefinition"
+  - ID: 98
+    Kind: TypedefDefinition
+    Name: __mbstate_t
+    UnderlyingType:
+      Kind: DefinedType
+      Definition: "/TypeDefinitions/97-StructDefinition"
+  - ID: 99
+    Kind: TypedefDefinition
+    Name: __gconv_fct_2
+    UnderlyingType:
+      Kind: PointerType
+      PointerSize: 8
+      PointeeType:
+        Kind: DefinedType
+        Definition: "/TypeDefinitions/100-CABIFunctionDefinition"
+  - ID: 100
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/83-StructDefinition"
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/49-StructDefinition"
+      - Index: 2
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PointerType
+            PointerSize: 8
+            PointeeType:
+              Kind: PrimitiveType
+              IsConst: true
+              PrimitiveKind: Unsigned
+              Size: 1
+      - Index: 3
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Unsigned
+            Size: 1
+      - Index: 4
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PointerType
+            PointerSize: 8
+            PointeeType:
+              Kind: PrimitiveType
+              PrimitiveKind: Unsigned
+              Size: 1
+      - Index: 5
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/79-TypedefDefinition"
+      - Index: 6
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+      - Index: 7
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Signed
+          Size: 4
+  - ID: 101
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Signed
+      Size: 4
+    Arguments:
+      - Index: 0
+        Name: format
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: PrimitiveType
+            IsConst: true
+            PrimitiveKind: Signed
+            Size: 1
+  - ID: 116
+    Kind: StructDefinition
+    Size: 8
+    IsSingleton: true
+  - ID: 117
+    Kind: StructDefinition
+    Size: 344
+    IsSingleton: true
+  - ID: 122
+    Kind: StructDefinition
+    Size: 8
+  - ID: 124
+    Kind: StructDefinition
+    Size: 16
+    Fields:
+      - Offset: 8
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+  - ID: 125
+    Kind: StructDefinition
+    Size: 216
+  - ID: 126
+    Kind: StructDefinition
+    Size: 216
+  - ID: 129
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+      - Index: 1
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+      - Index: 2
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/122-StructDefinition"
+  - ID: 130
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+  - ID: 131
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+  - ID: 138
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+  - ID: 139
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Generic
+      Size: 8
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+      - Index: 1
+        Type:
+          Kind: PointerType
+          PointerSize: 8
+          PointeeType:
+            Kind: DefinedType
+            Definition: "/TypeDefinitions/124-StructDefinition"
+  - ID: 140
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Generic
+      Size: 8
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+      - Index: 1
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+  - ID: 141
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Generic
+      Size: 8
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+      - Index: 1
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+  - ID: 142
+    Kind: CABIFunctionDefinition
+    ABI: SystemV_x86_64
+    ReturnType:
+      Kind: PrimitiveType
+      PrimitiveKind: Generic
+      Size: 8
+    Arguments:
+      - Index: 0
+        Type:
+          Kind: PrimitiveType
+          PrimitiveKind: Generic
+          Size: 8
+...

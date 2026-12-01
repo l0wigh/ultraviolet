@@ -1,0 +1,19 @@
+echo === af?
+af?
+echo === af-?
+af-?
+echo === C?
+C?
+echo === Cd?
+Cd?
+echo === Cs?
+Cs?
+echo === C-?
+C-?
+echo === e cfg.sandbox
+e cfg.sandbox
+echo === sandbox on + commande shell
+e cfg.sandbox=true
+e cfg.sandbox
+!echo pwned
+echo === fin
