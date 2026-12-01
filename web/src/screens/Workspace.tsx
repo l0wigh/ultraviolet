@@ -7,6 +7,9 @@ import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
+import { CommandBar } from "../components/CommandBar";
+import { normalizeEditState, redoLabel, undoLabel } from "../lib/edit-state";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
@@ -214,6 +217,8 @@ export function Workspace({
   const [commandRunning, setCommandRunning] = useState(false);
   /** Une seule commande à la fois (Ghidra prend 10 à 18 s). */
   const commandBusy = useRef(false);
+  /** Incrémenté par `:` : la barre de commandes prend le focus. */
+  const [commandFocus, setCommandFocus] = useState(0);
   /** Position de défilement à restaurer après un rechargement (top **et** left). */
   const pendingScroll = useRef<ScrollPosition | null>(null);
   /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
@@ -244,6 +249,13 @@ export function Workspace({
   // Palette (Ctrl/Cmd+P) et recherche dans le code (Ctrl/Cmd+Shift+F).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // `:` seul : la barre de commandes prend le focus (hors champ de saisie)
+      if (event.key === ":" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (focusIsEditable()) return;
+        event.preventDefault();
+        setCommandFocus((tick) => tick + 1);
+        return;
+      }
       const modifier = event.ctrlKey || event.metaKey;
       if (!modifier) return;
       const key = event.key.toLowerCase();
@@ -301,7 +313,7 @@ export function Workspace({
    */
   const afterEdit = useCallback(
     (next: EditState) => {
-      setEdits(next);
+      setEdits(normalizeEditState(next));
       // même fonction, même onglet : on garde la position de la vue
       pendingScroll.current = panel.current
         ? { top: panel.current.scrollTop, left: panel.current.scrollLeft }
@@ -335,17 +347,35 @@ export function Workspace({
   }, []);
 
   /**
+   * La fonction affichée peut disparaître sous nos pieds (`undo`, `delfunc`,
+   * `U`, Ctrl+Z) : on vérifie auprès de l'index et on retombe sur le listing
+   * linéaire à son adresse plutôt que de garder une vue morte.
+   */
+  const ensureSelectedStillExists = useCallback(async () => {
+    if (!selectedId) return;
+    const address = /0x[0-9a-f]+/i.exec(selectedId)?.[0]?.toLowerCase() ?? null;
+    if (!address) return;
+    const payload = await index.functions().catch(() => null);
+    // index pas encore prêt : on ne conclut rien
+    if (!payload || !payload.ready) return;
+    if (payload.value.some((entry) => entry.id === selectedId)) return;
+    openListing(address);
+  }, [index, openListing, selectedId]);
+
+  /**
    * Une seule porte pour les touches P/U/C/D/A et la barre de commandes :
    * `POST /api/uv/command` ; le service décrit les effets, l'UI les applique.
    */
   const runLine = useCallback(
-    async (line: string) => {
-      if (commandBusy.current) return;
+    async (line: string, mode: "uv" | "rizin" = "uv") => {
+      if (commandBusy.current) throw new Error("A command is already running.");
       commandBusy.current = true;
       setCommandRunning(true);
       setCommandNotice(null);
       try {
-        const result = await service.runCommand(line);
+        const result = await service.runCommand(line, mode);
+        // `effects.edit` : Undo/Redo à jour sans second appel
+        if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
         if (result.output) setCommandNotice(result.output);
         const navigate = result.effects.navigate;
         if (navigate && navigate.startsWith("/address/")) {
@@ -354,20 +384,26 @@ export function Workspace({
           onSelect(navigate);
           setTab("c");
         }
-        if (result.effects.functionsChanged) onFunctionsChanged?.();
+        if (result.effects.functionsChanged) {
+          onFunctionsChanged?.();
+          // `undo`, `delfunc` ou `u` peuvent supprimer la fonction affichée
+          void ensureSelectedStillExists();
+        }
         if (result.effects.reload) {
           cache.current.clear();
           setReloadTick((tick) => tick + 1);
         }
+        return result;
       } catch (cause) {
         // 400/403/422 : le message du service suffit, la vue reste utilisable
         setCommandNotice(cause instanceof Error ? cause.message : String(cause));
+        throw cause;
       } finally {
         commandBusy.current = false;
         setCommandRunning(false);
       }
     },
-    [onFunctionsChanged, onSelect, openListing],
+    [ensureSelectedStillExists, onFunctionsChanged, onSelect, openListing],
   );
 
   const stepHistory = useCallback(
@@ -377,6 +413,8 @@ export function Workspace({
       setHistoryNotice(null);
       try {
         afterEdit(direction === "undo" ? await service.undoEdit() : await service.redoEdit());
+        // l'annulation peut supprimer la fonction affichée
+        void ensureSelectedStillExists();
       } catch (cause) {
         setHistoryNotice(cause instanceof Error ? cause.message : String(cause));
       } finally {
@@ -748,6 +786,7 @@ export function Workspace({
         {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
         <div className="ml-auto flex items-center gap-2 text-[12px]">
           <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
+          {/* le moteur est déjà nommé dans le badge de gauche : pas de doublon */}
           <span
             className={[
               "rounded-full border px-2 py-[1px]",
@@ -757,7 +796,7 @@ export function Workspace({
             ].join(" ")}
             title={status?.detail ?? ""}
           >
-            {engine === "revng" ? status?.label ?? "source ?" : ENGINE_LABEL[engine]}
+            {status?.kind === "daemon" ? "daemon" : (status?.kind ?? "source")}
           </span>
         </div>
       </header>
@@ -852,15 +891,7 @@ export function Workspace({
               Split
             </button>
             <span className="pr-1 font-mono text-[11px] text-dim-fog">
-              {commandRunning
-                ? "Running…"
-                : editBusy
-                  ? "Saving…"
-                  : busy
-                    ? "Loading…"
-                    : failure?.engine
-                      ? "engine error"
-                      : ""}
+              {editBusy ? "Saving…" : busy ? "Loading…" : failure?.engine ? "engine error" : ""}
             </span>
             {commandNotice ? (
               <span
@@ -888,8 +919,8 @@ export function Workspace({
               disabled={!edits?.canUndo || editBusy}
               aria-label="Undo"
               title={
-                edits?.canUndo && edits.undo.length > 0
-                  ? `Undo: ${edits.undo[edits.undo.length - 1].label}`
+                edits?.canUndo && undoLabel(edits)
+                  ? `Undo: ${undoLabel(edits)}`
                   : "Nothing to undo"
               }
               className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
@@ -902,8 +933,8 @@ export function Workspace({
               disabled={!edits?.canRedo || editBusy}
               aria-label="Redo"
               title={
-                edits?.canRedo && edits.redo.length > 0
-                  ? `Redo: ${edits.redo[edits.redo.length - 1].label}`
+                edits?.canRedo && redoLabel(edits)
+                  ? `Redo: ${redoLabel(edits)}`
                   : "Nothing to redo"
               }
               className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
@@ -922,7 +953,9 @@ export function Workspace({
           </div>
 
           {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
-              défilement, ce conteneur ne fait que clipper. */}
+              défilement, ce conteneur ne fait que clipper. La garde de rendu
+              évite qu'une vue en erreur laisse un écran noir. */}
+          <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
           <div className="min-h-0 flex-1 overflow-hidden">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
@@ -933,7 +966,7 @@ export function Workspace({
                   onSelect(id);
                   setTab("c");
                 }}
-                onCommand={demo ? async () => undefined : runLine}
+                onCommand={demo ? async () => undefined : (line: string) => runLine(line).then(() => undefined)}
                 busy={commandRunning}
                 load={(address, options) =>
                   service.linearDisasm(address, options).then((payload) => payload.lines)
@@ -969,7 +1002,7 @@ export function Workspace({
                 engineLabel={ENGINE_LABEL[engine]}
                 engine={engine}
                 onOpenListing={openListing}
-                onCommand={demo ? undefined : runLine}
+                onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
                 onRenamed={() => onFunctionsChanged?.()}
               />
             ) : tab === "hex" ? (
@@ -1090,7 +1123,7 @@ export function Workspace({
                 editBusy={editBusy}
                 onBack={() => window.history.back()}
                 onOpenListing={openListing}
-                onCommand={demo ? undefined : runLine}
+                onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
               />
             ) : content && content.tab === tab ? (
               <PtmlView
@@ -1112,6 +1145,7 @@ export function Workspace({
               <p className="p-4 text-[13px] text-dim-fog">Loading…</p>
             )}
           </div>
+          </ErrorBoundary>
 
           <CalledBy
             index={index}
@@ -1141,6 +1175,24 @@ export function Workspace({
           </footer>
         </section>
       </div>
+
+      <CommandBar
+        projectId={projectId}
+        engine={engine}
+        functions={functions}
+        onRun={
+          demo
+            ? async () => ({
+                ok: true as const,
+                command: "",
+                output: "",
+                effects: { reload: false, functionsChanged: false, navigate: null },
+              })
+            : runLine
+        }
+        focusSignal={commandFocus}
+        busy={commandRunning}
+      />
 
       {paletteOpen ? (
         <CommandPalette

@@ -364,7 +364,8 @@ export function DisasmView({
       });
       if (!command) return;
       event.preventDefault();
-      void onCommand(command);
+      // le message d'erreur est déjà affiché : pas de rejet non géré
+      void onCommand(command).catch(() => undefined);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

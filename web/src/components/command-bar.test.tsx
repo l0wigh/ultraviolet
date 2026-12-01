@@ -1,0 +1,209 @@
+/**
+ * B6 — barre de commandes.
+ *
+ * Le panneau vit en bas de l'espace de travail : `:` y met le focus, Entrée
+ * envoie la ligne sur `POST /api/uv/command`, l'historique est par projet, Tab
+ * complète les commandes puis les noms de fonctions.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it } from "vitest";
+import App from "../App";
+import { COMMAND_BAR_OPEN_KEY, commandHistoryKey, readHistory, writeHistory } from "../components/CommandBar";
+import { FakeService } from "../test/fake-service";
+
+let fake: FakeService | null = null;
+
+afterEach(() => {
+  fake?.uninstall();
+  fake = null;
+  window.localStorage.clear();
+  window.location.hash = "#/";
+});
+
+const project = (engine: "ghidra" | "rizin" | "revng", id = "p1") => ({
+  id,
+  name: "revchall",
+  size: 1000,
+  sha256: "e".repeat(64),
+  status: "ready" as const,
+  engine,
+  createdAt: "2026-01-01T10:00:00.000Z",
+  timeoutMs: 30 * 60 * 1000,
+  elapsedMs: 10,
+});
+
+async function open(engine: "ghidra" | "rizin" | "revng" = "ghidra") {
+  const service = new FakeService({ projects: [project(engine)], functionCount: 2 }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  await waitFor(() => expect(view.container.querySelector("[data-command-bar]")).toBeTruthy());
+  return { service, view, user };
+}
+
+/** `:` donne le focus à la saisie de la barre. */
+async function focusBar() {
+  fireEvent.keyDown(window, { key: ":" });
+  const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  return input;
+}
+
+it("« : » donne le focus à la barre de commandes", async () => {
+  await open();
+  const input = await focusBar();
+  expect(input.tagName).toBe("INPUT");
+  expect(screen.getByText("uv>")).toBeTruthy();
+});
+
+it("Entrée envoie le bon corps", async () => {
+  const { service, user } = await open();
+  const input = await focusBar();
+  await user.type(input, "p 0x10017c0{Enter}");
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/command");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toEqual({ line: "p 0x10017c0", mode: "uv" });
+  });
+  // la ligne exécutée reste dans la sortie
+  await waitFor(() =>
+    expect(screen.getByText("p 0x10017c0", { selector: "[data-command-output] *" })).toBeTruthy(),
+  );
+});
+
+it("↑ rappelle la commande précédente, et l'historique est par projet", async () => {
+  const { user } = await open();
+  const input = await focusBar();
+  await user.type(input, "x 0x1000{Enter}");
+  await waitFor(() => expect(readHistory("p1")).toEqual(["x 0x1000"]));
+
+  await user.type(input, "{ArrowUp}");
+  await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("x 0x1000"));
+  // autre projet : historique distinct
+  expect(readHistory("autre")).toEqual([]);
+});
+
+it("une erreur 403 s'affiche avec le message du service", async () => {
+  const { service, user } = await open("rizin");
+  service.nextCommandError = {
+    status: 403,
+    code: "forbidden-command",
+    message: 'Command "!id" is not allowed.',
+  };
+  const input = await focusBar();
+  await user.type(input, "!id{Enter}");
+
+  await waitFor(() => {
+    const output = document.querySelector("[data-command-output]") as HTMLElement;
+    expect(output.textContent).toContain('Command "!id" is not allowed.');
+  });
+  expect(document.querySelector('[data-log-entry="error"]')).toBeTruthy();
+});
+
+it("pas de sélecteur de mode sur un projet ghidra, présent sur rizin", async () => {
+  const ghidra = await open("ghidra");
+  expect(screen.queryByLabelText("Command mode")).toBeNull();
+  ghidra.view.unmount();
+  fake?.uninstall();
+  window.localStorage.clear();
+
+  const rizin = await open("rizin");
+  expect(screen.getByLabelText("Command mode")).toBeTruthy();
+  // Ctrl+. bascule uv ↔ rizin
+  fireEvent.keyDown(window, { key: ".", ctrlKey: true });
+  await waitFor(() => expect((screen.getByLabelText("Command mode") as HTMLSelectElement).value).toBe("rizin"));
+  expect(screen.getByText("rz>")).toBeTruthy();
+  expect(rizin.service.calls.length).toBeGreaterThan(0);
+});
+
+it("Running… et saisie désactivée pendant une requête différée", async () => {
+  const { service, user } = await open();
+  service.deferCommands = true;
+  const input = await focusBar();
+  await user.type(input, "p 0x10017c0{Enter}");
+
+  await waitFor(() =>
+    expect((document.querySelector("[data-command-bar]") as HTMLElement).textContent).toContain("Running…"),
+  );
+  expect((screen.getByLabelText("Command line") as HTMLInputElement).disabled).toBe(true);
+
+  service.releaseCommands();
+  await waitFor(() =>
+    expect((document.querySelector("[data-command-bar]") as HTMLElement).textContent).not.toContain("Running…"),
+  );
+  expect((screen.getByLabelText("Command line") as HTMLInputElement).disabled).toBe(false);
+});
+
+it("functionsChanged recharge la liste des fonctions", async () => {
+  const { service, user } = await open();
+  const before = service.calls.filter((call) => call.url.startsWith("/api/uv/index/functions")).length;
+  const input = await focusBar();
+  await user.type(input, "p 0x10017c0{Enter}");
+
+  await waitFor(() =>
+    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/index/functions")).length).toBeGreaterThan(before),
+  );
+});
+
+it("Tab complète « fu » en « func »", async () => {
+  const { user } = await open();
+  const input = await focusBar();
+  await user.type(input, "fu{Tab}");
+  await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("func "));
+});
+
+it("le panneau se plie et l'état est mémorisé", async () => {
+  const { user } = await open();
+  expect(document.querySelector("[data-command-output]")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Collapse command bar" }));
+  await waitFor(() => expect(document.querySelector("[data-command-output]")).toBeNull());
+  expect(window.localStorage.getItem(COMMAND_BAR_OPEN_KEY)).toBe("false");
+});
+
+it("l'historique est borné à 200 entrées", () => {
+  const entries = Array.from({ length: 250 }, (_, index) => `x 0x${index.toString(16)}`);
+  writeHistory("borne", entries);
+  expect(readHistory("borne")).toHaveLength(200);
+  expect(readHistory("borne")[0]).toBe("x 0x32");
+  expect(commandHistoryKey("borne")).toBe("uv.commandHistory.borne");
+});
+
+it("une erreur de rendu affiche un message au lieu d'un écran noir", async () => {
+  const { ErrorBoundary } = await import("./ErrorBoundary");
+  const Boom = () => {
+    throw new Error("boom in a view");
+  };
+  const view = render(
+    <ErrorBoundary>
+      <Boom />
+    </ErrorBoundary>,
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Something went wrong");
+  expect(alert.textContent).toContain("boom in a view");
+  expect(view.container.querySelector("[data-error-boundary]")).toBeTruthy();
+});
+
+it("normalizeEditState accepte la forme réelle du service ghidra", async () => {
+  const { normalizeEditState, undoLabel, redoLabel } = await import("../lib/edit-state");
+  const structural = normalizeEditState({ action: "restore", value: "code", code: null, canUndo: true, canRedo: false });
+  expect(structural).toEqual({ epoch: 0, undo: [], redo: [], canUndo: true, canRedo: false });
+  expect(undoLabel(structural)).toBeNull();
+  expect(redoLabel(structural)).toBeNull();
+
+  const full = normalizeEditState({
+    epoch: 3,
+    undo: [{ id: "a", action: "rename", target: "/x", label: "Rename a → b", before: "a", after: "b", at: "2026-01-01T00:00:00Z" }],
+    redo: [],
+    canUndo: true,
+    canRedo: false,
+  });
+  expect(full.epoch).toBe(3);
+  expect(undoLabel(full)).toBe("Rename a → b");
+  // une forme vide ne lève jamais
+  expect(normalizeEditState(undefined)).toEqual({ epoch: 0, undo: [], redo: [], canUndo: false, canRedo: false });
+});

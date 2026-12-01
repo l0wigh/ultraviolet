@@ -7,7 +7,9 @@
  * remonte telle quelle dans un `ServiceError` pour que l'interface affiche le
  * message du service plutôt qu'une paraphrase.
  */
+import { normalizeEditState } from "../lib/edit-state";
 import type {
+  CommandHelp,
   CommandMode,
   CommandResult,
   CurrentValue,
@@ -132,6 +134,11 @@ export const service = {
     });
   },
 
+  /** `GET /api/uv/command/help` — aide et autocomplétion (une fois par session). */
+  commandHelp(signal?: AbortSignal): Promise<CommandHelp> {
+    return request<CommandHelp>("/command/help", { signal });
+  },
+
   /** `GET /api/uv/projects/:id`. */
   getProject(id: string, signal?: AbortSignal): Promise<Project> {
     return request<Project>(`/projects/${encodeURIComponent(id)}`, { signal });
@@ -163,13 +170,14 @@ export const service = {
    * `POST /api/uv/edits` — on envoie une intention, jamais un diff : le service
    * traduit et applique. `value` vide sur `comment` supprime le commentaire.
    */
-  applyEdit(action: EditAction, target: string, value: string, signal?: AbortSignal): Promise<EditState> {
-    return request<EditState>("/edits", {
+  async applyEdit(action: EditAction, target: string, value: string, signal?: AbortSignal): Promise<EditState> {
+    const payload = await request<unknown>("/edits", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action, target, value }),
       signal,
     });
+    return normalizeEditState(payload);
   },
 
   /** `GET /api/uv/types` — types applicables, pour l'autocomplétion. */
@@ -183,13 +191,13 @@ export const service = {
   },
 
   /** `POST /api/uv/edits/undo` — 409 `nothing-to-undo` si la pile est vide. */
-  undoEdit(signal?: AbortSignal): Promise<EditState> {
-    return request<EditState>("/edits/undo", { method: "POST", signal });
+  async undoEdit(signal?: AbortSignal): Promise<EditState> {
+    return normalizeEditState(await request<unknown>("/edits/undo", { method: "POST", signal }));
   },
 
   /** `POST /api/uv/edits/redo` — 409 `nothing-to-redo` si la pile est vide. */
-  redoEdit(signal?: AbortSignal): Promise<EditState> {
-    return request<EditState>("/edits/redo", { method: "POST", signal });
+  async redoEdit(signal?: AbortSignal): Promise<EditState> {
+    return normalizeEditState(await request<unknown>("/edits/redo", { method: "POST", signal }));
   },
 };
 
