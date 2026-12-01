@@ -62,7 +62,7 @@ import {
 	mergeFunctionSnapshot,
 	type GhidraFunctionSnapshot,
 } from "./engines/ghidra-model";
-import { parseHex } from "./engines/ghidra-model";
+import { parseHex, toServiceAddress } from "./engines/ghidra-model";
 import type { AnalysisMode } from "./engines/ghidra-engine";
 import {
 	historyMatches,
@@ -96,6 +96,7 @@ import {
 	type GhidraModel,
 } from "./engines/ghidra-model";
 import { cleanRizinSymbols } from "./engines/rizin-format";
+import { LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
 import {
 	addressRefs,
 	buildRizinNames,
@@ -209,6 +210,20 @@ export interface ServiceOptions {
 	maxUploadBytes?: number;
 	revngBin?: string;
 	engineBase?: string;
+	/** Listing linéaire injectable (tests) ; par défaut un rizin sans analyse. */
+	/** Plages de fonctions injectables (tests) : `[début, dernière adresse]`. */
+	linearFunctionRanges?: (
+		engine: EngineName,
+	) => Promise<Array<{ id: string; ranges: Array<[number, number]> }>>;
+	linearDisassembler?: Partial<LinearDisassembler> & {
+		lines(
+			projectId: string,
+			binaryPath: string,
+			address: number,
+			before: number,
+			after: number,
+		): Promise<LinearRawLine[]>;
+	};
 	daemonStartTimeoutMs?: number;
 	version?: string;
 	engineDigest?: string;
@@ -240,6 +255,18 @@ export class UltravioletService {
 	readonly #maxUploadBytes: number;
 	readonly #revngBin: string;
 	readonly #engineBase: string;
+	readonly #linearRangesInjected:
+		| ((engine: EngineName) => Promise<Array<{ id: string; ranges: Array<[number, number]> }>>)
+		| null;
+	readonly #linearInjected: (Partial<LinearDisassembler> & {
+		lines(
+			projectId: string,
+			binaryPath: string,
+			address: number,
+			before: number,
+			after: number,
+		): Promise<LinearRawLine[]>;
+	}) | null;
 	readonly #daemonStartTimeoutMs: number;
 	readonly #version: string;
 	readonly #engineDigest: string;
@@ -328,6 +355,8 @@ export class UltravioletService {
 		this.#maxUploadBytes = options.maxUploadBytes ?? MAX_UPLOAD_BYTES;
 		this.#revngBin = options.revngBin ?? REVNG_BIN;
 		this.#engineBase = options.engineBase ?? ENGINE_BASE;
+		this.#linearInjected = options.linearDisassembler ?? null;
+		this.#linearRangesInjected = options.linearFunctionRanges ?? null;
 		this.#daemonStartTimeoutMs = options.daemonStartTimeoutMs ?? DAEMON_START_TIMEOUT_MS;
 		this.#version = options.version ?? SERVICE_VERSION;
 		this.#engineDigest = options.engineDigest ?? ENGINE_DIGEST;
@@ -503,6 +532,18 @@ export class UltravioletService {
 			projectFile: (projectId) => `${this.#projectsDir}/${projectId}/rizin-project.rzdb`,
 		});
 		return this.#rizin;
+	}
+
+	/** Listing linéaire (rizin sans analyse), créé à la demande. */
+	#linear: LinearDisassembler | null = null;
+
+	#linearDisassembler(): Partial<LinearDisassembler> & Pick<LinearDisassembler, "lines"> {
+		if (this.#linearInjected) return this.#linearInjected;
+		this.#linear ??= new LinearDisassembler({
+			rizinBinary: process.env.UV_RIZIN_BINARY ?? "rizin",
+			log: (message) => console.error(`[linear] ${message}`),
+		});
+		return this.#linear;
 	}
 
 	/** Instance Ghidra, créée à la demande (analyse en une passe). */
@@ -3192,6 +3233,173 @@ export class UltravioletService {
 	}
 
 	/** `GET /api/uv/disasm/lines?function=` — instructions, octets réels, commentaires. */
+	/**
+	 * Repli quand le désassembleur injecté n'expose pas `mapped` (tests) : les
+	 * sections ELF rebasées par `buildAddressMap().base`. Le vrai désassembleur
+	 * répond, lui, depuis rizin.
+	 */
+	#linearMappedFromSections(path: string, address: number): boolean {
+		const bytes = readWholeFile(path);
+		const base = buildAddressMap(bytes).base;
+		const sections = parseSections(bytes)
+			.map((section) => {
+				if (section.address === null) return null;
+				const start = Number.parseInt(section.address.replace(/^0x/, ""), 16) + base;
+				return { start, end: start + section.fileSize };
+			})
+			.filter((entry): entry is { start: number; end: number } => entry !== null && Number.isFinite(entry.start));
+		return sections.length === 0 || sections.some((section) => address >= section.start && address < section.end);
+	}
+
+	/** Noms de l'index du moteur actif : `Map<adresse hex, nom>`. */
+	async #linearNames(): Promise<Map<number, string>> {
+		const names = new Map<number, string>();
+		const response = await this.indexNames();
+		if (response.status !== 200) return names;
+		const body = (await response.json()) as { names?: Array<{ address?: string; name?: string }> };
+		for (const entry of body.names ?? []) {
+			if (!entry.address || !entry.name) continue;
+			const address = entry.address.startsWith("0x")
+				? Number.parseInt(entry.address.slice(2), 16)
+				: Number.parseInt(entry.address, 16);
+			if (Number.isFinite(address)) names.set(address, entry.name);
+		}
+		return names;
+	}
+
+	/**
+	 * Plages des fonctions du moteur actif, **par moteur** : `[première adresse,
+	 * dernière adresse]` (bornes incluses).
+	 *
+	 * `size` ne suffit pas : l'index rizin et le modèle rev.ng n'en donnent pas
+	 * toujours, et `entry0` de rizin n'en a pas du tout — d'où des instructions
+	 * du milieu de fonction sans propriétaire. rizin répond par ses **blocs**
+	 * (`afbj`, ce qui gère aussi les fonctions non contiguës), rev.ng par
+	 * `ranges.json` (rangs de blocs de l'index), ghidra par `entry + size`.
+	 */
+	async #linearRanges(activeId: string): Promise<Array<{ id: string; ranges: Array<[number, number]> }>> {
+		const engine = this.#engineOf(activeId);
+		if (this.#linearRangesInjected) return this.#linearRangesInjected(engine);
+		if (engine === "rizin") {
+			const active = this.#rzActive();
+			if (active instanceof Response) return [];
+			try {
+				return (await active.engine.functionRanges(activeId)).map((entry) => ({
+					id: entry.id,
+					ranges: entry.ranges.map(([start, end]) => [start, end - 1] as [number, number]),
+				}));
+			} catch {
+				return [];
+			}
+		}
+		if (engine === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return [];
+			return context.model.functions
+				.map((fn) => {
+					const raw = parseHex(fn.entry);
+					if (raw === null) return null;
+					const start = toServiceAddress(context.model, context.map, raw);
+					return {
+						id: `/function/0x${start.toString(16)}:Code_x86_64`,
+						ranges: [[start, start + Math.max(fn.size, 1) - 1] as [number, number]],
+					};
+				})
+				.filter((entry): entry is { id: string; ranges: Array<[number, number]> } => entry !== null);
+		}
+		// rev.ng : rangs de blocs de l'index (`ranges.json`), dernière adresse
+		// d'instruction incluse — exactement la sémantique de `extractBlockRanges`.
+		// L'index se construit **en tâche de fond** après l'ouverture : une requête
+		// qui arrive juste après `open` le trouverait vide et rendrait `null` pour
+		// tout. On l'attend un court instant (borné), sinon `[]`.
+		type StoredRanges = Record<string, { name?: string; blocks?: Array<[number, number]> }>;
+		let stored: StoredRanges | null = null;
+		for (let attempt = 0; attempt < 30; attempt++) {
+			stored = this.#indexer.readLatest<StoredRanges>(activeId, "ranges.json");
+			if (stored) break;
+			await Bun.sleep(100);
+		}
+		if (!stored) return [];
+		return Object.entries(stored)
+			.filter(([, value]) => Array.isArray(value?.blocks) && value!.blocks!.length > 0)
+			.map(([id, value]) => ({ id, ranges: value!.blocks!.map(([start, end]) => [start, end] as [number, number]) }));
+	}
+
+	/**
+	 * `GET /api/uv/disasm/linear?address=0x…&before=&after=`
+	 *
+	 * Listing **linéaire** à n'importe quelle adresse, valable pour les trois
+	 * moteurs : rizin désassemble autour de l'adresse (sans analyse), et les
+	 * noms/fonctions viennent de l'index du moteur actif.
+	 */
+	async disasmLinear(params: URLSearchParams): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("project-not-found", "Project not found", 404);
+		const raw = params.get("address");
+		if (!raw || !/^0x[0-9a-fA-F]+$/.test(raw)) {
+			return apiError("invalid-address", "The address must be hexadecimal, like 0x10017c0.", 400);
+		}
+		const address = Number.parseInt(raw.slice(2), 16);
+		if (!Number.isFinite(address)) {
+			return apiError("invalid-address", "The address must be hexadecimal, like 0x10017c0.", 400);
+		}
+		const clamp = (value: string | null, fallback: number, max: number): number => {
+			if (value === null || value.length === 0) return fallback;
+			const parsed = Number.parseInt(value, 10);
+			if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+			return Math.min(parsed, max);
+		};
+		const before = clamp(params.get("before"), 0, 200);
+		const after = clamp(params.get("after"), 20, 2000);
+		const path = `${this.#projectsDir}/${activeId}/${project.name}`;
+
+		// Hors segment chargé : 404, sans lancer quoi que ce soit.
+		// Adresse chargée ? C'est **rizin** qui répond (`iSj`), donc exactement la
+		// source du désassemblage : pas de rebasage à refaire côté service, et la
+		// même réponse quel que soit le moteur du projet (ghidra, rizin, rev.ng).
+		const disassembler = this.#linearDisassembler();
+		const mapped = disassembler.mapped
+			? await disassembler.mapped(activeId, path, address)
+			: this.#linearMappedFromSections(path, address);
+		if (!mapped) {
+			return apiError("address-not-mapped", `0x${address.toString(16)} is not in a loaded segment.`, 404);
+		}
+
+		let rawLines: LinearRawLine[];
+		try {
+			rawLines = await this.#linearDisassembler().lines(activeId, path, address, before, after);
+		} catch (error) {
+			return apiError("engine-down", `The linear disassembler did not answer: ${(error as Error).message}`, 503);
+		}
+		const names = await this.#linearNames();
+		const functions = await this.#linearRanges(activeId);
+		const lines = rawLines.map((line) => {
+			const lineAddress = Number.parseInt(line.address.replace(/^0x/, ""), 16);
+			// Bornes **incluses** : une fonction couvre ses instructions, pas un
+			// intervalle vide quand la taille manque.
+			const owner = functions.find((entry) =>
+				entry.ranges.some(([start, end]) => lineAddress >= start && lineAddress <= end));
+			// Superposition des noms : même source que `/index/names`, pour que
+			// `call 0x1001a10` se lise `call printf` hors fonction aussi.
+			const disasm = line.disasm.replace(/0x([0-9a-fA-F]+)/g, (match, hex: string) => {
+				const name = names.get(Number.parseInt(hex, 16));
+				return name ?? match;
+			});
+			return {
+				address: line.address,
+				section: line.section,
+				bytes: line.bytes,
+				disasm,
+				function: owner?.id ?? null,
+				kind: line.code ? "code" : "undefined",
+			};
+		});
+		return json({ epoch: 0, engine: this.#engineOf(activeId), address: raw, lines });
+	}
+
+
 	async disasmLines(functionParam: string | null): Promise<Response> {
 		const activeLinesId = this.#activeProjectId;
 		if (activeLinesId && this.#engineOf(activeLinesId) === "ghidra") {

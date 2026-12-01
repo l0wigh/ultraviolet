@@ -8,7 +8,8 @@ valables.
 ## Hors périmètre
 - La vue en graphe (bloc C, reporté).
 - La synchronisation du désassemblage et du C, le split view et la touche Tab (bloc B, qui viendra ensuite).
-- La vue linéaire de tout le binaire : on reste sur une fonction à la fois.
+- ~~La vue linéaire de tout le binaire : on reste sur une fonction à la fois.~~ **Levé en B3** : voir
+  « Listing linéaire » ci-dessous (autour d'une adresse, avant/après bornés).
 
 ## Comportement attendu (onglet Disassembly)
 
@@ -94,6 +95,50 @@ type AddressRef = {
 - L'interface garde le PTML rev.ng pour le rendu des instructions (couleurs, actions) et y **ajoute** colonne
   d'adresses, octets et commentaires grâce à `lines`, en faisant correspondre l'adresse à l'attribut d'instruction du
   PTML.
+
+## Listing linéaire (B3)
+
+`GET /api/uv/disasm/linear?address=0x<hex>&before=<n>&after=<n>`
+
+| paramètre | défaut | borne |
+|---|---|---|
+| `address` | — | hexadécimal, obligatoire |
+| `before` | `0` | ≤ **200** instructions avant l'adresse |
+| `after` | `20` | ≤ **2000** instructions à partir de l'adresse |
+
+```json
+{
+  "epoch": 0,
+  "engine": "ghidra",
+  "address": "0x10017c0",
+  "lines": [
+    {
+      "address": "0x10017c0",
+      "section": ".text",
+      "bytes": "55",
+      "disasm": "push rbp",
+      "function": null,
+      "kind": "code"
+    }
+  ]
+}
+```
+
+- `Line` a **la même forme** que les lignes de `/api/uv/disasm/lines` (`address`, `section`,
+  `bytes`, `comment?`), plus `disasm` (texte rendu par rizin), `function` (id de la fonction qui
+  contient la ligne, `null` si aucune) et `kind` (`code`, `data` ou `undefined`).
+- **Valable pour les trois moteurs** : rizin désassemble autour de l'adresse dans un processus
+  `-q0` **sans analyse** (donc les adresses hors fonction sont visibles), et les noms/fonctions
+  viennent de l'index du moteur actif — la même source que `/api/uv/index/names`. Les adresses
+  citées dans `disasm` sont **superposées** avec ces noms (`call 0x1001a10` → `call printf`).
+- Erreurs : `400 invalid-address` (pas un `0x…`), `404 address-not-mapped` (hors segment chargé),
+  `409 no-active-project`, `503 engine-down` (le processus de listing n'a pas répondu).
+- Ce processus ne reçoit **jamais** de commande utilisateur : les deux commandes envoyées sont
+  construites par le service à partir d'entiers validés. Il n'y a pas de `cfg.sandbox` dans rizin
+  0.9.1 (spike R0.5) — c'est pourquoi la garde de la barre de commandes (B4) est une liste blanche
+  côté service.
+- Coût : démarrage **sans analyse**, mesuré dans la PR ; il ne dépend pas de la taille des
+  fonctions analysées par le moteur du projet.
 
 ## Hygiène
 - Interface en anglais, `en-US`. Commentaires de code et commits en français, Conventional Commits.
