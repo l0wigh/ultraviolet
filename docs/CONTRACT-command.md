@@ -90,7 +90,13 @@ pas une liste noire. Mesuré en B0 : `e cfg.sandbox` **n'existe pas** dans notre
 | `axt`, `axf` | xrefs (vers / depuis) |
 | `iz` | chaînes |
 | `/` | recherche |
-| `?` | aide et évaluation |
+| `?` | aide (`?` seul affiche l'aide) |
+| `echo` | affiche son argument sur **stdout** |
+
+> `?e` **n'existe pas** dans notre rizin (0.9.1) : la commande échoue sur stderr
+> (`Error while parsing command`), donc la sortie utile est vide. L'équivalent est
+> `echo <texte>`, qui écrit sur stdout. Les erreurs de rizin vont sur stderr et ne
+> sont pas renvoyées dans `output`.
 
 **Autorisé en mutation** (familles d'analyse **uniquement**) :
 

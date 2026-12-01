@@ -55,6 +55,17 @@ describe("lecture", () => {
 		}
 	});
 
+	test("`echo` est accepté en lecture (c'est le seul echo de rizin 0.9.1)", () => {
+		// Mesuré : `?e hello` -> « Error while parsing command » sur stderr, sortie
+		// vide ; `echo hello` -> `hello` sur stdout.
+		const result = guardRizin("echo hello");
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.mutating).toBe(false);
+			expect(result.commands).toEqual(["echo hello"]);
+		}
+	});
+
 	test("un nom de fonction n'a pas besoin d'adresse en lecture", () => {
 		const result = guardRizin("pdg @ main_chk");
 		expect(result.ok).toBe(true);
