@@ -16,6 +16,12 @@ export interface Project {
 	 * c'est le cas de tous les projets créés avant ce bloc.
 	 */
 	engine?: "revng" | "rizin" | "ghidra";
+	/**
+	 * Profondeur d'analyse **ghidra**, choisie à l'import (contrat
+	 * `docs/CONTRACT-analysis.md`). Absent = `default` : c'est le cas de tous
+	 * les projets créés avant ce bloc, et on ne les ré-analyse pas.
+	 */
+	analysis?: "default" | "full";
 	/** Date ISO 8601. */
 	createdAt: string;
 	startedAt?: string;

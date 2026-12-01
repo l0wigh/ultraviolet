@@ -32,6 +32,12 @@ import {
 export type { GhidraFunctionSnapshot };
 
 /** Nom du projet Ghidra **persistant** (`.gpr` conservé entre les sessions). */
+/** Analyseurs activés par `analysis: "full"` (script de pré-analyse). */
+export const FULL_ANALYSIS_SCRIPT = "SetFullAnalysisOptions.java";
+
+/** Profondeur d'analyse ghidra (contrat `docs/CONTRACT-analysis.md`). */
+export type AnalysisMode = "default" | "full";
+
 const PROJECT_NAME = "uv";
 /** Sous-dossier du projet Ghidra dans le dossier du projet Ultraviolet. */
 const GPR_DIR = "ghidra-gpr";
@@ -197,14 +203,18 @@ export class GhidraEngine implements Engine {
 	 * est **conservé** (plus de `-deleteProject`) : c'est ce `.gpr` qui rend la
 	 * réouverture possible sans ré-analyser.
 	 */
-	analysisArgs(binaryPath: string, modelPath: string): string[] {
+	analysisArgs(binaryPath: string, modelPath: string, analysis: AnalysisMode = "default"): string[] {
+		// `-scriptPath` doit précéder les options de script, et `-preScript`
+		// s'exécute **après l'import, avant l'analyse** : c'est là qu'on active
+		// les analyseurs désactivés par défaut (`full` seulement).
 		return [
 			this.gprDir("", binaryPath),
 			PROJECT_NAME,
-			"-import",
-			binaryPath,
 			"-scriptPath",
 			this.#scripts,
+			...(analysis === "full" ? ["-preScript", FULL_ANALYSIS_SCRIPT] : []),
+			"-import",
+			binaryPath,
 			"-postScript",
 			"ExportModel.java",
 			modelPath,
@@ -234,7 +244,7 @@ export class GhidraEngine implements Engine {
 	 * Lance l'analyse en tâche de fond. Rejouer `start` sur un projet déjà
 	 * analysé (ou en cours) ne relance rien : c'est idempotent.
 	 */
-	async start(projectId: string, binaryPath: string): Promise<void> {
+	async start(projectId: string, binaryPath: string, analysis: AnalysisMode = "default"): Promise<void> {
 		if (this.healthSync(projectId, binaryPath)) return;
 		const running = this.#jobs.get(projectId);
 		if (running && running.process.exitCode === null) return;
@@ -254,7 +264,7 @@ export class GhidraEngine implements Engine {
 		if (this.needsMigration(projectId, binaryPath)) this.#clearScriptCache();
 		const args = reopening
 			? this.reopenArgs(binaryPath, modelPath)
-			: this.analysisArgs(binaryPath, modelPath);
+			: this.analysisArgs(binaryPath, modelPath, analysis);
 		this.#log(reopening ? `réouverture de ${binaryPath} (sans analyse)` : `analyse de ${binaryPath} (${this.#analyze})`);
 		// Les sorties de Ghidra vont dans le log du projet : utiles au diagnostic
 		// et lisibles par l'opérateur (`docker exec … cat …/ghidra/analyze.log`).

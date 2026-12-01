@@ -13,6 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import {
 	ANALYSIS_TIMEOUT_MS,
+	FULL_ANALYSIS_TIMEOUT_MS,
 	CACHE_DIR,
 	DAEMON_START_TIMEOUT_MS,
 	ENGINE_BASE,
@@ -62,6 +63,7 @@ import {
 	type GhidraFunctionSnapshot,
 } from "./engines/ghidra-model";
 import { parseHex } from "./engines/ghidra-model";
+import type { AnalysisMode } from "./engines/ghidra-engine";
 import {
 	historyMatches,
 	invertEdit,
@@ -382,6 +384,16 @@ export class UltravioletService {
 		if (engineValue !== "revng" && engineValue !== "rizin" && engineValue !== "ghidra") {
 			return apiError("invalid-engine", 'engine must be "revng", "rizin" or "ghidra"', 400);
 		}
+		// Profondeur d'analyse ghidra (`full` = analyseurs supplémentaires).
+		// Validée **toujours**, pour ne pas accepter silencieusement une valeur
+		// inconnue ; conservée pour ghidra seulement, ignorée sur les autres
+		// moteurs (documenté dans `docs/CONTRACT-analysis.md`).
+		const requestedAnalysis = form.get("analysis");
+		const analysisValue =
+			typeof requestedAnalysis === "string" && requestedAnalysis.length > 0 ? requestedAnalysis : "default";
+		if (analysisValue !== "default" && analysisValue !== "full") {
+			return apiError("invalid-analysis", 'analysis must be "default" or "full"', 400);
+		}
 		const bytes = new Uint8Array(await uploaded.arrayBuffer());
 		const id = this.#newId();
 		const name = basename(uploaded.name || "binary");
@@ -398,8 +410,14 @@ export class UltravioletService {
 			// arrière-plan dans la même file que rev.ng, donc `queued` comme lui.
 			status: "queued",
 			createdAt: new Date().toISOString(),
-			timeoutMs: this.#analysisTimeoutMs,
+			// `full` allonge l'analyse : plancher de 60 min, sans changer le délai
+			// des projets `default` (contrat, § Délai).
+			timeoutMs:
+				engineValue === "ghidra" && analysisValue === "full"
+					? Math.max(this.#analysisTimeoutMs, FULL_ANALYSIS_TIMEOUT_MS)
+					: this.#analysisTimeoutMs,
 			engine: engineValue,
+			...(engineValue === "ghidra" ? { analysis: analysisValue as AnalysisMode } : {}),
 		};
 		// Le contrat impose un 201 avec le statut `queued` : on enregistre une copie
 		// (que la file fera passer à `analyzing`) et on répond avec l'instantané.
@@ -407,7 +425,9 @@ export class UltravioletService {
 		this.#queue.push(id);
 		this.#pump();
 
-		return json(project, 201);
+		// Même vue que `GET /projects` : `engine` et `analysis` sont toujours
+		// présents, l'interface n'a pas à deviner.
+		return json(this.#view(project), 201);
 	}
 
 	// ------------------------------------------------------------- commandes
@@ -504,7 +524,7 @@ export class UltravioletService {
 		let cancelled = false;
 		const done = (async (): Promise<AnalysisOutcome> => {
 			try {
-				await engine.start(project.id, path);
+				await engine.start(project.id, path, project.analysis ?? "default");
 				if (cancelled) return { status: "cancelled" };
 				const finished = await Promise.race([
 					engine.completion(project.id),
@@ -1398,7 +1418,9 @@ export class UltravioletService {
 				if (!engine.needsMigration(id, binaryPath)) {
 					return apiError("engine-down", "The Ghidra analysis is not finished for this project.", 503);
 				}
-				await engine.start(id, binaryPath);
+				// Réouverture (jamais une ré-analyse) : la profondeur n'a pas
+				// d'effet ici, mais on la transmet pour rester cohérent.
+				await engine.start(id, binaryPath, ghidraProject.analysis ?? "default");
 				const migrated = await Promise.race([
 					engine.completion(id),
 					new Promise<false>((resolve) => setTimeout(() => resolve(false), GHIDRA_MIGRATION_WAIT_MS)),
@@ -3864,10 +3886,14 @@ export class UltravioletService {
 		// au champ (lus comme `revng`) : l'interface n'a pas à deviner.
 		const engine =
 			project.engine === "rizin" ? "rizin" : project.engine === "ghidra" ? "ghidra" : "revng";
+		// `analysis` n'a de sens que pour ghidra : les autres moteurs n'en
+		// portent pas, et l'interface lit `default` comme « comme avant ».
+		const analysis: AnalysisMode =
+			engine !== "ghidra" ? "default" : project.analysis === "full" ? "full" : "default";
 		if (project.status === "analyzing" && project.startedAt) {
-			return { ...project, engine, elapsedMs: Date.now() - Date.parse(project.startedAt) };
+			return { ...project, engine, analysis, elapsedMs: Date.now() - Date.parse(project.startedAt) };
 		}
-		return { ...project, engine };
+		return { ...project, engine, analysis };
 	}
 
 	#finish(project: Project, status: Project["status"], error?: string): void {

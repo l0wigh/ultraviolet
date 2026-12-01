@@ -72,11 +72,13 @@ export function makeHarness(options: ServiceOptions & { fake?: FakeKind } = {}):
 }
 
 /** Construit une requête multipart minimale avec un champ `file`. */
-export function uploadRequest(content: Uint8Array, name = "binary", engine?: string): Request {
+export function uploadRequest(content: Uint8Array, name = "binary", engine?: string, analysis?: string): Request {
 	const form = new FormData();
 	form.set("file", new File([content], name, { type: "application/octet-stream" }));
 	// Champ facultatif du contrat rizin : `engine` choisi à l'import.
 	if (engine !== undefined) form.set("engine", engine);
+	// Profondeur d'analyse ghidra (`docs/CONTRACT-analysis.md`).
+	if (analysis !== undefined) form.set("analysis", analysis);
 	return new Request("http://127.0.0.1:7777/api/uv/projects", { method: "POST", body: form });
 }
 
