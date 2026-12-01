@@ -6,6 +6,7 @@ import { followIntoView } from "../lib/follow";
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
+import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
 import { serviceRizinSource, type RizinSource } from "../api/rizin";
@@ -202,8 +203,10 @@ export function Workspace({
   const [editBusy, setEditBusy] = useState(false);
   /** Erreur d'historique (undo/redo), affichée discrètement dans la barre. */
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
-  /** Position de défilement à restaurer après un rechargement. */
-  const pendingScroll = useRef<number | null>(null);
+  /** Position de défilement à restaurer après un rechargement (top **et** left). */
+  const pendingScroll = useRef<ScrollPosition | null>(null);
+  /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
+  const shownDoc = useRef<string | null>(null);
   const demo = status?.kind === "samples";
 
   const current = useMemo(
@@ -288,7 +291,10 @@ export function Workspace({
   const afterEdit = useCallback(
     (next: EditState) => {
       setEdits(next);
-      pendingScroll.current = panel.current?.scrollTop ?? null;
+      // même fonction, même onglet : on garde la position de la vue
+      pendingScroll.current = panel.current
+        ? { top: panel.current.scrollTop, left: panel.current.scrollLeft }
+        : null;
       cache.current.clear();
       autoRetried.current.clear();
       setReloadTick((tick) => tick + 1);
@@ -341,12 +347,21 @@ export function Workspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [edits, stepHistory]);
 
-  // Restaure le défilement une fois le nouveau contenu monté.
+  // Restaure le défilement une fois le nouveau contenu monté ; changé de
+  // fonction ou d'onglet, on repart du haut.
   useLayoutEffect(() => {
-    if (pendingScroll.current === null || !content) return;
-    if (panel.current) panel.current.scrollTop = pendingScroll.current;
+    if (!content || !panel.current) return;
+    const doc = `${current?.id ?? ""}:${content.tab}`;
+    if (shownDoc.current !== doc) {
+      shownDoc.current = doc;
+      pendingScroll.current = null;
+      panel.current.scrollTop = 0;
+      panel.current.scrollLeft = 0;
+      return;
+    }
+    restoreScroll(panel.current, pendingScroll.current);
     pendingScroll.current = null;
-  }, [content]);
+  }, [content, current?.id]);
 
   /** Copie une valeur (chaîne de l'onglet Strings, ou texte du panneau). */
   const copyToClipboard = useCallback(async (value: string) => {
@@ -405,7 +420,10 @@ export function Workspace({
     const controller = new AbortController();
     let cancelled = false;
     setBusy(true);
-    setContent(null);
+    // rechargement du **même** document (édition) : on garde l'ancien contenu
+    // affiché, sinon la vue se vide et le défilement saute
+    const sameDocument = shownDoc.current === `${current.id}:${tab}`;
+    if (!sameDocument) setContent(null);
 
     (async () => {
       try {
@@ -951,6 +969,7 @@ export function Workspace({
               <PtmlView
                 html={content.value}
                 hostRef={panel}
+                pane="c"
                 onEdit={demo ? undefined : applyEdit}
                 editBusy={editBusy}
                 focusLine={focusLine}
