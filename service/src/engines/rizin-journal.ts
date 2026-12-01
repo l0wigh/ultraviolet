@@ -7,9 +7,23 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** Entrée du journal, même forme que `Edit` côté rev.ng. */
+/** Actions structurelles portées sur rizin (B2). */
+export type RzStructureAction =
+	| "create-function"
+	| "delete-function"
+	| "undefine"
+	| "define-data"
+	| "define-string";
+
 export interface RzJournalEntry {
 	id: string;
-	action: "rename" | "comment" | "retype";
+	action: "rename" | "comment" | "retype" | RzStructureAction;
+	/**
+	 * Commandes rizin exactes à rejouer, dans l'ordre. Renseigné pour les
+	 * actions **structurelles** : `Cd <taille>` dépend du type résolu au moment
+	 * de l'édition, on ne peut pas le recalculer à partir de `after` seul.
+	 */
+	commands?: string[];
 	target: string;
 	label: string;
 	before: string | null;
@@ -181,7 +195,13 @@ export function hexAddress(value: number): string {
 
 export interface RzReplayStep {
 	/** Type d'effet, pour le diagnostic. */
-	kind: "rename-function" | "rename-var" | "retype-var" | "comment" | "comment-remove";
+	kind:
+		| "rename-function"
+		| "rename-var"
+		| "retype-var"
+		| "comment"
+		| "comment-remove"
+		| RzStructureAction;
 	/** Commande Rizin à exécuter, adresse en hexadécimal. */
 	command: string;
 }
@@ -196,6 +216,14 @@ export function replayPlan(journal: RzJournal, cursor = journal.cursor): RzRepla
 	const steps: RzReplayStep[] = [];
 	const bounded = Math.min(Math.max(cursor, 0), journal.entries.length);
 	for (const entry of journal.entries.slice(0, bounded)) {
+		// Actions structurelles : les commandes sont **journalisées** (la taille
+		// d'un `Cd` dépend du type résolu au moment de l'édition).
+		if (entry.commands && entry.commands.length > 0 && entry.action !== "rename" && entry.action !== "comment" && entry.action !== "retype") {
+			for (const command of entry.commands) {
+				steps.push({ kind: entry.action as RzReplayStep["kind"], command });
+			}
+			continue;
+		}
 		const parsed = parseRzTarget(entry.target);
 		if (!parsed) continue;
 		if (entry.action === "comment") {

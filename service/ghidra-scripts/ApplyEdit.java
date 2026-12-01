@@ -734,7 +734,7 @@ public class ApplyEdit extends GhidraScript {
      */
     private String unitState(Address address) {
         Function function = currentProgram.getFunctionManager().getFunctionAt(address);
-        if (function != null) return "function:" + function.getName();
+        if (function != null) return "function:" + function.getName().replace(" (GhidraScript)", "");
         Data data = currentProgram.getListing().getDefinedDataAt(address);
         if (data != null) {
             if (data.hasStringValue()) return "string";
