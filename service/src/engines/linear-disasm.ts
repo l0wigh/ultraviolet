@@ -148,6 +148,22 @@ export class LinearDisassembler {
 		return session.sections.some((section) => address >= section.start && address < section.end);
 	}
 
+	/**
+	 * Hexdump `length` octets à `address`, au format `px` de rizin.
+	 *
+	 * Même processus que le listing linéaire (sans analyse, `-B <base>`) : rien
+	 * à démarrer en plus, et les adresses restent dans l'espace du service.
+	 */
+	async hexdump(
+		projectId: string,
+		binaryPath: string,
+		address: number,
+		length: number,
+	): Promise<string> {
+		const session = await this.#ensure(projectId, binaryPath);
+		return runOnPipe(session, `px ${length} @ 0x${address.toString(16)}`, { timeoutMs: 20_000 });
+	}
+
 	/** Désassemble `before` instructions avant et `after` après l'adresse. */
 	async lines(
 		projectId: string,

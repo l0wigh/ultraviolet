@@ -15,6 +15,8 @@ export type Command =
 	| { kind: "comment"; target: string; value: string }
 	| { kind: "signature"; target: string; value: string }
 	| { kind: "xrefs"; target: string }
+	| { kind: "hexdump"; target: string; length: number | null }
+	| { kind: "reload" }
 	| { kind: "undo" }
 	| { kind: "redo" }
 	| { kind: "native"; engine: "rizin"; line: string };
@@ -43,7 +45,10 @@ export const SPECS: Spec[] = [
 	{ name: "rename", aliases: ["n"], usage: "n <address|name> <new name>", min: 2, rest: false, build: (a) => ({ kind: "rename", target: a[0]!, value: a[1]! }) },
 	{ name: "comment", aliases: [";"], usage: "; <address> <text>", min: 2, rest: true, build: (a) => ({ kind: "comment", target: a[0]!, value: a[1]! }) },
 	{ name: "sig", aliases: [], usage: "sig <address|name> <C prototype>", min: 2, rest: true, build: (a) => ({ kind: "signature", target: a[0]!, value: a[1]! }) },
-	{ name: "xrefs", aliases: ["x"], usage: "x <address|name>", min: 1, rest: false, build: (a) => ({ kind: "xrefs", target: a[0]! }) },
+	{ name: "xrefs", aliases: [], usage: "xrefs <address|name>", min: 1, rest: false, build: (a) => ({ kind: "xrefs", target: a[0]! }) },
+	// `x` est l'hexdump (`px`) : c'est le nom rizin, et c'est ce que Thomas tape.
+	{ name: "x", aliases: [], usage: "x <address> [length]", min: 1, rest: false, build: (a) => ({ kind: "hexdump", target: a[0]!, length: a[1] ? Number.parseInt(a[1], 10) : null }) },
+	{ name: "reload", aliases: [], usage: "reload", min: 0, rest: false, build: () => ({ kind: "reload" }) },
 	{ name: "undo", aliases: [], usage: "undo", min: 0, rest: false, build: () => ({ kind: "undo" }) },
 	{ name: "redo", aliases: [], usage: "redo", min: 0, rest: false, build: () => ({ kind: "redo" }) },
 ];
@@ -85,14 +90,43 @@ export function parseCommand(line: string, mode: "uv" | "rizin"): ParseResult {
 }
 
 /** Aide et autocomplétion : `GET /api/uv/command/help`. */
-export function commandHelp(): Array<{ name: string; aliases: string[]; usage: string; engines: string[] }> {
+/** Description et exemple par commande (aide et autocomplétion). */
+export const COMMAND_DOCS: Record<string, { description: string; example: string }> = {
+	help: { description: "List commands, or show the usage of one", example: "help p" },
+	goto: { description: "Go to an address or a function", example: "g 0x10017c0" },
+	func: { description: "Create a function at an address", example: "p 0x10017c0 main" },
+	delfunc: { description: "Delete the function at an address", example: "delfunc 0x10017c0" },
+	code: { description: "Disassemble at an address", example: "c 0x10017c0" },
+	undef: { description: "Undefine the unit at an address", example: "u 0x1000620" },
+	data: { description: "Define data of a C type at an address", example: "d 0x1000620 uint32_t" },
+	str: { description: "Define a string at an address", example: "a 0x1000620" },
+	rename: { description: "Rename a function or a variable", example: "n main main_chk" },
+	comment: { description: "Set a comment at an address", example: "; 0x10017c0 entry" },
+	sig: { description: "Replace the full C signature (ghidra)", example: "sig main int main(int argc, char **argv)" },
+	xrefs: { description: "List cross-references to an address or name", example: "xrefs main" },
+	x: { description: "Hexdump at an address (default 64 bytes, max 4096)", example: "x 0x1000620 32" },
+	undo: { description: "Undo the last edit", example: "undo" },
+	redo: { description: "Redo the last undone edit", example: "redo" },
+	reload: { description: "Refresh the views without changing anything", example: "reload" },
+};
+
+export function commandHelp(): Array<{ name: string; aliases: string[]; usage: string; engines: string[]; description: string; example: string }> {
 	return [
-		...SPECS.map((spec) => ({ name: spec.name, aliases: spec.aliases, usage: spec.usage, engines: ["ghidra", "rizin", "revng"] })),
+		...SPECS.map((spec) => ({
+			name: spec.name,
+			aliases: spec.aliases,
+			usage: spec.usage,
+			engines: ["ghidra", "rizin", "revng"],
+			description: COMMAND_DOCS[spec.name]?.description ?? "",
+			example: COMMAND_DOCS[spec.name]?.example ?? "",
+		})),
 		{
 			name: "rz",
 			aliases: [],
 			usage: "rz <rizin command>",
 			engines: ["rizin"],
+			description: "Run a raw rizin command (whitelist)",
+			example: "rz af @ 0x10017c0",
 		},
 	];
 }

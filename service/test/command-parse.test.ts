@@ -58,7 +58,23 @@ describe("parseCommand", () => {
 		expect(parseCommand("redo", "uv")).toEqual({ ok: true, command: { kind: "redo" } });
 		expect(parseCommand("help", "uv")).toEqual({ ok: true, command: { kind: "help", topic: null } });
 		expect(parseCommand("? p", "uv")).toEqual({ ok: true, command: { kind: "help", topic: "p" } });
-		expect(parseCommand("x main", "uv")).toEqual({ ok: true, command: { kind: "xrefs", target: "main" } });
+		// `xrefs` a perdu son alias `x` (C1 : `x` est l'hexdump, comme dans rizin).
+		expect(parseCommand("xrefs main", "uv")).toEqual({ ok: true, command: { kind: "xrefs", target: "main" } });
+	});
+
+	test("x est un hexdump, avec ou sans longueur", () => {
+		expect(parseCommand("x 0x1000620", "uv")).toEqual({
+			ok: true,
+			command: { kind: "hexdump", target: "0x1000620", length: null },
+		});
+		expect(parseCommand("x 0x1000620 32", "uv")).toEqual({
+			ok: true,
+			command: { kind: "hexdump", target: "0x1000620", length: 32 },
+		});
+	});
+
+	test("reload ne prend aucun argument", () => {
+		expect(parseCommand("reload", "uv")).toEqual({ ok: true, command: { kind: "reload" } });
 	});
 
 	test("ligne vide et mode rizin vide", () => {
