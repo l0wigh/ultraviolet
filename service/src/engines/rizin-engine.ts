@@ -343,6 +343,55 @@ export class RizinEngine implements Engine {
 		discardStale(session);
 	}
 
+	/**
+	 * Plages **réelles** des fonctions : `[début, fin)` par bloc. `aflj` donne
+	 * une taille, mais elle peut être absente (cache de lecture) ou nulle
+	 * (`entry0`) : dans ce cas on demande les blocs de base (`afbj`), ce qui
+	 * gère aussi les fonctions **non contiguës** — une fonction n'est pas un
+	 * intervalle.
+	 */
+	async functionRanges(
+		projectId: string,
+	): Promise<Array<{ id: string; ranges: Array<[number, number]> }>> {
+		const session = this.#sessions.get(projectId);
+		if (!session) throw new Error("The rizin process is not running.");
+		const raw = await this.#run(projectId, "aflj", { skipEmpty: true });
+		const start = raw.indexOf("[");
+		if (start < 0) return [];
+		let parsed: Array<{ offset: number; name: string; size?: number }>;
+		try {
+			parsed = JSON.parse(raw.slice(start)) as Array<{ offset: number; name: string; size?: number }>;
+		} catch {
+			return [];
+		}
+		const out: Array<{ id: string; ranges: Array<[number, number]> }> = [];
+		for (const entry of parsed) {
+			if (typeof entry.offset !== "number") continue;
+			const id = functionLocation(entry.offset);
+			if (typeof entry.size === "number" && entry.size > 0) {
+				out.push({ id, ranges: [[entry.offset, entry.offset + entry.size]] });
+				continue;
+			}
+			const blocksRaw = await this.#run(projectId, `afbj @ 0x${entry.offset.toString(16)}`, {
+				skipEmpty: true,
+			});
+			const blocksStart = blocksRaw.indexOf("[");
+			let ranges: Array<[number, number]> = [];
+			if (blocksStart >= 0) {
+				try {
+					const blocks = JSON.parse(blocksRaw.slice(blocksStart)) as Array<{ addr: number; size: number }>;
+					ranges = blocks
+						.filter((block) => typeof block.addr === "number" && typeof block.size === "number" && block.size > 0)
+						.map((block) => [block.addr, block.addr + block.size] as [number, number]);
+				} catch {
+					ranges = [];
+				}
+			}
+			out.push({ id, ranges: ranges.length > 0 ? ranges : [[entry.offset, entry.offset + 1]] });
+		}
+		return out;
+	}
+
 	// ---------------------------------------------------------------- lecture
 
 	/** `GET /api/uv/index/functions` pour un projet rizin (adresses rebasées). */

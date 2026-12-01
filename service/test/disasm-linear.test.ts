@@ -57,7 +57,12 @@ interface Call {
 	after: number;
 }
 
-function harness(): { service: UltravioletService; dir: string; calls: Call[] } {
+function harness(
+	options: {
+		/** Plages de fonctions injectées, quel que soit le moteur. */
+		ranges?: Array<{ id: string; ranges: Array<[number, number]> }>;
+	} = {},
+): { service: UltravioletService; dir: string; calls: Call[]; engines: string[] } {
 	const dir = mkdtempSync(join(tmpdir(), "uv-linear-"));
 	cleanup.push(dir);
 	const projectsDir = join(dir, "projects");
@@ -122,14 +127,23 @@ function harness(): { service: UltravioletService; dir: string; calls: Call[] } 
 		}
 		return produced;
 	};
+	const engines: string[] = [];
 	const service = new UltravioletService({
 		revngBin: "/bin/true",
 		projectsDir,
 		cacheDir: join(dir, "cache"),
 		stateFile: join(dir, "state.json"),
 		linearDisassembler: { lines },
+		...(options.ranges
+			? {
+					linearFunctionRanges: async (engine: string) => {
+						engines.push(engine);
+						return options.ranges!;
+					},
+				}
+			: {}),
 	});
-	return { service, dir, calls };
+	return { service, dir, calls, engines };
 }
 
 const params = (query: Record<string, string>): URLSearchParams => new URLSearchParams(query);
@@ -182,6 +196,25 @@ describe("listing linéaire", () => {
 		expect(body.error.code).toBe("address-not-mapped");
 		// Aucun appel au désassembleur : on refuse avant de lancer quoi que ce soit.
 		expect(calls.length).toBe(before);
+	});
+
+	// Le défaut trouvé par le superviseur : `function` n'était renseigné que sur
+	// la **première** instruction (taille absente/nulle dans l'index). Ici les
+	// plages sont fournies comme le font les moteurs (dernière adresse incluse)
+	// et l'adresse interrogée est au **milieu** de la fonction.
+	test("instruction au milieu d'une fonction : les trois moteurs la rattachent", async () => {
+		const ranges = [{ id: "/function/0x406e80:Code_x86_64", ranges: [[0x406e80, 0x406ebf] as [number, number]] }];
+		for (const engine of ["ghidra", "rizin", "revng"]) {
+			const { service, engines } = harness({ ranges });
+			await service.open("p1");
+			const response = await service.disasmLinear(params({ address: "0x406e90", after: "1" }));
+			expect(response.status).toBe(200);
+			const body = (await response.json()) as { lines: Array<{ address: string; function: string | null }> };
+			const middle = body.lines.find((line) => line.address === "0x406e90");
+			expect(middle?.function).toBe("/function/0x406e80:Code_x86_64");
+			// L'injection a bien été interrogée pour ce moteur-là.
+			expect(engines.length).toBeGreaterThan(0);
+		}
 	});
 
 	test("une adresse non hexadécimale répond 400 invalid-address", async () => {

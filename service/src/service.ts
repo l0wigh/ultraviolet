@@ -62,7 +62,7 @@ import {
 	mergeFunctionSnapshot,
 	type GhidraFunctionSnapshot,
 } from "./engines/ghidra-model";
-import { parseHex } from "./engines/ghidra-model";
+import { parseHex, toServiceAddress } from "./engines/ghidra-model";
 import type { AnalysisMode } from "./engines/ghidra-engine";
 import {
 	historyMatches,
@@ -211,6 +211,10 @@ export interface ServiceOptions {
 	revngBin?: string;
 	engineBase?: string;
 	/** Listing linéaire injectable (tests) ; par défaut un rizin sans analyse. */
+	/** Plages de fonctions injectables (tests) : `[début, dernière adresse]`. */
+	linearFunctionRanges?: (
+		engine: EngineName,
+	) => Promise<Array<{ id: string; ranges: Array<[number, number]> }>>;
 	linearDisassembler?: Partial<LinearDisassembler> & {
 		lines(
 			projectId: string,
@@ -251,6 +255,9 @@ export class UltravioletService {
 	readonly #maxUploadBytes: number;
 	readonly #revngBin: string;
 	readonly #engineBase: string;
+	readonly #linearRangesInjected:
+		| ((engine: EngineName) => Promise<Array<{ id: string; ranges: Array<[number, number]> }>>)
+		| null;
 	readonly #linearInjected: (Partial<LinearDisassembler> & {
 		lines(
 			projectId: string,
@@ -349,6 +356,7 @@ export class UltravioletService {
 		this.#revngBin = options.revngBin ?? REVNG_BIN;
 		this.#engineBase = options.engineBase ?? ENGINE_BASE;
 		this.#linearInjected = options.linearDisassembler ?? null;
+		this.#linearRangesInjected = options.linearFunctionRanges ?? null;
 		this.#daemonStartTimeoutMs = options.daemonStartTimeoutMs ?? DAEMON_START_TIMEOUT_MS;
 		this.#version = options.version ?? SERVICE_VERSION;
 		this.#engineDigest = options.engineDigest ?? ENGINE_DIGEST;
@@ -3259,21 +3267,62 @@ export class UltravioletService {
 		return names;
 	}
 
-	/** Fonctions de l'index du moteur actif : `[début, fin)` pour la colonne `function`. */
-	async #linearFunctions(): Promise<Array<{ id: string; start: number; end: number }>> {
-		const response = await this.indexFunctions();
-		if (response.status !== 200) return [];
-		const body = (await response.json()) as {
-			functions?: Array<{ id?: string; address?: string; size?: number }>;
-		};
-		return (body.functions ?? [])
-			.filter((entry): entry is { id: string; address: string; size?: number } =>
-				typeof entry.id === "string" && typeof entry.address === "string")
-			.map((entry) => {
-				const start = Number.parseInt(entry.address.replace(/^0x/, ""), 16);
-				return { id: entry.id, start, end: start + Math.max(entry.size ?? 1, 1) };
-			})
-			.filter((entry) => Number.isFinite(entry.start));
+	/**
+	 * Plages des fonctions du moteur actif, **par moteur** : `[première adresse,
+	 * dernière adresse]` (bornes incluses).
+	 *
+	 * `size` ne suffit pas : l'index rizin et le modèle rev.ng n'en donnent pas
+	 * toujours, et `entry0` de rizin n'en a pas du tout — d'où des instructions
+	 * du milieu de fonction sans propriétaire. rizin répond par ses **blocs**
+	 * (`afbj`, ce qui gère aussi les fonctions non contiguës), rev.ng par
+	 * `ranges.json` (rangs de blocs de l'index), ghidra par `entry + size`.
+	 */
+	async #linearRanges(activeId: string): Promise<Array<{ id: string; ranges: Array<[number, number]> }>> {
+		const engine = this.#engineOf(activeId);
+		if (this.#linearRangesInjected) return this.#linearRangesInjected(engine);
+		if (engine === "rizin") {
+			const active = this.#rzActive();
+			if (active instanceof Response) return [];
+			try {
+				return (await active.engine.functionRanges(activeId)).map((entry) => ({
+					id: entry.id,
+					ranges: entry.ranges.map(([start, end]) => [start, end - 1] as [number, number]),
+				}));
+			} catch {
+				return [];
+			}
+		}
+		if (engine === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return [];
+			return context.model.functions
+				.map((fn) => {
+					const raw = parseHex(fn.entry);
+					if (raw === null) return null;
+					const start = toServiceAddress(context.model, context.map, raw);
+					return {
+						id: `/function/0x${start.toString(16)}:Code_x86_64`,
+						ranges: [[start, start + Math.max(fn.size, 1) - 1] as [number, number]],
+					};
+				})
+				.filter((entry): entry is { id: string; ranges: Array<[number, number]> } => entry !== null);
+		}
+		// rev.ng : rangs de blocs de l'index (`ranges.json`), dernière adresse
+		// d'instruction incluse — exactement la sémantique de `extractBlockRanges`.
+		// L'index se construit **en tâche de fond** après l'ouverture : une requête
+		// qui arrive juste après `open` le trouverait vide et rendrait `null` pour
+		// tout. On l'attend un court instant (borné), sinon `[]`.
+		type StoredRanges = Record<string, { name?: string; blocks?: Array<[number, number]> }>;
+		let stored: StoredRanges | null = null;
+		for (let attempt = 0; attempt < 30; attempt++) {
+			stored = this.#indexer.readLatest<StoredRanges>(activeId, "ranges.json");
+			if (stored) break;
+			await Bun.sleep(100);
+		}
+		if (!stored) return [];
+		return Object.entries(stored)
+			.filter(([, value]) => Array.isArray(value?.blocks) && value!.blocks!.length > 0)
+			.map(([id, value]) => ({ id, ranges: value!.blocks!.map(([start, end]) => [start, end] as [number, number]) }));
 	}
 
 	/**
@@ -3325,10 +3374,13 @@ export class UltravioletService {
 			return apiError("engine-down", `The linear disassembler did not answer: ${(error as Error).message}`, 503);
 		}
 		const names = await this.#linearNames();
-		const functions = await this.#linearFunctions();
+		const functions = await this.#linearRanges(activeId);
 		const lines = rawLines.map((line) => {
 			const lineAddress = Number.parseInt(line.address.replace(/^0x/, ""), 16);
-			const owner = functions.find((entry) => lineAddress >= entry.start && lineAddress < entry.end);
+			// Bornes **incluses** : une fonction couvre ses instructions, pas un
+			// intervalle vide quand la taille manque.
+			const owner = functions.find((entry) =>
+				entry.ranges.some(([start, end]) => lineAddress >= start && lineAddress <= end));
 			// Superposition des noms : même source que `/index/names`, pour que
 			// `call 0x1001a10` se lise `call printf` hors fonction aussi.
 			const disasm = line.disasm.replace(/0x([0-9a-fA-F]+)/g, (match, hex: string) => {
