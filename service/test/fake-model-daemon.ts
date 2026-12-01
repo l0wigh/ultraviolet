@@ -182,6 +182,37 @@ function applyChange(state: FakeModelState, parts: string[], change: Change): st
 	const hadAdd = change.Add !== undefined;
 	if (!hadRemove && !hadAdd) return bothKeys(change.Path);
 
+	// `/Functions` en liste : ajout (`Add: {Entry, Prototype}`) et retrait par
+	// nom (`Remove: {Name}`) — exactement ce que rev.ng accepte (prouvé en R0.4).
+	if (parts[0] === "Functions" && parts.length === 1) {
+		const add = change.Add as { Entry?: unknown; Prototype?: { Definition?: unknown } } | undefined;
+		if (hadAdd && add && typeof add.Entry === "string") {
+			const entry = add.Entry;
+			if (state.functions.has(entry)) return mismatch(change.Path);
+			const definition =
+				typeof add.Prototype?.Definition === "string"
+					? add.Prototype.Definition.replace(/^\/TypeDefinitions\//, "")
+					: undefined;
+			state.functions.set(entry, {
+				...(definition ? { prototype: definition } : {}),
+				name: null,
+				comment: null,
+				comments: [],
+			});
+			return null;
+		}
+		// rev.ng attend `Remove: {Entry: …}` sur `/Functions` (prouvé sur le vrai
+		// daemon) ; on accepte aussi `Name` pour ne pas figer un format faux.
+		const remove = change.Remove as { Entry?: unknown; Name?: unknown } | undefined;
+		const removedKey =
+			typeof remove?.Entry === "string" ? remove.Entry : typeof remove?.Name === "string" ? remove.Name : null;
+		if (hadRemove && removedKey !== null) {
+			if (!state.functions.delete(removedKey)) return mismatch(change.Path);
+			return null;
+		}
+		return mismatch(change.Path);
+	}
+
 	// /Functions/<id>/Name|Comment
 	if (parts[0] === "Functions" && parts.length === 3 && (parts[2] === "Name" || parts[2] === "Comment")) {
 		const fn = state.functions.get(parts[1]!);

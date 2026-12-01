@@ -469,6 +469,13 @@ export type Change =
 	/** Entrée de liste à clé (`LocalVariables`) : ajout ou retrait par nom. */
 	| { kind: "map-add"; path: string; entry: Record<string, unknown> }
 	| { kind: "map-remove"; path: string; name: string; entry?: Record<string, unknown> }
+	/**
+	 * Entrée de liste retirée par **clé du modèle** : rev.ng attend
+	 * `Remove: {Entry: …}` pour `/Functions`, là où `LocalVariables` attend
+	 * `Remove: {Name: …}`. Prouvé sur le vrai daemon (message
+	 * `missing required key 'Entry'`).
+	 */
+	| { kind: "list-remove"; path: string; entry: Record<string, unknown> }
 	| { kind: "comment-add"; path: string; element: StatementComment }
 	| { kind: "comment-remove"; path: string; element: StatementComment };
 
@@ -541,6 +548,18 @@ export function serializeDiff(changes: Change[]): string {
 		if (change.kind === "map-remove") {
 			lines.push(`${indent(2)}Remove:`);
 			lines.push(`${indent(3)}Name: ${scalar(change.name)}`);
+			continue;
+		}
+		if (change.kind === "list-remove") {
+			lines.push(`${indent(2)}Remove:`);
+			for (const [field, value] of Object.entries(change.entry)) {
+				if (value !== null && typeof value === "object") {
+					lines.push(`${indent(3)}${field}:`);
+					lines.push(...yamlBlock(value as Record<string, unknown>, 4));
+					continue;
+				}
+				lines.push(`${indent(3)}${field}: ${scalar(String(value))}`);
+			}
 			continue;
 		}
 		if (change.kind === "map-add") {
@@ -1161,6 +1180,10 @@ export function invertChanges(changes: Change[]): Change[] {
 			}
 			if (change.kind === "map-remove") {
 				return { kind: "map-add", path: change.path, entry: change.entry ?? { Name: change.name } };
+			}
+			// Retrait par clé : l'inverse est l'ajout de la même entrée.
+			if (change.kind === "list-remove") {
+				return { kind: "map-add", path: change.path, entry: change.entry };
 			}
 			return change.kind === "comment-add"
 				? { kind: "comment-remove" as const, path: change.path, element: change.element }
