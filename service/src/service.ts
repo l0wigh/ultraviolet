@@ -136,6 +136,7 @@ import {
 	type RzJournalEntry,
 	type RzTarget,
 } from "./engines/rizin-journal";
+import type { RzStructureAction } from "./engines/rizin-journal";
 import { functionLocation, parseAddressTarget, type EngineName } from "./engines/engine";
 import { buildAddressMap } from "./engines/address-map";
 import {
@@ -1100,15 +1101,176 @@ export class UltravioletService {
 	}
 
 	/** Applique une édition sur le moteur et rend l'entrée de journal, ou une erreur. */
+	/**
+	 * État d'une unité à l'adresse, au format du contrat : `undefined`, `code`,
+	 * `function:<nom>`, `data:<type>` ou `string`. Mêmes sources que l'édition
+	 * (`afij`, `Cs.`, `Cd.`) pour que `before`/`after` décrivent ce que rizin a
+	 * réellement.
+	 */
+	async #rzUnitState(
+		active: { id: string; engine: RizinEngine },
+		address: number,
+	): Promise<string> {
+		const at = `0x${address.toString(16)}`;
+		// `afij` renvoie un **tableau** (`[{...}]`), pas un objet : on parse la
+		// valeur complète, sinon une fonction fraîchement créée n'était pas vue
+		// (`after` valait `code`).
+		const info = (await active.engine.command(active.id, `afij @ ${at}`).catch(() => "")).trim();
+		const start = Math.min(...[info.indexOf("["), info.indexOf("{")].filter((index) => index >= 0));
+		if (Number.isFinite(start) && start >= 0) {
+			const text = info.slice(start);
+			try {
+				const parsed = JSON.parse(text) as unknown;
+				const first = (Array.isArray(parsed) ? parsed[0] : parsed) as { name?: unknown } | undefined;
+				if (typeof first?.name === "string" && first.name.length > 0) return `function:${first.name}`;
+			} catch {
+				// Sortie non JSON (fonction absente) : on continue avec les marques.
+			}
+		}
+		const string = (await active.engine.command(active.id, `Cs. @ ${at}`).catch(() => "")).trim();
+		if (string !== "" && string !== "0" && string !== "-1") return "string";
+		const data = (await active.engine.command(active.id, `Cd. @ ${at}`).catch(() => "")).trim();
+		if (data !== "" && data !== "0" && data !== "-1") return "data";
+		const code = (await active.engine.command(active.id, `pi 1 @ ${at}`).catch(() => "")).trim();
+		return code.length > 0 ? "code" : "undefined";
+	}
+
+	/**
+	 * Taille d'un type C pour `Cd <taille>` : les scalaires courants et les
+	 * tableaux `T[N]`. Tout le reste est refusé en `400 invalid-type` — rizin n'a
+	 * pas de notion de type C, c'est nous qui décidons.
+	 */
+	#rzTypeSize(text: string): number | null {
+		const cleaned = text.trim().replace(/;+$/, "").trim();
+		const known: Record<string, number> = {
+			byte: 1,
+			char: 1,
+			int8_t: 1,
+			uint8_t: 1,
+			short: 2,
+			int16_t: 2,
+			uint16_t: 2,
+			int: 4,
+			int32_t: 4,
+			uint32_t: 4,
+			long: 8,
+			longlong: 8,
+			int64_t: 8,
+			uint64_t: 8,
+			size_t: 8,
+			uintptr_t: 8,
+			float: 4,
+			double: 8,
+		};
+		if (cleaned in known) return known[cleaned]!;
+		if (cleaned === "void*" || cleaned.endsWith("*")) return 8;
+		const array = /^(.+?)\s*\[(\d+)\]$/.exec(cleaned);
+		if (array) {
+			const element = this.#rzTypeSize(array[1]!);
+			return element === null ? null : element * Number.parseInt(array[2]!, 10);
+		}
+		return null;
+	}
+
+	/**
+	 * Actions structurelles sur rizin (B2) : `af`/`afn`, `af-`, `C-`, `Cd`, `Cs`.
+	 * Les commandes exécutées sont **journalisées** (`commands`) pour le rejeu :
+	 * `Cd <taille>` dépend du type résolu maintenant, pas de `after`.
+	 */
+	async #rzApplyStructure(
+		active: { id: string; path: string; engine: RizinEngine },
+		action: RzStructureAction,
+		target: string,
+		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
+		value: string,
+	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
+		if (parsed.kind !== "address") {
+			return {
+				ok: false,
+				code: "unsupported-target",
+				message: `"${target}" is not an address: ${action} needs /address/0x… .`,
+				status: 422,
+			};
+		}
+		const at = `0x${parsed.address.toString(16)}`;
+		const before = await this.#rzUnitState(active, parsed.address);
+		const commands: string[] = [];
+		if (action === "create-function") {
+			if (before.startsWith("function:")) {
+				return {
+					ok: false,
+					code: "already-function",
+					message: `${at} is already a function (${before.slice("function:".length)}).`,
+					status: 409,
+				};
+			}
+			commands.push(`af @ ${at}`);
+			const name = value.trim();
+			if (name.length > 0) commands.push(`afn ${name} @ ${at}`);
+		} else if (action === "delete-function") {
+			if (!before.startsWith("function:")) {
+				return { ok: false, code: "not-a-function", message: `${at} is not a function.`, status: 409 };
+			}
+			commands.push(`af- @ ${at}`);
+		} else if (action === "undefine") {
+			commands.push(`C- @ ${at}`);
+		} else if (action === "define-data") {
+			const size = this.#rzTypeSize(value);
+			if (size === null) {
+				return {
+					ok: false,
+					code: "invalid-type",
+					message: `"${value}" is not a type this engine can size.`,
+					status: 400,
+				};
+			}
+			commands.push(`Cd ${size} @ ${at}`);
+		} else {
+			commands.push(`Cs @ ${at}`);
+		}
+		for (const command of commands) {
+			await active.engine.command(active.id, command);
+		}
+		await active.engine.persist(active.id);
+		this.#rzInvalidateLists(active.id);
+		const state = await this.#rzUnitState(active, parsed.address);
+		// rizin ne connaît pas le type C d'une marque : il vient de la demande.
+		const after = action === "define-data" && state === "data" ? `data:${value.trim()}` : state;
+		const label =
+			action === "create-function"
+				? `Create function at ${at}${value.trim() ? ` as ${value.trim()}` : ""}`
+				: action === "delete-function"
+					? `Delete function at ${at}`
+					: action === "undefine"
+						? `Undefine ${at}`
+						: action === "define-data"
+							? `Define ${value.trim()} at ${at}`
+							: `Define string at ${at}`;
+		return {
+			ok: true,
+			entry: {
+				action,
+				target,
+				label,
+				before: before === "undefined" ? null : before,
+				after: after === "undefined" ? null : after,
+				commands,
+			},
+		};
+	}
+
 	async #rzApplyOne(
 		active: { id: string; path: string; engine: RizinEngine },
-		action: "rename" | "comment" | "retype",
+		action: "rename" | "comment" | "retype" | RzStructureAction,
 		target: string,
 		value: string,
 	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
 		const parsed = this.#rzParseTarget(target);
 		if (!parsed) {
 			return { ok: false, code: "unsupported-target", message: `"${target}" is not editable with the Rizin engine.`, status: 422 };
+		}
+		if (action === "create-function" || action === "delete-function" || action === "undefine" || action === "define-data" || action === "define-string") {
+			return this.#rzApplyStructure(active, action, target, parsed, value);
 		}
 		if (action === "comment") {
 			if (parsed.kind === "var") {
@@ -2501,14 +2663,23 @@ export class UltravioletService {
 				422,
 			);
 		}
-		// Opérations structurelles : ghidra seulement pour l'instant (B2 les
-		// portera sur rizin et rev.ng).
-		if (structuralAction && this.#engineOf(activeId) !== "ghidra") {
-			return apiError(
-				"unsupported-for-engine",
-				`"${String(action)}" is not available for the ${this.#engineOf(activeId)} engine yet.`,
-				422,
-			);
+		// Opérations structurelles : par moteur, selon ce que le moteur sait faire.
+		//  - rizin : tout sauf `disassemble` (contrat) ;
+		//  - rev.ng : `create-function` et `delete-function` seulement (diff sur
+		//    `/Functions`) ;
+		//  - ghidra : tout.
+		if (structuralAction) {
+			const engine = this.#engineOf(activeId);
+			if (engine === "rizin" && action === "disassemble") {
+				return apiError("unsupported-for-engine", "\"disassemble\" is not available for the rizin engine.", 422);
+			}
+			if (engine === "revng" && action !== "create-function" && action !== "delete-function") {
+				return apiError(
+					"unsupported-for-engine",
+					`"${String(action)}" is not available for the revng engine (create-function, delete-function only).`,
+					422,
+				);
+			}
 		}
 		// La signature complète n'existe que côté ghidra : rizin et rev.ng la
 		// refusent comme le reste de leurs éditions non portées.
@@ -2530,11 +2701,20 @@ export class UltravioletService {
 		if (action === "signature") {
 			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
 		}
-		// Inatteignable pour une action structurelle : elle a déjà répondu en
-		// 422 plus haut (ghidra seul) ou suivi son propre chemin. Ce garde ne
-		// sert qu'à rétrécir le type pour la suite.
+		// Actions structurelles : rizin (journal + rejeu) ou rev.ng (diff).
 		if (structuralAction) {
-			return apiError("unsupported-for-engine", `"${String(action)}" has its own path.`, 422);
+			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			if (this.#engineOf(activeId) === "rizin") {
+				const active = this.#rzActive();
+				if (active instanceof Response) return active;
+				const applied = await this.#rzApplyOne(active, action as RzStructureAction, target, value);
+				if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
+				const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
+				this.#rzJournalSave(activeId, journal);
+				this.#rzInvalidateLists(activeId);
+				return json(this.#rzEditState(activeId));
+			}
+			return this.#revngStructure(activeId, action as StructureAction, target, value);
 		}
 		const validation = action === "rename" ? validateRename(value) : validateComment(value);
 		if (!validation.ok) return apiError(validation.code, validation.message, 400);
@@ -2635,6 +2815,32 @@ export class UltravioletService {
 
 			const model = await this.#readModel();
 			if (model === null) return apiError("engine-down", "The engine daemon is not answering.", 503);
+
+			// Ajout/retrait de fonction : l'annulation est l'opération inverse, et
+			// le contrôle se fait sur la **présence** de la fonction, pas sur une
+			// valeur de modèle (`currentValue` ne connaît pas `/Functions`).
+			if (entry.action === "create-function" || entry.action === "delete-function") {
+				const address = parseAddressTarget(entry.target);
+				if (address === null) return apiError("unsupported-target", `Cannot address target "${entry.target}".`, 422);
+				const wantsFunction = direction === "undo" ? entry.action === "delete-function" : entry.action === "create-function";
+				const applied = await this.#revngFunctionDiff(address, wantsFunction);
+				if (!applied.ok) {
+					return apiError(
+						applied.status === 409 ? "history-conflict" : applied.code,
+						applied.status === 409
+							? `The model no longer matches the history (${applied.message})`
+							: applied.message,
+						applied.status,
+					);
+				}
+				const next = this.#history.load(servedId);
+				const stack = direction === "undo" ? next.undo : next.redo;
+				const moved = stack.pop();
+				if (moved) (direction === "undo" ? next.redo : next.undo).push(moved);
+				this.#history.save(servedId, next);
+				this.#indexer.schedule(servedId, applied.epoch);
+				return json(this.#editStateFor(servedId, applied.epoch));
+			}
 
 			const target = parseLocation(entry.target);
 			if (!target) return apiError("unsupported-target", `Cannot address target "${entry.target}".`, 422);
@@ -3794,6 +4000,102 @@ export class UltravioletService {
 		const name = currentValue(resolved, "rename", model.index, context);
 		const type = currentValue(resolved, "retype", model.index, context);
 		return json({ target, ...(name === null ? {} : { name }), ...(type === null ? {} : { type }) });
+	}
+
+	/**
+	 * Ajoute ou retire une fonction dans `/Functions` du modèle rev.ng.
+	 *
+	 * Prouvé en R0.4 : `Add` sur `/Functions` renvoie 200 et la fonction apparaît
+	 * dans l'index ; `Remove` la retire. Une adresse déjà comprise dans une
+	 * fonction isolée donne un **corps vide** — c'est une limite documentée du
+	 * moteur, pas une erreur : on laisse passer.
+	 */
+	async #revngFunctionDiff(
+		address: number,
+		wantFunction: boolean,
+	): Promise<
+		| { ok: true; epoch: number; before: string | null; after: string | null }
+		| { ok: false; code: string; message: string; status: number }
+	> {
+		const model = await this.#readModel();
+		if (model === null) {
+			return { ok: false, code: "engine-down", message: "The engine daemon is not answering.", status: 503 };
+		}
+		const document = model.index.raw as { Functions?: Array<{ Entry?: string; Prototype?: unknown }> } | null;
+		const functions = document?.Functions ?? [];
+		const entry = `0x${address.toString(16)}:Code_x86_64`;
+		const existing = functions.find((item) => (item.Entry ?? "") === entry);
+		const nameOf = (value: string | undefined): string | null => {
+			if (!value) return null;
+			return model.index.functions.get(`/function/${value}`)?.name ?? null;
+		};
+		const before = existing ? `function:${nameOf(existing.Entry ?? "") ?? entry}` : null;
+		if (wantFunction && existing) {
+			return {
+				ok: false,
+				code: "already-function",
+				message: `${entry} is already a function (${before?.slice("function:".length) ?? entry}).`,
+				status: 409,
+			};
+		}
+		if (!wantFunction && !existing) {
+			return { ok: false, code: "not-a-function", message: `${entry} is not a function.`, status: 409 };
+		}
+		// Prototype : celui d'une fonction existante, faute de définition neuve à
+		// fabriquer (rev.ng en exige un pour créer la fonction).
+		const template = wantFunction ? functions.find((item) => item.Prototype)?.Prototype : undefined;
+		const changes: Change[] = wantFunction
+			? [
+					{
+						kind: "map-add",
+						path: "/Functions",
+						entry: template ? { Entry: entry, Prototype: template } : { Entry: entry },
+					},
+				]
+			: [{ kind: "list-remove", path: "/Functions", entry: { Entry: entry } }];
+		const applied = await this.#applyDiff(changes, model.epoch);
+		if (!applied.ok) return applied;
+		return {
+			ok: true,
+			epoch: applied.epoch,
+			before,
+			after: wantFunction ? `function:${entry}` : null,
+		};
+	}
+
+	/** `create-function` / `delete-function` sur rev.ng (diff de modèle). */
+	async #revngStructure(activeId: string, action: StructureAction, target: string, value: string): Promise<Response> {
+		const address = parseAddressTarget(target);
+		if (address === null) {
+			return apiError("unsupported-target", `"${target}" is not an address: ${action} needs /address/0x… .`, 422);
+		}
+		if (!this.#daemonServes(activeId)) {
+			const ensured = await this.#ensureDaemon(activeId, "fail-fast");
+			if (!ensured.ok) return apiError(ensured.code, ensured.message, 503);
+		}
+		return this.#withEngineLock(async (): Promise<Response> => {
+			const servedId = this.#daemonProjectId;
+			if (servedId !== activeId || !this.#daemonServes(activeId)) {
+				return apiError("engine-restarting", "The engine is switching project. Retry in a few seconds.", 503);
+			}
+			const wantFunction = action === "create-function";
+			const applied = await this.#revngFunctionDiff(address, wantFunction);
+			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
+			const history = this.#history.load(activeId);
+			history.undo.push({
+				id: newEditId(),
+				action,
+				target,
+				label: wantFunction ? `Create function at 0x${address.toString(16)}` : `Delete function at 0x${address.toString(16)}`,
+				before: applied.before,
+				after: applied.after,
+				at: new Date().toISOString(),
+			} as Edit);
+			history.redo = [];
+			this.#history.save(activeId, history);
+			this.#indexer.schedule(activeId, applied.epoch);
+			return json(this.#editStateFor(activeId, applied.epoch));
+		});
 	}
 
 	async #applyIntent(
