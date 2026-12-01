@@ -121,7 +121,13 @@ describe("ghidra — routes binaires (binaire réel)", () => {
 		};
 		const fixturePath = join(scratch, "model.json");
 		writeFileSync(fixturePath, JSON.stringify(fixture));
-		writeFileSync(fake, `#!/bin/sh\nmkdir -p "$(dirname "$9")"\ncat "${fixturePath}" > "$9"\n`);
+		// Le modèle est le **dernier** argument d'`analyzeHeadless` (les scripts
+    // post-import s'insèrent avant lui) : on le prend donc ainsi plutôt qu'en
+    // position fixe, sinon l'ajout d'un `-postScript` casse la fixture.
+		writeFileSync(
+			fake,
+			`#!/bin/sh\nfor last; do :; done\nmkdir -p "$(dirname "$last")"\ncat "${fixturePath}" > "$last"\n`,
+		);
 		chmodSync(fake, 0o755);
 		const previous = process.env.UV_GHIDRA_ANALYZE;
 		process.env.UV_GHIDRA_ANALYZE = fake;
