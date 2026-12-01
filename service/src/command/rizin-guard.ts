@@ -33,7 +33,8 @@ const READ_HEADS = [
 	"axf", // xrefs depuis
 	"iz", // chaînes
 	"/", // recherche
-	"?", // aide (et évaluation, quand la commande existe)
+	"?", // aide
+	"%", // calculs : `% 0x10+1`, `%vi …` (remplace `?v`/`?`, absents de ce rizin)
 	"echo", // `?e` n'existe pas dans notre rizin 0.9.1 ; `echo` écrit sur stdout
 ];
 
@@ -61,6 +62,13 @@ const MUTATING_HEADS = [
 
 /** `C` seul ajoute une marque de données à l'offset courant : refusé sans `@`. */
 const BARE_C = "C";
+
+/**
+ * Têtes explicitement refusées même si elles commencent par une famille
+ * autorisée : `af-*` supprime **toutes** les fonctions du projet, ce n'est pas
+ * une mutation à une adresse.
+ */
+const NEVER_HEADS = new Set(["af-*", "af-", "C-*"]);
 
 /** Une adresse explicite : `@ 0x…` (les noms ne sont pas rejouables à froid). */
 const EXPLICIT_ADDRESS = /@\s*0x[0-9a-fA-F]+\b/;
@@ -92,6 +100,13 @@ export function guardRizin(line: string): GuardResult {
 	for (const command of commands) {
 		const name = head(command);
 		if (name === "") return { ok: false, code: "invalid-command", message: "Empty command." };
+		if (NEVER_HEADS.has(name) && name === "af-*") {
+			return {
+				ok: false,
+				code: "forbidden-command",
+				message: 'Command "af-*" is not allowed in the command bar (it deletes every function).',
+			};
+		}
 		// La lecture passe avant la mutation : `afl` et `afi` commencent par `af`.
 		const readOnly = matches(READ_HEADS, name);
 		const writes = !readOnly && (matches(MUTATING_HEADS, name) || name === BARE_C);

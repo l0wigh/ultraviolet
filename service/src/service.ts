@@ -139,6 +139,15 @@ import {
 import type { RzStructureAction } from "./engines/rizin-journal";
 import { guardRizin } from "./command/rizin-guard";
 import { commandHelp, parseCommand, type Command } from "./command/parse";
+import {
+	MAX_ITEMS,
+	completeUv,
+	currentRizin,
+	currentUv,
+	helpPrefix,
+	parseHelp,
+	splitLine,
+} from "./command/complete";
 
 /** Commandes du langage `uv` qui écrivent dans le projet. */
 type CommandEdit = Extract<
@@ -217,6 +226,30 @@ import { ProjectStore } from "./store";
 
 const hex = (value: number): string => `0x${value.toString(16)}`;
 import { apiError, json, type Project } from "./types";
+
+/**
+ * `?v <expr>`, `?vi`, `? <expr>` : la famille `?` de rizin 0.9.1 ne sait plus
+ * calculer (« Error while parsing command », mesuré). L'équivalent est `%` :
+ * `% 0x10+1` affiche les conversions, `%vi 0x10+1` la valeur entière.
+ *
+ * Seuls les segments qui demandent un **calcul** sont traduits : `?` seul
+ * (aide) et `?af` (aide d'une commande) restent intacts.
+ */
+export function translateQuestionMath(line: string): string {
+	return line
+		.split(";")
+		.map((segment) => {
+			const trimmed = segment.trimStart();
+			const match = /^\?([a-zA-Z]*)(\s+)(\S.*)$/.exec(trimmed);
+			if (!match) return segment;
+			const [, letters, space, expression] = match;
+			// `?af x` n'est pas un calcul : c'est l'aide de `af`.
+			if (letters !== "" && letters !== "v" && letters !== "vi" && letters !== "e") return segment;
+			if (letters === "e") return segment; // `?e` n'existe pas non plus : laissé tel quel
+			return `%${letters}${space}${expression}`;
+		})
+		.join("; ");
+}
 
 /** Troncature des sorties de la barre de commandes (256 Kio). */
 const COMMAND_OUTPUT_LIMIT = 256 * 1024;
@@ -1436,6 +1469,8 @@ export class UltravioletService {
 	}
 
 	readonly #rzNames = new Map<string, Array<{ address: number; name: string; size: number }>>();
+	/** Aide rizin par préfixe (`af?`), en cache pour la vie du service. */
+	readonly #rzHelpCache = new Map<string, string | null>();
 	/** Modèle Rizin (fonctions, imports, exports, segments, sections, chaînes). */
 	readonly #rzModels = new Map<string, RzModel>();
 
@@ -2801,10 +2836,16 @@ export class UltravioletService {
 			if (engine !== "rizin") {
 				return apiError("unsupported-for-engine", "Native commands are only available for rizin projects.", 422);
 			}
-			const guarded = guardRizin(command.line);
+			// `?v <expr>` / `? <expr>` : la famille `?` de ce rizin ne calcule plus
+			// (mesuré : « Error while parsing command ») ; l'équivalent est `%`.
+			const translated = translateQuestionMath(command.line);
+			const guarded = guardRizin(translated);
 			if (!guarded.ok) return apiError(guarded.code, guarded.message, guarded.code === "forbidden-command" ? 403 : 400);
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
+			// `pdg`/`pdf` hors fonction : rizin ne renvoie rien, on le dit.
+			const outside = await this.#rzFunctionRequired(active, guarded.commands);
+			if (outside !== null) return outside;
 			if (!guarded.mutating) {
 				const output = await this.#rzCommandOutput(active, guarded.commands);
 				return json({ ok: true, command: "native", output, effects: { reload: false, functionsChanged: false, navigate: null } });
@@ -2853,6 +2894,42 @@ export class UltravioletService {
 				output: `History: ${command.kind}.`,
 				effects: { reload: true, functionsChanged: true, navigate: null, edit: payload },
 			});
+		}
+
+		if (command.kind === "reload") {
+			return json({
+				ok: true,
+				command: "reload",
+				output: "reloaded",
+				effects: { reload: true, functionsChanged: false, navigate: null },
+			});
+		}
+
+		if (command.kind === "hexdump") {
+			const resolved = await this.#commandResolve(command.target);
+			if (resolved instanceof Response) return resolved;
+			const length = command.length === null ? 64 : command.length;
+			if (!Number.isFinite(length) || length <= 0 || length > 4096) {
+				return apiError("invalid-command", "Usage: x <address> [length] (1 to 4096 bytes).", 400);
+			}
+			const project = this.#store.get(activeId);
+			if (!project) return apiError("project-not-found", "Project not found", 404);
+			const binaryPath = `${this.#projectsDir}/${activeId}/${project.name}`;
+			try {
+				const disassembler = this.#linearDisassembler();
+				if (typeof disassembler.hexdump !== "function") {
+					return apiError("not-implemented-for-engine", "The hexdump process is not available.", 503);
+				}
+				const output = await disassembler.hexdump(activeId, binaryPath, Number.parseInt(resolved.address, 16), length);
+				return json({
+					ok: true,
+					command: "hexdump",
+					output: output.trimEnd(),
+					effects: { reload: false, functionsChanged: false, navigate: null },
+				});
+			} catch (error) {
+				return apiError("engine-down", `The hexdump process failed: ${(error as Error).message}`, 503);
+			}
 		}
 
 		if (command.kind === "goto") {
@@ -2923,6 +3000,85 @@ export class UltravioletService {
 				edit: payload,
 			},
 		});
+	}
+
+	/**
+	 * `GET /api/uv/command/complete?line=&mode=` — autocomplétion expliquée.
+	 *
+	 * Mode `uv` : table statique (aucun moteur interrogé, réponse immédiate).
+	 * Mode `rizin` : aide native `<préfixe>?` (préfixe de 1 à 2 caractères),
+	 * mise en cache pour la vie du service, filtrée par la **même** garde que
+	 * `/command` — une entrée interdite n'est jamais proposée.
+	 */
+	async completeCommand(line: string | null, mode: string | null): Promise<Response> {
+		const wantedMode = mode ?? "uv";
+		if (wantedMode !== "uv" && wantedMode !== "rizin") {
+			return apiError("invalid-request", '`mode` must be "uv" or "rizin".', 400);
+		}
+		const text = line ?? "";
+		const { segment, word, inArguments } = splitLine(text);
+
+		if (wantedMode === "uv") {
+			const items = word === "" || inArguments ? [] : completeUv(word);
+			return json({ items, current: inArguments ? currentUv(segment) : null });
+		}
+
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (this.#engineOf(activeId) !== "rizin") {
+			// L'aide native n'existe pas hors rizin : on ne propose rien plutôt
+			// que d'inventer, et `current` décrit quand même la ligne tapée.
+			return json({ items: [], current: inArguments ? currentRizin(segment, null) : null });
+		}
+		const prefix = inArguments ? null : helpPrefix(word);
+		let items: Array<{ insert: string; usage: string; description: string; allowed: boolean }> = [];
+		if (prefix !== null) {
+			const help = await this.#rzHelp(activeId, prefix);
+			items = help === null ? [] : parseHelp(help, (head) => guardRizin(`${head} @ 0x0`).ok || guardRizin(head).ok, MAX_ITEMS);
+		}
+		return json({ items, current: inArguments ? currentRizin(segment, null) : null });
+	}
+
+	/** Sortie de `<préfixe>?`, en cache pour la vie du service. */
+	async #rzHelp(projectId: string, prefix: string): Promise<string | null> {
+		const cached = this.#rzHelpCache.get(prefix);
+		if (cached !== undefined) return cached;
+		const active = this.#rzActive();
+		if (active instanceof Response) return null;
+		try {
+			const output = await active.engine.command(projectId, `${prefix}?`);
+			this.#rzHelpCache.set(prefix, output);
+			return output;
+		} catch {
+			this.#rzHelpCache.set(prefix, null);
+			return null;
+		}
+	}
+
+	/**
+	 * `pdg`/`pdf` sur une adresse **hors fonction** : rizin renvoie une sortie
+	 * vide, ce qui laisse croire à un bug. On répond `400 not-a-function` avec
+	 * la marche à suivre.
+	 */
+	async #rzFunctionRequired(
+		active: { id: string; engine: RizinEngine },
+		commands: string[],
+	): Promise<Response | null> {
+		for (const command of commands) {
+			const match = /^p(df|dg|dc)(\s|$)/.exec(command);
+			if (!match) continue;
+			const address = /@\s*(0x[0-9a-fA-F]+)/.exec(command)?.[1];
+			if (!address) continue;
+			const numeric = Number.parseInt(address.slice(2), 16);
+			const state = await this.#rzUnitState(active, numeric);
+			if (state.startsWith("function:")) continue;
+			return apiError(
+				"not-a-function",
+				`No function at ${address}. Create one first (P, \`func <addr>\` or \`af @ <addr>\`).`,
+				400,
+			);
+		}
+		return null;
 	}
 
 	/** `GET /api/uv/command/help` — aide et autocomplétion. */

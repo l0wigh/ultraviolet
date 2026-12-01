@@ -55,6 +55,15 @@ describe("lecture", () => {
 		}
 	});
 
+	test("les calculs `%` sont acceptés en lecture", () => {
+		// `?v`/`?` n'existent pas dans ce rizin : le service traduit vers `%`.
+		for (const line of ["% 0x10+1", "%vi 0x10+1", "% 0x10017c0"]) {
+			const result = guardRizin(line);
+			expect(result.ok).toBe(true);
+			if (result.ok) expect(result.mutating).toBe(false);
+		}
+	});
+
 	test("`echo` est accepté en lecture (c'est le seul echo de rizin 0.9.1)", () => {
 		// Mesuré : `?e hello` -> « Error while parsing command » sur stderr, sortie
 		// vide ; `echo hello` -> `hello` sur stdout.
