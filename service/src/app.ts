@@ -54,6 +54,8 @@ const GH_COVERED = new Set([
 	// Ghidra, sinon la console de l'interface affichait un 501 pendant
 	// l'ouverture d'une fonction.
 	"/api/uv/disasm/lines",
+	// Listing linéaire : valable pour les trois moteurs (rizin sans analyse).
+	"/api/uv/disasm/linear",
 ]);
 
 const RZ_COVERED = new Set([
@@ -83,6 +85,7 @@ const RZ_COVERED = new Set([
 	"/api/uv/rz/decompile",
 	"/api/uv/rz/rename",
 	"/api/uv/rz/comment",
+	"/api/uv/disasm/linear",
 ]);
 
 const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open))?$/;
@@ -231,6 +234,10 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/index/segments") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.indexSegments();
+			}
+			if (path === "/api/uv/disasm/linear") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.disasmLinear(url.searchParams);
 			}
 			if (path === "/api/uv/disasm/lines") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);

@@ -17,20 +17,13 @@ import { readWholeFile } from "../binary";
 import { buildAddressMap, type AddressMap } from "./address-map";
 import { functionLocation, type Engine, type EngineFunction } from "./engine";
 import { displayName } from "./rizin-format";
+import { MARKER, discardStale, pumpPipe, runOnPipe } from "./rizin-pipe";
 
 const COMMAND_TIMEOUT_MS = 120_000;
 const STOP_TIMEOUT_MS = 3_000;
-const MARKER = "\u0000";
 /** Attentes de la sonde de démarrage : 40 × 150 ms = 6 s au total. */
 const READY_ATTEMPTS = 40;
 const READY_DELAY_MS = 150;
-
-interface Pending {
-	resolve: (value: string) => void;
-	reject: (error: Error) => void;
-	/** Ignorer une réponse vide (marqueur parasite) et attendre la suivante. */
-	skipEmpty: boolean;
-}
 
 interface Session {
 	process: Subprocess<"pipe", "pipe", "inherit">;
@@ -38,7 +31,7 @@ interface Session {
 	map: AddressMap;
 	/** File sérialisée : une commande à la fois. */
 	queue: Promise<unknown>;
-	pending: Pending | null;
+	pending: import("./rizin-pipe").Pending | null;
 	buffer: string;
 	alive: boolean;
 	/** Le projet a déjà été relancé une fois : plus de nouvelle tentative. */
@@ -325,70 +318,16 @@ export class RizinEngine implements Engine {
 	}
 
 	async #pump(projectId: string, session: Session): Promise<void> {
-		const decoder = new TextDecoder();
-		try {
-			for await (const chunk of session.process.stdout as unknown as AsyncIterable<Uint8Array>) {
-				session.buffer += decoder.decode(chunk, { stream: true });
-				let index = session.buffer.indexOf(MARKER);
-				while (index >= 0) {
-					const payload = session.buffer.slice(0, index);
-					session.buffer = session.buffer.slice(index + 1);
-					const pending = session.pending;
-					if (pending?.skipEmpty && payload.length === 0) {
-						// marqueur parasite (démarrage, commande sans sortie) : on
-						// laisse la main à la réponse suivante.
-						session.pending = pending;
-					} else if (pending) {
-						session.pending = null;
-						pending.resolve(payload);
-					}
-					index = session.buffer.indexOf(MARKER);
-				}
-			}
-		} catch {
-			// flux fermé : traité ci-dessous.
-		}
-		session.alive = false;
-		const pending = session.pending;
-		session.pending = null;
-		pending?.reject(new Error("The rizin process exited."));
-		this.#log(`processus terminé pour ${projectId}`);
+		// Protocole partagé avec le listing linéaire (`rizin-pipe.ts`) : une
+		// seule implémentation du pipe `-q0`, donc un seul endroit à corriger.
+		await pumpPipe(session, () => this.#log(`processus terminé pour ${projectId}`));
 	}
 
 	/** Envoie une commande, renvoie sa sortie brute. Sérialisé par projet. */
 	async #run(projectId: string, command: string, options: { skipEmpty?: boolean } = {}): Promise<string> {
 		const session = this.#sessions.get(projectId);
 		if (!session?.alive) throw new Error("The rizin process is not running.");
-		const previous = session.queue;
-		let release: () => void = () => undefined;
-		session.queue = new Promise<void>((resolve) => {
-			release = () => resolve();
-		});
-		await previous.catch(() => undefined);
-		try {
-			this.#discardStale(session);
-			return await new Promise<string>((resolve, reject) => {
-				const timer = setTimeout(() => {
-					session.pending = null;
-					reject(new Error(`rizin did not answer "${command}" in ${COMMAND_TIMEOUT_MS} ms.`));
-				}, COMMAND_TIMEOUT_MS);
-				session.pending = {
-					skipEmpty: options.skipEmpty === true,
-					resolve: (value: string) => {
-						clearTimeout(timer);
-						resolve(value);
-					},
-					reject: (error: Error) => {
-						clearTimeout(timer);
-						reject(error);
-					},
-				};
-				session.process.stdin.write(`${command}\n`);
-				void session.process.stdin.flush?.();
-			});
-		} finally {
-			release();
-		}
+		return runOnPipe(session, command, { timeoutMs: COMMAND_TIMEOUT_MS, skipEmpty: options.skipEmpty });
 	}
 
 	/**
@@ -401,10 +340,7 @@ export class RizinEngine implements Engine {
 	 * Tout ce qui précède le dernier marqueur est du passé : personne ne l'attend.
 	 */
 	#discardStale(session: Session): void {
-		if (session.pending) return;
-		const last = session.buffer.lastIndexOf(MARKER);
-		if (last < 0) return;
-		session.buffer = session.buffer.slice(last + 1);
+		discardStale(session);
 	}
 
 	// ---------------------------------------------------------------- lecture
