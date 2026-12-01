@@ -29,7 +29,7 @@ import { readWholeFile } from "../src/binary";
 /** `model.json` réduit : deux fonctions, dont `main` à l'adresse de Ghidra. */
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 9,
+	modelVersion: 10,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -190,7 +190,7 @@ const RICH = {
 	program: "ls",
 	format: "Executable and Linking Format (ELF)",
 	language: "x86:LE:64:default",
-	modelVersion: 9,
+	modelVersion: 10,
 	imageBase: "0x100000",
 	functions: [
 		{ entry: "00104d10", name: "main", size: 100, signature: "int main()", c: "", tokens: [], params: [], locals: [] },
@@ -522,7 +522,7 @@ describe("GhidraEngine — version de format du modèle", () => {
 		const engine = new GhidraEngine({
 			analyze: "x",
 			scripts: "y",
-			readModel: () => JSON.stringify({ ...RICH, modelVersion: 9 }),
+			readModel: () => JSON.stringify({ ...RICH, modelVersion: 10 }),
 			statModel: () => ({ stamp: "1:1" }),
 		});
 		expect(await engine.model("p", "/data/p/ls")).not.toBeNull();
@@ -582,7 +582,7 @@ describe("GhidraEngine — détection de migration", () => {
 		const engine = new GhidraEngine({ analyze: "x", scripts: "y" });
 		const v2 = join(dir, "v2-model.json");
 		const v1 = join(dir, "v1-model.json");
-		writeFileSync(v2, JSON.stringify({ modelVersion: 9, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		writeFileSync(v2, JSON.stringify({ modelVersion: 10, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		writeFileSync(v1, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.modelVersionAt(v2)).toBe(MODEL_FORMAT_VERSION);
 		expect(engine.modelVersionAt(v1)).toBe(1);
@@ -598,7 +598,7 @@ describe("GhidraEngine — détection de migration", () => {
 		writeFileSync(modelPath, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(false);
 		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(true);
-		writeFileSync(modelPath, JSON.stringify({ modelVersion: 9, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		writeFileSync(modelPath, JSON.stringify({ modelVersion: 10, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(true);
 		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(false);
 	});

@@ -106,3 +106,39 @@ describe("journal et inversion", () => {
 		expect(popRedo({ undo: [], redo: [] })).toBeNull();
 	});
 });
+
+// ---------------------------------------------------------------------------
+// `uv-ghidra-signature` : une signature complète est une valeur comme une autre
+// — l'undo réapplique `before`, le redo `after`, sur la même cible.
+// ---------------------------------------------------------------------------
+describe("journal d'une signature complète", () => {
+	const entry = journalEntry({
+		action: "signature",
+		target: "/function/0x406e80:Code_x86_64",
+		label: "/function/0x406e80:Code_x86_64",
+		before: "void FUN_00106e80(void)",
+		after: "int parse_opts(char *arg, size_t len)",
+		at: "2026-01-01T00:00:00.000Z",
+	});
+
+	test("l'annulation réapplique la signature d'origine", () => {
+		expect(invertEdit(entry)).toEqual({
+			action: "signature",
+			target: "/function/0x406e80:Code_x86_64",
+			value: "void FUN_00106e80(void)",
+		});
+	});
+
+	test("le rétablissement réapplique la signature appliquée", () => {
+		expect(replayEdit(entry)).toEqual({
+			action: "signature",
+			target: "/function/0x406e80:Code_x86_64",
+			value: "int parse_opts(char *arg, size_t len)",
+		});
+	});
+
+	test("l'état courant est comparé aux espaces près (`char*` = `char *`)", () => {
+		expect(historyMatches(entry, "int parse_opts(char* arg, size_t len)")).toBe(true);
+		expect(historyMatches(entry, "void FUN_00106e80(void)")).toBe(false);
+	});
+});

@@ -30,6 +30,7 @@ import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighFunctionDBUtil;
 import ghidra.program.model.pcode.HighSymbol;
 import ghidra.program.model.data.*;
+import ghidra.app.util.parser.FunctionSignatureParser;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 
@@ -445,7 +446,7 @@ public class ApplyEdit extends GhidraScript {
             if (i > 0) b.append(",");
             b.append("\"").append(esc(warnings.get(i))).append("\"");
         }
-        b.append("],\"signature\":\"").append(esc(function.getPrototypeString(false, false))).append("\"");
+        b.append("],\"signature\":\"").append(esc(canonicalSignature(function))).append("\"");
         // Type de retour (`/function/0x…/return`) et commentaire « plate »
         // (action `comment` sur la fonction) : le service en a besoin pour
         // connaître la valeur d'avant et celle réellement appliquée.
@@ -508,7 +509,6 @@ public class ApplyEdit extends GhidraScript {
         }
     }
 
-    /** Nature d'un jeton, comme `ExportModel.syntaxLabel`. */
     /** Vrai pour un jeton qui référence une **donnée globale** (`HighGlobal`). */
     private static String globalRefAddress(ClangToken token) {
         if (!(token instanceof ClangVariableToken)) return null;
@@ -561,7 +561,169 @@ public class ApplyEdit extends GhidraScript {
         return out;
     }
 
-    private void exportC(Function function, File outDir) throws Exception {
+
+    /** Mots réservés du C : un nom de fonction ou de paramètre n'en est jamais un. */
+    private static final java.util.Set<String> C_KEYWORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+        "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
+        "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
+        "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
+        "union", "unsigned", "void", "volatile", "while", "_Bool", "_Complex", "_Imaginary"));
+
+    /** Identifiant C : lettres, chiffres et `_`, jamais un chiffre en tête. */
+    private static boolean isValidIdentifier(String name) {
+        if (name == null || name.isEmpty()) return false;
+        if (C_KEYWORDS.contains(name)) return false;
+        if (!Character.isLetter(name.charAt(0)) && name.charAt(0) != '_') return false;
+        for (int i = 1; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '_') return false;
+        }
+        return true;
+    }
+
+    /**
+     * Édition de la **signature complète**, comme « Edit Function Signature ».
+     * `FunctionSignatureParser` lit le prototype C (types résolus par le même
+     * `DataTypeManager` que le programme), puis `Function.updateFunction` applique
+     * retour, paramètres et varargs en une passe. Les erreurs portent leur code
+     * de contrat (`invalid-signature`, `invalid-name`, `name-conflict`,
+     * `edit-not-applied`) : le service en fait le HTTP correspondant.
+     */
+    private void applySignature(String target, String value, File outDir) throws Exception {
+        Function function = functionOf(target);
+        if (function == null) throw new Exception("invalid-signature: no function at " + target);
+        // `before` = ce que l'utilisateur voit dans le C, sinon l'undo ne
+        // rendrait pas le C d'origine (mesuré sur `0x407580`).
+        String before = canonicalSignature(function);
+
+        String text = value.trim();
+        // Convention d'appel optionnelle en préfixe (le parseur ne la reconnaît
+        // que dans le corps de la signature).
+        String convention = null;
+        java.util.regex.Matcher prefixed = java.util.regex.Pattern
+            .compile("^(__[A-Za-z0-9_]+)\\s+(.+)$").matcher(text);
+        if (prefixed.matches()) {
+            String candidate = prefixed.group(1);
+            boolean known = currentProgram.getCompilerSpec().getCallingConvention(candidate) != null;
+            if (!known) throw new Exception("invalid-signature: unknown calling convention \"" + candidate + "\".");
+            convention = candidate;
+            text = prefixed.group(2).trim();
+        }
+
+        FunctionSignatureParser parser =
+            new FunctionSignatureParser(currentProgram.getDataTypeManager(), null);
+        FunctionDefinition parsed;
+        try {
+            parsed = parser.parse(function.getSignature(), text);
+        } catch (Exception error) {
+            throw new Exception("invalid-signature: " + shortMessage(error));
+        }
+        if (parsed == null) throw new Exception("invalid-signature: signature cannot be parsed");
+
+        if (!isValidIdentifier(parsed.getName())) {
+            throw new Exception("invalid-name: \"" + parsed.getName() + "\" is not a valid function name.");
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (ParameterDefinition parameter : parsed.getArguments()) {
+            String name = parameter.getName();
+            if (!isValidIdentifier(name)) {
+                throw new Exception("invalid-name: \"" + name + "\" is not a valid parameter name.");
+            }
+            if (!seen.add(name)) {
+                throw new Exception("name-conflict: two parameters are named \"" + name + "\".");
+            }
+        }
+        Function other = null;
+        for (Function candidate : currentProgram.getFunctionManager().getFunctions(true)) {
+            if (candidate.getName().equals(parsed.getName())) { other = candidate; break; }
+        }
+        if (other != null && !other.getEntryPoint().equals(function.getEntryPoint())) {
+            throw new Exception("name-conflict: \"" + parsed.getName() + "\" is already used by "
+                + canonicalSignature(other) + ".");
+        }
+
+        String appliedConvention = convention != null ? convention : parsed.getCallingConventionName();
+        if (appliedConvention == null || appliedConvention.isEmpty()) {
+            appliedConvention = function.getCallingConventionName();
+        }
+        int transaction = currentProgram.startTransaction("Edit signature");
+        boolean done = false;
+        try {
+            Variable returnVariable = new ReturnParameterImpl(parsed.getReturnType(), currentProgram);
+            java.util.List<Variable> parameters = new java.util.ArrayList<>();
+            for (ParameterDefinition parameter : parsed.getArguments()) {
+                parameters.add(new ParameterImpl(parameter.getName(), parameter.getDataType(), currentProgram));
+            }
+            function.updateFunction(appliedConvention, returnVariable, parameters,
+                Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED);
+            function.setVarArgs(parsed.hasVarArgs());
+            if (!parsed.getName().equals(function.getName())) {
+                function.setName(parsed.getName(), SourceType.USER_DEFINED);
+            }
+            done = true;
+        } finally {
+            currentProgram.endTransaction(transaction, done);
+        }
+
+        // `after` vient de la **base** (là où `updateFunction` a écrit), et le
+        // C ré-exporté est celui que l'utilisateur verra : les deux sont
+        // mesurés, aucun n'est déduit de la demande.
+        String after = canonicalSignature(function);
+        println("ApplyEdit: SIGNATURE " + before + " -> " + after);
+        exportC(function, outDir);
+        println("ApplyEdit: SIGNATURE OK " + after);
+    }
+
+    /** Message d'erreur d'un parseur : première ligne, sans le préfixe de classe. */
+    private static String shortMessage(Throwable error) {
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) return error.getClass().getSimpleName();
+        String first = message.trim().split("\\r?\\n")[0].trim();
+        return first.isEmpty() ? error.getClass().getSimpleName() : first;
+    }
+
+
+    /**
+     * Signature **canonique**, construite sur la base du programme : type de
+     * retour, nom, paramètres (nom + type) et varargs.
+     *
+     * Le prototype du décompilateur n'est **pas** utilisable ici : mesuré, juste
+     * après `updateFunction` il rend `int foo(void)` alors que la base contient
+     * bien `(char *a, int b)` — c'est la base qui fait foi, c'est elle que
+     * l'utilisateur voit dans le C ré-exporté.
+     */
+    static String canonicalSignature(Function function) {
+        StringBuilder b = new StringBuilder();
+        b.append(returnText(function.getReturnType())).append(' ').append(function.getName()).append('(');
+        Parameter[] parameters = function.getParameters();
+        for (int i = 0; i < parameters.length; i++) {
+            if (i > 0) b.append(", ");
+            b.append(typeText(parameters[i].getDataType())).append(' ').append(parameters[i].getName());
+        }
+        if (function.hasVarArgs()) {
+            if (parameters.length > 0) b.append(", ");
+            b.append("...");
+        }
+        if (parameters.length == 0 && !function.hasVarArgs()) b.append("void");
+        b.append(')');
+        // Même forme que le C : `char *arg`, pas `char * arg`.
+        return b.toString().replace(" * ", " *");
+    }
+
+    /** Texte d'un paramètre ou d'un champ : `char *`, `size_t`, `undefined8`… */
+    static String typeText(ghidra.program.model.data.DataType type) {
+        if (type == null) return "undefined";
+        String name = type.getDisplayName();
+        return name == null || name.isEmpty() ? "undefined" : name;
+    }
+
+    /** Retour : le C affiche `void` là où la base dit `undefined`. */
+    static String returnText(ghidra.program.model.data.DataType type) {
+        String text = typeText(type);
+        return "undefined".equals(text) || "undefined1".equals(text) ? "void" : text;
+    }
+
+    private String exportC(Function function, File outDir) throws Exception {
         // Configuration du décompilateur **identique à la GUI** : sans
         // `grabFromProgram`, Ghidra applique ses valeurs par défaut et rend un C
         // différent de l'interface (mesuré : 14 fonctions sur 173, ex. `_DT_INIT`
@@ -594,6 +756,7 @@ public class ApplyEdit extends GhidraScript {
             try (Writer writer = new OutputStreamWriter(new FileOutputStream(snapshot), StandardCharsets.UTF_8)) {
                 writer.write(snapshotJson(function, code, results, outDir));
             }
+            return canonicalSignature(function);
         } finally {
             dec.dispose();
         }
@@ -763,6 +926,19 @@ public class ApplyEdit extends GhidraScript {
                 println("ApplyEdit: RETYPE OK " + after + " sur " + owner.getEntryPoint());
             } catch (Exception error) {
                 println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+            }
+            return;
+        }
+
+        if ("signature".equals(action)) {
+            if (value == null || value.trim().isEmpty()) {
+                println("ApplyEdit: ERROR signature refuse: invalid-signature: empty signature");
+                return;
+            }
+            try {
+                applySignature(target, value, outDir);
+            } catch (Exception error) {
+                println("ApplyEdit: ERROR signature refuse: " + error.getMessage());
             }
             return;
         }

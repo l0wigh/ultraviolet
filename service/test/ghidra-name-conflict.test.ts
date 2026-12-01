@@ -16,7 +16,7 @@ import {
 import { invertEdit, replayEdit } from "../src/engines/ghidra-edits";
 
 const MODEL = {
-	modelVersion: 9,
+	modelVersion: 10,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [
@@ -169,7 +169,7 @@ describe("undo/redo d'un commentaire de fonction", () => {
 // ---------------------------------------------------------------------------
 describe("globales et segments", () => {
 	const MODEL_G = {
-		modelVersion: 9,
+		modelVersion: 10,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [],
@@ -236,7 +236,7 @@ describe("resolve expose le nom du segment", () => {
 	test("`segmentName` suit le nom courant du bloc", () => {
 		const model = parseGhidraModel(
 			JSON.stringify({
-				modelVersion: 9,
+				modelVersion: 10,
 				program: "ls",
 				imageBase: "0x100000",
 				functions: [],
@@ -263,7 +263,7 @@ describe("resolve expose le nom du segment", () => {
 
 	test("une adresse hors segment ne fabrique pas de nom", () => {
 		const model = parseGhidraModel(
-			JSON.stringify({ modelVersion: 9, program: "ls", imageBase: "0x100000", functions: [], imports: [], exports: [], segments: [], names: [], globals: [], strings: [], literals: [], calls: [], xrefs: [], disasm: [] }),
+			JSON.stringify({ modelVersion: 10, program: "ls", imageBase: "0x100000", functions: [], imports: [], exports: [], segments: [], names: [], globals: [], strings: [], literals: [], calls: [], xrefs: [], disasm: [] }),
 		)!;
 		expect(ghidraResolve(model, resMap, "0x47d838").segmentName).toBeUndefined();
 	});

@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 9;
+    static final int MODEL_VERSION = 10;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -141,7 +141,7 @@ public class ExportModel extends GhidraScript {
             json.append("{\"entry\":\"").append(f.getEntryPoint()).append("\",");
             json.append("\"name\":\"").append(esc(f.getName())).append("\",");
             json.append("\"size\":").append(f.getBody().getNumAddresses()).append(",");
-            json.append("\"signature\":\"").append(esc(f.getPrototypeString(false, false))).append("\",");
+            json.append("\"signature\":\"").append(esc(canonicalSignature(f))).append("\",");
             // Commentaire « plate » de la fonction (`Function.getComment`).
             String flatComment = f.getComment();
             json.append("\"comment\":\"").append(esc(flatComment == null ? "" : flatComment)).append("\",");
@@ -409,6 +409,41 @@ public class ExportModel extends GhidraScript {
         if (storage == null || !storage.isMemoryStorage()) return null;
         Address address = storage.getMinAddress();
         return address == null ? null : address.toString();
+    }
+
+
+    /**
+     * Signature **canonique** telle que l'utilisateur la lit dans le C : Ghidra
+     * nomme le retour « undefined » et écrit `()` sans paramètre, alors que le C
+     * affiche `void f(void)`. Sans cette normalisation, l'éditeur de signature
+     * s'ouvrirait prérempli avec une chaîne absente du C.
+     */
+    private static String canonicalSignature(Function function) {
+        StringBuilder b = new StringBuilder();
+        b.append(returnText(function.getReturnType())).append(' ').append(function.getName()).append('(');
+        ghidra.program.model.listing.Parameter[] parameters = function.getParameters();
+        for (int i = 0; i < parameters.length; i++) {
+            if (i > 0) b.append(", ");
+            b.append(typeText(parameters[i].getDataType())).append(' ').append(parameters[i].getName());
+        }
+        if (function.hasVarArgs()) {
+            if (parameters.length > 0) b.append(", ");
+            b.append("...");
+        }
+        if (parameters.length == 0 && !function.hasVarArgs()) b.append("void");
+        b.append(')');
+        return b.toString().replace(" * ", " *");
+    }
+
+    private static String typeText(ghidra.program.model.data.DataType type) {
+        if (type == null) return "undefined";
+        String name = type.getDisplayName();
+        return name == null || name.isEmpty() ? "undefined" : name;
+    }
+
+    private static String returnText(ghidra.program.model.data.DataType type) {
+        String text = typeText(type);
+        return "undefined".equals(text) || "undefined1".equals(text) ? "void" : text;
     }
 
     private static String syntaxLabel(ClangToken t) {
