@@ -375,6 +375,13 @@ export class FakeService {
   linearLines: LinearLine[] | null = null;
   /** Suspend les POST `/command` jusqu'à `releaseCommands()`. */
   deferCommands = false;
+  /**
+   * Réponse `.../edits/undo` d'une action structurelle, telle que le service
+   * ghidra la renvoie réellement : `{action:"restore", value, code, canUndo,
+   * canRedo}`, **sans** `undo`/`redo`/`epoch`.
+   */
+  structuralUndo = false;
+
   /** Erreur unique sur le prochain `POST /command`. */
   nextCommandError: { status: number; code: string; message: string } | null = null;
 
@@ -1283,7 +1290,15 @@ export class FakeService {
           ok: true,
           command: verb,
           output: "",
-          effects: { reload: true, functionsChanged: true, navigate: null, edit: this.editState() },
+          effects: {
+            reload: true,
+            functionsChanged: true,
+            navigate: null,
+            // même forme réelle que `POST /edits/undo` en ghidra
+            edit: this.structuralUndo
+              ? ({ action: "restore", value: "code", code: null, canUndo: true, canRedo: true } as unknown as EditState)
+              : this.editState(),
+          },
         });
       }
       case "g":
@@ -1723,6 +1738,9 @@ export class FakeService {
       engine.deleted.add(removed);
       engine.epoch += 1;
       this.deletedInHistory.push(removed);
+      if (this.structuralUndo) {
+        return this.json({ action: "restore", value: "code", code: null, canUndo: true, canRedo: true }) as Response;
+      }
       return this.json(this.editState()) as Response;
     }
     if (direction === "redo" && this.deletedInHistory.length > 0) {

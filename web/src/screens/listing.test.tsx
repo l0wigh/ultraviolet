@@ -242,3 +242,18 @@ it("delfunc sur la fonction affichée : même repli sur le listing", async () =>
   await waitFor(() => expect(document.querySelector("[data-command-bar]")).toBeTruthy());
   expect(view.container.textContent ?? "").not.toContain("Something went wrong");
 });
+
+it("undo ghidra structurel (sans undo/redo/epoch) ne casse pas l'écran", async () => {
+  const { service, view, user } = await createAndShow();
+  // forme réelle du service ghidra : {action:"restore", value:"code", code:null, canUndo, canRedo}
+  service.structuralUndo = true;
+
+  await barCommand(user, "undo");
+
+  // rien n'a planté : la coquille de l'application est toujours là
+  await waitFor(() => expect(document.querySelector("[data-command-bar]")).toBeTruthy());
+  expect(document.querySelector("[data-error-boundary]")).toBeNull();
+  expect((view.container.textContent ?? "").length).toBeGreaterThan(50);
+  // et le repli sur le listing fonctionne malgré la forme inattendue
+  await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy());
+});

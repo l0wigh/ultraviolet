@@ -8,6 +8,7 @@ import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
+import { normalizeEditState, redoLabel, undoLabel } from "../lib/edit-state";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
@@ -312,7 +313,7 @@ export function Workspace({
    */
   const afterEdit = useCallback(
     (next: EditState) => {
-      setEdits(next);
+      setEdits(normalizeEditState(next));
       // même fonction, même onglet : on garde la position de la vue
       pendingScroll.current = panel.current
         ? { top: panel.current.scrollTop, left: panel.current.scrollLeft }
@@ -374,7 +375,7 @@ export function Workspace({
       try {
         const result = await service.runCommand(line, mode);
         // `effects.edit` : Undo/Redo à jour sans second appel
-        if (result.effects.edit) setEdits(result.effects.edit);
+        if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
         if (result.output) setCommandNotice(result.output);
         const navigate = result.effects.navigate;
         if (navigate && navigate.startsWith("/address/")) {
@@ -785,6 +786,7 @@ export function Workspace({
         {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
         <div className="ml-auto flex items-center gap-2 text-[12px]">
           <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
+          {/* le moteur est déjà nommé dans le badge de gauche : pas de doublon */}
           <span
             className={[
               "rounded-full border px-2 py-[1px]",
@@ -794,7 +796,7 @@ export function Workspace({
             ].join(" ")}
             title={status?.detail ?? ""}
           >
-            {engine === "revng" ? status?.label ?? "source ?" : ENGINE_LABEL[engine]}
+            {status?.kind === "daemon" ? "daemon" : (status?.kind ?? "source")}
           </span>
         </div>
       </header>
@@ -917,8 +919,8 @@ export function Workspace({
               disabled={!edits?.canUndo || editBusy}
               aria-label="Undo"
               title={
-                edits?.canUndo && edits.undo.length > 0
-                  ? `Undo: ${edits.undo[edits.undo.length - 1].label}`
+                edits?.canUndo && undoLabel(edits)
+                  ? `Undo: ${undoLabel(edits)}`
                   : "Nothing to undo"
               }
               className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
@@ -931,8 +933,8 @@ export function Workspace({
               disabled={!edits?.canRedo || editBusy}
               aria-label="Redo"
               title={
-                edits?.canRedo && edits.redo.length > 0
-                  ? `Redo: ${edits.redo[edits.redo.length - 1].label}`
+                edits?.canRedo && redoLabel(edits)
+                  ? `Redo: ${redoLabel(edits)}`
                   : "Nothing to redo"
               }
               className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"

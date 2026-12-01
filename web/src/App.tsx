@@ -6,8 +6,22 @@ import { DEMO_PROJECT_ID, useRoute } from "./lib/useRoute";
 import { demoSampleSource, engineSource, isDemoMode, service, type Project } from "./api";
 import { samplesIndexSource, serviceIndexSource } from "./api/indexSource";
 import { samplesIndex } from "./api/samples";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
+/**
+ * L'application entière est sous une garde de rendu : une erreur dans
+ * n'importe quelle sous-vue, y compris l'en-tête ou la barre de commandes,
+ * affiche un message au lieu de laisser la page vide (écran noir).
+ */
 export default function App() {
+  return (
+    <ErrorBoundary title="Ultraviolet hit an unexpected error">
+      <AppContent />
+    </ErrorBoundary>
+  );
+}
+
+function AppContent() {
   const { route, navigate } = useRoute();
 
   if (route.name === "home") {

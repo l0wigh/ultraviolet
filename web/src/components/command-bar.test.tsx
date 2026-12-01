@@ -187,3 +187,23 @@ it("une erreur de rendu affiche un message au lieu d'un écran noir", async () =
   expect(alert.textContent).toContain("boom in a view");
   expect(view.container.querySelector("[data-error-boundary]")).toBeTruthy();
 });
+
+it("normalizeEditState accepte la forme réelle du service ghidra", async () => {
+  const { normalizeEditState, undoLabel, redoLabel } = await import("../lib/edit-state");
+  const structural = normalizeEditState({ action: "restore", value: "code", code: null, canUndo: true, canRedo: false });
+  expect(structural).toEqual({ epoch: 0, undo: [], redo: [], canUndo: true, canRedo: false });
+  expect(undoLabel(structural)).toBeNull();
+  expect(redoLabel(structural)).toBeNull();
+
+  const full = normalizeEditState({
+    epoch: 3,
+    undo: [{ id: "a", action: "rename", target: "/x", label: "Rename a → b", before: "a", after: "b", at: "2026-01-01T00:00:00Z" }],
+    redo: [],
+    canUndo: true,
+    canRedo: false,
+  });
+  expect(full.epoch).toBe(3);
+  expect(undoLabel(full)).toBe("Rename a → b");
+  // une forme vide ne lève jamais
+  expect(normalizeEditState(undefined)).toEqual({ epoch: 0, undo: [], redo: [], canUndo: false, canRedo: false });
+});
