@@ -72,6 +72,8 @@ import {
 	toGhidraTarget,
 	imageBaseOf,
 	pushEdit,
+	isStructureAction,
+	type StructureAction,
 } from "./engines/ghidra-edits";
 import {
 	functionAddress,
@@ -133,7 +135,7 @@ import {
 	type RzJournalEntry,
 	type RzTarget,
 } from "./engines/rizin-journal";
-import { functionLocation, type EngineName } from "./engines/engine";
+import { functionLocation, parseAddressTarget, type EngineName } from "./engines/engine";
 import { buildAddressMap } from "./engines/address-map";
 import {
 	buildNames,
@@ -569,18 +571,39 @@ export class UltravioletService {
 	 * C ré-exporté. Aucune écriture sans effet : un `applyEdit` qui n'a rien
 	 * changé répond `409 type-ignored`.
 	 */
-	async #ghidraApply(activeId: string, action: "rename" | "comment" | "retype" | "signature", target: string, value: string): Promise<Response> {
+	async #ghidraApply(
+		activeId: string,
+		action: "rename" | "comment" | "retype" | "signature" | StructureAction | "restore",
+		target: string,
+		value: string,
+	): Promise<Response> {
 		const context = await this.#ghidraContext();
 		if (context instanceof Response) return context;
 		const imageBase = imageBaseOf(context.model);
 		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
 		const converted = toGhidraTarget(target, imageBase, context.map);
 		if (!converted) return apiError("unsupported-target", `The location "${target}" is not supported by the ghidra engine.`, 422);
+		// Opérations **structurelles** : la cible est toujours `/address/0x…` et
+		// `before`/`after` sont des états d'unité, rendus par le script
+		// (`STRUCTURE OK`). Rien à lire dans le modèle, donc aucune valeur
+		// courante : c'est le moteur qui fait foi.
+		const isStructure = isStructureAction(action) || action === "restore";
+		if (isStructure) {
+			if (parseAddressTarget(target) === null) {
+				return apiError("invalid-address", `"${target}" is not an /address/0x… target.`, 400);
+			}
+			// Type validé **avant** le headless : un `not a type!!` ne doit pas
+			// coûter 11 s de Ghidra ni laisser une trace dans l'historique.
+			if (action === "define-data") {
+				const parsed = parseTypeExpression(value);
+				if (!parsed.ok) return apiError(parsed.code, parsed.message, 400);
+			}
+		}
 		// Un commentaire d'**instruction** vise `/address/<adresse>` : la cible
 		// n'est pas une fonction, donc pas de valeur courante à lire — mais
 		// l'édition est légitime (l'UI commente les lignes du désassemblage).
 		const isAddressComment = action === "comment" && target.startsWith("/address/");
-		const before = isAddressComment
+		const before = isStructure || isAddressComment
 			? ""
 			: this.#ghidraValueOf(context.model, imageBase, context.map.base, action, target);
 		if (before === null) return apiError("unsupported-target", `"${target}" is not editable in this engine.`, 422);
@@ -633,12 +656,25 @@ export class UltravioletService {
 				const status = coded[1] === "invalid-signature" || coded[1] === "invalid-name" ? 400 : 409;
 				return apiError(coded[1]!, coded[2]!, status);
 			}
+			// Codes du contrat structurel, émis par le script lui-même.
+			// `lastScriptError` renvoie la ligne sans son préfixe `ApplyEdit: ERROR`.
+			const structure = /(invalid-address|invalid-type|invalid-state|invalid-action|already-function|not-a-function|edit-not-applied): (.+)$/.exec(detail);
+			if (structure) {
+				const status =
+					structure[1] === "invalid-address" || structure[1] === "invalid-type" || structure[1] === "invalid-action"
+						? 400
+						: 409;
+				return apiError(structure[1]!, structure[2]!, status);
+			}
 			return apiError("type-ignored", `Ghidra did not apply the edit: ${detail}`, 409);
 		}
 		// Une **globale** ou un **segment** touché change le C de plusieurs
 		// fonctions : l'instantané d'une seule ne suffit pas, on relance un
 		// export complet (réouverture, jamais une réanalyse) et on mesure.
-		const needsFullExport = /\/(global|segment)\//.test(target);
+		// Une globale/segment change le C de plusieurs fonctions ; une
+		// opération structurelle change la **liste des fonctions** : même
+		// remède, ré-export complet (jamais une réanalyse).
+		const needsFullExport = /\/(global|segment)\//.test(target) || isStructure;
 		let reexportMs: number | null = null;
 		if (needsFullExport) {
 			reexportMs = await this.#ghidraEngine().reexport(activeId, context.path);
@@ -657,7 +693,11 @@ export class UltravioletService {
 		// (`const char *` → `char *`). Journaliser la demande ferait refuser
 		// l'undo suivant.
 		let applied: string;
-		if (action === "signature") {
+		if (isStructure) {
+			// États d'unité rendus par le script : `undefined` → `function:main`.
+			applied = result.after ?? value;
+			if (applied === before) return apiError("edit-not-applied", "Ghidra did not change the unit state.", 409);
+		} else if (action === "signature") {
 			// `after` = signature **telle que Ghidra l'a appliquée**, jamais la
 			// chaîne envoyée (Ghidra normalise `char*` en `char *`, les `...`…).
 			applied = result.snapshot?.signature ?? value;
@@ -681,14 +721,31 @@ export class UltravioletService {
 		// demande différait signifie que le moteur n'a rien fait. Jamais de 200
 		// silencieux, jamais d'entrée de journal qui rendrait `canUndo` menteur.
 		const noOp =
-			action === "comment" || action === "signature" ? null : noOpRenameError(before, value, applied);
+			action === "comment" || action === "signature" || isStructure
+				? null
+				: noOpRenameError(before, value, applied);
 		if (noOp !== null) return apiError("type-ignored", noOp, 409);
 		const history = this.#history.load(activeId);
-		this.#history.save(activeId, pushEdit(history, journalEntry({ action, target, label: target, before, after: applied, at: new Date().toISOString() })));
+		this.#history.save(
+			activeId,
+			pushEdit(
+				history,
+				journalEntry({
+					action,
+					target,
+					label: target,
+					// Structure : `before` vient du moteur (état réel avant l'édition).
+					before: isStructure ? (result.before ?? before) : before,
+					after: applied,
+					at: new Date().toISOString(),
+				}),
+			),
+		);
 		return json({
 			action,
 			target,
-			before,
+			// Structure : `before` vient du moteur (état réel de l'unité).
+			before: isStructure ? (result.before ?? before) : before,
 			after: applied,
 			engine: "ghidra",
 			code: result.code,
@@ -779,7 +836,13 @@ export class UltravioletService {
 	}
 
 	/** Valeur courante d'une cible, lue dans le modèle (nom, type ou commentaire). */
-	#ghidraValueOf(model: GhidraModel, imageBase: number, base: number, action: "rename" | "comment" | "retype" | "signature", target: string): string | null {
+	#ghidraValueOf(
+		model: GhidraModel,
+		imageBase: number,
+		base: number,
+		action: "rename" | "comment" | "retype" | "signature" | StructureAction | "restore",
+		target: string,
+	): string | null {
 		const address = /0x([0-9a-fA-F]+)/.exec(target);
 		if (!address) return null;
 		const wanted = Number.parseInt(address[1]!, 16);
@@ -876,9 +939,20 @@ export class UltravioletService {
 		// annulation d'un rename de membre finirait en `409 history-conflict`.
 		const member = /^(.*\/(?:param\/\d+|local\/))(.+)$/.exec(entry.target);
 		const currentTarget = entry.action === "rename" && member ? `${member[1]}${expected}` : entry.target;
-		const current = this.#ghidraValueOf(context.model, imageBaseOf(context.model) ?? 0, context.map.base, entry.action === "comment" ? "comment" : entry.action, currentTarget);
-		if (entry.action !== "comment" && !historyMatches({ ...entry, after: expected }, current)) {
-			return apiError("history-conflict", "The target no longer matches the journal entry.", 409);
+		// Les états d'unité (structurel) ne vivent pas dans le modèle : on ne
+		// peut pas les comparer avant rejeu, le script fera foi (`restore`).
+		const structural = isStructureAction(entry.action);
+		if (!structural) {
+			const current = this.#ghidraValueOf(
+				context.model,
+				imageBaseOf(context.model) ?? 0,
+				context.map.base,
+				entry.action === "comment" ? "comment" : entry.action,
+				currentTarget,
+			);
+			if (entry.action !== "comment" && !historyMatches({ ...entry, after: expected }, current)) {
+				return apiError("history-conflict", "The target no longer matches the journal entry.", 409);
+			}
 		}
 		const imageBase = imageBaseOf(context.model);
 		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
@@ -894,7 +968,7 @@ export class UltravioletService {
 		// plusieurs fonctions, donc l'instantané d'une seule ne suffit pas et le
 		// modèle doit être ré-exporté entièrement (sinon les noms restent périmés
 		// après un undo, ce qui a été mesuré).
-		if (/\/(global|segment)\//.test(entry.target)) {
+		if (/\/(global|segment)\//.test(entry.target) || structural) {
 			await this.#ghidraEngine().reexport(activeId, context.path);
 		} else {
 			this.#ghidraPatchModel(
@@ -2378,10 +2452,20 @@ export class UltravioletService {
 			return apiError("invalid-request", "The body must be a JSON object.", 400);
 		}
 		const { action, target, value } = body as { action?: unknown; target?: unknown; value?: unknown };
-		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature") {
+		const structuralAction = typeof action === "string" && isStructureAction(action);
+		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction) {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment, retype and signature).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string).`,
+				422,
+			);
+		}
+		// Opérations structurelles : ghidra seulement pour l'instant (B2 les
+		// portera sur rizin et rev.ng).
+		if (structuralAction && this.#engineOf(activeId) !== "ghidra") {
+			return apiError(
+				"unsupported-for-engine",
+				`"${String(action)}" is not available for the ${this.#engineOf(activeId)} engine yet.`,
 				422,
 			);
 		}
@@ -2404,6 +2488,12 @@ export class UltravioletService {
 		// Ce garde ne sert qu'à rétrécir le type pour la suite.
 		if (action === "signature") {
 			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
+		}
+		// Inatteignable pour une action structurelle : elle a déjà répondu en
+		// 422 plus haut (ghidra seul) ou suivi son propre chemin. Ce garde ne
+		// sert qu'à rétrécir le type pour la suite.
+		if (structuralAction) {
+			return apiError("unsupported-for-engine", `"${String(action)}" has its own path.`, 422);
 		}
 		const validation = action === "rename" ? validateRename(value) : validateComment(value);
 		if (!validation.ok) return apiError(validation.code, validation.message, 400);

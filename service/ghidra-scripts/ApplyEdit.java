@@ -21,6 +21,10 @@
 // script n'a besoin que de trois chaînes. Aucune valeur n'est inventée : une
 // action inconnue ou une cible introuvable sort en `ERROR` explicite.
 import ghidra.app.script.GhidraScript;
+import ghidra.app.cmd.disassemble.DisassembleCommand;
+import ghidra.app.cmd.function.CreateFunctionCmd;
+import ghidra.program.model.util.CodeUnitInsertionException;
+import ghidra.program.model.data.DataUtilities;
 import ghidra.app.decompiler.*;
 import ghidra.program.model.address.*;
 import ghidra.program.model.listing.*;
@@ -723,6 +727,180 @@ public class ApplyEdit extends GhidraScript {
         return "undefined".equals(text) || "undefined1".equals(text) ? "void" : text;
     }
 
+    /**
+     * État d'une unité à l'adresse : `undefined`, `code`, `data:<type>`,
+     * `string` ou `function:<nom>`. C'est la valeur `before`/`after` du contrat
+     * structurel, et ce que `restore` sait rétablir.
+     */
+    private String unitState(Address address) {
+        Function function = currentProgram.getFunctionManager().getFunctionAt(address);
+        if (function != null) return "function:" + function.getName();
+        Data data = currentProgram.getListing().getDefinedDataAt(address);
+        if (data != null) {
+            if (data.hasStringValue()) return "string";
+            return "data:" + data.getDataType().getDisplayName();
+        }
+        if (currentProgram.getListing().getInstructionAt(address) != null) return "code";
+        return "undefined";
+    }
+
+    /** `STRUCTURE OK` : la seule ligne que le service lit comme succès. */
+    private void reportStructure(String before, String after) {
+        println("ApplyEdit: STRUCTURE OK before=" + before + " after=" + after);
+    }
+
+    private Address structureAddress(String target) throws Exception {
+        Address address = addressOf(target);
+        if (address == null) throw new Exception("invalid-address: no address in " + target);
+        if (currentProgram.getMemory().getLoadedAndInitializedAddressSet().contains(address)) return address;
+        throw new Exception("invalid-address: " + address + " is not in a loaded segment");
+    }
+
+    /** Une opération structurelle : `create-function`, `delete-function`, … */
+    private void structureEdit(String action, String target, String value, File outDir) throws Exception {
+        Address address = structureAddress(target);
+        String before = unitState(address);
+        int transaction = currentProgram.startTransaction("structure " + action);
+        boolean done = false;
+        try {
+            switch (action) {
+                case "create-function": {
+                    if (currentProgram.getFunctionManager().getFunctionAt(address) != null) {
+                        throw new Exception("already-function: " + before);
+                    }
+                    // R0.2 : l'adresse peut porter une **donnée** (référence DATA
+                    // depuis `lea rdi,[main]`) ; `CreateFunctionCmd` refuse alors
+                    // avec « may not be created on defined data ». Désassembler
+                    // d'abord règle le cas et ne coûte rien si c'est déjà du code.
+                    if (currentProgram.getListing().getInstructionAt(address) == null) {
+                        DisassembleCommand disassemble = new DisassembleCommand(address, null, true);
+                        if (!disassemble.applyTo(currentProgram)) {
+                            throw new Exception("edit-not-applied: cannot disassemble " + address
+                                + " (" + disassemble.getStatusMsg() + ")");
+                        }
+                    }
+                    CreateFunctionCmd create = new CreateFunctionCmd(address);
+                    if (!create.applyTo(currentProgram)) {
+                        throw new Exception("edit-not-applied: " + create.getStatusMsg());
+                    }
+                    Function created = currentProgram.getFunctionManager().getFunctionAt(address);
+                    if (created == null) throw new Exception("edit-not-applied: no function after create");
+                    if (value != null && !value.isEmpty()) {
+                        created.setName(value, SourceType.USER_DEFINED);
+                    }
+                    break;
+                }
+                case "delete-function": {
+                    if (currentProgram.getFunctionManager().getFunctionAt(address) == null) {
+                        throw new Exception("not-a-function: " + address);
+                    }
+                    currentProgram.getFunctionManager().removeFunction(address);
+                    break;
+                }
+                case "disassemble": {
+                    DisassembleCommand disassemble = new DisassembleCommand(address, null, true);
+                    if (!disassemble.applyTo(currentProgram)) {
+                        throw new Exception("edit-not-applied: " + disassemble.getStatusMsg());
+                    }
+                    break;
+                }
+                case "undefine": {
+                    if (currentProgram.getFunctionManager().getFunctionAt(address) != null) {
+                        currentProgram.getFunctionManager().removeFunction(address);
+                    }
+                    currentProgram.getListing().clearCodeUnits(address, address, false);
+                    break;
+                }
+                case "define-data": {
+                    DataType type;
+                    try {
+                        type = resolveType(value);
+                    } catch (Exception error) {
+                        throw new Exception("invalid-type: " + error.getMessage());
+                    }
+                    try {
+                        DataUtilities.createData(currentProgram, address, type, -1, false,
+                            DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+                    } catch (Exception error) {
+                        throw new Exception("edit-not-applied: " + error.getMessage());
+                    }
+                    break;
+                }
+                case "define-string": {
+                    try {
+                        DataUtilities.createData(currentProgram, address, TerminatedStringDataType.dataType,
+                            -1, false, DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+                    } catch (Exception error) {
+                        throw new Exception("edit-not-applied: " + error.getMessage());
+                    }
+                    break;
+                }
+                case "restore": {
+                    restoreState(address, value);
+                    break;
+                }
+                default:
+                    throw new Exception("invalid-action: " + action);
+            }
+            done = true;
+        } finally {
+            currentProgram.endTransaction(transaction, done);
+        }
+        String after = unitState(address);
+        println("ApplyEdit: STRUCTURE " + before + " -> " + after + " @" + address);
+        reportStructure(before, after);
+    }
+
+    /** Rétablit un état `before`/`after` (undo/redo). Toujours dans une transaction. */
+    private void restoreState(Address address, String state) throws Exception {
+        if (state == null || state.isEmpty()) throw new Exception("invalid-state: empty");
+        if ("undefined".equals(state)) {
+            if (currentProgram.getFunctionManager().getFunctionAt(address) != null) {
+                currentProgram.getFunctionManager().removeFunction(address);
+            }
+            currentProgram.getListing().clearCodeUnits(address, address, false);
+            return;
+        }
+        if ("code".equals(state)) {
+            if (currentProgram.getFunctionManager().getFunctionAt(address) != null) {
+                currentProgram.getFunctionManager().removeFunction(address);
+            }
+            currentProgram.getListing().clearCodeUnits(address, address, false);
+            DisassembleCommand disassemble = new DisassembleCommand(address, null, true);
+            if (!disassemble.applyTo(currentProgram)) {
+                throw new Exception("edit-not-applied: cannot restore code at " + address);
+            }
+            return;
+        }
+        if (state.startsWith("function:")) {
+            if (currentProgram.getListing().getInstructionAt(address) == null) {
+                new DisassembleCommand(address, null, true).applyTo(currentProgram);
+            }
+            CreateFunctionCmd create = new CreateFunctionCmd(address);
+            if (!create.applyTo(currentProgram)) {
+                throw new Exception("edit-not-applied: " + create.getStatusMsg());
+            }
+            Function restored = currentProgram.getFunctionManager().getFunctionAt(address);
+            String name = state.substring("function:".length());
+            if (restored != null && !name.isEmpty() && !name.equals(restored.getName())) {
+                restored.setName(name, SourceType.USER_DEFINED);
+            }
+            return;
+        }
+        if (state.startsWith("data:")) {
+            String type = state.substring("data:".length());
+            DataUtilities.createData(currentProgram, address, resolveType(type), -1, false,
+                DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+            return;
+        }
+        if ("string".equals(state)) {
+            DataUtilities.createData(currentProgram, address, TerminatedStringDataType.dataType, -1, false,
+                DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+            return;
+        }
+        throw new Exception("invalid-state: " + state);
+    }
+
     private String exportC(Function function, File outDir) throws Exception {
         // Configuration du décompilateur **identique à la GUI** : sans
         // `grabFromProgram`, Ghidra applique ses valeurs par défaut et rend un C
@@ -939,6 +1117,18 @@ public class ApplyEdit extends GhidraScript {
                 applySignature(target, value, outDir);
             } catch (Exception error) {
                 println("ApplyEdit: ERROR signature refuse: " + error.getMessage());
+            }
+            return;
+        }
+
+        if ("create-function".equals(action) || "delete-function".equals(action)
+            || "disassemble".equals(action) || "undefine".equals(action)
+            || "define-data".equals(action) || "define-string".equals(action)
+            || "restore".equals(action)) {
+            try {
+                structureEdit(action, target, value, outDir);
+            } catch (Exception error) {
+                println("ApplyEdit: ERROR " + error.getMessage());
             }
             return;
         }

@@ -17,6 +17,28 @@ import type { AddressMap } from "./address-map";
 import { parseHex } from "./ghidra-model";
 import type { Edit, EditHistory } from "../edits";
 
+/** Opérations structurelles (contrat `docs/CONTRACT-structure.md`). */
+export type StructureAction =
+	| "create-function"
+	| "delete-function"
+	| "disassemble"
+	| "undefine"
+	| "define-data"
+	| "define-string";
+
+export const STRUCTURE_ACTIONS: readonly StructureAction[] = [
+	"create-function",
+	"delete-function",
+	"disassemble",
+	"undefine",
+	"define-data",
+	"define-string",
+];
+
+export function isStructureAction(action: string): action is StructureAction {
+	return (STRUCTURE_ACTIONS as readonly string[]).includes(action);
+}
+
 /** Cible de l'interface (`/function/0x…`, `/cabi-argument/…`) → cible Ghidra. */
 export interface GhidraTarget {
 	/** Cible telle que l'écrira `ApplyEdit.java`, en adresse **Ghidra**. */
@@ -60,6 +82,9 @@ export function imageBaseOf(model: { imageBase: string }): number | null {
 export function invertEdit(edit: Edit): { action: Edit["action"]; target: string; value: string } | null {
 	const before = edit.before;
 	if (typeof before !== "string" || before === edit.after) return null;
+	// Structure : on rétablit un **état d'unité** (`undefined`, `code`,
+	// `data:<type>`, `string`, `function:<nom>`), pas une valeur de champ.
+	if (isStructureAction(edit.action)) return { action: "restore", target: edit.target, value: before };
 	// Un **commentaire** vide est une valeur légitime : c'est la suppression.
 	// Le refus de chaîne vide ne vaut que pour un nom ou un type.
 	if (before.length === 0 && edit.action !== "comment") return null;
@@ -70,6 +95,7 @@ export function invertEdit(edit: Edit): { action: Edit["action"]; target: string
 export function replayEdit(edit: Edit): { action: Edit["action"]; target: string; value: string } | null {
 	const after = edit.after;
 	if (typeof after !== "string" || after === edit.before) return null;
+	if (isStructureAction(edit.action)) return { action: "restore", target: edit.target, value: after };
 	// Idem `invertEdit` : vider un commentaire est un rétablissement valide.
 	if (after.length === 0 && edit.action !== "comment") return null;
 	return { action: edit.action, target: edit.target, value: after };
