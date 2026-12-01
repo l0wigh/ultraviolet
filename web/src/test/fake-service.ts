@@ -351,6 +351,13 @@ export class FakeService {
     return engine;
   }
 
+  /**
+   * Signatures canoniques par cible de fonction (ghidra). Une entrée ici est
+   * renvoyée par `GET /edits/current` ; à défaut le service n'en donne pas et
+   * l'UI reprend la ligne du C.
+   */
+  signatures = new Map<string, string>();
+
   /** Suspend les POST `/edits` jusqu'à `releaseEdits()` (double soumission). */
   deferEdits = false;
 
@@ -1258,15 +1265,27 @@ export class FakeService {
     const name = configured?.name ?? this.defaultName(target);
     const type = engine.types.get(target) ?? configured?.type ?? this.defaultType(target);
     const comment = configured?.comment ?? engine.comments.get(target.toLowerCase());
+    const signature = this.signatureFor(target);
     return {
       target,
       ...(name === undefined ? {} : { name }),
       ...(type === undefined ? {} : { type }),
       ...(comment === undefined ? {} : { comment }),
+      ...(signature === undefined ? {} : { signature }),
     };
   }
 
   /** Nom par défaut d'une cible de variable (var_0, var_1…). */
+  /**
+   * Signature canonique d'une fonction : seulement si le test en a déclaré une
+   * (`signatures`). Sinon le service n'en donne pas, et l'UI reprend la ligne
+   * de signature affichée dans le C — c'est le cas par défaut.
+   */
+  private signatureFor(target: string): string | undefined {
+    if (!/^\/function\/[^/]+$/.test(target)) return undefined;
+    return this.signatures.get(target);
+  }
+
   private defaultName(target: string): string | undefined {
     // cibles ghidra : `/function/0x…/local/<nom>` et `…/param/<n>`
     const ghidra = /^\/function\/[^/]+\/(?:local|param)\/([^/]+)$/.exec(target);
@@ -1328,6 +1347,49 @@ export class FakeService {
     return names;
   }
 
+  /**
+   * Édition de signature : prototype complet en une ligne. Le service simulé
+   * garde la signature, applique le nom (le C et l'index le reflètent) et
+   * journalise une entrée d'historique `before`/`after`.
+   */
+  private applySignatureEdit(target: string, value: string): Response {
+    if (!/^\/function\//.test(target)) {
+      return this.error("unsupported-target", "This target has no signature", 422);
+    }
+    const prototype = value.trim();
+    if (!prototype.includes("(") || !prototype.endsWith(")")) {
+      return this.error("invalid-signature", 'Expected ")" at end of prototype.', 400);
+    }
+    // le nom est l'identifiant juste avant la première parenthèse
+    const functionName = /([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(prototype)?.[1] ?? "";
+    if (functionName === "" || /^(int|void|char|long|short|unsigned|signed|const|struct)$/.test(functionName)) {
+      return this.error("invalid-name", `"${functionName}" is not a valid function name.`, 400);
+    }
+    const before =
+      this.signatureFor(target) ??
+      `void ${this.currentNames().get(target) ?? "FUN_00000000"}(int argc, char **argv)`;
+    if (before === prototype) return this.json({ engine: this.activeProjectId ? (this.projects.find((entry) => entry.id === this.activeProjectId)?.engine ?? "ghidra") : "ghidra", target, before, after: prototype, unchanged: true });
+
+    // nom déjà porté par une autre fonction
+    for (const [other, current] of this.currentNames()) {
+      if (other === target) continue;
+      if (current === functionName) {
+        return this.error("name-conflict", `This name is already used by ${other}.`, 409);
+      }
+    }
+
+    const engine = this.activeEngine() ?? this.engineFor("__none__");
+    this.signatures.set(target, prototype);
+    engine.renames.set(target, functionName);
+    return this.json({
+      engine: this.activeProjectId ? (this.projects.find((entry) => entry.id === this.activeProjectId)?.engine ?? "ghidra") : "ghidra",
+      target,
+      before,
+      after: prototype,
+      history: true,
+    }) as Response;
+  }
+
   private applyEdit(body: { action?: EditAction; target?: string; value?: string }): Response {
     if (this.nextEditError) {
       const failure = this.nextEditError;
@@ -1338,6 +1400,9 @@ export class FakeService {
     const target = body.target ?? "";
     const value = body.value ?? "";
     const action = body.action;
+    if (action === "signature") {
+      return this.applySignatureEdit(target, value);
+    }
     if (action !== "rename" && action !== "comment" && action !== "retype") {
       return this.error("unsupported-target", "This action is not supported yet", 422);
     }

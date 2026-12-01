@@ -108,7 +108,7 @@ export interface ServiceErrorBody {
  * ------------------------------------------------------------------ */
 
 /** Actions d'édition de ce bloc : `editType` et `codeSwitch` restent inactifs. */
-export type EditAction = "rename" | "comment" | "retype";
+export type EditAction = "rename" | "comment" | "retype" | "signature";
 
 /** Une opération appliquée (ou annulée), telle que le service la décrit. */
 export interface Edit {
@@ -149,6 +149,11 @@ export interface CurrentValue {
   type?: string;
   /** Commentaire courant, si la cible en a un (`""` s'il n'y en a pas). */
   comment?: string;
+  /**
+   * Signature canonique actuelle d'une fonction (ghidra), ex.
+   * `void FUN_00106e80(void)` — préremplissage de « Edit signature… ».
+   */
+  signature?: string;
 }
 
 /** Historique du projet et epoch du moteur après la dernière opération. */
