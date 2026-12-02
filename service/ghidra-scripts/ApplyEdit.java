@@ -797,7 +797,13 @@ public class ApplyEdit extends GhidraScript {
                 CreateFunctionCmd.fixupFunctionBody(currentProgram, owner, monitor);
             }
             committed = true;
-            println("ApplyEdit: UV-PATCH " + address + " " + bytes.length);
+            byte[] back = new byte[bytes.length];
+            currentProgram.getMemory().getBytes(address, back);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : back) hex.append(String.format("%02x", b));
+            Instruction check = currentProgram.getListing().getInstructionContaining(address);
+            println("ApplyEdit: UV-PATCH " + address + " " + bytes.length + " relu=" + hex
+                + " instr=" + (check == null ? "aucune" : check.toString()));
         } finally {
             currentProgram.endTransaction(transaction, committed);
         }
