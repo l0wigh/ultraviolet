@@ -318,6 +318,13 @@ export function RizinWorkspace({
   /** Éditeur d'assembleur ouvert (Shift+A) sur l'instruction sélectionnée. */
   const [asmEditor, setAsmEditor] = useState<{ address: string; initial: string } | null>(null);
 
+  /** La ligne éditée reste à l'écran (jamais de saut en bas du panneau). */
+  useLayoutEffect(() => {
+    if (!asmEditor) return;
+    const row = scroller.current?.querySelector<HTMLElement>(`[data-row="${asmEditor.address}"]`);
+    if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
+  }, [asmEditor]);
+
   const instructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
   /** Touches de correction (P/U/C/A) sur l'instruction sélectionnée. */
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisasmSource } from "../api/disasm";
 import type { AddressRef, DisasmLine, OperandFormat, ResolveResult } from "../api/types";
 import type { FunctionSummary } from "../api/types";
@@ -360,6 +360,13 @@ export function DisasmView({
 
   /** Éditeur d'assembleur ouvert (Shift+A) sur la ligne sélectionnée. */
   const [asmEditor, setAsmEditor] = useState<{ address: string; initial: string } | null>(null);
+
+  /** La ligne éditée reste à l'écran (jamais de saut en bas du panneau). */
+  useLayoutEffect(() => {
+    if (!asmEditor) return;
+    const row = document.querySelector<HTMLElement>(`[data-row="${asmEditor.address}"]`);
+    if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
+  }, [asmEditor]);
 
   /** Touches de correction (P/U/C/A) sur la ligne sélectionnée, hors saisie. */
   useEffect(() => {

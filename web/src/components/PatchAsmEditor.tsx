@@ -31,6 +31,15 @@ export function PatchAsmEditor({ address, initial, onCommit, onCancel, preview }
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  /**
+   * Le focus est posé **sans** défilement : `autoFocus` faisait sauter la vue
+   * en bas du listing, la ligne éditée sortait de l'écran.
+   */
+  useEffect(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const dryRun = useCallback(
     async (asm: string) => {
@@ -98,12 +107,12 @@ export function PatchAsmEditor({ address, initial, onCommit, onCancel, preview }
         event.preventDefault();
         void submit();
       }}
-      className="mt-1 flex flex-col gap-1 rounded border border-horizon-glow/50 bg-night-violet p-2"
+      className="mt-1 flex shrink-0 flex-col gap-1 rounded border border-horizon-glow/50 bg-night-violet p-2"
     >
       <div className="flex items-center gap-2">
         <span className="font-mono text-[11px] text-dim-fog">{address}</span>
         <input
-          autoFocus
+          ref={inputRef}
           aria-label="Assembly"
           value={value}
           disabled={saving}

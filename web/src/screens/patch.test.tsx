@@ -328,3 +328,53 @@ it("Shift+A dans le désassemblage ouvre l'éditeur et envoie un dryRun", async 
   // aucun `a <addr>` n'est parti (Shift+A ne doit plus être une define-string)
   expect(service.calls.filter((entry) => entry.url === "/api/uv/command")).toHaveLength(0);
 });
+
+/* --- Finitions demandées après la preuve navigateur ----------------------- */
+
+it("ouvrir l'éditeur garde la ligne éditée à l'écran (block: nearest)", async () => {
+  const { view } = await openListing();
+  const row = view.container.querySelector('[data-linear-row="0x10017c0"]') as HTMLElement;
+  fireEvent.click(row);
+
+  // jsdom n'implémente pas scrollIntoView : on observe l'appel
+  const calls: { target: HTMLElement; options: unknown }[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: unknown) {
+    calls.push({ target: this as HTMLElement, options });
+  };
+  try {
+    fireEvent.keyDown(window, { key: "A", shiftKey: true });
+    await waitFor(() => expect(view.container.querySelector("[data-patch-editor]")).toBeTruthy());
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+
+  const edited = calls.find((call) => call.target.getAttribute("data-linear-row") === "0x10017c0");
+  expect(edited).toBeTruthy();
+  expect(edited!.options).toEqual({ block: "nearest" });
+});
+
+it("l'éditeur est rendu au-dessus de la liste, avec une hauteur naturelle", async () => {
+  const { view } = await openListing();
+  fireEvent.click(view.container.querySelector('[data-linear-row="0x10017c0"]') as HTMLElement);
+  fireEvent.keyDown(window, { key: "A", shiftKey: true });
+
+  const editor = await waitFor(() => {
+    const element = view.container.querySelector("[data-patch-editor]") as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  // au-dessus du défilement : l'éditeur n'est jamais rogné par le panneau du bas
+  const scroller = view.container.querySelector('[data-pane="listing"]') as HTMLElement;
+  expect(editor.compareDocumentPosition(scroller) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(editor.className).toContain("shrink-0");
+});
+
+it("l'onglet Patches a son propre libellé de filtre", async () => {
+  const { view, user } = await openListing("ghidra", [patch]);
+  await user.click(screen.getByRole("button", { name: /^patches/i }));
+  await waitFor(() => expect(view.container.querySelector("[data-patch-row]")).toBeTruthy());
+  expect(screen.getByPlaceholderText("Filter patches")).toBeTruthy();
+  expect(screen.queryByPlaceholderText("Filter segments")).toBeNull();
+});

@@ -134,7 +134,11 @@
  */
 .uv-patched {
   background-color: rgb(255 178 92 / 0.22);
-  box-shadow: inset 0 -1px 0 rgb(255 178 92 / 0.55);
+  /* le filet de gauche reste visible même quand la ligne est sélectionnée
+     (la sélection pose un fond qui masquerait la seule couleur de fond) */
+  box-shadow:
+    inset 2px 0 0 rgb(255 178 92 / 0.95),
+    inset 0 -1px 0 rgb(255 178 92 / 0.55);
 }
 
 @utility halo-active {

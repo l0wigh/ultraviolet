@@ -274,7 +274,9 @@ export function SidePanel({
             ? "Filter names"
             : tab === "exports"
               ? "Filter exports"
-              : "Filter segments";
+              : tab === "patches"
+                ? "Filter patches"
+                : "Filter segments";
 
   return (
     <aside className="flex w-[320px] shrink-0 flex-col border-r border-glass-white-10">

@@ -125,6 +125,16 @@ export function LinearListing({
     );
   }, [fetchPage]);
 
+  /**
+   * Ouverture de l'éditeur : la ligne éditée reste à l'écran, sans remonter ni
+   * envoyer le défilement en bas (`block: "nearest"` ne bouge pas s'il faut).
+   */
+  useEffect(() => {
+    if (!asmEditor) return;
+    const row = scroller.current?.querySelector<HTMLElement>(`[data-linear-row="${asmEditor.address}"]`);
+    if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
+  }, [asmEditor]);
+
   /** Touches P/U/C/A sur la ligne sélectionnée (jamais dans un champ). */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -213,6 +223,21 @@ export function LinearListing({
           {error}
         </p>
       ) : null}
+      {asmEditor && onPatchAsm ? (
+        <div className="shrink-0 border-t border-glass-white-10 p-2">
+          <PatchAsmEditor
+            address={asmEditor.address}
+            initial={asmEditor.initial}
+            onCommit={async (address, asm) => {
+              await onPatchAsm(address, asm);
+              setAsmEditor(null);
+            }}
+            onCancel={() => setAsmEditor(null)}
+          />
+        </div>
+      ) : null}
+
+
       <div
         ref={scroller}
         onScroll={onScroll}
@@ -266,20 +291,6 @@ export function LinearListing({
           );
         })}
       </div>
-      {asmEditor && onPatchAsm ? (
-        <div className="shrink-0 border-t border-glass-white-10 p-2">
-          <PatchAsmEditor
-            address={asmEditor.address}
-            initial={asmEditor.initial}
-            onCommit={async (address, asm) => {
-              await onPatchAsm(address, asm);
-              setAsmEditor(null);
-            }}
-            onCancel={() => setAsmEditor(null)}
-          />
-        </div>
-      ) : null}
-
       {typeEditor ? (
         <div className="shrink-0 border-t border-glass-white-10 p-2" data-type-editor={typeEditor.address}>
           <InlineEditor
