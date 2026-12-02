@@ -2158,6 +2158,33 @@ export class UltravioletService {
 		};
 	}
 
+	/**
+	 * Nombre de fonctions du projet, pour `effects.functionsChanged` : un patch
+	 * d'octets ne change pas l'analyse, donc ce champ doit valoir `false` — il
+	 * valait `true` en dur, ce que la revue de P1 a relevé.
+	 */
+	async #functionCount(activeId: string): Promise<number | null> {
+		const engine = this.#engineOf(activeId);
+		if (engine === "ghidra") {
+			const context = await this.#ghidraContext();
+			return context instanceof Response ? null : context.model.functions.length;
+		}
+		if (engine === "rizin") {
+			const active = this.#rzActive();
+			if (active instanceof Response) return null;
+			try {
+				const model = await this.#rzModel(active);
+				return model.functions.length;
+			} catch {
+				return null;
+			}
+		}
+		const epoch = await this.#currentEpoch(activeId);
+		if (epoch instanceof Response) return null;
+		const functions = this.#indexer.read<FunctionEntry[]>(activeId, "functions.json", epoch);
+		return functions === undefined || functions === null ? null : functions.length;
+	}
+
 	/** `GET /api/uv/patches`. */
 	async patches(): Promise<Response> {
 		const activeId = this.#activeProjectId;
@@ -2275,6 +2302,37 @@ export class UltravioletService {
 		}
 	}
 
+	/**
+	 * Applique des octets dans le programme Ghidra (`ApplyEdit.java`,
+	 * action `patch-bytes`), puis ré-exporte le modèle — coût mesuré ~10 s
+	 * (P0.3). Échec du script → `409 edit-not-applied`, **sans** toucher au
+	 * store.
+	 */
+	async #ghidraPatch(activeId: string, address: string, hex: string): Promise<Response | null> {
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		const converted = toGhidraTarget(`/address/${address}`, imageBase, context.map);
+		if (!converted) return apiError("unsupported-target", `The location "${address}" is not supported by the ghidra engine.`, 422);
+		const result = await this.#ghidraEngine().applyEdit(activeId, context.path, {
+			action: "patch-bytes",
+			target: converted.target,
+			value: hex,
+		});
+		if (!result.ok) {
+			const detail = lastScriptError(result.log);
+			const coded = /(invalid-bytes|invalid-address|edit-not-applied): (.+)$/.exec(detail);
+			if (coded) return apiError(coded[1]!, coded[2]!, coded[1] === "edit-not-applied" ? 409 : 400);
+			return apiError("edit-not-applied", `Ghidra did not apply the patch: ${detail}`, 409);
+		}
+		// Ré-export complet (réouverture, jamais une réanalyse) : c'est ce qui fait
+		// voir les octets patchés au modèle, donc au C et aux index.
+		await this.#ghidraEngine().reexport(activeId, context.path);
+		this.#rzBump(activeId);
+		return null;
+	}
+
 	/** Écrit le patch : moteur d'abord, puis listing linéaire, puis disque. */
 	async #commitPatch(
 		activeId: string,
@@ -2286,6 +2344,7 @@ export class UltravioletService {
 		const path = join(this.#projectsDir, activeId, project.name);
 		const file = readWholeFile(path);
 		const store = this.#patchesOf(activeId);
+		const before = await this.#functionCount(activeId);
 		const merged = mergePatch(file, store.patches, {
 			offset: planned.offset,
 			bytes: planned.bytes,
@@ -2304,11 +2363,12 @@ export class UltravioletService {
 		}
 		writePatchFile(this.#patchPath(activeId), { format: 1, patches: list });
 		const view = this.#patchView(activeId);
+		const after = await this.#functionCount(activeId);
 		return json({
 			patch: merged.patch,
 			patches: view.patches,
 			engineSync: view.engineSync,
-			effects: { reload: true, functionsChanged: true },
+			effects: { reload: true, functionsChanged: before !== null && after !== null && before !== after },
 		});
 	}
 
@@ -2373,23 +2433,31 @@ export class UltravioletService {
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		const file = this.#patchesOf(activeId);
 		if (id === null) {
+			const before = await this.#functionCount(activeId);
 			let document: Patch[] = [];
 			for (const patch of file.patches) {
 				const reverted = await this.#revertPatch(activeId, patch);
 				if (reverted instanceof Response) return reverted;
 				document = reverted.filter((entry) => entry.id !== patch.id);
 			}
-			return json({ patches: [], engineSync: this.#patchView(activeId).engineSync, effects: { reload: true, functionsChanged: true } });
+			const after = await this.#functionCount(activeId);
+			return json({
+				patches: [],
+				engineSync: this.#patchView(activeId).engineSync,
+				effects: { reload: true, functionsChanged: before !== null && after !== null && before !== after },
+			});
 		}
 		const wanted = file.patches.find((patch) => patch.id === id);
 		if (!wanted) return apiError("patch-not-found", `Unknown patch "${id}".`, 404);
+		const before = await this.#functionCount(activeId);
 		const remaining = await this.#revertPatch(activeId, wanted);
 		if (remaining instanceof Response) return remaining;
+		const after = await this.#functionCount(activeId);
 		return json({
 			patch: wanted,
 			patches: remaining,
 			engineSync: this.#patchView(activeId).engineSync,
-			effects: { reload: true, functionsChanged: true },
+			effects: { reload: true, functionsChanged: before !== null && after !== null && before !== after },
 		});
 	}
 
@@ -2452,9 +2520,7 @@ export class UltravioletService {
 	 */
 	async #syncEngine(activeId: string, address: string, hex: string): Promise<Response | null> {
 		const engine = this.#engineOf(activeId);
-		if (engine === "ghidra") {
-			return apiError("unsupported-for-engine", "Patching is not available for the ghidra engine yet.", 422);
-		}
+		if (engine === "ghidra") return this.#ghidraPatch(activeId, address, hex);
 		if (engine !== "rizin") return null;
 		const active = this.#rzActive();
 		if (active instanceof Response) return active;

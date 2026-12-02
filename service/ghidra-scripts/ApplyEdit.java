@@ -756,6 +756,71 @@ public class ApplyEdit extends GhidraScript {
         throw new Exception("invalid-address: " + address + " is not in a loaded segment");
     }
 
+    /**
+     * Écrit des octets dans le programme (patch), puis redésassemble et recalcule
+     * le corps de la fonction qui les contient.
+     *
+     * Ce n'est **pas** une entrée de l'historique d'analyse : le patch a son
+     * propre historique (`patches.json`), et l'undo d'analyse ne doit pas
+     * l'annuler (contrat).
+     */
+    private void patchBytes(String target, String value) throws Exception {
+        if (value == null) throw new Exception("invalid-bytes: hex attendu");
+        byte[] bytes = hexToBytes(value);
+        if (bytes.length == 0) throw new Exception("invalid-bytes: hex vide");
+        Address address = structureAddress(target);
+        Address end = address.add(bytes.length - 1);
+        int transaction = currentProgram.startTransaction("patch-bytes " + address);
+        boolean committed = false;
+        try {
+            Function owner = currentProgram.getFunctionManager().getFunctionContaining(address);
+            // 1) Le patch peut tomber **au milieu** d'une instruction (un immédiat,
+            //    par exemple) : il faut alors effacer depuis le début de
+            //    l'instruction contenante, sinon le listing garde l'ancien décodage
+            //    et la décompilation ne voit pas le nouveau (mesuré en P2).
+            Address from = address;
+            Instruction first = currentProgram.getListing().getInstructionContaining(address);
+            if (first != null) from = first.getAddress();
+            Address to = end;
+            Instruction last = currentProgram.getListing().getInstructionContaining(end);
+            if (last != null) to = last.getAddress().add(last.getLength() - 1);
+            currentProgram.getListing().clearCodeUnits(from, to, false);
+            // 2) écriture mémoire : le binaire du projet n'est jamais modifié sur
+            //    disque, seul le programme Ghidra change.
+            currentProgram.getMemory().setBytes(address, bytes);
+            // 3) redésassemblage.
+            DisassembleCommand disassemble = new DisassembleCommand(from, null, true);
+            disassemble.applyTo(currentProgram, monitor);
+            // 4) le corps de la fonction est recalculé : `false` n'est pas un
+            //    échec (mesuré en P0.3), la décompilation relit le listing.
+            if (owner != null) {
+                CreateFunctionCmd.fixupFunctionBody(currentProgram, owner, monitor);
+            }
+            committed = true;
+            byte[] back = new byte[bytes.length];
+            currentProgram.getMemory().getBytes(address, back);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : back) hex.append(String.format("%02x", b));
+            Instruction check = currentProgram.getListing().getInstructionContaining(address);
+            println("ApplyEdit: UV-PATCH " + address + " " + bytes.length + " relu=" + hex
+                + " instr=" + (check == null ? "aucune" : check.toString()));
+        } finally {
+            currentProgram.endTransaction(transaction, committed);
+        }
+    }
+
+    /** Hex (espaces tolérés) → octets ; longueur impaire ou caractère invalide refusé. */
+    static byte[] hexToBytes(String hex) {
+        String compact = hex.replaceAll("\\s+", "");
+        if (!compact.matches("[0-9a-fA-F]*")) throw new IllegalArgumentException("invalid-bytes: hex invalide");
+        if (compact.length() % 2 != 0) throw new IllegalArgumentException("invalid-bytes: longueur impaire");
+        byte[] out = new byte[compact.length() / 2];
+        for (int index = 0; index < out.length; index++) {
+            out[index] = (byte) Integer.parseInt(compact.substring(index * 2, index * 2 + 2), 16);
+        }
+        return out;
+    }
+
     /** Une opération structurelle : `create-function`, `delete-function`, … */
     private void structureEdit(String action, String target, String value, File outDir) throws Exception {
         Address address = structureAddress(target);
@@ -1117,6 +1182,15 @@ public class ApplyEdit extends GhidraScript {
                 applySignature(target, value, outDir);
             } catch (Exception error) {
                 println("ApplyEdit: ERROR signature refuse: " + error.getMessage());
+            }
+            return;
+        }
+
+        if ("patch-bytes".equals(action)) {
+            try {
+                patchBytes(target, value);
+            } catch (Exception error) {
+                println("ApplyEdit: ERROR " + error.getMessage());
             }
             return;
         }

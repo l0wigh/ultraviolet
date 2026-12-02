@@ -160,7 +160,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				service.activeEngine() === "ghidra" &&
 				path.startsWith("/api/uv/") &&
 				!GH_COVERED.has(path) &&
-				!path.startsWith("/api/uv/projects/")
+				!path.startsWith("/api/uv/projects/") &&
+				!path.startsWith("/api/uv/patches")
 			) {
 				return apiError(
 					"not-implemented-for-engine",
