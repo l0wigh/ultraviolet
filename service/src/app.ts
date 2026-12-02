@@ -186,7 +186,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				service.activeEngine() === "rizin" &&
 				path.startsWith("/api/uv/") &&
 				!RZ_COVERED.has(path) &&
-				!path.startsWith("/api/uv/projects/")
+				!path.startsWith("/api/uv/projects/") &&
+				!path.startsWith("/api/uv/patches/")
 			) {
 				return apiError(
 					"not-implemented-for-engine",
