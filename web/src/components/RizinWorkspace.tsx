@@ -16,6 +16,10 @@ import type { TypeEntry } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { commandForKey } from "../lib/command-keys";
+import { patchActionForKey, patchCommand } from "../lib/patch-keys";
+import { patchAt } from "../lib/patch-range";
+import { PatchAsmEditor } from "./PatchAsmEditor";
+import type { Patch } from "../api/types";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable } from "./PtmlView";
@@ -99,6 +103,10 @@ export interface RizinWorkspaceProps {
   onOpenListing?: (address: string) => void;
   /** Touches P/U/C/A : une ligne de commande à la fois. */
   onCommand?: (line: string) => Promise<void>;
+  /** Patchs : surlignage `uv-patched` (une seule source, `patchAt`). */
+  patches?: Patch[];
+  /** Écrit un patch d'assembleur (Shift+A) ; le parent applique les effets. */
+  onPatchAsm?: (address: string, asm: string) => Promise<void>;
   /** Cible des appelants (touche X sur la fonction courante). */
   onShowCallers?: (functionId: string) => void;
   /** Renomme la fonction courante (route `rz/rename`). */
@@ -137,6 +145,8 @@ export function RizinWorkspace({
   engine = "revng",
   onOpenListing,
   onCommand,
+  patches = [],
+  onPatchAsm,
   nav,
   indexSource,
   onEdit,
@@ -305,6 +315,9 @@ export function RizinWorkspace({
     }
   }, [disasm, functionId]);
 
+  /** Éditeur d'assembleur ouvert (Shift+A) sur l'instruction sélectionnée. */
+  const [asmEditor, setAsmEditor] = useState<{ address: string; initial: string } | null>(null);
+
   const instructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
   /** Touches de correction (P/U/C/A) sur l'instruction sélectionnée. */
   useEffect(() => {
@@ -315,6 +328,24 @@ export function RizinWorkspace({
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
       const address = selected ?? instructions[0]?.address ?? null;
       if (!address) return;
+      // AVANT `commandForKey` (qui met la touche en minuscule)
+      const patchAction = patchActionForKey({
+        key: event.key,
+        shiftKey: event.shiftKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+      });
+      if (patchAction) {
+        event.preventDefault();
+        if (patchAction === "assemble") {
+          const current = instructions.find((entry) => entry.address === address);
+          setAsmEditor({ address, initial: current?.operands ? `${current.mnemonic} ${current.operands}` : (current?.mnemonic ?? "") });
+          return;
+        }
+        void onCommand(patchCommand(patchAction, address) ?? "").catch(() => undefined);
+        return;
+      }
       const command = commandForKey(event.key, {
         address,
         functionStart: address.toLowerCase() === instructions[0]?.address?.toLowerCase(),
@@ -843,17 +874,23 @@ export function RizinWorkspace({
 
   const renderInstruction = (instruction: RzInstruction) => {
     const isSelected = instruction.address === selected;
+    const patched = patchAt(patches, instruction.address);
     return (
       <div
         key={instruction.address}
         data-row={instruction.address}
         data-selected={isSelected ? "true" : "false"}
+        data-uv-patched={patched ? "true" : undefined}
+        title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
         onClick={() => setSelected(instruction.address)}
         onContextMenu={handleRowContextMenu}
         className={[
           "flex w-max min-w-full items-baseline whitespace-pre font-mono text-[12px] leading-[20px]",
           isSelected ? "bg-ultraviolet-core/30" : "",
-        ].join(" ")}
+          patched ? "uv-patched" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
       >
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
         <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
@@ -1308,6 +1345,20 @@ export function RizinWorkspace({
             ))}
           </ul>
         </aside>
+      ) : null}
+
+      {asmEditor && onPatchAsm ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <PatchAsmEditor
+            address={asmEditor.address}
+            initial={asmEditor.initial}
+            onCommit={async (address, asm) => {
+              await onPatchAsm(address, asm);
+              setAsmEditor(null);
+            }}
+            onCancel={() => setAsmEditor(null)}
+          />
+        </div>
       ) : null}
 
       {editor ? (

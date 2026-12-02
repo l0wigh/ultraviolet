@@ -1103,12 +1103,15 @@ export function Workspace({
                 engine={engine}
                 onOpenListing={openListing}
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
+                patches={patches}
+                onPatchAsm={demo ? undefined : patchAsm}
                 onRenamed={() => onFunctionsChanged?.()}
               />
             ) : tab === "hex" ? (
               <HexView
                 projectId={projectId}
                 onPatched={() => setReloadTick((tick) => tick + 1)}
+                patches={patches}
                 binary={serviceBinarySource}
                 index={index}
                 functionAddress={current?.address ?? null}

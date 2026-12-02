@@ -18,6 +18,8 @@ import {
 } from "../lib/hex";
 import { useIndex } from "../lib/useIndex";
 import { service } from "../api/service";
+import type { Patch } from "../api/types";
+import { patchAtOffset } from "../lib/patch-range";
 
 const ROW_HEIGHT = 18;
 const OVERSCAN = 12;
@@ -37,6 +39,8 @@ interface Props {
   onShowStringUses: (target: string, value: string) => void;
   /** Appelé après un patch d'octets réussi (rechargement des vues). */
   onPatched?: () => void;
+  /** Patchs : les octets de la plage portent `uv-patched` (jamais la ligne). */
+  patches?: Patch[];
 }
 
 interface MenuState {
@@ -60,6 +64,7 @@ export function HexView({
   onOpenFunction,
   onShowStringUses,
   onPatched,
+  patches = [],
 }: Props) {
   const [info, setInfo] = useState<BinaryInfo | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
@@ -400,10 +405,14 @@ export function HexView({
             const selected =
               selectionStart !== null && position >= selectionStart && position <= (selectionEnd ?? 0);
             const tinted = inRanges(ranges, position);
+            // un octet patché : la plage du patch, jamais la ligne entière
+            const patchedByte = patchAtOffset(patches, position);
             return (
               <span
                 key={position}
                 data-byte={position}
+                data-uv-patched={patchedByte ? "true" : undefined}
+                title={patchedByte ? `patched: ${patchedByte.original} → ${patchedByte.patched}` : undefined}
                 onMouseDown={(event) => {
                   if (event.button !== 0) return;
                   if (event.shiftKey && selection) {
@@ -430,7 +439,10 @@ export function HexView({
                         : byte === 0
                           ? "text-dim-fog"
                           : "text-soft-quartz",
-                ].join(" ")}
+                  patchedByte ? "uv-patched" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
                 {byte === null ? "··" : toHex(byte, 2)}
               </span>

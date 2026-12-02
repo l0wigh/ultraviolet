@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
-import { patchAt } from "../components/LinearListing";
+import { patchAt } from "../lib/patch-range";
 import { FakeService } from "../test/fake-service";
 import type { Patch } from "../api/types";
 
@@ -66,6 +66,20 @@ async function openListing(engine: "ghidra" | "rizin" | "revng" = "ghidra", patc
   await user.clear(field);
   await user.type(field, "0x10017c0{Enter}");
   await waitFor(() => expect(view.container.querySelector('[data-linear-row="0x10017c0"]')).toBeTruthy());
+  return { service, view, user };
+}
+
+
+/** Ouvre le projet puis l'onglet **Disassembly** (désassemblage de fonction). */
+async function openDisasmTab(patches: Patch[] = []) {
+  const service = new FakeService({ projects: [project("ghidra")], functionCount: 2, patches }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
   return { service, view, user };
 }
 
@@ -258,4 +272,59 @@ it("E puis deux chiffres hexadécimaux envoient un seul patch d'octets", async (
     expect(call).toBeTruthy();
     expect(JSON.parse(String(call!.body))).toMatchObject({ kind: "bytes", bytes: "90" });
   });
+});
+
+/* --- Compléments : surlignage Disasm / Hex, Shift+A dans le Disasm --------- */
+
+it("une instruction patchée est surlignée dans le désassemblage", async () => {
+  // le désassemblage simulé démarre à 0x1000 : le patch couvre la 1ʳᵉ ligne
+  const { view } = await openDisasmTab([{ ...patch, address: "0x1000", offset: 0x0, patched: "90909090" }]);
+
+  const marked = await waitFor(() => {
+    const element = view.container.querySelector('[data-pane="asm"] [data-uv-patched="true"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(marked.className).toContain("uv-patched");
+  expect(marked.getAttribute("title")).toBe("patched: 0f85 → 90909090");
+});
+
+it("seuls les octets du patch sont surlignés dans le Hex", async () => {
+  // deux octets patchés à l'offset 2 (le Hex affiche les offsets du fichier)
+  const { view, user } = await openListing("ghidra", [{ ...patch, address: "0x1000002", offset: 2, patched: "9090" }]);
+  await user.click(screen.getByRole("button", { name: "Hex" }));
+
+  const marked = await waitFor(() => {
+    const found = view.container.querySelectorAll("[data-byte][data-uv-patched='true']");
+    expect(found.length).toBe(2);
+    return found;
+  });
+  const offsets = [...marked].map((element) => element.getAttribute("data-byte"));
+  expect(offsets).toEqual(["2", "3"]);
+  // les voisins immédiats ne sont pas marqués
+  expect(view.container.querySelector('[data-byte="1"][data-uv-patched]')).toBeNull();
+  expect(view.container.querySelector('[data-byte="4"][data-uv-patched]')).toBeNull();
+  expect((marked[0] as HTMLElement).className).toContain("uv-patched");
+});
+
+it("Shift+A dans le désassemblage ouvre l'éditeur et envoie un dryRun", async () => {
+  const { service, view, user } = await openDisasmTab();
+
+  // on sélectionne une ligne du désassemblage puis Shift+A
+  const row = view.container.querySelector('[data-pane="asm"] [data-row]') as HTMLElement;
+  fireEvent.click(row);
+  fireEvent.keyDown(window, { key: "A", shiftKey: true });
+
+  const field = (await screen.findByLabelText("Assembly")) as HTMLInputElement;
+  expect(field.value.length).toBeGreaterThan(0);
+  await user.clear(field);
+  await user.type(field, "xor eax, eax; ret");
+
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/patches");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({ kind: "asm", dryRun: true });
+  });
+  // aucun `a <addr>` n'est parti (Shift+A ne doit plus être une define-string)
+  expect(service.calls.filter((entry) => entry.url === "/api/uv/command")).toHaveLength(0);
 });

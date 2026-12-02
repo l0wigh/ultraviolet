@@ -126,6 +126,17 @@
   pointer-events: none;
 }
 
+/*
+ * Octets patchés : UNE seule classe, une teinte d'accent atténuée, utilisée par
+ * le Listing, le désassemblage et le Hex (octets de la plage, jamais la ligne
+ * entière). Volontairement discrète : elle doit rester lisible à côté de la
+ * coloration PTML et des teintes de plage existantes.
+ */
+.uv-patched {
+  background-color: rgb(255 178 92 / 0.22);
+  box-shadow: inset 0 -1px 0 rgb(255 178 92 / 0.55);
+}
+
 @utility halo-active {
   box-shadow:
     0 0 0 1px rgb(133 98 255 / 0.55),

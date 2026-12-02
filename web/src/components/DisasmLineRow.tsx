@@ -33,6 +33,8 @@ export interface DisasmLineRowProps {
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   /** Enregistre l'élément (défilement vers la ligne, mesures). */
   onElement?: (element: HTMLDivElement | null) => void;
+  /** Patch qui couvre cette instruction : classe `uv-patched` + title. */
+  patched?: { original: string; patched: string } | null;
 }
 
 export function DisasmLineRow({
@@ -50,6 +52,7 @@ export function DisasmLineRow({
   onCommentCancel,
   onClick,
   onElement,
+  patched = null,
 }: DisasmLineRowProps) {
   return (
     <div
@@ -57,12 +60,17 @@ export function DisasmLineRow({
       data-selected={selected ? "true" : "false"}
       data-sync={highlighted ? "true" : undefined}
       data-location-references={row.reference ?? undefined}
+      data-uv-patched={patched ? "true" : undefined}
+      title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
       ref={onElement}
       onClick={onClick}
       className={[
         "flex w-max min-w-full items-baseline whitespace-pre",
         selected ? "bg-ultraviolet-core/30" : highlighted ? "bg-lilac-beam/15" : striped ? "bg-glass-white-02" : "",
-      ].join(" ")}
+        patched ? "uv-patched" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       <span
         aria-hidden="true"

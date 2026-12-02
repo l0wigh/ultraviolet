@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LinearLine } from "../api/types";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
+import { patchAt } from "../lib/patch-range";
 import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import { DisasmLineRow } from "./DisasmLineRow";
@@ -304,17 +305,6 @@ function startOfFunction(lines: LinearLine[], line: LinearLine): string {
     if (entry.function === line.function) return entry.address;
   }
   return line.address;
-}
-
-/** Patch qui couvre cette adresse (plage `address` → `address + patched.length/2`). */
-export function patchAt(patches: Patch[], address: string): Patch | null {
-  const value = addressValue(address);
-  for (const patch of patches) {
-    const start = addressValue(patch.address);
-    const end = start + Math.ceil(patch.patched.length / 2);
-    if (value >= start && value < end) return patch;
-  }
-  return null;
 }
 
 /** Ajoute une page en gardant l'ordre et sans doublon d'adresse. */

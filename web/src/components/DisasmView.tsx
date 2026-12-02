@@ -11,6 +11,10 @@ import {
 } from "../lib/disasm";
 import { sanitizePtml } from "../lib/sanitize";
 import { commandForKey } from "../lib/command-keys";
+import { patchActionForKey, patchCommand } from "../lib/patch-keys";
+import { patchAt } from "../lib/patch-range";
+import { PatchAsmEditor } from "./PatchAsmEditor";
+import type { Patch } from "../api/types";
 import { CallsWindow } from "./CallsWindow";
 import type { NavSource } from "../api/nav";
 import { serviceNavSource } from "../api/nav";
@@ -45,6 +49,10 @@ interface Props {
   onOpenListing?: (address: string) => void;
   /** Touches P/U/C/A : une ligne de commande, une seule à la fois. */
   onCommand?: (line: string) => Promise<void>;
+  /** Patchs : surlignage `uv-patched` (une seule source, `patchAt`). */
+  patches?: Patch[];
+  /** Écrit un patch d'assembleur (Shift+A) ; le parent applique les effets. */
+  onPatchAsm?: (address: string, asm: string) => Promise<void>;
   /** Adresse demandée de l'extérieur (aller à, xref, marque-page). */
   requestedAddress?: string | null;
   /** Édition : commentaire de fin de ligne (action `comment`). */
@@ -83,6 +91,8 @@ export function DisasmView({
   onNavigate,
   onOpenListing,
   onCommand,
+  patches = [],
+  onPatchAsm,
   requestedAddress,
   onEdit,
   editBusy = false,
@@ -348,6 +358,9 @@ export function DisasmView({
     [disasm, functionId, onNavigate, onOpenListing],
   );
 
+  /** Éditeur d'assembleur ouvert (Shift+A) sur la ligne sélectionnée. */
+  const [asmEditor, setAsmEditor] = useState<{ address: string; initial: string } | null>(null);
+
   /** Touches de correction (P/U/C/A) sur la ligne sélectionnée, hors saisie. */
   useEffect(() => {
     if (!onCommand) return;
@@ -357,6 +370,25 @@ export function DisasmView({
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
       const address = selected ?? rows[0]?.address ?? null;
       if (!address) return;
+      // AVANT `commandForKey`, qui met la touche en minuscule : sinon Shift+A
+      // devenait `a <addr>` (define-string)
+      const patchAction = patchActionForKey({
+        key: event.key,
+        shiftKey: event.shiftKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+      });
+      if (patchAction) {
+        event.preventDefault();
+        if (patchAction === "assemble") {
+          const row = rows.find((entry) => entry.address === address);
+          setAsmEditor({ address, initial: row?.text ?? "" });
+          return;
+        }
+        void onCommand(patchCommand(patchAction, address) ?? "").catch(() => undefined);
+        return;
+      }
       const command = commandForKey(event.key, {
         address,
         // la première ligne de la vue est l'entrée de la fonction
@@ -654,6 +686,20 @@ export function DisasmView({
         </label>
       </div>
 
+      {asmEditor && onPatchAsm ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <PatchAsmEditor
+            address={asmEditor.address}
+            initial={asmEditor.initial}
+            onCommit={async (address, asm) => {
+              await onPatchAsm(address, asm);
+              setAsmEditor(null);
+            }}
+            onCancel={() => setAsmEditor(null)}
+          />
+        </div>
+      ) : null}
+
       {gotoOpen ? (
         <div className="shrink-0 border-b border-glass-white-10 p-2">
           <input
@@ -749,6 +795,7 @@ export function DisasmView({
                 onCommentChange={(value) => setComment((current) => (current ? { ...current, value } : current))}
                 onCommentSubmit={() => void submitComment()}
                 onCommentCancel={() => setComment(null)}
+                patched={patchAt(patches, row.address)}
                 onClick={(event) => onRowClick(event, row)}
                 onElement={(element) => {
                   if (element) rowElements.current.set(row.address, element);
