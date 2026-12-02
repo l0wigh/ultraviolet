@@ -789,7 +789,7 @@ public class ApplyEdit extends GhidraScript {
                 CreateFunctionCmd.fixupFunctionBody(currentProgram, owner, monitor);
             }
             committed = true;
-            println("UV-PATCH " + address + " " + bytes.length);
+            println("ApplyEdit: UV-PATCH " + address + " " + bytes.length);
         } finally {
             currentProgram.endTransaction(transaction, committed);
         }
