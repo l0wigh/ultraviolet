@@ -79,7 +79,9 @@ export class LinearDisassembler {
 		// `-B <base>` : rizin charge le binaire **dans notre espace d'adresses**,
 		// donc `pdj` répond déjà en adresses du service (aucune conversion après).
 		const process = spawn({
-			cmd: [this.#binary, "-q0", "-B", `0x${map.base.toString(16)}`, binaryPath],
+			// `io.cache=true` : les `wx` de patch restent en mémoire, le fichier
+			// n'est **jamais** modifié (docs/CONTRACT-patch.md).
+			cmd: [this.#binary, "-q0", "-e", "io.cache=true", "-B", `0x${map.base.toString(16)}`, binaryPath],
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "inherit",
@@ -146,6 +148,82 @@ export class LinearDisassembler {
 		const session = await this.#ensure(projectId, binaryPath);
 		if (session.sections.length === 0) return true;
 		return session.sections.some((section) => address >= section.start && address < section.end);
+	}
+
+	/**
+	 * Applique des octets au cache d'io de la session (`wx`). Le texte est
+	 * construit **ici** à partir d'un hex validé et d'une adresse entière :
+	 * ce processus ne reçoit jamais de commande utilisateur.
+	 */
+	async applyBytes(projectId: string, binaryPath: string, address: number, hex: string): Promise<void> {
+		if (!/^[0-9a-f]+$/.test(hex) || hex.length === 0) throw new Error("applyBytes: hex invalide");
+		if (!Number.isInteger(address)) throw new Error("applyBytes: adresse invalide");
+		const session = await this.#ensure(projectId, binaryPath);
+		await runOnPipe(session, `wx ${hex} @ 0x${address.toString(16)}`, { timeoutMs: 20_000 });
+	}
+
+	/**
+	 * Assemble une suite d'instructions (`;` séparateur) à partir de `address`.
+	 *
+	 * **Mesuré en P0.1** : `pa` répond `exit 0` même quand il échoue et n'écrit
+	 * l'erreur que sur stderr — un échec se détecte donc sur une **sortie vide**.
+	 */
+	async assemble(
+		projectId: string,
+		binaryPath: string,
+		address: number,
+		asm: string,
+	): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; message: string }> {
+		const session = await this.#ensure(projectId, binaryPath);
+		const instructions = asm
+			.split(";")
+			.map((part) => part.trim())
+			.filter((part) => part !== "");
+		if (instructions.length === 0) return { ok: false, message: "Empty assembler input." };
+		const out: number[] = [];
+		for (const instruction of instructions) {
+			if (!/^[A-Za-z0-9_ ,.+\-*\[\]:]+$/.test(instruction)) {
+				return { ok: false, message: `Cannot assemble '${instruction}'` };
+			}
+			const at = address + out.length;
+			const answer = (await runOnPipe(session, `pa ${instruction} @ 0x${at.toString(16)}`, { timeoutMs: 20_000 })).trim();
+			if (!/^[0-9a-fA-F]+$/.test(answer) || answer.length % 2 !== 0) {
+				return { ok: false, message: `Cannot assemble '${instruction}'` };
+			}
+			for (const byte of Buffer.from(answer, "hex")) out.push(byte);
+		}
+		return { ok: true, bytes: Uint8Array.from(out) };
+	}
+
+	/**
+	 * Instructions couvertes à partir de `address`, jusqu'à couvrir `minBytes`.
+	 * Sert à `overwritten` et au remplissage en NOP.
+	 */
+	async instructionsAt(
+		projectId: string,
+		binaryPath: string,
+		address: number,
+		minBytes: number,
+	): Promise<Array<{ address: number; size: number; text: string }>> {
+		const session = await this.#ensure(projectId, binaryPath);
+		const raw = await runOnPipe(session, `pdj 12 @ 0x${address.toString(16)}`, { timeoutMs: 20_000 });
+		const start = raw.indexOf("[");
+		if (start < 0) return [];
+		let parsed: Array<{ offset?: number; size?: number; opcode?: string }>;
+		try {
+			parsed = JSON.parse(raw.slice(start)) as Array<{ offset?: number; size?: number; opcode?: string }>;
+		} catch {
+			return [];
+		}
+		const out: Array<{ address: number; size: number; text: string }> = [];
+		let covered = 0;
+		for (const entry of parsed) {
+			if (typeof entry.offset !== "number" || typeof entry.size !== "number" || entry.size <= 0) continue;
+			out.push({ address: entry.offset, size: entry.size, text: entry.opcode ?? "" });
+			covered += entry.size;
+			if (covered >= minBytes) break;
+		}
+		return out;
 	}
 
 	/**
