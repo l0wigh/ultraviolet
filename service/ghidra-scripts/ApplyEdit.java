@@ -774,14 +774,22 @@ public class ApplyEdit extends GhidraScript {
         boolean committed = false;
         try {
             Function owner = currentProgram.getFunctionManager().getFunctionContaining(address);
-            // 1) les unités de code recouvertes doivent disparaître : sinon le
-            //    listing garde les anciennes instructions (prouvé en P0.3).
-            currentProgram.getListing().clearCodeUnits(address, end, false);
+            // 1) Le patch peut tomber **au milieu** d'une instruction (un immédiat,
+            //    par exemple) : il faut alors effacer depuis le début de
+            //    l'instruction contenante, sinon le listing garde l'ancien décodage
+            //    et la décompilation ne voit pas le nouveau (mesuré en P2).
+            Address from = address;
+            Instruction first = currentProgram.getListing().getInstructionContaining(address);
+            if (first != null) from = first.getAddress();
+            Address to = end;
+            Instruction last = currentProgram.getListing().getInstructionContaining(end);
+            if (last != null) to = last.getAddress().add(last.getLength() - 1);
+            currentProgram.getListing().clearCodeUnits(from, to, false);
             // 2) écriture mémoire : le binaire du projet n'est jamais modifié sur
             //    disque, seul le programme Ghidra change.
             currentProgram.getMemory().setBytes(address, bytes);
             // 3) redésassemblage.
-            DisassembleCommand disassemble = new DisassembleCommand(address, null, true);
+            DisassembleCommand disassemble = new DisassembleCommand(from, null, true);
             disassemble.applyTo(currentProgram, monitor);
             // 4) le corps de la fonction est recalculé : `false` n'est pas un
             //    échec (mesuré en P0.3), la décompilation relit le listing.
