@@ -9,6 +9,7 @@ import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
 import { normalizeEditState, redoLabel, undoLabel } from "../lib/edit-state";
+import type { Patch } from "../api/types";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
@@ -221,6 +222,9 @@ export function Workspace({
   const [commandFocus, setCommandFocus] = useState(0);
   /** Élément qui avait le focus avant `:` — rendu par le 2ᵉ Échap. */
   const previousFocus = useRef<HTMLElement | null>(null);
+  /** Patchs d'octets du projet et état de synchronisation du moteur. */
+  const [patches, setPatches] = useState<Patch[]>([]);
+  const [engineSync, setEngineSync] = useState<"live" | "stale">("live");
   /** Position de défilement à restaurer après un rechargement (top **et** left). */
   const pendingScroll = useRef<ScrollPosition | null>(null);
   /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
@@ -350,6 +354,68 @@ export function Workspace({
     setFocusLine(null);
     setTab("listing");
   }, []);
+
+  // Les patchs suivent le projet et chaque rechargement (une édition peut en
+  // créer : `nop`, `invert`, éditeur d'assembleur).
+  useEffect(() => {
+    if (demo) return;
+    let cancelled = false;
+    service
+      .patches()
+      .then((payload) => {
+        if (cancelled) return;
+        setPatches(payload.patches ?? []);
+        setEngineSync(payload.engineSync ?? "live");
+      })
+      .catch(() => {
+        if (!cancelled) setPatches([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, projectId, reloadTick, status?.epoch]);
+
+  /** Applique une réponse de patch : liste, synchronisation et effets. */
+  const applyPatchResult = useCallback((payload: { patches: Patch[]; engineSync: "live" | "stale"; effects?: { reload?: boolean; functionsChanged?: boolean } }) => {
+    setPatches(payload.patches ?? []);
+    setEngineSync(payload.engineSync ?? "live");
+    if (payload.effects?.reload) {
+      cache.current.clear();
+      setReloadTick((tick) => tick + 1);
+    }
+    if (payload.effects?.functionsChanged) onFunctionsChanged?.();
+  }, [onFunctionsChanged]);
+
+  const revertPatch = useCallback(
+    async (id: string) => {
+      try {
+        applyPatchResult(await service.revertPatch(id));
+      } catch (cause) {
+        setCommandNotice(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [applyPatchResult],
+  );
+
+  const revertAllPatches = useCallback(async () => {
+    try {
+      const payload = await service.revertAllPatches();
+      setPatches(payload.patches ?? []);
+      setEngineSync(payload.engineSync ?? "live");
+      setReloadTick((tick) => tick + 1);
+    } catch (cause) {
+      setCommandNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
+
+  /** Écrit un patch d'assembleur (Shift+A) puis rafraîchit la vue. */
+  const patchAsm = useCallback(
+    async (address: string, asm: string) => {
+      const payload = await service.createPatch({ kind: "asm", address, asm });
+      applyPatchResult(payload as { patches: Patch[]; engineSync: "live" | "stale"; effects?: { reload?: boolean } });
+    },
+    [applyPatchResult],
+  );
 
   /**
    * La fonction affichée peut disparaître sous nos pieds (`undo`, `delfunc`,
@@ -806,6 +872,19 @@ export function Workspace({
         </div>
       </header>
 
+      {engineSync === "stale" && patches.length > 0 ? (
+        <div role="status" data-patch-banner="" className="flex shrink-0 items-center gap-3 border-b border-orange-400/40 bg-orange-400/10 px-3 py-1 text-[11px] text-orange-200">
+          <span>Patched bytes are not reflected in rev.ng output. Fork a patched project to re-analyze.</span>
+          <button
+            type="button"
+            onClick={() => void service.forkPatched().then((fork) => { window.location.hash = `#/project/${fork.id}`; })}
+            className="ml-auto rounded-full border border-orange-400/60 px-3 py-[2px] text-[11px] text-orange-100"
+          >
+            Fork
+          </button>
+        </div>
+      ) : null}
+
       <div className="flex min-h-0 flex-1">
         <SidePanel
           engine={engine}
@@ -842,6 +921,20 @@ export function Workspace({
           }}
           onEdit={demo ? undefined : applyEdit}
           onSegmentRenamed={() => setReloadTick((tick) => tick + 1)}
+          patches={patches}
+          onRevertPatch={(id) => void revertPatch(id)}
+          onRevertAllPatches={() => void revertAllPatches()}
+          onOpenPatch={(address) => openListing(address)}
+          exportBinaryHref={service.patchExportUrl()}
+          exportDifHref={service.patchExportUrl("dif")}
+          onForkPatched={
+            engine === "revng"
+              ? async () => {
+                  const fork = await service.forkPatched();
+                  window.location.hash = `#/project/${fork.id}`;
+                }
+              : undefined
+          }
           loadingFunctions={loading}
           errorFunctions={error}
         />
@@ -973,6 +1066,8 @@ export function Workspace({
                 }}
                 onCommand={demo ? async () => undefined : (line: string) => runLine(line).then(() => undefined)}
                 busy={commandRunning}
+                patches={patches}
+                onPatchAsm={demo ? undefined : patchAsm}
                 load={(address, options) =>
                   service.linearDisasm(address, options).then((payload) => payload.lines)
                 }
@@ -1013,6 +1108,7 @@ export function Workspace({
             ) : tab === "hex" ? (
               <HexView
                 projectId={projectId}
+                onPatched={() => setReloadTick((tick) => tick + 1)}
                 binary={serviceBinarySource}
                 index={index}
                 functionAddress={current?.address ?? null}

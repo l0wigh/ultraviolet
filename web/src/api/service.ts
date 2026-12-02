@@ -11,6 +11,11 @@ import { normalizeEditState } from "../lib/edit-state";
 import type {
   CommandCompletion,
   CommandHelp,
+  PatchForkResult,
+  PatchList,
+  PatchMutation,
+  PatchPreview,
+  PatchRequest,
   CommandMode,
   CommandResult,
   CurrentValue,
@@ -147,6 +152,51 @@ export const service = {
   /** `GET /api/uv/command/help` — aide et autocomplétion (une fois par session). */
   commandHelp(signal?: AbortSignal): Promise<CommandHelp> {
     return request<CommandHelp>("/command/help", { signal });
+  },
+
+  /* --- Patching --- */
+
+  /** `GET /api/uv/patches` — liste triée par adresse et état de synchronisation. */
+  patches(signal?: AbortSignal): Promise<PatchList> {
+    return request<PatchList>("/patches", { signal });
+  },
+
+  /** `POST /api/uv/patches` — écrit (ou prévisualise avec `dryRun`). */
+  async createPatch(body: PatchRequest, signal?: AbortSignal): Promise<PatchMutation | { preview: PatchPreview }> {
+    return request<PatchMutation | { preview: PatchPreview }>("/patches", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  },
+
+  /** `DELETE /api/uv/patches/<id>` — revert d'un patch. */
+  revertPatch(id: string, signal?: AbortSignal): Promise<PatchMutation> {
+    return request<PatchMutation>(`/patches/${encodeURIComponent(id)}`, { method: "DELETE", signal });
+  },
+
+  /** `DELETE /api/uv/patches` — revert de tous les patchs. */
+  async revertAllPatches(signal?: AbortSignal): Promise<Omit<PatchMutation, "patch">> {
+    return request<Omit<PatchMutation, "patch">>("/patches", { method: "DELETE", signal });
+  },
+
+  /** `POST /api/uv/patches/fork` (rev.ng) — nouveau projet à partir du binaire patché. */
+  forkPatched(name?: string, signal?: AbortSignal): Promise<PatchForkResult> {
+    return request<PatchForkResult>("/patches/fork", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(name ? { name } : {}),
+      signal,
+    });
+  },
+
+  /**
+   * URL d'export (`?format=dif` pour le format IDA). Lien direct : le
+   * téléchargement est géré par le navigateur, aucun `fetch` nécessaire.
+   */
+  patchExportUrl(format?: "dif"): string {
+    return `${API_BASE}/patches/export${format === "dif" ? "?format=dif" : ""}`;
   },
 
   /** `GET /api/uv/projects/:id`. */

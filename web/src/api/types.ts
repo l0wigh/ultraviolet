@@ -161,6 +161,68 @@ export interface CommandHelp {
   commands: CommandHelpEntry[];
 }
 
+/* ------------------------------------------------------------------ *
+ * Contrat Patching — /api/uv/patches
+ * ------------------------------------------------------------------ */
+
+/** Un patch d'octets, tel que le service le décrit. */
+export interface Patch {
+  id: string;
+  /** Début du patch, espace du service (`0x10017e5`). */
+  address: string;
+  /** Offset de fichier correspondant. */
+  offset: number;
+  /** Hex des octets d'origine du **fichier**. */
+  original: string;
+  /** Hex des octets écrits, même longueur que `original`. */
+  patched: string;
+  kind: "bytes" | "asm" | "nop" | "invert" | "merged";
+  /** Texte saisi : hex, assembleur, `nop`, `invert`. */
+  source: string;
+  at: string;
+}
+
+export interface PatchList {
+  patches: Patch[];
+  /** `stale` : le moteur (rev.ng) ne reflète pas les patchs dans son C/ASM. */
+  engineSync: "live" | "stale";
+}
+
+/** Aperçu d'un patch `dryRun` (éditeur d'assembleur). */
+export interface PatchPreview {
+  address: string;
+  original: string;
+  patched: string;
+  size: number;
+  /** Instructions d'origine recouvertes, au moins partiellement. */
+  overwritten: string[];
+}
+
+export interface PatchEffects {
+  reload: boolean;
+  functionsChanged: boolean;
+}
+
+export interface PatchMutation {
+  patch: Patch;
+  patches: Patch[];
+  engineSync: "live" | "stale";
+  effects: PatchEffects;
+}
+
+export interface PatchForkResult {
+  id: string;
+  name: string;
+  engine: Engine;
+}
+
+/** Corps accepté par `POST /api/uv/patches`. */
+export type PatchRequest =
+  | { kind: "bytes"; address: string; bytes: string; dryRun?: boolean }
+  | { kind: "asm"; address: string; asm: string; dryRun?: boolean }
+  | { kind: "nop"; address: string; count?: number; dryRun?: boolean }
+  | { kind: "invert"; address: string; dryRun?: boolean };
+
 /** Une suggestion de `GET /api/uv/command/complete`. */
 export interface CommandCompletionItem {
   /** Texte à insérer dans la ligne (`"afn "`), jamais exécuté tel quel. */
