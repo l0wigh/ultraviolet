@@ -110,7 +110,9 @@ describe("réécriture des écritures rizin", () => {
 			message: "Mutating commands need an explicit @ address.",
 		});
 		// Fichiers, configuration, écriture binaire : toujours refusés.
-		for (const line of ["wt /tmp/x", "wf /tmp/x", "w0 90", "wv 90 @ 0x1001922"]) {
+		// `waf <fichier>` et `wai` commencent par `wa` : le préfixe ne doit pas
+		// suffire, sinon ils s'exécuteraient bruts.
+		for (const line of ["wt /tmp/x", "wf /tmp/x", "w0 90", "wv 90 @ 0x1001922", "waf /tmp/x @ 0x1001922", "wai nop @ 0x1001922", "wxf @ 0x1001922"]) {
 			const result = guardRizin(line);
 			expect(result.ok).toBe(false);
 		}

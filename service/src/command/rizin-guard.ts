@@ -50,12 +50,6 @@ const READ_HEADS = [
  * depuis le disque, donc la famille n'est pas sûre telle quelle.
  */
 const MUTATING_HEADS = [
-	// Écritures binaires : réécrites en patchs du store par `/command`, jamais
-	// exécutées brutes. Les autres `w*` (`wt`, `wf`, `w0`, `wv`…) restent
-	// refusées par la liste blanche.
-	"wx",
-	"wa",
-	"wao",
 	"af", // af, afj, af @ …
 	"afn",
 	"af-",
@@ -65,6 +59,13 @@ const MUTATING_HEADS = [
 	"C-",
 	"CC", // CC, CCu, CC- …
 ];
+
+/**
+ * Écritures **exactes** réécrites en patchs du store par `/command`. Ce sont des
+ * têtes exactes, pas des préfixes : `waf <fichier>` et `wai` commencent par `wa`
+ * et liraient un fichier, ils restent refusés.
+ */
+const WRITE_HEADS = new Set(["wx", "wa", "wao"]);
 
 /** `C` seul ajoute une marque de données à l'offset courant : refusé sans `@`. */
 const BARE_C = "C";
@@ -115,7 +116,7 @@ export function guardRizin(line: string): GuardResult {
 		}
 		// La lecture passe avant la mutation : `afl` et `afi` commencent par `af`.
 		const readOnly = matches(READ_HEADS, name);
-		const writes = !readOnly && (matches(MUTATING_HEADS, name) || name === BARE_C);
+		const writes = !readOnly && (WRITE_HEADS.has(name) || matches(MUTATING_HEADS, name) || name === BARE_C);
 		if (!readOnly && !writes) {
 			return {
 				ok: false,

@@ -74,17 +74,24 @@ export function trimToMapped<T extends { address: string }>(
 	lines: T[],
 	sections: Array<{ name: string; start: number; end: number }>,
 	anchor: number,
+	maxGap = 16,
 ): T[] {
 	if (sections.length === 0) return lines;
 	const kept: T[] = [];
+	let previous = -1;
 	for (const line of lines) {
 		const address = Number.parseInt(line.address, 16);
 		if (Number.isNaN(address)) continue;
-		if (sectionOf(sections, address) !== "") {
-			kept.push(line);
-			continue;
+		if (sectionOf(sections, address) === "") {
+			// Un trou **avant** l'ancre est ignoré ; un trou après elle arrête la
+			// liste, sauf s'il est court (bourrage d'alignement entre deux
+			// sections) : on passe alors à la section suivante.
+			if (address < anchor) continue;
+			if (previous >= 0 && address - previous <= maxGap) continue;
+			break;
 		}
-		if (address >= anchor) break;
+		kept.push(line);
+		previous = address;
 	}
 	return kept;
 }

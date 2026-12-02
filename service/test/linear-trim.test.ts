@@ -21,18 +21,32 @@ const SECTIONS = [
 const line = (address: number, disasm = "nop") => ({ address: `0x${address.toString(16)}`, disasm });
 
 describe("trimToMapped", () => {
-	test("s'arrête au premier trou après l'ancre", () => {
+	test("saute les trous courts vers la section suivante", () => {
+		const lines = [line(0x10019e6), line(0x10019ea), line(0x1001a00, "jmp"), line(0x1001a04, "ret")];
+		// `.init` finit à 0x10019eb ; `.fini`/`.plt` sont à moins de 16 octets.
+		const kept = trimToMapped(lines, SECTIONS, 0x10019e6);
+		expect(kept.map((entry) => entry.address)).toEqual(["0x10019e6", "0x10019ea", "0x1001a00", "0x1001a04"]);
+	});
+
+	test("s'arrête au trou long après l'ancre", () => {
 		const lines = [
 			line(0x10019c0),
 			line(0x10019d0),
 			line(0x10019d4, "jmp"), // .init, mappé
 			line(0x10019ec, "jmp"), // .fini, mappé
-			line(0x10019f5, "invalid"), // trou avant .plt
-			line(0x1001a00, "jmp"), // .plt : ne doit **pas** être atteint
-			line(0x1001a70, "invalid"),
+			line(0x10019f5, "invalid"), // trou de 11 octets avant .plt
+			line(0x1001a00, "jmp"), // .plt, atteint par-dessus le trou court
+			line(0x1001a70, "invalid"), // trou long après .plt
+			line(0x1002a70, "invalid"),
 		];
 		const kept = trimToMapped(lines, SECTIONS, 0x10019c0);
-		expect(kept.map((entry) => entry.address)).toEqual(["0x10019c0", "0x10019d0", "0x10019d4", "0x10019ec"]);
+		expect(kept.map((entry) => entry.address)).toEqual([
+			"0x10019c0",
+			"0x10019d0",
+			"0x10019d4",
+			"0x10019ec",
+			"0x1001a00",
+		]);
 	});
 
 	test("ne coupe pas la fenêtre `before` : un trou avant l'ancre est ignoré", () => {
