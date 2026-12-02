@@ -59,6 +59,9 @@ const GH_COVERED = new Set([
 	"/api/uv/command",
 	"/api/uv/command/help",
 	"/api/uv/command/complete",
+	"/api/uv/patches",
+	"/api/uv/patches/export",
+	"/api/uv/patches/fork",
 ]);
 
 const RZ_COVERED = new Set([
@@ -92,6 +95,9 @@ const RZ_COVERED = new Set([
 	"/api/uv/command",
 	"/api/uv/command/help",
 	"/api/uv/command/complete",
+	"/api/uv/patches",
+	"/api/uv/patches/export",
+	"/api/uv/patches/fork",
 ]);
 
 const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open))?$/;
@@ -240,6 +246,24 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/index/segments") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.indexSegments();
+			}
+			if (path === "/api/uv/patches") {
+				if (method === "GET") return service.patches();
+				if (method === "POST") return service.patchCreate(request);
+				if (method === "DELETE") return service.patchDelete(null);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/patches/export") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.patchExport(url.searchParams.get("format"));
+			}
+			if (path === "/api/uv/patches/fork") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.patchFork(request);
+			}
+			if (path.startsWith("/api/uv/patches/")) {
+				if (method !== "DELETE") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.patchDelete(decodeURIComponent(path.slice("/api/uv/patches/".length)));
 			}
 			if (path === "/api/uv/command") {
 				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);

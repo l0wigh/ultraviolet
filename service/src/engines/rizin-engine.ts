@@ -144,7 +144,9 @@ export class RizinEngine implements Engine {
 		const map = buildAddressMap(readWholeFile(binaryPath));
 		const projectFile = this.#projectFileOf(projectId);
 		const process = spawn({
-			cmd: [this.#binary, "-q0", "-B", `0x${map.base.toString(16)}`, binaryPath],
+			// `io.cache=true` : les `wx` de patch vivent dans le cache — le binaire
+			// d'origine n'est jamais modifié sur disque.
+			cmd: [this.#binary, "-q0", "-e", "io.cache=true", "-B", `0x${map.base.toString(16)}`, binaryPath],
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "inherit",

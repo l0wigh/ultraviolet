@@ -140,6 +140,19 @@ import type { RzStructureAction } from "./engines/rizin-journal";
 import { guardRizin } from "./command/rizin-guard";
 import { commandHelp, parseCommand, type Command } from "./command/parse";
 import {
+	MAX_PATCH_BYTES,
+	applyOverlay,
+	invertJcc,
+	mergePatch,
+	parseHexBytes,
+	readPatchFile,
+	toDif,
+	writePatchFile,
+	type Patch,
+	type PatchFile,
+	type PatchKind,
+} from "./patches";
+import {
 	MAX_ITEMS,
 	completeRizin,
 	completeUv,
@@ -481,8 +494,21 @@ export class UltravioletService {
 			return apiError("invalid-analysis", 'analysis must be "default" or "full"', 400);
 		}
 		const bytes = new Uint8Array(await uploaded.arrayBuffer());
+		return this.#createFromBytes(basename(uploaded.name || "binary"), bytes, engineValue, analysisValue as AnalysisMode);
+	}
+
+	/**
+	 * Crée un projet à partir d'octets déjà en mémoire. Extrait de `create` pour
+	 * que le **fork** (`/patches/fork`) réutilise exactement le même chemin
+	 * (disque, store, file d'analyse, vue).
+	 */
+	#createFromBytes(
+		name: string,
+		bytes: Uint8Array,
+		engine: "revng" | "rizin" | "ghidra",
+		analysis: AnalysisMode,
+	): Response {
 		const id = this.#newId();
-		const name = basename(uploaded.name || "binary");
 		const dir = `${this.#projectsDir}/${id}`;
 		mkdirSync(dir, { recursive: true });
 		writeFileSync(`${dir}/${name}`, bytes);
@@ -499,11 +525,11 @@ export class UltravioletService {
 			// `full` allonge l'analyse : plancher de 60 min, sans changer le délai
 			// des projets `default` (contrat, § Délai).
 			timeoutMs:
-				engineValue === "ghidra" && analysisValue === "full"
+				engine === "ghidra" && analysis === "full"
 					? Math.max(this.#analysisTimeoutMs, FULL_ANALYSIS_TIMEOUT_MS)
 					: this.#analysisTimeoutMs,
-			engine: engineValue,
-			...(engineValue === "ghidra" ? { analysis: analysisValue as AnalysisMode } : {}),
+			engine,
+			...(engine === "ghidra" ? { analysis } : {}),
 		};
 		// Le contrat impose un 201 avec le statut `queued` : on enregistre une copie
 		// (que la file fera passer à `analyzing`) et on répond avec l'instantané.
@@ -1446,6 +1472,13 @@ export class UltravioletService {
 		const engine = this.#rizinEngine();
 		await engine.stop(projectId);
 		await engine.start(projectId, `${this.#projectsDir}/${projectId}/${project.name}`);
+		// Les patchs vivent dans le cache d'io : un redémarrage les perd, on les
+		// réapplique **avant** le rejeu du journal (ordre du contrat).
+		const binaryPath = `${this.#projectsDir}/${projectId}/${project.name}`;
+		for (const patch of this.#patchesOf(projectId).patches) {
+			await engine.command(projectId, `wx ${patch.patched} @ ${patch.address}`);
+		}
+		void binaryPath;
 		await this.#rzReplay(projectId, cursor);
 		this.#rzBump(projectId);
 	}
@@ -2105,6 +2138,333 @@ export class UltravioletService {
 		return { id: activeId, project, path };
 	}
 
+	// ---------------------------------------------------------------- patchs
+
+	#patchPath(projectId: string): string {
+		return `${this.#projectsDir}/${projectId}/patches.json`;
+	}
+
+	/** Patchs du projet (liste vide si le fichier n'existe pas). */
+	#patchesOf(projectId: string): PatchFile {
+		return readPatchFile(this.#patchPath(projectId));
+	}
+
+	/** `engineSync` : rev.ng ne voit pas les patchs à chaud (contrat). */
+	#patchView(projectId: string): { patches: Patch[]; engineSync: "live" | "stale" } {
+		const file = this.#patchesOf(projectId);
+		return {
+			patches: [...file.patches].sort((left, right) => left.offset - right.offset),
+			engineSync: this.#engineOf(projectId) === "revng" ? "stale" : "live",
+		};
+	}
+
+	/** `GET /api/uv/patches`. */
+	async patches(): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		return json(this.#patchView(activeId));
+	}
+
+	/**
+	 * Traduit un corps de `POST /patches` en octets concrets, avec l'offset de
+	 * fichier, les instructions recouvertes et le complément en NOP.
+	 */
+	async #planPatch(
+		activeId: string,
+		body: Record<string, unknown>,
+	): Promise<
+		| { offset: number; address: number; bytes: Uint8Array; original: Uint8Array; kind: PatchKind; source: string; overwritten: string[] }
+		| { code: string; message: string; status: number }
+	> {
+		const project = this.#store.get(activeId);
+		if (!project) return { code: "no-active-project", message: "No project is open.", status: 409 };
+		const path = join(this.#projectsDir, activeId, project.name);
+		const addressParam = body.address;
+		if (typeof addressParam !== "string" || !/^0x[0-9a-fA-F]+$/.test(addressParam)) {
+			return { code: "invalid-request", message: "`address` must look like 0x10017c0.", status: 400 };
+		}
+		const address = Number.parseInt(addressParam.slice(2), 16);
+		const file = readWholeFile(path);
+		const offset = buildAddressMap(file).toFileOffset(address);
+		if (offset === null) {
+			return { code: "unmapped-address", message: `no file bytes are mapped at ${addressParam}.`, status: 404 };
+		}
+		const kind = body.kind;
+		if (kind !== "bytes" && kind !== "asm" && kind !== "nop" && kind !== "invert") {
+			return { code: "invalid-request", message: '`kind` must be "bytes", "asm", "nop" or "invert".', status: 400 };
+		}
+		const linear = this.#linearDisassembler();
+		let bytes: Uint8Array;
+		let overwritten: string[] = [];
+		let source = "";
+		if (kind === "bytes") {
+			const parsed = parseHexBytes(typeof body.bytes === "string" ? body.bytes : "");
+			if (parsed === null) {
+				return { code: "invalid-bytes", message: "bytes must be an even-length hex string (1 to 4096 bytes).", status: 400 };
+			}
+			bytes = parsed;
+			source = typeof body.bytes === "string" ? body.bytes : "";
+			overwritten = (await this.#patchInstructions(linear, activeId, path, address, bytes.length)).map((entry) => entry.text);
+		} else if (kind === "asm") {
+			const text = typeof body.asm === "string" ? body.asm.trim() : "";
+			if (text === "") return { code: "invalid-request", message: "`asm` is required.", status: 400 };
+			if (typeof linear.assemble !== "function") {
+				return { code: "unsupported-for-engine", message: "The assembler is not available.", status: 503 };
+			}
+			const assembled = await linear.assemble(activeId, path, address, text);
+			if (!assembled.ok) return { code: "assemble-failed", message: assembled.message, status: 400 };
+			if (assembled.bytes.length > MAX_PATCH_BYTES) {
+				return { code: "invalid-bytes", message: "assembled bytes exceed 4096.", status: 400 };
+			}
+			// P0.1 : `pa` encode au plus court, donc le patch est presque toujours
+			// plus court que l'instruction recouverte — on complète en NOP jusqu'à
+			// la fin de la **dernière** instruction recouverte.
+			const covered = await this.#patchInstructions(linear, activeId, path, address, assembled.bytes.length);
+			const coveredSize = covered.reduce((total, entry) => total + entry.size, 0);
+			const padded = new Uint8Array(Math.max(assembled.bytes.length, coveredSize));
+			padded.set(assembled.bytes, 0);
+			for (let index = assembled.bytes.length; index < padded.length; index++) padded[index] = 0x90;
+			bytes = padded;
+			source = text;
+			overwritten = covered.map((entry) => entry.text);
+		} else if (kind === "nop") {
+			const count = typeof body.count === "number" ? body.count : 1;
+			if (!Number.isInteger(count) || count < 1 || count > 16) {
+				return { code: "invalid-request", message: "`count` must be an integer between 1 and 16.", status: 400 };
+			}
+			const covered = (await this.#patchInstructions(linear, activeId, path, address, Number.MAX_SAFE_INTEGER)).slice(0, count);
+			const size = covered.reduce((total, entry) => total + entry.size, 0);
+			if (size === 0) return { code: "unmapped-address", message: `no instruction at ${addressParam}.`, status: 404 };
+			bytes = new Uint8Array(size).fill(0x90);
+			source = "nop";
+			overwritten = covered.map((entry) => entry.text);
+		} else {
+			const covered = (await this.#patchInstructions(linear, activeId, path, address, 1)).slice(0, 1);
+			if (covered.length === 0) return { code: "unmapped-address", message: `no instruction at ${addressParam}.`, status: 404 };
+			const size = covered[0]!.size;
+			const inverted = invertJcc(file.slice(offset, offset + size));
+			if (inverted === null) {
+				return { code: "not-a-jump", message: `${covered[0]!.text} is not a conditional jump.`, status: 400 };
+			}
+			bytes = inverted;
+			source = "invert";
+			overwritten = [covered[0]!.text];
+		}
+		if (bytes.length === 0) return { code: "invalid-bytes", message: "empty patch.", status: 400 };
+		if (offset + bytes.length > file.length) {
+			return { code: "invalid-bytes", message: "the patch runs past the end of the file.", status: 400 };
+		}
+		return { offset, address, bytes, original: file.slice(offset, offset + bytes.length), kind, source, overwritten };
+	}
+
+	/** Instructions couvertes par une plage (pour `overwritten`). */
+	async #patchInstructions(
+		linear: Partial<LinearDisassembler> & Pick<LinearDisassembler, "lines">,
+		projectId: string,
+		path: string,
+		address: number,
+		minBytes: number,
+	): Promise<Array<{ address: number; size: number; text: string }>> {
+		if (typeof linear.instructionsAt !== "function") return [];
+		// Le listing linéaire peut ne pas être disponible (pas de rizin, cache
+		// absent) : `overwritten` est alors vide, mais le patch reste possible.
+		try {
+			return await linear.instructionsAt(projectId, path, address, minBytes);
+		} catch {
+			return [];
+		}
+	}
+
+	/** Écrit le patch : moteur d'abord, puis listing linéaire, puis disque. */
+	async #commitPatch(
+		activeId: string,
+		planned: { offset: number; address: number; bytes: Uint8Array; kind: PatchKind; source: string },
+		revertOf: Patch | null,
+	): Promise<Response> {
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const path = join(this.#projectsDir, activeId, project.name);
+		const file = readWholeFile(path);
+		const store = this.#patchesOf(activeId);
+		const merged = mergePatch(file, store.patches, {
+			offset: planned.offset,
+			bytes: planned.bytes,
+			address: planned.address,
+			kind: planned.kind,
+			source: planned.source,
+		});
+		const list = revertOf === null ? merged.patches : merged.patches.filter((entry) => entry.id !== revertOf.id);
+		if (merged.patch !== null) {
+			const applied = await this.#syncEngine(activeId, merged.patch.address, merged.patch.patched);
+			if (applied instanceof Response) return applied;
+		}
+		const linear = this.#linearDisassembler();
+		if (typeof linear.applyBytes === "function") {
+			await linear.applyBytes(activeId, path, planned.address, Buffer.from(planned.bytes).toString("hex")).catch(() => undefined);
+		}
+		writePatchFile(this.#patchPath(activeId), { format: 1, patches: list });
+		const view = this.#patchView(activeId);
+		return json({
+			patch: merged.patch,
+			patches: view.patches,
+			engineSync: view.engineSync,
+			effects: { reload: true, functionsChanged: true },
+		});
+	}
+
+	/** `GET /api/uv/patches/export` — binaire patché, ou `.dif`. */
+	async patchExport(format: string | null): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const path = join(this.#projectsDir, activeId, project.name);
+		const { patches } = this.#patchesOf(activeId);
+		if (format === "dif") {
+			return new Response(toDif(project.name, patches), {
+				headers: {
+					"content-type": "text/plain; charset=utf-8",
+					"content-disposition": `attachment; filename="${project.name}.dif"`,
+				},
+			});
+		}
+		const bytes = applyOverlay(readWholeFile(path), 0, patches);
+		return new Response(bytes, {
+			headers: {
+				"content-type": "application/octet-stream",
+				"content-disposition": `attachment; filename="${project.name}.patched"`,
+			},
+		});
+	}
+
+	/**
+	 * `POST /api/uv/patches` — planifie puis applique. `dryRun` renvoie seulement
+	 * l'aperçu, rien n'est écrit (ni disque, ni moteur).
+	 */
+	async patchCreate(request: Request): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		let body: unknown;
+		try {
+			body = await request.json();
+		} catch {
+			return apiError("invalid-request", "The body must be a JSON object.", 400);
+		}
+		if (typeof body !== "object" || body === null) return apiError("invalid-request", "The body must be a JSON object.", 400);
+		const planned = await this.#planPatch(activeId, body as Record<string, unknown>);
+		if ("code" in planned) return apiError(planned.code, planned.message, planned.status);
+		if ((body as { dryRun?: unknown }).dryRun === true) {
+			return json({
+				preview: {
+					address: `0x${planned.address.toString(16)}`,
+					original: Buffer.from(planned.original).toString("hex"),
+					patched: Buffer.from(planned.bytes).toString("hex"),
+					size: planned.bytes.length,
+					overwritten: planned.overwritten,
+				},
+			});
+		}
+		return this.#commitPatch(activeId, planned, null);
+	}
+
+	/** `DELETE /api/uv/patches/<id>` (un patch) ou `/patches` (tous). */
+	async patchDelete(id: string | null): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const file = this.#patchesOf(activeId);
+		if (id === null) {
+			let document: Patch[] = [];
+			for (const patch of file.patches) {
+				const reverted = await this.#revertPatch(activeId, patch);
+				if (reverted instanceof Response) return reverted;
+				document = reverted.filter((entry) => entry.id !== patch.id);
+			}
+			return json({ patches: [], engineSync: this.#patchView(activeId).engineSync, effects: { reload: true, functionsChanged: true } });
+		}
+		const wanted = file.patches.find((patch) => patch.id === id);
+		if (!wanted) return apiError("patch-not-found", `Unknown patch "${id}".`, 404);
+		const remaining = await this.#revertPatch(activeId, wanted);
+		if (remaining instanceof Response) return remaining;
+		return json({
+			patch: wanted,
+			patches: remaining,
+			engineSync: this.#patchView(activeId).engineSync,
+			effects: { reload: true, functionsChanged: true },
+		});
+	}
+
+	/**
+	 * `POST /api/uv/patches/fork` — nouveau projet, même moteur, octets patchés
+	 * (le fork rev.ng, qui ne sait pas patcher à chaud).
+	 */
+	async patchFork(request: Request): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		let name = `${project.name}-patched`;
+		try {
+			const body = (await request.json()) as { name?: unknown };
+			if (typeof body?.name === "string" && body.name.trim() !== "") name = basename(body.name.trim());
+		} catch {
+			// Corps absent : nom par défaut.
+		}
+		const source = join(this.#projectsDir, activeId, project.name);
+		const patched = applyOverlay(readWholeFile(source), 0, this.#patchesOf(activeId).patches);
+		const engine = project.engine ?? (this.#engineOf(activeId) as "revng" | "rizin" | "ghidra");
+		return this.#createFromBytes(name, patched, engine, project.analysis ?? "default");
+	}
+
+	/**
+	 * Applique tous les patchs du projet au processus du listing linéaire (cache
+	 * d'io). Idempotent : `wx` réécrit les mêmes octets.
+	 */
+	async #syncLinear(activeId: string, binaryPath: string): Promise<void> {
+		const linear = this.#linearDisassembler();
+		if (typeof linear.applyBytes !== "function") return;
+		for (const patch of this.#patchesOf(activeId).patches) {
+			await linear.applyBytes(activeId, binaryPath, Number.parseInt(patch.address, 16), patch.patched).catch(() => undefined);
+		}
+	}
+
+	/** Rétablit les octets d'origine d'un patch et rend la liste restante. */
+	async #revertPatch(activeId: string, patch: Patch): Promise<Patch[] | Response> {
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const path = join(this.#projectsDir, activeId, project.name);
+		const applied = await this.#syncEngine(activeId, patch.address, patch.original);
+		if (applied instanceof Response) return applied;
+		const linear = this.#linearDisassembler();
+		if (typeof linear.applyBytes === "function") {
+			await linear.applyBytes(activeId, path, Number.parseInt(patch.address, 16), patch.original).catch(() => undefined);
+		}
+		const file = this.#patchesOf(activeId);
+		const remaining = file.patches.filter((entry) => entry.id !== patch.id);
+		writePatchFile(this.#patchPath(activeId), { format: 1, patches: remaining });
+		this.#rzBump(activeId);
+		return remaining;
+	}
+
+	/**
+	 * Répercute des octets dans le moteur actif.
+	 * rizin : `wx` puis rebuild (l'index et le redémarrage rejouent les patchs) ;
+	 * ghidra : pas encore (P2) ; rev.ng : rien (vues marquées « stale »).
+	 */
+	async #syncEngine(activeId: string, address: string, hex: string): Promise<Response | null> {
+		const engine = this.#engineOf(activeId);
+		if (engine === "ghidra") {
+			return apiError("unsupported-for-engine", "Patching is not available for the ghidra engine yet.", 422);
+		}
+		if (engine !== "rizin") return null;
+		const active = this.#rzActive();
+		if (active instanceof Response) return active;
+		await active.engine.command(active.id, `wx ${hex} @ ${address}`);
+		const journal = this.#rzJournalLoad(activeId);
+		await this.#rzRebuild(activeId, journal.cursor);
+		this.#rzInvalidateLists(activeId);
+		return null;
+	}
+
 	/** `GET /api/uv/binary/info` — format, sections (en-têtes), segments (modèle). */
 	async binaryInfo(): Promise<Response> {
 		const activeId = this.#activeProjectId;
@@ -2246,7 +2606,9 @@ export class UltravioletService {
 		if (!Number.isInteger(length) || length <= 0 || length > MAX_BYTES_RANGE) {
 			return apiError("invalid-range", `length must be an integer between 1 and ${MAX_BYTES_RANGE}.`, 400);
 		}
-		const bytes = readRange(active.path, offset, length);
+		// Le Hex et `x` voient les patchs : la couche commune superpose à la lecture,
+		// le fichier n'est jamais modifié.
+		const bytes = applyOverlay(readRange(active.path, offset, length), offset, this.#patchesOf(active.id).patches);
 		return new Response(bytes, {
 			headers: { "content-type": "application/octet-stream", "content-length": String(bytes.byteLength) },
 		});
@@ -2919,6 +3281,7 @@ export class UltravioletService {
 				if (typeof disassembler.hexdump !== "function") {
 					return apiError("not-implemented-for-engine", "The hexdump process is not available.", 503);
 				}
+				await this.#syncLinear(activeId, binaryPath);
 				const output = await disassembler.hexdump(activeId, binaryPath, Number.parseInt(resolved.address, 16), length);
 				return json({
 					ok: true,
