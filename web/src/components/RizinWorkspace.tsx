@@ -901,6 +901,11 @@ export function RizinWorkspace({
       >
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
         <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
+        {patched ? (
+          <span aria-hidden="true" data-patched-glyph="" title="patched byte" className="ml-2 shrink-0">
+            ●
+          </span>
+        ) : null}
         {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(instruction.bytes)}</span> : null}
         <span
           className="ml-2 shrink-0 whitespace-pre"

@@ -378,3 +378,26 @@ it("l'onglet Patches a son propre libellé de filtre", async () => {
   expect(screen.getByPlaceholderText("Filter patches")).toBeTruthy();
   expect(screen.queryByPlaceholderText("Filter segments")).toBeNull();
 });
+
+it("une ligne patchée garde un glyphe ambre, y compris sélectionnée", async () => {
+  const { view } = await openListing("ghidra", [{ ...patch, address: "0x10017c0", offset: 0x7c0 }]);
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-linear-row="0x10017c0"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+
+  // marqueur indépendant du fond : un glyphe plein dans la gouttière
+  const glyph = row.querySelector("[data-patched-glyph]");
+  expect(glyph?.textContent).toBe("●");
+
+  // et il survit à la sélection (le fond change, le glyphe reste)
+  fireEvent.click(row.querySelector("[data-row]") as HTMLElement);
+  const line = await waitFor(() => {
+    const element = row.querySelector("[data-row][data-selected='true']") as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(line.querySelector("[data-patched-glyph]")?.textContent).toBe("●");
+  expect(line.className).toContain("uv-patched");
+});

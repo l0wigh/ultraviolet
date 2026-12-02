@@ -264,9 +264,7 @@ export function LinearListing({
               <div
                 data-linear-row={line.address}
                 data-kind={line.kind}
-                data-uv-patched={patched ? "true" : undefined}
-                title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
-                className={[line.kind === "undefined" ? "opacity-50" : "", patched ? "uv-patched" : ""].join(" ").trim() || undefined}
+                className={line.kind === "undefined" ? "opacity-50" : undefined}
                 onDoubleClick={() => (line.function ? onOpenFunction(line.function, line.address) : undefined)}
               >
                 <DisasmLineRow
@@ -283,6 +281,7 @@ export function LinearListing({
                     reference: null,
                   }}
                   selected={line.address === selected}
+                  patched={patched}
                   striped={index % 2 !== 0}
                   onClick={() => setSelected(line.address)}
                 />

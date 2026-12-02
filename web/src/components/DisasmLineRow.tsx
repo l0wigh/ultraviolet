@@ -81,7 +81,18 @@ export function DisasmLineRow({
       />
       <span className="shrink-0 text-dim-fog">{formatIdaAddress(row.section, row.address)}</span>
       {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(row.bytes)}</span> : null}
+      {patched ? (
+        <span
+          aria-hidden="true"
+          data-patched-glyph=""
+          title="patched byte"
+          className="ml-2 shrink-0"
+        >
+          ●
+        </span>
+      ) : null}
       <span
+        data-asm-body
         className="ml-2 shrink-0 whitespace-pre"
         style={{ minWidth: `${column}ch` }}
         dangerouslySetInnerHTML={{ __html: row.html }}
