@@ -170,6 +170,20 @@ describe("table uv", () => {
 		expect(completeUv("").length).toBeLessThanOrEqual(MAX_ITEMS);
 	});
 
+	test("les têtes d'écriture rizin entre crochets passent la garde (`wx[f]` → `wx`)", () => {
+		const help = [
+			"│ wx[f]   # Write hex bytes",
+			"│ wa[ifo]   # Write assembled instructions",
+			"│ waf <file>   # Assemble a file",
+			"│ wt <file>   # Write to file",
+		].join("\n");
+		const allow = (head: string) => guardRizin(`${head} @ 0x10017c0`).ok;
+		const items = completeRizin(help, "w", allow);
+		expect(items.map((item) => item.insert)).toEqual(["wx ", "wa "]);
+		// `waf` reste refusé : c'est un préfixe de `wa`, pas `wa` lui-même.
+		expect(items.some((item) => item.insert === "waf ")).toBe(false);
+	});
+
 	test("les 7 commandes de patching sont proposées avec usage, description et exemple", () => {
 		for (const [word, usage] of [
 			["inv", "invert <address|name>"],
