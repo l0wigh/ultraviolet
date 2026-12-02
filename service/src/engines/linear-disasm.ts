@@ -53,6 +53,42 @@ interface RizinPdLine {
 	opcode?: string;
 }
 
+
+/**
+ * Nom de la section qui contient l'adresse, ou `""` si elle n'est **dans
+ * aucune**. Au-delà de la dernière section mappée, `pdj` continue de décoder et
+ * invente un contenu ; répondre `.text` par défaut faisait afficher des lignes
+ * `invalid` étiquetées `.text` jusqu'à l'adresse `0x10000000000000000`.
+ */
+export function sectionOf(sections: Array<{ name: string; start: number; end: number }>, address: number): string {
+	const found = sections.find((section) => address >= section.start && address < section.end);
+	return found?.name ?? "";
+}
+
+/**
+ * Retire les lignes hors sections mappées. Un trou **après** l'ancre arrête la
+ * liste (la suite ne peut être que du décodage inventé) ; un trou **avant**
+ * l'ancre est ignoré, pour ne pas tronquer la fenêtre `before`.
+ */
+export function trimToMapped<T extends { address: string }>(
+	lines: T[],
+	sections: Array<{ name: string; start: number; end: number }>,
+	anchor: number,
+): T[] {
+	if (sections.length === 0) return lines;
+	const kept: T[] = [];
+	for (const line of lines) {
+		const address = Number.parseInt(line.address, 16);
+		if (Number.isNaN(address)) continue;
+		if (sectionOf(sections, address) !== "") {
+			kept.push(line);
+			continue;
+		}
+		if (address >= anchor) break;
+	}
+	return kept;
+}
+
 export class LinearDisassembler {
 	readonly #binary: string;
 	readonly #sessions = new Map<string, Session>();
@@ -135,8 +171,7 @@ export class LinearDisassembler {
 
 	/** Section contenant l'adresse, ou `.text` par défaut (comme `/disasm/lines`). */
 	#sectionOf(session: Session, address: number): string {
-		const found = session.sections.find((section) => address >= section.start && address < section.end);
-		return found?.name ?? ".text";
+		return sectionOf(session.sections, address);
 	}
 
 	/**
@@ -268,7 +303,7 @@ export class LinearDisassembler {
 		};
 		if (before > 0) await run(`pdj -${before} @ ${anchor}`);
 		await run(`pdj ${after} @ ${anchor}`);
-		return [...collected.values()]
+		const rows = [...collected.values()]
 			.sort((left, right) => left.offset! - right.offset!)
 			.map((entry) => ({
 				address: `0x${entry.offset!.toString(16)}`,
@@ -277,6 +312,7 @@ export class LinearDisassembler {
 				disasm: entry.disasm ?? entry.opcode ?? "",
 				code: Boolean(entry.disasm ?? entry.opcode),
 			}));
+		return trimToMapped(rows, session.sections, address);
 	}
 
 	async stop(projectId: string): Promise<void> {

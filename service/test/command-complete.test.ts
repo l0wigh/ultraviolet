@@ -170,6 +170,27 @@ describe("table uv", () => {
 		expect(completeUv("").length).toBeLessThanOrEqual(MAX_ITEMS);
 	});
 
+	test("les 7 commandes de patching sont proposées avec usage, description et exemple", () => {
+		for (const [word, usage] of [
+			["inv", "invert <address|name>"],
+			["unp", "unpatch <address|name|all>"],
+			["pat", "patch <address|name> <hex bytes>"],
+			["patches", "patches"],
+			["asm", "asm <address|name> <instruction>"],
+			["nop", "nop <address|name> [count]"],
+			["exp", "export [dif]"],
+		] as const) {
+			const found = completeUv(word).find((item) => item.usage === usage);
+			expect(found).toBeDefined();
+			expect(found!.description.length).toBeGreaterThan(0);
+		}
+		expect(currentUv("invert 0x1001846")).toEqual({
+			usage: "invert <address|name>",
+			description: "Invert a conditional jump at an address",
+			example: "invert 0x1001846",
+		});
+	});
+
 	test("current décrit la commande déjà tapée", () => {
 		expect(currentUv("p 0x10017c0 main")).toEqual({
 			usage: "p <address> [name]",

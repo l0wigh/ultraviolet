@@ -50,6 +50,12 @@ const READ_HEADS = [
  * depuis le disque, donc la famille n'est pas sûre telle quelle.
  */
 const MUTATING_HEADS = [
+	// Écritures binaires : réécrites en patchs du store par `/command`, jamais
+	// exécutées brutes. Les autres `w*` (`wt`, `wf`, `w0`, `wv`…) restent
+	// refusées par la liste blanche.
+	"wx",
+	"wa",
+	"wao",
 	"af", // af, afj, af @ …
 	"afn",
 	"af-",

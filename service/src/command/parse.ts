@@ -16,6 +16,13 @@ export type Command =
 	| { kind: "signature"; target: string; value: string }
 	| { kind: "xrefs"; target: string }
 	| { kind: "hexdump"; target: string; length: number | null }
+	| { kind: "patch"; target: string; bytes: string }
+	| { kind: "asm"; target: string; asm: string }
+	| { kind: "nop"; target: string; count: number }
+	| { kind: "invert"; target: string }
+	| { kind: "unpatch"; target: string }
+	| { kind: "patches" }
+	| { kind: "export"; format: "bin" | "dif" }
 	| { kind: "reload" }
 	| { kind: "undo" }
 	| { kind: "redo" }
@@ -30,6 +37,8 @@ export interface Spec {
 	/** Nombre minimal d'arguments ; `rest` = le dernier argument prend toute la fin de ligne. */
 	min: number;
 	rest: boolean;
+	/** Validation supplémentaire : message d'erreur, ou `null` si la forme est bonne. */
+	validate?: (args: string[]) => string | null;
 	build: (args: string[]) => Command;
 }
 
@@ -48,6 +57,21 @@ export const SPECS: Spec[] = [
 	{ name: "xrefs", aliases: [], usage: "xrefs <address|name>", min: 1, rest: false, build: (a) => ({ kind: "xrefs", target: a[0]! }) },
 	// `x` est l'hexdump (`px`) : c'est le nom rizin, et c'est ce que Thomas tape.
 	{ name: "x", aliases: [], usage: "x <address> [length]", min: 1, rest: false, build: (a) => ({ kind: "hexdump", target: a[0]!, length: a[1] ? Number.parseInt(a[1], 10) : null }) },
+	{ name: "patch", aliases: [], usage: "patch <address|name> <hex bytes>", min: 2, rest: true, build: (a) => ({ kind: "patch", target: a[0]!, bytes: a[1]!.replace(/\s+/g, "") }) },
+	{ name: "asm", aliases: [], usage: "asm <address|name> <instruction>", min: 2, rest: true, build: (a) => ({ kind: "asm", target: a[0]!, asm: a[1]! }) },
+	{ name: "nop", aliases: [], usage: "nop <address|name> [count]", min: 1, rest: false, build: (a) => ({ kind: "nop", target: a[0]!, count: a[1] === undefined ? 1 : Number.parseInt(a[1], 10) }) },
+	{ name: "invert", aliases: [], usage: "invert <address|name>", min: 1, rest: false, build: (a) => ({ kind: "invert", target: a[0]! }) },
+	{ name: "unpatch", aliases: [], usage: "unpatch <address|name|all>", min: 1, rest: false, build: (a) => ({ kind: "unpatch", target: a[0]! }) },
+	{ name: "patches", aliases: [], usage: "patches", min: 0, rest: false, build: () => ({ kind: "patches" }) },
+	{
+		name: "export",
+		aliases: [],
+		usage: "export [dif]",
+		min: 0,
+		rest: false,
+		validate: (a) => (a[0] === undefined || a[0] === "dif" ? null : "Usage: export [dif]"),
+		build: (a) => ({ kind: "export", format: a[0] === "dif" ? "dif" : "bin" }),
+	},
 	{ name: "reload", aliases: [], usage: "reload", min: 0, rest: false, build: () => ({ kind: "reload" }) },
 	{ name: "undo", aliases: [], usage: "undo", min: 0, rest: false, build: () => ({ kind: "undo" }) },
 	{ name: "redo", aliases: [], usage: "redo", min: 0, rest: false, build: () => ({ kind: "redo" }) },
@@ -85,6 +109,8 @@ export function parseCommand(line: string, mode: "uv" | "rizin"): ParseResult {
 		rest = rest.slice(token.length).trim();
 	}
 	if (args.length < spec.min) return { ok: false, message: `Usage: ${spec.usage}` };
+	const invalid = spec.validate?.(args) ?? null;
+	if (invalid !== null) return { ok: false, message: invalid };
 	if (args.length > 0 && spec.name !== "help") args[0] = normalizeTarget(args[0]!);
 	return { ok: true, command: spec.build(args) };
 }
@@ -108,6 +134,13 @@ export const COMMAND_DOCS: Record<string, { description: string; example: string
 	undo: { description: "Undo the last edit", example: "undo" },
 	redo: { description: "Redo the last undone edit", example: "redo" },
 	reload: { description: "Refresh the views without changing anything", example: "reload" },
+	patch: { description: "Patch bytes at an address", example: "patch 0x1001922 9090" },
+	asm: { description: "Assemble instructions at an address and patch them in", example: "asm 0x10017c0 xor eax, eax; ret" },
+	nop: { description: "Replace instructions with NOPs", example: "nop 0x1001922" },
+	invert: { description: "Invert a conditional jump at an address", example: "invert 0x1001846" },
+	unpatch: { description: "Remove the patch that covers an address, or all of them", example: "unpatch 0x1001846" },
+	patches: { description: "List the patches of the project", example: "patches" },
+	export: { description: "URL of the patched binary (or of its .dif)", example: "export dif" },
 };
 
 export function commandHelp(): Array<{ name: string; aliases: string[]; usage: string; engines: string[]; description: string; example: string }> {
@@ -129,4 +162,40 @@ export function commandHelp(): Array<{ name: string; aliases: string[]; usage: s
 			example: "rz af @ 0x10017c0",
 		},
 	];
+}
+
+/**
+ * Une écriture rizin (`wx`, `wa`, `wao`) **n'est jamais exécutée brute** : elle
+ * est réécrite en patch du store, pour que l'export, l'historique et la
+ * resynchronisation voient la même chose que l'UI.
+ *
+ * `null` = ce n'est pas une écriture ; `{ error }` = forme invalide.
+ */
+export type RizinWrite =
+	| { kind: "bytes"; address: string; bytes: string }
+	| { kind: "asm"; address: string; asm: string }
+	| { kind: "nop"; address: string; count: number }
+	| { kind: "invert"; address: string };
+
+const ADDRESS_AT_END = /@\s*(0x[0-9a-fA-F]+|0x[0-9a-fA-F]+|[A-Za-z_.][\w.]*)\s*$/;
+
+export function rewriteRizinWrite(line: string): RizinWrite | { error: string } | null {
+	const trimmed = line.trim();
+	const head = trimmed.split(/\s+/, 1)[0] ?? "";
+	if (head !== "wx" && head !== "wa" && head !== "wao") return null;
+	const usage = head === "wao" ? "Usage: wao nop|recj @ <address>" : head === "wa" ? "Usage: wa <asm> @ <address>" : "Usage: wx <hex> @ <address>";
+	const at = ADDRESS_AT_END.exec(trimmed);
+	if (!at) return { error: usage };
+	const address = at[1]!.toLowerCase().startsWith("0x") ? at[1]!.toLowerCase() : at[1]!;
+	const body = trimmed.slice(head.length, at.index).trim();
+	if (body === "") return { error: usage };
+	if (head === "wx") {
+		const compact = body.replace(/\s+/g, "");
+		if (!/^[0-9a-fA-F]+$/.test(compact) || compact.length % 2 !== 0) return { error: usage };
+		return { kind: "bytes", address, bytes: compact.toLowerCase() };
+	}
+	if (head === "wa") return { kind: "asm", address, asm: body };
+	if (body === "nop") return { kind: "nop", address, count: 1 };
+	if (body === "recj") return { kind: "invert", address };
+	return { error: usage };
 }

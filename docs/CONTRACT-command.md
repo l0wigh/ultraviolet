@@ -92,12 +92,63 @@ chiffre (`cafe1`) c'est une adresse.
 | `sig` | — | `sig <addr\|name> <prototype C>` | `signature` (ghidra seulement) |
 | `xrefs` | — | `xrefs <addr\|name>` | `output` = xrefs |
 | `x` | — | `x <addr> [len]` | `output` = hexdump `px` (défaut 64, max 4096) |
+| `patch` | — | `patch <addr\|name> <hex…>` | POST `bytes` |
+| `asm` | — | `asm <addr\|name> <instr>[; instr…]` | POST `asm` |
+| `nop` | — | `nop <addr\|name> [count]` | POST `nop` (défaut 1 instruction) |
+| `invert` | — | `invert <addr\|name>` | POST `invert` (bascule le bit 0 d'un `Jcc`) |
+| `unpatch` | — | `unpatch <addr\|name>\|all` | DELETE du patch qui **contient** `<addr>`, ou de tous |
+| `patches` | — | `patches` | `output` = lignes `adresse  original -> patché  kind  source` |
+| `export` | — | `export [dif]` | `output` = URL relative `/api/uv/patches/export[?format=dif]` |
 | `reload` | — | `reload` | `effects.reload: true`, aucune mutation |
 | `undo` / `redo` | — | | historique du moteur actif |
 | `rz` | — | `rz <commande rizin>` | identique au mode `rizin` |
 
 Les éditions passent par le **même** chemin que `POST /edits` : mêmes validations, même
 historique, mêmes erreurs.
+
+### Commandes de patching
+
+Les quatre commandes qui créent un patch (`patch`, `asm`, `nop`, `invert`) passent par le **même**
+chemin que `POST /api/uv/patches` : mêmes validations, même store `patches.json`, même
+resynchronisation du moteur, mêmes erreurs (`400 invalid-bytes`, `404 unmapped-address`,
+`404 not-a-jump`, `409 edit-not-applied`, `422 unsupported-for-engine`).
+
+```jsonc
+// "nop 0x1001922"  →  200
+{ "ok": true, "command": "nop",
+  "output": "0x1001922  754b -> 9090  nop (2 bytes)",
+  "effects": { "reload": true, "functionsChanged": false, "navigate": null, "edit": { /* … */ } } }
+```
+
+- `unpatch <addr>` retire le patch dont l'**intervalle** contient l'adresse : `invert` en couvre
+  deux (`0f85`), donc `unpatch` sur le second octet retire bien ce patch. Aucun patch ne couvre
+  l'adresse → `404 patch-not-found`.
+- `unpatch all` retire tous les patchs du projet (les octets d'origine reviennent).
+- `patches` ne modifie rien (`effects.reload: false`).
+- `export` ne renvoie **pas** le binaire : seulement l'URL à télécharger, que l'UI rend cliquable.
+
+Les formes exactes que l'UI envoie déjà (`Shift+N`, `Shift+J`, `Shift+R`) sont :
+
+```
+nop 0x1001922
+invert 0x1001846
+unpatch 0x1001846
+```
+
+## Mode `rizin` — écritures binaires réécrites
+
+`wx`, `wa` et `wao` sont acceptés depuis P3, mais **ne sont jamais exécutés bruts** : `/command`
+les réécrit en POST du store de patchs. `@` est obligatoire, comme pour toute mutation.
+
+| ligne tapée | réécrite en | effet |
+|---|---|---|
+| `wx <hex> @ <addr>` | `{kind:"bytes", address, bytes}` | patch d'octets |
+| `wa <asm> @ <addr>` | `{kind:"asm", address, asm}` | assemblage puis patch |
+| `wao nop @ <addr>` | `{kind:"nop", address, count:1}` | instructions remplacées par des `90` |
+| `wao recj @ <addr>` | `{kind:"invert", address}` | bascule le bit 0 du `Jcc` |
+
+Tout autre `w*` reste refusé en `403 forbidden-command` (`wt`, `wf`, `w0`, `wv`, …), et une forme
+invalide répond `400 invalid-command` avec l'usage.
 
 ## Mode `rizin` — liste blanche
 
