@@ -147,6 +147,9 @@ describe("POST", () => {
 		expect(body.patch).toMatchObject({ offset: OFFSET, original: ORIGINAL_HEX, patched: "7420", kind: "bytes" });
 		expect(body.engineSync).toBe("stale");
 		expect(body.effects.reload).toBe(true);
+		// Un patch ne change pas l'analyse : la revue de P1 avait relevé que ce
+		// champ restait à `true` en dur.
+		expect((body.effects as { functionsChanged: boolean }).functionsChanged).toBe(false);
 
 		const bytes = await get(context, "/api/uv/binary/bytes?offset=18544&length=2");
 		expect([...new Uint8Array(await bytes.arrayBuffer())]).toEqual([0x74, 0x20]);

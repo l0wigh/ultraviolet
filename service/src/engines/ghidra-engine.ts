@@ -186,7 +186,7 @@ export class GhidraEngine implements Engine {
 		}
 		const ok =
 			exitCode === 0 &&
-			/ApplyEdit: (RETYPE OK|RENAME|COMMENT|SIGNATURE OK|STRUCTURE OK)/.test(log) &&
+			/ApplyEdit: (RETYPE OK|RENAME|COMMENT|SIGNATURE OK|STRUCTURE OK|UV-PATCH)/.test(log) &&
 			!/ApplyEdit: ERROR/.test(log);
 		// Opérations structurelles : le script rend les états d'unité, seule
 		// source fiable du `before`/`after` (le modèle ne les porte pas).
