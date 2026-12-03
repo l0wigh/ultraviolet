@@ -95,7 +95,7 @@ import {
 	searchGhidraModel,
 	type GhidraModel,
 } from "./engines/ghidra-model";
-import { cleanRizinSymbols } from "./engines/rizin-format";
+import { cleanRizinSymbols, cleanSymbolName } from "./engines/rizin-format";
 import { decodeRefText, refOfOperands, stringRefResolver, type RefResolver } from "./engines/inline-refs";
 import { LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
 import {
@@ -1577,6 +1577,8 @@ export class UltravioletService {
 	readonly #rzCache = new Map<string, string>();
 	/** Symboles `isj` par projet et génération (références en ligne, V5). */
 	readonly #rzSymbols = new Map<string, Map<number, string>>();
+	/** Drapeaux `fl` par projet et génération (références en ligne, V5). */
+	readonly #rzFlags = new Map<string, Map<number, { name: string; kind: "data" | "function" }>>();
 
 	/** Taille d'une fonction (`aflj` du modèle, ou `afij`). */
 	async #rzSize(active: { id: string; engine: RizinEngine }, address: number): Promise<number | null> {
@@ -1760,7 +1762,60 @@ export class UltravioletService {
 			refNames.set(`sym.${name}`, address);
 			refNames.set(`data.${address.toString(16)}`, address);
 		}
-		return { refAt: stringRefResolver({ strings, names: symbols, functions }), refNames };
+		// Drapeaux : dernier recours pour un opérande symbolisé sans adresse.
+		const flags = await this.#rzFlagTable(active);
+		for (const [address, flag] of flags) {
+			refNames.set(flag.name, address);
+			refNames.set(`data.${address.toString(16)}`, address);
+		}
+		// Relocations (`irj`) : `[reloc.__libc_start_main]` n'a pas d'adresse dans
+		// le texte, le nom de la relocation la donne.
+		try {
+			const raw = await active.engine.command(active.id, "irj", { expectData: true });
+			const start = raw.indexOf("[");
+			if (start >= 0) {
+				for (const entry of JSON.parse(raw.slice(start)) as Array<Record<string, unknown>>) {
+					if (typeof entry.name !== "string" || typeof entry.vaddr !== "number") continue;
+					refNames.set(`reloc.${entry.name}`, entry.vaddr);
+					refNames.set(entry.name, entry.vaddr);
+					if (!flags.has(entry.vaddr)) flags.set(entry.vaddr, { name: entry.name, kind: "data" });
+				}
+			}
+		} catch {
+			// Sans relocations, les flags et les fonctions suffisent.
+		}
+		return { refAt: stringRefResolver({ strings, names: symbols, functions, flags }), refNames };
+	}
+
+	/**
+	 * Drapeaux du projet (`fl`, une seule fois par génération) : c'est la seule
+	 * source qui donne **le nom** d'un emplacement pointé par un opérande
+	 * symbolisé (`qword data_10017c0`). `fj` ne rend rien dans ce rizin 0.9.1.
+	 */
+	async #rzFlagTable(active: { id: string; path: string; engine: RizinEngine }): Promise<Map<number, { name: string; kind: "data" | "function" }>> {
+		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
+		const cached = this.#rzFlags.get(key);
+		if (cached) return cached;
+		const flags = new Map<number, { name: string; kind: "data" | "function" }>();
+		try {
+			const raw = await active.engine.command(active.id, "fl", { expectData: true });
+			for (const line of raw.split("\n")) {
+				// `0x01000000 64 segment.ehdr` → adresse, taille, nom
+				const match = /^(0x[0-9a-fA-F]+)\s+(\d+)\s+(\S+)/.exec(line.trim());
+				if (!match) continue;
+				const address = Number.parseInt(match[1]!.slice(2), 16);
+				if (!Number.isFinite(address)) continue;
+				const cleaned = cleanSymbolName(match[3]!, { nameAt: () => null, functionAt: () => null });
+				// Les segments ne désignent pas une cible d'opérande.
+				if (match[3]!.startsWith("segment.")) continue;
+				const kind = /^(sym|fcn|loc|bb|method)[._]/.test(match[3]!) ? "function" : "data";
+				if (!flags.has(address)) flags.set(address, { name: cleaned, kind });
+			}
+		} catch {
+			// Sans flags, les chaînes et les fonctions restent utilisables.
+		}
+		this.#rzFlags.set(key, flags);
+		return flags;
 	}
 
 	/** Symboles **non-importés** (`isj`), en cache par projet et génération. */

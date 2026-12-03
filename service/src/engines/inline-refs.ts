@@ -34,6 +34,12 @@ export interface RefTables {
 	names: ReadonlyMap<number, string>;
 	/** Entrées de fonction. */
 	functions: ReadonlyMap<number, string>;
+	/**
+	 * Drapeaux du moteur (rizin `fl`), dernier recours : c'est le **nom du flag**
+	 * qui sert de texte (`data_10017c0`, `__libc_start_main`). Un opérande
+	 * symbolisé n'a plus d'adresse dans son texte, le flag en donne une.
+	 */
+	flags?: ReadonlyMap<number, { name: string; kind: "data" | "function" }>;
 }
 
 /**
@@ -71,6 +77,8 @@ export function stringRefResolver(tables: RefTables): RefResolver {
 		if (name !== undefined) return { kind: "data", address: key, text: escapeRefText(name) };
 		const fn = tables.functions.get(address);
 		if (fn !== undefined) return { kind: "function", address: key, text: escapeRefText(fn) };
+		const flag = tables.flags?.get(address);
+		if (flag !== undefined) return { kind: flag.kind, address: key, text: escapeRefText(flag.name) };
 		return null;
 	};
 }
