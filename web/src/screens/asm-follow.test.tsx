@@ -238,3 +238,57 @@ for (const engine of ["rizin", "ghidra"] as const) {
     await waitFor(() => expect(view.container.querySelector("[data-target-preview]")).toBeNull());
   });
 }
+
+/* --- Échap après un `call` suivi depuis une ligne cliquée ----------------- */
+
+it("rizin : clic sur un call, Entrée, Échap revient sur le call (pas sur l'at précédent)", async () => {
+  const { view, user, pane } = await openAsm("rizin");
+  // 1. saut interne : l'URL porte /at/0x100196f
+  await user.click(row(view.container, "0x1001846")!);
+  pane.focus();
+  fireEvent.keyDown(window, { key: "Enter" });
+  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x100196f"));
+  expect(window.location.hash).toMatch(/\/at\/0x100196f$/);
+
+  // 2. sélection à la souris d'un call (pas de navigation), puis Entrée
+  await user.click(row(view.container, "0x1008")!);
+  expect(selectedAddress(view.container)).toBe("0x1008");
+  pane.focus();
+  fireEvent.keyDown(window, { key: "Enter" });
+  await waitFor(() => expect(window.location.hash).toContain(encodeURIComponent("/function/0x1010")));
+
+  // 3. Échap : retour sur l'appel, pas sur l'instruction du saut précédent
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x1008"));
+  expect(window.location.hash).toMatch(/\/at\/0x1008$/);
+});
+
+it("rev.ng : clic sur un call, Entrée, Échap revient sur le call", async () => {
+  const { view, user } = await openRevng();
+  // un saut interne d'abord, pour que l'URL porte un /at/
+  await user.click(view.container.querySelector('[data-row="0x5000"]') as HTMLElement);
+  (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
+  fireEvent.keyDown(window, { key: "Enter" });
+  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x5010"));
+
+  // le call simulé est à 0x5014 (index 5 du désassemblage rev.ng)
+  await user.click(view.container.querySelector('[data-row="0x5014"]') as HTMLElement);
+  expect(selectedAddress(view.container)).toBe("0x5014");
+  (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
+  fireEvent.keyDown(window, { key: "Enter" });
+  await waitFor(() => expect(window.location.hash).toContain("0x1010"));
+
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x5014"));
+  expect(window.location.hash).toMatch(/\/at\/0x5014$/);
+});
+
+it("clic sur une flèche : l'origine est l'instruction qui saute", async () => {
+  const { view } = await openAsm("rizin");
+  const arrow = view.container.querySelector('[data-arrow-from="0x1001846"]') as SVGPathElement;
+  expect(arrow).toBeTruthy();
+  const before = window.location.hash;
+  fireEvent.click(arrow);
+  await waitFor(() => expect(window.location.hash).toMatch(/\/at\/0x100196f$/));
+  expect(window.location.hash).not.toBe(before);
+});

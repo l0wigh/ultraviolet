@@ -200,12 +200,25 @@ export function DisasmView({
     return map;
   }, [rows]);
 
+  /**
+   * L'adresse demandée (`/at/…`) ne s'applique qu'à son **changement** : sinon
+   * chaque recalcul des lignes ramenait la sélection dessus et un clic sur un
+   * `call` était perdu (Échap revenait alors au mauvais endroit).
+   */
+  const appliedRequest = useRef<string | null>(null);
+
   // Sélection initiale : première instruction, ou adresse demandée.
   useEffect(() => {
     if (rows.length === 0) return;
     const wanted = normalizeAddress(requestedAddress ?? null);
-    if (wanted && indexByAddress.has(wanted)) {
-      setSelected(wanted);
+    if (wanted !== appliedRequest.current) {
+      appliedRequest.current = wanted;
+      if (wanted && indexByAddress.has(wanted)) {
+        setSelected(wanted);
+        return;
+      }
+    } else if (wanted && indexByAddress.has(wanted) && selected !== wanted) {
+      // même adresse demandée : on ne touche pas à la sélection de l'utilisateur
       return;
     }
     setSelected((current) => (current && indexByAddress.has(current) ? current : rows[0].address));
@@ -668,7 +681,8 @@ export function DisasmView({
         token?.closest("[data-action-context-location^='/function/']")?.getAttribute("data-action-context-location") ||
         "";
       if (location.startsWith("/function/") || location.startsWith("/dynamic-function/")) {
-        onNavigate(location);
+        // on emmène l'instruction de départ : Échap doit revenir sur le call
+        onNavigate(location, undefined, selected ?? undefined);
         return;
       }
       // Cible interne (libellé, bloc) : on sélectionne l'instruction visée.
@@ -888,7 +902,7 @@ export function DisasmView({
                 rowHeight={ROW_HEIGHT}
                 rowOf={(address) => visualIndex.get(address) ?? -1}
                 rowCount={visual.length}
-                onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
+                onFollow={(target, from) => onNavigate(functionId, target, from)}
               />
             ) : null}
             <div className="min-w-0 flex-1" data-asm-layout="column">

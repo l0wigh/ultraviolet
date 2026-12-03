@@ -23,8 +23,11 @@ interface Props {
   /** Adresse de l'instruction sélectionnée (met ses flèches en avant). */
   selected: string | null;
   rowHeight: number;
-  /** Suit le saut : la cible devient l'instruction sélectionnée. */
-  onFollow: (target: string) => void;
+  /**
+   * Suit le saut : la cible devient l'instruction sélectionnée. `from` est
+   * l'instruction qui saute (l'origine à retrouver avec Échap).
+   */
+  onFollow: (target: string, from: string) => void;
   /**
    * Indice de ligne **visuelle** d'une adresse : V3 insère des labels et des
    * séparateurs, les flèches doivent viser l'instruction et non son label.
@@ -93,7 +96,7 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
             opacity={active || selectedIndex < 0 ? 1 : 0.55}
             markerEnd={`url(#uv-arrow-${tone})`}
             style={{ pointerEvents: "stroke", cursor: "pointer" }}
-            onClick={() => onFollow(arrow.toAddress)}
+            onClick={() => onFollow(arrow.toAddress, arrow.fromAddress)}
           >
             <title>{`${arrow.fromAddress} → ${arrow.toAddress}`}</title>
           </path>

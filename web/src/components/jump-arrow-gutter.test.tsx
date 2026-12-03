@@ -50,7 +50,7 @@ describe("JumpArrowGutter", () => {
     );
     const arrow = container.querySelector('[data-arrow-from="0x13"]') as SVGPathElement;
     fireEvent.click(arrow);
-    expect(onFollow).toHaveBeenCalledWith("0x14");
+    expect(onFollow).toHaveBeenCalledWith("0x14", "0x13");
   });
 
   it("a exactement la hauteur des lignes (alignement au pixel)", () => {

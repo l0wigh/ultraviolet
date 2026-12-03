@@ -386,9 +386,14 @@ export function RizinWorkspace({
   }, [instructions, onCommand, selected]);
 
 
+  /** L'adresse demandée ne s'applique qu'à son changement (cf. DisasmView). */
+  const appliedRequest = useRef<string | null>(null);
   useEffect(() => {
     if (instructions.length === 0) return;
-    const wanted = requestedAddress?.toLowerCase();
+    const wanted = requestedAddress?.toLowerCase() ?? null;
+    const changed = wanted !== appliedRequest.current;
+    appliedRequest.current = wanted;
+    if (!changed && wanted !== null) return; // un clic ne doit pas être écrasé
     setSelected((current) => {
       if (wanted && instructions.some((instruction) => instruction.address.toLowerCase() === wanted)) return wanted;
       if (current && instructions.some((instruction) => instruction.address === current)) return current;
@@ -1439,7 +1444,7 @@ export function RizinWorkspace({
                     rowHeight={ROW_HEIGHT}
                     rowOf={(address) => visualIndex.get(address.toLowerCase()) ?? -1}
                     rowCount={visual.length}
-                    onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
+                    onFollow={(target, from) => onNavigate(functionId, target, from)}
                   />
                 ) : null}
                 <div className="min-w-0 flex-1" data-asm-layout="column">
@@ -1495,7 +1500,7 @@ export function RizinWorkspace({
                     rowHeight={ROW_HEIGHT}
                     rowOf={(address) => visualIndex.get(address.toLowerCase()) ?? -1}
                     rowCount={visual.length}
-                    onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
+                    onFollow={(target, from) => onNavigate(functionId, target, from)}
                   />
                 ) : null}
                 <div className="min-w-0 flex-1" data-asm-layout="column">

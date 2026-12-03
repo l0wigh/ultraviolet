@@ -424,12 +424,15 @@ export function Workspace({
     (functionId: string, address?: string | null, from?: string | null) => {
       const entry = functions.find((entry) => entry.id === functionId)?.address ?? null;
       const wanted = address?.toLowerCase() ?? null;
-      // Suivre un saut depuis une instruction qui n'est pas encore dans l'URL :
-      // on inscrit d'abord l'origine (remplacement, sans entrée) pour qu'Échap
-      // retrouve exactement l'instruction de départ.
-      // valable aussi quand le saut change de fonction (appel) : l'entrée
-      // courante devient /at/<origine>, donc Échap retrouve l'appel
-      if (from && selectedId && !at) onReplaceSelection?.(selectedId, from.toLowerCase());
+      // Suivre un saut : l'entrée courante est réécrite en `/at/<origine>` (par
+      // remplacement, donc sans entrée en plus) pour qu'Échap retrouve
+      // exactement la ligne d'où l'on est parti. L'origine est la ligne
+      // sélectionnée au moment de l'appui, pas l'`at` de l'URL : après un saut
+      // interne, on peut cliquer un `call` et le suivre.
+      const origin = from?.toLowerCase() ?? null;
+      if (origin && selectedId && origin !== (at?.toLowerCase() ?? null)) {
+        onReplaceSelection?.(selectedId, origin);
+      }
       // sans adresse (navigation par nom), on garde la vue courante
       if (wanted === null) {
         setDisasmTarget(null);
