@@ -70,6 +70,21 @@ const ADDRESS_IN_OPERAND = /0x([0-9a-fA-F]+)/g;
  * a une cible connue qui l'emporte, jamais une heuristique sur le sens de
  * l'instruction.
  */
+/**
+ * Première adresse **résolue** d'une liste explicite (ex. `ptr` et `xrefs_from`
+ * de `pdj`, que rizin a déjà calculés), puis repli sur le texte des opérandes.
+ * Rizin symbolise souvent l'opérande (`qword str.password:`) : le texte ne
+ * contient alors plus d'adresse, mais `ptr` la porte.
+ */
+export function refOfAddresses(addresses: Array<number | null>, resolve: RefResolver): InlineRef | null {
+	for (const address of addresses) {
+		if (address === null || !Number.isFinite(address)) continue;
+		const ref = resolve(address);
+		if (ref !== null) return ref;
+	}
+	return null;
+}
+
 export function refOfOperands(operands: string, resolve: RefResolver): InlineRef | null {
 	if (operands === "") return null;
 	for (const match of operands.matchAll(ADDRESS_IN_OPERAND)) {

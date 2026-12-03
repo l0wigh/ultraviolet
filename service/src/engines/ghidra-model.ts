@@ -1513,7 +1513,8 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		// sinon l'utilisateur lit des adresses qui n'existent nulle part ailleurs
 		// (`G` échoue, xrefs et hex ne correspondent pas).
 		const operands = rebaseOperandAddresses(model, map, line.operands ?? "");
-		const ref = refOfOperands(operands, refAt);
+		// Pas de `ref` sur un saut ou un appel **direct** : `target` le dit déjà.
+		const ref = to === null ? refOfOperands(operands, refAt) : null;
 		return {
 			address: instruction === null ? line.address : `0x${instruction.toString(16)}`,
 			bytes: line.bytes,

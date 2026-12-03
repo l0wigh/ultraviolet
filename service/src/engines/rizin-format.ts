@@ -14,7 +14,7 @@
  * Ultraviolet (prouvé sur `ls`, `sample-stripped` et `sample-vm`).
  */
 
-import { refOfOperands, type InlineRef, type RefResolver } from "./inline-refs";
+import { refOfAddresses, refOfOperands, type InlineRef, type RefResolver } from "./inline-refs";
 
 export interface RzNameContext {
 	/** Nom courant d'une adresse (renommage de Thomas compris), ou `null`. */
@@ -479,7 +479,20 @@ export function formatDisassembly(
 			if (operands.startsWith(text)) operands = `bb_${operands}`;
 		}
 		const comment = decodeComment(op.comment);
-		const ref = context.refAt ? refOfOperands(operands, context.refAt) : null;
+		// Rizin calcule déjà l'adresse de l'opérande (`ptr`) et ses xrefs : c'est
+		// la source la plus sûre, le texte étant souvent symbolisé
+		// (`qword str.password:`). Pas de `ref` sur un saut ou un appel direct :
+		// `target` dit déjà où il va.
+		const addresses = [
+			typeof op.ptr === "number" && op.ptr > 0 ? op.ptr : null,
+			...(Array.isArray(op.xrefs_from)
+				? (op.xrefs_from as Array<{ addr?: unknown }>).map((entry) => (typeof entry.addr === "number" ? entry.addr : null))
+				: []),
+		];
+		const ref =
+			context.refAt && target === null
+				? refOfAddresses(addresses, context.refAt) ?? refOfOperands(operands, context.refAt)
+				: null;
 		return {
 			address,
 			bytes: typeof op.bytes === "string" ? op.bytes.toLowerCase().replace(/\s+/g, "") : "",

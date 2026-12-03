@@ -72,6 +72,42 @@ describe("helpers", () => {
 		});
 	});
 
+	test("rizin : `ptr` résout même quand l'opérande est symbolisé", () => {
+		const resolve = stringRefResolver(TABLES);
+		const disasm = formatDisassembly(
+			{
+				ops: [
+					{
+						offset: 0x10017df,
+						ptr: 0x1000636,
+						type: "lea",
+						disasm: "lea rdi, qword str.password:",
+						opcode: "lea rdi, qword [rip-0x11b0]",
+						bytes: "488d3d50eeffff",
+					},
+				],
+			},
+			"/function/0x10017c0:Code_x86_64",
+			"main",
+			context,
+		);
+		expect(disasm.instructions[0]!.ref).toEqual({ kind: "string", address: "0x1000636", text: "password: " });
+	});
+
+	test("pas de ref sur un saut direct : `target` suffit", () => {
+		const disasm = formatDisassembly(
+			{
+				ops: [
+					{ offset: 0x10017d7, jump: 0x10017df, type: "cjmp", disasm: "jl bb_0x10017df", opcode: "jl 0x10017df", bytes: "7c06" },
+				],
+			},
+			"/function/0x10017c0:Code_x86_64",
+			"main",
+			context,
+		);
+		expect("ref" in disasm.instructions[0]!).toBe(false);
+	});
+
 	test("aucune ref sur une instruction sans opérande d'adresse", () => {
 		const resolve = stringRefResolver(TABLES);
 		expect(refOfOperands("", resolve)).toBeNull();
