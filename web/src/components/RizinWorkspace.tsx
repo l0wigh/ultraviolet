@@ -9,6 +9,8 @@ import type { Engine, ProjectSource } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
 import { fromRzInstruction } from "../lib/branch";
+import { JumpArrowGutter } from "./JumpArrowGutter";
+import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
@@ -170,6 +172,8 @@ export function RizinWorkspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
   const [showBytes, setShowBytes] = useState(false);
+  /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
+  const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
   const [goTo, setGoTo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Pliage de la ligne « N warnings » affichée au-dessus du C. */
@@ -910,6 +914,9 @@ export function RizinWorkspace({
     return Math.max(48, longest + 4);
   }, [instructions]);
 
+  /** Modèle commun (type de saut, cible) : source des flèches. */
+  const asmLines = useMemo(() => instructions.map((instruction) => fromRzInstruction(instruction)), [instructions]);
+
   const renderInstruction = (instruction: RzInstruction) => {
     const isSelected = instruction.address === selected;
     const patched = patchAt(patches, instruction.address);
@@ -1192,6 +1199,18 @@ export function RizinWorkspace({
         <label className="ml-auto flex items-center gap-1">
           <input
             type="checkbox"
+            aria-label="Show jump arrows"
+            checked={showArrows}
+            onChange={(event) => {
+              setShowArrows(event.target.checked);
+              writeArrowsPreference(event.target.checked);
+            }}
+          />
+          Arrows
+        </label>
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
             aria-label="Show opcode bytes"
             checked={showBytes}
             onChange={(event) => setShowBytes(event.target.checked)}
@@ -1288,7 +1307,17 @@ export function RizinWorkspace({
           </section>
           <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Rizin disassembly">
             <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml min-h-0 flex-1 overflow-auto px-2 py-1">
-              {instructions.map(renderInstruction)}
+              <div className="flex">
+                {showArrows ? (
+                  <JumpArrowGutter
+                    lines={asmLines}
+                    selected={selected}
+                    rowHeight={ROW_HEIGHT}
+                    onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
+                  />
+                ) : null}
+                <div className="min-w-0 flex-1">{instructions.map(renderInstruction)}</div>
+              </div>
             </div>
           </section>
         </div>
@@ -1322,7 +1351,17 @@ export function RizinWorkspace({
             </div>
           ) : (
             <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml h-full overflow-auto px-2 py-1">
-              {instructions.map(renderInstruction)}
+              <div className="flex">
+                {showArrows ? (
+                  <JumpArrowGutter
+                    lines={asmLines}
+                    selected={selected}
+                    rowHeight={ROW_HEIGHT}
+                    onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
+                  />
+                ) : null}
+                <div className="min-w-0 flex-1">{instructions.map(renderInstruction)}</div>
+              </div>
             </div>
           )}
         </div>

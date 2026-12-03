@@ -10,6 +10,8 @@ import {
   type DisasmRow,
 } from "../lib/disasm";
 import { fromDisasmRow } from "../lib/branch";
+import { JumpArrowGutter } from "./JumpArrowGutter";
+import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { sanitizePtml } from "../lib/sanitize";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
@@ -108,6 +110,8 @@ export function DisasmView({
   const [linesError, setLinesError] = useState<string | null>(null);
   const [display, setDisplay] = useState<Record<string, string>>({});
   const [showBytes, setShowBytes] = useState(false);
+  /** Flèches de saut (préférence partagée avec les vues rizin/ghidra). */
+  const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
   const [selected, setSelected] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
@@ -179,6 +183,8 @@ export function DisasmView({
     [report.html, lines, display, highlight, functionId],
   );
   const column = useMemo(() => commentColumn(rows), [rows]);
+  /** Modèle commun (type de saut, cible) : source de la gouttière. */
+  const asmLinesForArrows = useMemo(() => rows.map((row) => fromDisasmRow(row)), [rows]);
   const indexByAddress = useMemo(() => {
     const map = new Map<string, number>();
     rows.forEach((row, index) => map.set(row.address, index));
@@ -714,6 +720,18 @@ export function DisasmView({
         <label className="ml-2 flex items-center gap-1">
           <input
             type="checkbox"
+            checked={showArrows}
+            aria-label="Show jump arrows"
+            onChange={(event) => {
+              setShowArrows(event.target.checked);
+              writeArrowsPreference(event.target.checked);
+            }}
+          />
+          Arrows
+        </label>
+        <label className="ml-2 flex items-center gap-1">
+          <input
+            type="checkbox"
             checked={showBytes}
             aria-label="Show opcode bytes"
             onChange={(event) => setShowBytes(event.target.checked)}
@@ -813,9 +831,19 @@ export function DisasmView({
             if (location.startsWith("/function/")) onNavigate(location);
           }}
         >
-          {rows.map((row, index) => {
-            const isSelected = row.address === selected;
-            const editing = comment?.address === row.address;
+          <div className="flex items-start">
+            {showArrows ? (
+              <JumpArrowGutter
+                lines={asmLinesForArrows}
+                selected={selected}
+                rowHeight={ROW_HEIGHT}
+                onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
+              />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              {rows.map((row, index) => {
+                const isSelected = row.address === selected;
+                const editing = comment?.address === row.address;
             return (
               <DisasmLineRow
                 key={row.location}
@@ -838,8 +866,10 @@ export function DisasmView({
                   else rowElements.current.delete(row.address);
                 }}
               />
-            );
-          })}
+              );
+            })}
+            </div>
+          </div>
         </div>
 
         {callsTab && index ? (

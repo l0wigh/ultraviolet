@@ -1229,7 +1229,7 @@ export function Workspace({
                     {splitDocs.key === currentDocKey && splitDocs.c && current ? (
                       <PtmlView
                         html={splitDocs.c}
-                        onNavigate={(id, address) => openFunctionAt(id, address)}
+                        onNavigate={(id) => openFunctionAt(id)}
                         onEdit={demo ? undefined : applyEdit}
                         editBusy={editBusy}
                         functionId={current.id}
@@ -1337,7 +1337,7 @@ export function Workspace({
                 capabilities={capabilities}
                 loadTypes={demo ? undefined : async () => (await service.getTypes()).types}
                 loadCurrent={demo ? undefined : (target) => service.getCurrentValue(target)}
-                onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
+                onNavigate={(id) => openFunctionAt(id)}
                 onLineClick={setCLine}
                 onSanitized={(value) => setReport((previous) => ({ ...previous, ...value }))}
               />

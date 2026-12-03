@@ -114,3 +114,16 @@ it("un clic direct sur une instruction ne crée pas d'entrée d'historique", asy
   // pas de `/at/` : la sélection simple n'entre pas dans l'historique
   expect(window.location.hash).not.toContain("/at/");
 });
+
+it("rizin : les flèches de saut sont montées dans la vue ASM", async () => {
+  const { view } = await openAsm("rizin");
+  const svg = await waitFor(() => {
+    const element = view.container.querySelector("svg[data-jump-arrows]") as SVGSVGElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  // 8 instructions rendues, 20 px par ligne : la gouttière fait exactement la hauteur
+  const rows = view.container.querySelectorAll("[data-pane=\"asm\"] [data-row]").length;
+  expect(Number(svg.getAttribute("height"))).toBe(rows * 20);
+  expect(view.container.querySelector('[data-arrow-to="0x100196f"]')).toBeTruthy();
+});
