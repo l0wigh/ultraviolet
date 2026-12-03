@@ -4685,7 +4685,11 @@ export class UltravioletService {
 		const { instructions } = parseDisassembly(page, functionId);
 		// Références en ligne (V5) : chaînes et noms de l'index. Si les tables ne
 		// sont pas encore écrites, `ref` reste absent (limite documentée rev.ng).
-		const refAt = this.#readRefResolver(active, model.epoch, functions.values());
+		const refAt = this.#readRefResolver(
+			active,
+			model.epoch,
+			this.#indexer.readNewest<Array<{ address: string; name: string }>>(active.id, "functions.json", model.epoch) ?? [],
+		);
 		const bytes = readWholeFile(active.path);
 		const size = bytes.byteLength;
 		// Adresse rev.ng → offset fichier : mêmes segments que le hex viewer. Le
