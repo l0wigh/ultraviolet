@@ -648,8 +648,19 @@ export function RizinWorkspace({
       setNotice(null);
       setSelected(match.address);
       setGoTo(null);
+      // instruction au milieu de la fonction : on montre le désassemblage et on
+      // centre la ligne, sinon elle resterait invisible depuis le C
+      if (match.address.toLowerCase() !== instructions[0]?.address?.toLowerCase()) {
+        onSwitchView?.("disassembly");
+        window.setTimeout(() => {
+          const row = scroller.current?.querySelector<HTMLElement>(`[data-row="${match.address}"]`);
+          if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
+        }, 0);
+      } else {
+        onSwitchView?.("c");
+      }
     },
-    [instructions, onOpenListing],
+    [instructions, onOpenListing, onSwitchView],
   );
 
   /** Tab : bascule entre les deux vues à la position correspondante (via `lines`). */

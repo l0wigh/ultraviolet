@@ -348,6 +348,31 @@ export function Workspace({
     [afterEdit],
   );
 
+  /**
+   * Ouvre une fonction, et **l'instruction** si l'adresse n'est pas son entrée.
+   *
+   * `g 0x1001846` (main commence en `0x10017c0`) doit montrer l'instruction :
+   * on bascule sur le désassemblage, l'instruction est sélectionnée et centrée.
+   * Le début de la fonction, lui, ouvre toujours le C.
+   */
+  const openFunctionAt = useCallback(
+    (functionId: string, address?: string | null) => {
+      const entry = functions.find((entry) => entry.id === functionId)?.address ?? null;
+      const wanted = address?.toLowerCase() ?? null;
+      // sans adresse (navigation par nom), on garde la vue courante
+      if (wanted === null) {
+        setDisasmTarget(null);
+        onSelect(functionId);
+        return;
+      }
+      const inside = entry !== null && wanted !== entry.toLowerCase();
+      setDisasmTarget(inside ? wanted : null);
+      onSelect(functionId);
+      setTab(inside ? "disassembly" : "c");
+    },
+    [functions, onSelect],
+  );
+
   /** Ouvre le listing linéaire à cette adresse (aucune fonction ne la porte). */
   const openListing = useCallback((address: string) => {
     setListingAddress(address);
@@ -452,6 +477,7 @@ export function Workspace({
         if (navigate && navigate.startsWith("/address/")) {
           openListing(navigate.slice("/address/".length));
         } else if (navigate) {
+          // fonction créée / cible d'une commande : on ouvre son C
           onSelect(navigate);
           setTab("c");
         }
@@ -1094,10 +1120,7 @@ export function Workspace({
                 view={tab === "c" ? "c" : "disassembly"}
                 onSwitchView={(next) => setTab(next)}
                 requestedAddress={disasmTarget}
-                onNavigate={(id, address) => {
-                  setDisasmTarget(address ?? null);
-                  onSelect(id);
-                }}
+                onNavigate={(id, address) => openFunctionAt(id, address)}
                 onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
                 engineLabel={ENGINE_LABEL[engine]}
                 engine={engine}
@@ -1174,6 +1197,8 @@ export function Workspace({
                         onEdit={demo ? undefined : applyEdit}
                         editBusy={editBusy}
                         onBack={() => window.history.back()}
+                        patches={patches}
+                        onPatchAsm={demo ? undefined : patchAsm}
                       />
                     ) : (
                       <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
@@ -1219,15 +1244,14 @@ export function Workspace({
                 nav={nav}
                 index={index}
                 onSelectedAddress={setAsmSelected}
-                onNavigate={(id, address) => {
-                  setDisasmTarget(address ?? null);
-                  onSelect(id);
-                }}
+                onNavigate={(id, address) => openFunctionAt(id, address)}
                 onEdit={demo ? undefined : applyEdit}
                 editBusy={editBusy}
                 onBack={() => window.history.back()}
                 onOpenListing={openListing}
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
+                patches={patches}
+                onPatchAsm={demo ? undefined : patchAsm}
               />
             ) : content && content.tab === tab ? (
               <PtmlView

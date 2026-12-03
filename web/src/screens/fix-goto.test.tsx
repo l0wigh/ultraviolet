@@ -1,0 +1,126 @@
+/**
+ * Corrections relevées après P4 :
+ *  1. `g <adresse>` vers une instruction **au milieu** d'une fonction doit ouvrir
+ *     le désassemblage de cette fonction, défiler jusqu'à l'instruction et la
+ *     sélectionner (Ghidra et rev.ng) ; le début de fonction ouvre toujours le C.
+ *  2. rev.ng : la ligne patchée est marquée dans le désassemblage de la fonction.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it } from "vitest";
+import App from "../App";
+import { FakeService } from "../test/fake-service";
+import type { Patch } from "../api/types";
+
+let fake: FakeService | null = null;
+
+afterEach(() => {
+  fake?.uninstall();
+  fake = null;
+  window.localStorage.clear();
+  window.location.hash = "#/";
+});
+
+const project = (engine: "ghidra" | "rizin" | "revng") => ({
+  id: "p1",
+  name: "revchall",
+  size: 4096,
+  sha256: "a".repeat(64),
+  status: "ready" as const,
+  engine,
+  createdAt: "2026-01-01T10:00:00.000Z",
+  timeoutMs: 30 * 60 * 1000,
+  elapsedMs: 10,
+});
+
+const patch: Patch = {
+  id: "p_000000000001",
+  address: "0x1004",
+  offset: 4,
+  original: "0f85",
+  patched: "0f84",
+  kind: "invert",
+  source: "invert",
+  at: "2026-01-01T10:00:00.000Z",
+};
+
+async function openProject(
+  engine: "ghidra" | "revng" = "revng",
+  patches: Patch[] = [],
+  resolveTo: Record<string, { function?: string; address?: string; kind?: "function" | "instruction" | "data" | "none" }> = {},
+) {
+  const service = new FakeService({ projects: [project(engine)], functionCount: 2, patches, resolveTo }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+  return { service, view, user };
+}
+
+/** Saisit `g <adresse>` dans le champ de saut de la vue courante. */
+async function goto(user: ReturnType<typeof userEvent.setup>, address: string) {
+  fireEvent.keyDown(window, { key: "g" });
+  const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, `${address}{Enter}`);
+}
+
+it("rev.ng : g sur une instruction au milieu de la fonction la sélectionne et la centre", async () => {
+  // le désassemblage rev.ng simulé vit à 0x5004 : le service y résout une instruction
+  const { view, user } = await openProject(
+    "revng",
+    [],
+    { "0x5004": { kind: "instruction", function: "/function/0x1000:Code_x86_64", address: "0x5004" } },
+  );
+  // chez rev.ng le champ de saut vit dans la vue Disassembly
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
+  const calls: unknown[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: unknown) {
+    calls.push({ element: this, options });
+  };
+  try {
+    await goto(user, "0x5004");
+    await waitFor(() => expect(view.container.querySelector('[data-row="0x5004"][data-selected="true"]')).toBeTruthy());
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+  // l'onglet Disassembly est actif et l'instruction est centrée
+  expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true");
+
+  const centred = calls.find(
+    (call) =>
+      (call as { element: HTMLElement }).element.getAttribute?.("data-row") === "0x5004" &&
+      (call as { options?: { block?: string } }).options?.block === "center",
+  );
+  expect(centred).toBeTruthy();
+});
+
+it("ghidra : g sur une instruction au milieu de la fonction ouvre le désassemblage", async () => {
+  const { view, user } = await openProject("ghidra");
+  await goto(user, "0x1004");
+  await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
+  await waitFor(() => expect(view.container.querySelector('[data-row="0x1004"][data-selected="true"]')).toBeTruthy());
+});
+
+it("g sur le début de la fonction ouvre toujours le C", async () => {
+  const { view, user } = await openProject("ghidra");
+  await goto(user, "0x1000");
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy());
+  expect(screen.getByRole("button", { name: "C" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+it("rev.ng : la ligne patchée est marquée dans le désassemblage de la fonction", async () => {
+  // le désassemblage rev.ng simulé vit à 0x5000… : le patch vise une de ces lignes
+  const { view, user } = await openProject("revng", [{ ...patch, address: "0x5004", offset: 0x5004 }]);
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  const marked = await waitFor(() => {
+    const element = view.container.querySelector('[data-row="0x5004"][data-uv-patched="true"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(marked.className).toContain("uv-patched");
+  expect(marked.getAttribute("title")).toBe("patched: 0f85 → 0f84");
+});
