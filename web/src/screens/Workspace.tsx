@@ -8,6 +8,7 @@ import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
+import { ThemeSelect } from "../components/ThemeSelect";
 import { normalizeEditState, redoLabel, undoLabel } from "../lib/edit-state";
 import type { Patch } from "../api/types";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -920,6 +921,7 @@ export function Workspace({
         <span className="truncate text-[13px] text-soft-quartz">{current?.name ?? "no function"}</span>
         {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
         <div className="ml-auto flex items-center gap-2 text-[12px]">
+          <ThemeSelect />
           <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
           {/* le moteur est déjà nommé dans le badge de gauche : pas de doublon */}
           <span

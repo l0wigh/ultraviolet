@@ -40,7 +40,7 @@ export function CommandPalette({ functions, onOpen, onClose }: Props) {
   };
 
   return (
-    <div className="absolute inset-0 z-30 bg-black/40" data-testid="palette-backdrop">
+    <div className="absolute inset-0 z-30 bg-[var(--color-scrim)]" data-testid="palette-backdrop">
       <div
         ref={panel}
         role="dialog"

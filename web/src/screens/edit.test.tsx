@@ -296,8 +296,9 @@ describe("undo / redo", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("History conflict: value changed");
-    // la liste reste utilisable
-    expect(screen.getAllByRole("option").length).toBe(3);
+    // la liste reste utilisable (les options du sélecteur de thème ne comptent pas)
+    const functionList = view.container.querySelector('[aria-label="Function list"]');
+    expect(functionList ? functionList.querySelectorAll('[role="option"]').length : screen.getAllByRole("option").length).toBe(3);
   });
 });
 

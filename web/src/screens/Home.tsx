@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { service, ServiceError, type Project } from "../api";
 import { ENGINE_LABEL, type Engine } from "../api/types";
+import { ThemeSelect } from "../components/ThemeSelect";
 import { formatBytes, formatDate, formatDuration, formatLimit } from "../lib/format";
 
 interface Props {
@@ -162,9 +163,12 @@ export function Home({ onOpen, demo = false }: Props) {
       <div className="halo-hero" aria-hidden="true" />
       <div className="relative mx-auto flex w-full max-w-[1248px] flex-col gap-12 px-8 py-[72px]">
         <header className="flex flex-col gap-5">
+          <div className="flex items-center justify-between gap-4">
           <span className="w-fit rounded-full border border-glass-white-10 bg-glass-white-04 px-4 py-1 text-caption uppercase tracking-[2px] text-lilac-beam">
             Ultraviolet
           </span>
+          <ThemeSelect />
+          </div>
           <h1 className="max-w-[900px] font-sora text-[48px] leading-[60px] font-bold tracking-[-1.12px] text-soft-quartz md:text-[64px] md:leading-[72px]">
             Decompile a binary without leaving the browser.
           </h1>
@@ -229,7 +233,7 @@ export function Home({ onOpen, demo = false }: Props) {
                     aria-label="Full analysis"
                     checked={fullAnalysis}
                     onChange={(event) => setFullAnalysis(event.target.checked)}
-                    className="h-3 w-3 accent-[var(--horizon-glow,#8b7cf6)]"
+                    className="h-3 w-3 accent-[var(--color-horizon-glow)]"
                     disabled={uploading}
                   />
                   <span>Full analysis</span>
