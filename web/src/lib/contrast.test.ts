@@ -28,7 +28,7 @@ function parseBlock(selector: string): Record<string, string> {
   return tokens;
 }
 
-const dark = parseBlock("@theme {");
+const dark = parseBlock("@theme static {");
 // le thème clair surcharge `@theme`, il ne le remplace pas : on fusionne
 const light = { ...dark, ...parseBlock('html[data-theme="light"] {') };
 

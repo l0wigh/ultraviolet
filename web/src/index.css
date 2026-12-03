@@ -8,7 +8,7 @@
  *  - #713dff ne sert JAMAIS de couleur de texte (3,7:1) : texte accent = #8562ff ou #b7a4fb ;
  *  - deux densités : l'accueil garde l'aération de la charte, l'espace de travail est dense.
  */
-@theme {
+@theme static {
   /* Couleurs */
   --color-night-violet: #0a0118;
   --color-void-plum: #0c0616;
