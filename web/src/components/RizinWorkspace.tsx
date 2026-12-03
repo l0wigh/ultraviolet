@@ -8,10 +8,13 @@ import type { RizinSource } from "../api/rizin";
 import type { Engine, ProjectSource } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
-import { fromRzInstruction } from "../lib/branch";
+import { fromRzInstruction, type AsmLine } from "../lib/branch";
 import { JumpArrowGutter } from "./JumpArrowGutter";
 import { blockInfo, formatXrefs } from "../lib/block-labels";
 import { rowIndex, visualRows } from "../lib/visual-lines";
+import { TargetPreview } from "./TargetPreview";
+import { useTargetPreview } from "../lib/use-target-preview";
+import { PREVIEW_LINES } from "../lib/preview";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
@@ -92,6 +95,8 @@ export interface RizinWorkspaceProps {
   onNavigate: (functionId: string, address?: string, from?: string) => void;
   /** Retour à l'instruction précédente (Échap, quand rien n'est à fermer). */
   onBack?: () => void;
+  /** Nom d'une cible connue (fonction), pour le titre de l'aperçu. */
+  previewName?: (address: string) => string | null;
   /** Navigation (appels) : même source que pour rev.ng. */
   nav?: NavSource;
   /** Index (fonctions, pour l'arbre d'appels). */
@@ -148,6 +153,7 @@ export function RizinWorkspace({
   epochToken,
   onNavigate,
   onBack,
+  previewName,
   onShowCallers,
   engineLabel = "Rizin",
   engine = "revng",
@@ -403,6 +409,40 @@ export function RizinWorkspace({
   const visualIndex = useMemo(() => rowIndex(visual), [visual]);
   /** Indice **visuel** de la sélection (les labels et séparateurs décalent). */
   const visualSelected = selected ? (visualIndex.get(selected.toLowerCase()) ?? -1) : -1;
+
+  /* --- aperçu au survol d'une cible (V4) --- */
+  const previewText = useCallback(
+    (line: AsmLine) => {
+      const instruction = instructions.find((entry) => entry.address.toLowerCase() === line.address);
+      return instruction ? `${instruction.mnemonic} ${instruction.operands}`.trim() : "";
+    },
+    [instructions],
+  );
+  const loadExternalPreview = useCallback(async (address: string) => {
+    // cible hors fonction : le listing linéaire existant, aucune route nouvelle
+    const page = await service.linearDisasm(address, { before: 0, after: PREVIEW_LINES });
+    return page.lines.slice(0, PREVIEW_LINES).map((line) => ({ address: line.address, text: line.disasm }));
+  }, []);
+  const preview = useTargetPreview({
+    lines: asmLines,
+    textOf: previewText,
+    loadExternal: loadExternalPreview,
+  });
+  /** Survol d'une ligne qui saute : on prépare l'aperçu de sa cible. */
+  const onPreviewHover = (event: React.MouseEvent<HTMLElement>) => {
+    const element = (event.target as HTMLElement).closest("[data-row]");
+    const address = element?.getAttribute("data-row")?.toLowerCase() ?? null;
+    if (!address) return;
+    const line = asmLines.find((entry) => entry.address === address);
+    if (!line?.target) return;
+    preview.enter(line.target, previewTitle(line.target), {
+      x: Math.min(event.clientX + 16, window.innerWidth - 540),
+      y: event.clientY + 18,
+    });
+  };
+
+  /** Nom lisible d'une cible (fonction connue, sinon l'adresse). */
+  const previewTitle = useCallback((address: string) => previewName?.(address) ?? address, [previewName]);
 
   useEffect(() => {
     if (visualSelected < 0) return;
@@ -1350,7 +1390,15 @@ export function RizinWorkspace({
             </div>
           </section>
           <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Rizin disassembly">
-            <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml min-h-0 flex-1 overflow-auto px-2 py-1">
+            <div
+              ref={scroller}
+              data-pane="asm"
+              tabIndex={0}
+              aria-label="Disassembly"
+              onMouseOver={onPreviewHover}
+              onMouseOut={preview.close}
+              className="ptml min-h-0 flex-1 overflow-auto px-2 py-1"
+            >
               <div className="flex">
                 {showArrows ? (
                   <JumpArrowGutter
@@ -1396,7 +1444,15 @@ export function RizinWorkspace({
               )}
             </div>
           ) : (
-            <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml h-full overflow-auto px-2 py-1">
+            <div
+              ref={scroller}
+              data-pane="asm"
+              tabIndex={0}
+              aria-label="Disassembly"
+              onMouseOver={onPreviewHover}
+              onMouseOut={preview.close}
+              className="ptml h-full overflow-auto px-2 py-1"
+            >
               <div className="flex">
                 {showArrows ? (
                   <JumpArrowGutter
@@ -1548,7 +1604,7 @@ export function RizinWorkspace({
 
       <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
-        <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow</span>
+        <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow · Esc/Alt+← back</span>
       </footer>
       {numbers.menu ? (
         <NumberFormatMenu
@@ -1563,6 +1619,16 @@ export function RizinWorkspace({
         />
       ) : null}
 
+      {preview.preview ? (
+        <TargetPreview
+          title={preview.preview.title}
+          address={preview.preview.address}
+          lines={preview.preview.lines}
+          loading={preview.preview.loading}
+          x={preview.preview.x}
+          y={preview.preview.y}
+        />
+      ) : null}
     </div>
   );
 }

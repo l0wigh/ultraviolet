@@ -9,10 +9,14 @@ import {
   parseDisasmRows,
   type DisasmRow,
 } from "../lib/disasm";
-import { fromDisasmRow } from "../lib/branch";
+import { fromDisasmRow, type AsmLine } from "../lib/branch";
 import { JumpArrowGutter } from "./JumpArrowGutter";
 import { blockInfo, formatXrefs } from "../lib/block-labels";
 import { rowIndex, visualRows } from "../lib/visual-lines";
+import { TargetPreview } from "./TargetPreview";
+import { useTargetPreview } from "../lib/use-target-preview";
+import { PREVIEW_LINES } from "../lib/preview";
+import { service } from "../api/service";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { sanitizePtml } from "../lib/sanitize";
 import { commandForKey } from "../lib/command-keys";
@@ -220,6 +224,16 @@ export function DisasmView({
   );
   const visualIndex = useMemo(() => rowIndex(visual), [visual]);
   const visualSelected = selected ? (visualIndex.get(selected) ?? -1) : -1;
+
+  /* --- aperçu au survol d'une cible (V4) --- */
+  const previewText = useCallback((line: AsmLine) => rows.find((row) => row.address === line.address)?.text ?? "", [rows]);
+  const loadExternalPreview = useCallback(async (address: string) => {
+    // cible hors fonction : le listing linéaire existant
+    const page = await service.linearDisasm(address, { before: 0, after: PREVIEW_LINES });
+    return page.lines.slice(0, PREVIEW_LINES).map((line) => ({ address: line.address, text: line.disasm }));
+  }, []);
+  const preview = useTargetPreview({ lines: asmLinesForArrows, textOf: previewText, loadExternal: loadExternalPreview });
+  const previewTitle = useCallback((address: string) => address, []);
 
   /** Amène la ligne à l'écran en gardant trois lignes de marge. */
   const scrollTo = useCallback((index: number) => {
@@ -841,6 +855,18 @@ export function DisasmView({
           className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[12px] leading-[20px]"
           aria-label="Disassembly"
           tabIndex={0}
+          onMouseOver={(event) => {
+            const element = (event.target as HTMLElement).closest("[data-row]");
+            const address = element?.getAttribute("data-row") ?? null;
+            if (!address) return;
+            const line = asmLinesForArrows.find((entry) => entry.address === address.toLowerCase());
+            if (!line?.target) return;
+            preview.enter(line.target, previewTitle(line.target), {
+              x: Math.min(event.clientX + 16, window.innerWidth - 540),
+              y: event.clientY + 18,
+            });
+          }}
+          onMouseOut={preview.close}
           onDoubleClick={(event) => {
             const token = (event.target as HTMLElement).closest<HTMLElement>("[data-location-references]");
             const location = token?.getAttribute("data-location-references") ?? "";
@@ -996,9 +1022,20 @@ export function DisasmView({
       <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
         <span className="ml-auto">
-          ↑↓ move · PgUp/PgDn · Home/End · Enter follow · X xrefs · ; comment · H/R operand · G jump
+          ↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · H/R operand · G jump
         </span>
       </footer>
+
+      {preview.preview ? (
+        <TargetPreview
+          title={preview.preview.title}
+          address={preview.preview.address}
+          lines={preview.preview.lines}
+          loading={preview.preview.loading}
+          x={preview.preview.x}
+          y={preview.preview.y}
+        />
+      ) : null}
     </div>
   );
 }

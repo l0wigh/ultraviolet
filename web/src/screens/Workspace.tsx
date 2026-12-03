@@ -1181,6 +1181,9 @@ export function Workspace({
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 onBack={goBack}
+                previewName={(address) =>
+                  functions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.name ?? null
+                }
                 displayStore={displayStore}
                 projectId={projectId}
                 functionId={current.id}
