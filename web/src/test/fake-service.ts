@@ -48,6 +48,8 @@ export interface FakeServiceOptions {
   engineFails?: boolean;
   /** Latence simulée des artefacts, pour rendre le recouvrement observable. */
   artifactDelayMs?: number;
+  /** Délai du désassemblage rizin/ghidra (ms). */
+  rzDisasmDelayMs?: number;
   /** Erreur à renvoyer pour `rz/comment` ou `rz/rename` (code HTTP + message). */
   rzError?: { status: number; code: string; message: string };
   /** Latence des artefacts par objet (`/function/…`), pour des réponses désordonnées. */
@@ -276,6 +278,7 @@ export class FakeService {
     this.projects = [...(options.projects ?? [])];
     this.engineFails = options.engineFails ?? false;
     this.artifactDelayMs = options.artifactDelayMs ?? 0;
+    this.rzDisasmDelayMs = options.rzDisasmDelayMs ?? 0;
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
@@ -398,6 +401,9 @@ export class FakeService {
 
   /** Délai (ms) avant de répondre à `/disasm/linear`, comme un vrai listing. */
   linearDelayMs = 0;
+
+  /** Délai (ms) avant de répondre au désassemblage rizin/ghidra. */
+  rzDisasmDelayMs = 0;
 
   /** Effets forcés de la prochaine commande (simule un service plus ancien). */
   nextCommandEffects: { reload: boolean; functionsChanged: boolean; navigate: string | null; navigateAddress?: string | null } | null =
@@ -693,6 +699,9 @@ export class FakeService {
       const functionId = decodeURIComponent(params.get("function") ?? "");
 
       if (path.startsWith("/api/uv/rz/disasm")) {
+        if (this.rzDisasmDelayMs > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, this.rzDisasmDelayMs));
+        }
         const engineNow = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
         return this.json(engineNow === "ghidra" ? this.ghidraDisasm(functionId) : this.rzDisasm(functionId));
       }

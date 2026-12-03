@@ -205,24 +205,28 @@ export function DisasmView({
    * chaque recalcul des lignes ramenait la sélection dessus et un clic sur un
    * `call` était perdu (Échap revenait alors au mauvais endroit).
    */
+  const lastWanted = useRef<string | null>(null);
   const appliedRequest = useRef<string | null>(null);
 
-  // Sélection initiale : première instruction, ou adresse demandée.
+  // Sélection initiale : première instruction, ou adresse demandée (une fois
+  // par couple fonction/adresse, réessayée tant que la ligne n'existe pas).
   useEffect(() => {
-    if (rows.length === 0) return;
     const wanted = normalizeAddress(requestedAddress ?? null);
-    if (wanted !== appliedRequest.current) {
-      appliedRequest.current = wanted;
-      if (wanted && indexByAddress.has(wanted)) {
-        setSelected(wanted);
-        return;
-      }
-    } else if (wanted && indexByAddress.has(wanted) && selected !== wanted) {
-      // même adresse demandée : on ne touche pas à la sélection de l'utilisateur
+    if (wanted !== lastWanted.current) {
+      lastWanted.current = wanted;
+      appliedRequest.current = null;
+    }
+    if (rows.length === 0) return;
+    if (wanted === null) {
+      setSelected((current) => (current && indexByAddress.has(current) ? current : rows[0].address));
       return;
     }
-    setSelected((current) => (current && indexByAddress.has(current) ? current : rows[0].address));
-  }, [indexByAddress, requestedAddress, rows]);
+    const key = `${functionId}|${wanted}`;
+    if (appliedRequest.current === key) return;
+    if (!indexByAddress.has(wanted)) return; // pas encore chargée : on réessaiera
+    appliedRequest.current = key;
+    setSelected(wanted);
+  }, [functionId, indexByAddress, requestedAddress, rows]);
 
   const selectedIndex = selected ? (indexByAddress.get(selected) ?? -1) : -1;
   const selectedRow = selectedIndex >= 0 ? rows[selectedIndex] : null;

@@ -386,20 +386,36 @@ export function RizinWorkspace({
   }, [instructions, onCommand, selected]);
 
 
-  /** L'adresse demandée ne s'applique qu'à son changement (cf. DisasmView). */
+  /**
+   * Adresse demandée (`/at/…`, `g`, xref) : appliquée **une fois par couple
+   * (fonction, adresse)**, et réessayée tant que la ligne n'existe pas — la
+   * navigation change de fonction avant que ses instructions soient chargées.
+   * Une fois appliquée, un clic de l'utilisateur n'est plus écrasé.
+   */
+  const lastWanted = useRef<string | null>(null);
   const appliedRequest = useRef<string | null>(null);
   useEffect(() => {
-    if (instructions.length === 0) return;
     const wanted = requestedAddress?.toLowerCase() ?? null;
-    const changed = wanted !== appliedRequest.current;
-    appliedRequest.current = wanted;
-    if (!changed && wanted !== null) return; // un clic ne doit pas être écrasé
-    setSelected((current) => {
-      if (wanted && instructions.some((instruction) => instruction.address.toLowerCase() === wanted)) return wanted;
-      if (current && instructions.some((instruction) => instruction.address === current)) return current;
-      return instructions[0].address;
-    });
-  }, [instructions, requestedAddress]);
+    if (wanted !== lastWanted.current) {
+      lastWanted.current = wanted;
+      appliedRequest.current = null;
+    }
+    if (instructions.length === 0) return;
+    if (wanted === null) {
+      setSelected((current) =>
+        current && instructions.some((instruction) => instruction.address === current)
+          ? current
+          : instructions[0].address,
+      );
+      return;
+    }
+    const key = `${functionId}|${wanted}`;
+    if (appliedRequest.current === key) return;
+    const found = instructions.find((instruction) => instruction.address.toLowerCase() === wanted);
+    if (!found) return; // pas encore chargée : on réessaiera au prochain rendu
+    appliedRequest.current = key;
+    setSelected(found.address);
+  }, [functionId, instructions, requestedAddress]);
 
   const index = instructions.findIndex((instruction) => instruction.address === selected);
   const current = index >= 0 ? instructions[index] : null;

@@ -292,3 +292,55 @@ it("clic sur une flèche : l'origine est l'instruction qui saute", async () => {
   await waitFor(() => expect(window.location.hash).toMatch(/\/at\/0x100196f$/));
   expect(window.location.hash).not.toBe(before);
 });
+
+/* --- l'adresse demandée s'applique malgré le chargement asynchrone -------- */
+
+it("changer de fonction ET d'adresse à la fois sélectionne la ligne visée", async () => {
+  const service = new FakeService({
+    projects: [{ ...project, engine: "ghidra" }],
+    functionCount: 2,
+    // les instructions de la fonction cible arrivent après le changement d'URL
+    rzDisasmDelayMs: 120,
+    disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+  }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+
+  // fonction B + instruction X d'un seul coup, comme un `g` depuis une autre fonction
+  window.location.hash = `#/project/p1/fn/${encodeURIComponent("/function/0x1010:Code_x86_64")}/at/0x1001846`;
+
+  await waitFor(
+    () => {
+      const row = view.container.querySelector('[data-row="0x1001846"]') as HTMLElement | null;
+      expect(row).toBeTruthy();
+      expect(row!.getAttribute("data-selected")).toBe("true");
+    },
+    { timeout: 5000 },
+  );
+  expect(window.location.hash).toMatch(/\/at\/0x1001846$/);
+});
+
+it("une fois appliquée, l'adresse demandée n'écrase plus un clic", async () => {
+  const service = new FakeService({
+    projects: [{ ...project, engine: "ghidra" }],
+    functionCount: 2,
+    disasmExtra: [
+      { address: "0x1001846", mnemonic: "nop" },
+      { address: "0x100196f", mnemonic: "nop" },
+    ],
+  }).install();
+  fake = service;
+  window.location.hash = `#/project/p1/fn/${encodeURIComponent("/function/0x1000:Code_x86_64")}/at/0x1001846`;
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector('[data-row="0x1001846"]')).toBeTruthy(), { timeout: 5000 });
+  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x1001846"));
+
+  // clic sur une autre ligne : la sélection doit tenir, malgré les rendus suivants
+  await user.click(view.container.querySelector('[data-row="0x100196f"]') as HTMLElement);
+  expect(selectedAddress(view.container)).toBe("0x100196f");
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  expect(selectedAddress(view.container)).toBe("0x100196f");
+});
