@@ -36,6 +36,21 @@ export interface RefTables {
 	functions: ReadonlyMap<number, string>;
 }
 
+/**
+ * Décode un texte **déjà échappé par le moteur** (`izj` de rizin, `ExportModel`
+ * de ghidra rendent `Correct! %s\n` avec un antislash et un `n`, pas un vrai
+ * retour à la ligne). Sans ce décodage, `escapeRefText` ré-échappait et l'API
+ * renvoyait `\\n` — mesuré sur `0x1001959`.
+ */
+export function decodeRefText(value: string): string {
+	return value
+		.replace(/\\r/g, "\r")
+		.replace(/\\n/g, "\n")
+		.replace(/\\t/g, "\t")
+		.replace(/\\"/g, '"')
+		.replace(/\\\\/g, "\\");
+}
+
 /** Échappe et tronque le texte affiché après l'instruction. */
 export function escapeRefText(value: string): string {
 	const escaped = value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t").replace(/"/g, '\\"');
@@ -85,13 +100,35 @@ export function refOfAddresses(addresses: Array<number | null>, resolve: RefReso
 	return null;
 }
 
-export function refOfOperands(operands: string, resolve: RefResolver): InlineRef | null {
+export function refOfOperands(
+	operands: string,
+	resolve: RefResolver,
+	/** Noms de flags/symboles (`reloc.__libc_start_main`) → adresse. */
+	names?: ReadonlyMap<string, number>,
+): InlineRef | null {
 	if (operands === "") return null;
 	for (const match of operands.matchAll(ADDRESS_IN_OPERAND)) {
 		const address = Number.parseInt(match[1]!, 16);
 		if (!Number.isFinite(address)) continue;
 		const ref = resolve(address);
 		if (ref !== null) return ref;
+	}
+	// Rizin symbolise souvent l'opérande : `qword data_10017c0`, `sub_404870`.
+	// Le nom du flag porte l'adresse, c'est une source déterministe.
+	for (const match of operands.matchAll(/[A-Za-z_][\w.]*/g)) {
+		const token = match[0]!;
+		const embedded = /^(?:data|sub|loc|fcn|obj|bb|case|switch)_([0-9a-f]{4,})$/i.exec(token);
+		if (embedded) {
+			const ref = resolve(Number.parseInt(embedded[1]!, 16));
+			if (ref !== null) return ref;
+		}
+		// `reloc.__libc_start_main`, `str_password`, un vrai nom de fonction : la
+		// table des noms donne l'adresse, la résolution est la même.
+		const address = names?.get(token);
+		if (address !== undefined) {
+			const ref = resolve(address);
+			if (ref !== null) return ref;
+		}
 	}
 	return null;
 }

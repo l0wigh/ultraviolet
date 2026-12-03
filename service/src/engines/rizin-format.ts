@@ -38,6 +38,8 @@ export interface RzNameContext {
 	 * des tables **déjà en cache** ; sans lui, aucune instruction ne porte `ref`.
 	 */
 	refAt?: RefResolver;
+	/** Noms de flags/symboles → adresse, pour les opérandes symbolisés (V5). */
+	refNames?: ReadonlyMap<string, number>;
 }
 
 /** Jeton d'assemblage, au vocabulaire de rev.ng. */
@@ -494,7 +496,8 @@ export function formatDisassembly(
 		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
 		const ref =
 			context.refAt && !(controlFlow && target !== null)
-				? refOfAddresses(addresses, context.refAt) ?? refOfOperands(operands, context.refAt)
+				? refOfAddresses(addresses, context.refAt) ??
+					refOfOperands(operands, context.refAt, context.refNames)
 				: null;
 		return {
 			address,

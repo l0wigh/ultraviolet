@@ -10,6 +10,7 @@ import type { AddressMap } from "../src/engines/address-map";
 import { ghidraDisasm, parseGhidraModel } from "../src/engines/ghidra-model";
 import {
 	REF_TEXT_MAX,
+	decodeRefText,
 	escapeRefText,
 	refOfOperands,
 	stringRefResolver,
@@ -47,6 +48,21 @@ describe("helpers", () => {
 		expect(out.length).toBe(REF_TEXT_MAX + 1);
 		expect(out.endsWith("…")).toBe(true);
 		expect(escapeRefText("court")).toBe("court");
+	});
+
+	test("un texte déjà échappé par le moteur n'est échappé qu'une fois", () => {
+		// Les moteurs rendent la forme échappée : UN antislash puis `n`
+		// (`izj` et `ExportModel`). Avant correction, `escapeRefText` doublait cet
+		// antislash et l'API renvoyait deux antislashs (mesuré sur `0x1001959`).
+		const backslash = "\\";
+		const fromEngine = `Correct! %s${backslash}n`;
+		expect(decodeRefText(fromEngine)).toBe("Correct! %s\n");
+		// Un seul niveau d'échappement en sortie, que la source soit échappée…
+		expect(escapeRefText(decodeRefText(fromEngine))).toBe(fromEngine);
+		// …ou qu'elle contienne un vrai retour à la ligne.
+		expect(escapeRefText("Correct! %s\n")).toBe(fromEngine);
+		// Tabulation et guillemet : même règle.
+		expect(escapeRefText(decodeRefText(`a${backslash}tb${backslash}"c`))).toBe(`a${backslash}tb${backslash}"c`);
 	});
 
 	test("la table des chaînes passe avant les symboles", () => {
@@ -106,6 +122,31 @@ describe("helpers", () => {
 			context,
 		);
 		expect("ref" in disasm.instructions[0]!).toBe(false);
+	});
+
+	test("un flag symbolisé est résolu par son suffixe hexadécimal", () => {
+		const resolve = stringRefResolver(TABLES);
+		// `data_10017c0` / `sub_10017c0` : l'adresse est dans le nom du flag.
+		expect(refOfOperands("rdi, qword data_10017c0", resolve)).toBeNull();
+		const withFunction = stringRefResolver({
+			...TABLES,
+			functions: new Map([...TABLES.functions, [0x10017c0, "main"]]),
+		});
+		expect(refOfOperands("rdi, qword data_10017c0", withFunction)).toEqual({
+			kind: "function",
+			address: "0x10017c0",
+			text: "main",
+		});
+	});
+
+	test("un nom de reloc/import est résolu par la table des noms", () => {
+		const resolve = stringRefResolver(TABLES);
+		const names = new Map([["reloc.__libc_start_main", 0x1001780]]);
+		expect(refOfOperands("qword [reloc.__libc_start_main]", resolve, names)).toEqual({
+			kind: "function",
+			address: "0x1001780",
+			text: "entry",
+		});
 	});
 
 	test("aucune ref sur une instruction sans opérande d'adresse", () => {

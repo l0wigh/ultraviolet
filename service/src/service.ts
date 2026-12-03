@@ -96,7 +96,7 @@ import {
 	type GhidraModel,
 } from "./engines/ghidra-model";
 import { cleanRizinSymbols } from "./engines/rizin-format";
-import { refOfOperands, stringRefResolver, type RefResolver } from "./engines/inline-refs";
+import { decodeRefText, refOfOperands, stringRefResolver, type RefResolver } from "./engines/inline-refs";
 import { LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
 import {
 	addressRefs,
@@ -1728,16 +1728,39 @@ export class UltravioletService {
 	 * symboles de données (`isj`, mis en cache une fois par génération) et entrées
 	 * de fonction.
 	 */
-	async #rzRefResolver(active: { id: string; path: string; engine: RizinEngine }): Promise<RefResolver> {
+	async #rzRefResolver(active: { id: string; path: string; engine: RizinEngine }): Promise<{
+		refAt: RefResolver;
+		refNames: Map<string, number>;
+	}> {
 		const model = await this.#rzModel(active);
 		const strings = new Map<number, string>();
 		for (const entry of model.strings) {
 			const address = Number.parseInt(entry.address.replace(/^0x/, ""), 16);
-			if (Number.isFinite(address)) strings.set(address, entry.value);
+			// `izj` échappe déjà : décoder ici, `escapeRefText` ré-échappe une fois.
+			if (Number.isFinite(address)) strings.set(address, decodeRefText(entry.value));
 		}
 		const functions = new Map<number, string>();
-		for (const entry of model.functions) functions.set(entry.address, entry.name);
-		return stringRefResolver({ strings, names: await this.#rzSymbolNames(active), functions });
+		const refNames = new Map<string, number>();
+		for (const entry of model.functions) {
+			functions.set(entry.address, entry.name);
+			refNames.set(entry.name, entry.address);
+			refNames.set(`sub_${entry.address.toString(16)}`, entry.address);
+		}
+		// Imports : le stub PLT donne l'adresse, et `pdj` les rend `reloc.<nom>`.
+		for (const entry of model.imports) {
+			if (entry.address === null) continue;
+			functions.set(entry.address, entry.name);
+			refNames.set(entry.name, entry.address);
+			refNames.set(`reloc.${entry.name}`, entry.address);
+			refNames.set(`sym.imp.${entry.name}`, entry.address);
+		}
+		const symbols = await this.#rzSymbolNames(active);
+		for (const [address, name] of symbols) {
+			refNames.set(name, address);
+			refNames.set(`sym.${name}`, address);
+			refNames.set(`data.${address.toString(16)}`, address);
+		}
+		return { refAt: stringRefResolver({ strings, names: symbols, functions }), refNames };
 	}
 
 	/** Symboles **non-importés** (`isj`), en cache par projet et génération. */
@@ -1779,7 +1802,7 @@ export class UltravioletService {
 		const strings = new Map<number, string>();
 		for (const entry of this.#indexer.readNewest<StringEntry[]>(active.id, "strings.json", epoch) ?? []) {
 			const address = Number.parseInt(entry.address.replace(/^0x/, ""), 16);
-			if (Number.isFinite(address)) strings.set(address, entry.value);
+			if (Number.isFinite(address)) strings.set(address, decodeRefText(entry.value));
 		}
 		const names = new Map<number, string>();
 		for (const entry of this.#indexer.readNewest<Array<{ address: string; name: string }>>(active.id, "names.json", epoch) ?? []) {
@@ -4271,7 +4294,7 @@ export class UltravioletService {
 			entry.name,
 			{
 				...this.#rzContext(functions, active.path, active.id),
-				refAt: await this.#rzRefResolver(active),
+				...(await this.#rzRefResolver(active)),
 			},
 			// Bornes de la fonction : au-delà, une cible n'est pas un bloc local.
 			{ start: address, end: address + Math.max(entry.size ?? 0, 1) },

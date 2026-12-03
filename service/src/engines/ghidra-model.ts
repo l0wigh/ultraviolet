@@ -13,7 +13,7 @@ import type { AddressMap } from "./address-map";
 import type { AddressRef } from "../read-index";
 import type { TypeEntry } from "../model-types";
 import type { Edit } from "../edits";
-import { refOfOperands, stringRefResolver, type InlineRef, type RefResolver } from "./inline-refs";
+import { decodeRefText, refOfOperands, stringRefResolver, type InlineRef, type RefResolver } from "./inline-refs";
 import { tokenizeInstruction, type RzNameContext, type RzToken } from "./rizin-format";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
@@ -657,7 +657,8 @@ export function ghidraCallees(
 	const strings = new Map<number, string>();
 	for (const entry of model.strings) {
 		const raw = parseHex(entry.address);
-		if (raw !== null) strings.set(toServiceAddress(model, map, raw), entry.value);
+		// `ExportModel` échappe déjà : on décode, `escapeRefText` ré-échappe une fois.
+		if (raw !== null) strings.set(toServiceAddress(model, map, raw), decodeRefText(entry.value));
 	}
 
 	const data = new Map<string, DataRefEntry>();
