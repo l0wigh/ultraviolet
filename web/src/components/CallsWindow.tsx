@@ -308,7 +308,7 @@ export function CallsWindow({
       </p>
 
       {error ? (
-        <p role="alert" className="px-2 py-1 text-[11px] text-red-300">
+        <p role="alert" className="px-2 py-1 text-[11px] text-danger">
           {error}
         </p>
       ) : null}

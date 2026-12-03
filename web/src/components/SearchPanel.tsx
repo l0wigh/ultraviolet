@@ -84,7 +84,7 @@ export function SearchPanel({ index, epochToken, onOpenHit, onClose }: Props) {
             </p>
           ) : null}
           {search.error ? (
-            <p role="alert" className="px-4 py-3 text-[12px] text-red-300">
+            <p role="alert" className="px-4 py-3 text-[12px] text-danger">
               {search.error}
             </p>
           ) : null}

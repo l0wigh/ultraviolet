@@ -939,12 +939,12 @@ export function Workspace({
       </header>
 
       {engineSync === "stale" && patches.length > 0 ? (
-        <div role="status" data-patch-banner="" className="flex shrink-0 items-center gap-3 border-b border-orange-400/40 bg-orange-400/10 px-3 py-1 text-[11px] text-orange-200">
+        <div role="status" data-patch-banner="" className="flex shrink-0 items-center gap-3 border-b border-warning-line/40 bg-warning-tint/10 px-3 py-1 text-[11px] text-warning-soft">
           <span>Patched bytes are not reflected in rev.ng output. Fork a patched project to re-analyze.</span>
           <button
             type="button"
             onClick={() => void service.forkPatched().then((fork) => { window.location.hash = `#/project/${fork.id}`; })}
-            className="ml-auto rounded-full border border-orange-400/60 px-3 py-[2px] text-[11px] text-orange-100"
+            className="ml-auto rounded-full border border-warning-line/60 px-3 py-[2px] text-[11px] text-warning-strong"
           >
             Fork
           </button>
@@ -1073,7 +1073,7 @@ export function Workspace({
               </span>
             ) : null}
             {historyNotice ? (
-              <span role="alert" className="pr-1 text-[11px] text-red-300" title={historyNotice}>
+              <span role="alert" className="pr-1 text-[11px] text-danger" title={historyNotice}>
                 {historyNotice}
               </span>
             ) : null}
@@ -1255,7 +1255,7 @@ export function Workspace({
               </p>
             ) : failure ? (
               <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-                <p role="alert" className="max-w-[520px] text-body text-red-200">
+                <p role="alert" className="max-w-[520px] text-body text-danger-soft">
                   {failure.message}
                 </p>
                 {failure.engine ? (

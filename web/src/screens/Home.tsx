@@ -25,8 +25,8 @@ const STATUS_LABEL: Record<Project["status"], string> = {
 const STATUS_CLASS: Record<Project["status"], string> = {
   queued: "border-glass-white-10 text-ash-lilac",
   analyzing: "border-horizon-glow/60 text-lilac-beam",
-  ready: "border-emerald-400/50 text-emerald-300",
-  failed: "border-red-400/50 text-red-300",
+  ready: "border-success-line/50 text-success",
+  failed: "border-danger-line/50 text-danger",
   cancelled: "border-glass-white-10 text-dim-fog",
 };
 
@@ -271,14 +271,14 @@ export function Home({ onOpen, demo = false }: Props) {
         )}
 
         {error ? (
-          <p role="alert" className="rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-body text-red-200">
+          <p role="alert" className="rounded-xl border border-danger-line/40 bg-danger-tint/10 px-4 py-3 text-body text-danger-soft">
             {error}
           </p>
         ) : null}
         {notice ? (
           <p
             role="status"
-            className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-body text-emerald-200"
+            className="rounded-xl border border-success-line/40 bg-success-tint/10 px-4 py-3 text-body text-success-soft"
           >
             {notice}
           </p>
@@ -341,7 +341,7 @@ export function Home({ onOpen, demo = false }: Props) {
                           {formatDuration(project.elapsedMs)} of {formatLimit(project.timeoutMs)}
                         </p>
                         {project.status === "failed" && project.error ? (
-                          <p className="mt-1 text-caption text-red-300">{project.error}</p>
+                          <p className="mt-1 text-caption text-danger">{project.error}</p>
                         ) : null}
                         {isActive(project) ? (
                           <p className="mt-1 text-caption text-ash-lilac">
@@ -356,7 +356,7 @@ export function Home({ onOpen, demo = false }: Props) {
                             type="button"
                             onClick={() => void act(project, "cancel")}
                             disabled={busyRow}
-                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:border-red-400/60 hover:text-red-200 disabled:opacity-50"
+                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:border-danger-line/60 hover:text-danger-soft disabled:opacity-50"
                           >
                             Cancel
                           </button>
@@ -379,7 +379,7 @@ export function Home({ onOpen, demo = false }: Props) {
                               type="button"
                               onClick={() => void act(project, "delete")}
                               disabled={busyRow}
-                              className="rounded-full border border-red-400/60 bg-red-500/15 px-3 py-[3px] text-[12px] text-red-100 disabled:opacity-50"
+                              className="rounded-full border border-danger-line/60 bg-danger-tint/15 px-3 py-[3px] text-[12px] text-danger-strong disabled:opacity-50"
                             >
                               Confirm delete
                             </button>

@@ -148,14 +148,14 @@ export function PatchAsmEditor({ address, initial, onCommit, onCancel, preview }
       {result && result.overwritten.length > 0 ? (
         <p
           data-patch-overwritten=""
-          className={["text-[11px]", overlaps ? "text-orange-300" : "text-dim-fog"].join(" ")}
+          className={["text-[11px]", overlaps ? "text-warning" : "text-dim-fog"].join(" ")}
         >
           overwrites: {result.overwritten.join(" · ")}
           {overlaps ? " — the tail is NOP-filled so no instruction is cut" : ""}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-[11px] text-red-300">
+        <p role="alert" className="text-[11px] text-danger">
           {error}
         </p>
       ) : null}

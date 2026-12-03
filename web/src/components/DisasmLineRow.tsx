@@ -118,7 +118,7 @@ export function DisasmLineRow({
         <span className="ml-2 text-dim-fog">{`; ${row.comment}`}</span>
       ) : null}
       {commentError && editingComment ? (
-        <span role="alert" className="ml-2 text-[11px] text-red-300">
+        <span role="alert" className="ml-2 text-[11px] text-danger">
           {commentError}
         </span>
       ) : null}

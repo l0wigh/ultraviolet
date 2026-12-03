@@ -32,7 +32,33 @@ const dark = parseBlock("@theme {");
 // le thème clair surcharge `@theme`, il ne le remplace pas : on fusionne
 const light = { ...dark, ...parseBlock('html[data-theme="light"] {') };
 
+/** oklch(L C H) -> sRGB (formule OKLab, référence CSS Color 4). */
+function oklchToRgb(lightness: number, chroma: number, hue: number): Rgb {
+  const radians = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(radians);
+  const b = chroma * Math.sin(radians);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const linear = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+  const encode = (value: number) => {
+    const clamped = Math.min(1, Math.max(0, value));
+    return (clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055) * 255;
+  };
+  const [r, g, bl] = linear.map(encode);
+  return { r, g, b: bl, a: 1 };
+}
+
 function toRgb(value: string): Rgb {
+  const oklch = value.match(/^oklch\(\s*([\d.]+)%?\s+([\d.]+)\s+([\d.]+)\s*\)$/);
+  if (oklch) {
+    const lightness = Number(oklch[1]) / (value.includes("%") ? 100 : 1);
+    return oklchToRgb(lightness, Number(oklch[2]), Number(oklch[3]));
+  }
   const hex = value.match(/^#([0-9a-f]{3,8})$/i);
   if (hex) {
     let digits = hex[1];
@@ -96,10 +122,27 @@ const TEXT = [
   "token-literal",
   "token-constant",
   "patch-amber",
+  // états : erreurs, avertissements, succès
+  "danger",
+  "danger-soft",
+  "danger-strong",
+  "warning",
+  "warning-soft",
+  "warning-strong",
+  "success",
+  "success-soft",
+  "success-strong",
 ];
 
 /** Bordures, focus, sélection : 3:1 suffit. */
-const INDICATORS = ["horizon-glow", "lilac-beam", "dim-fog"];
+const INDICATORS = [
+  "horizon-glow",
+  "lilac-beam",
+  "dim-fog",
+  "danger-line",
+  "warning-line",
+  "success-line",
+];
 
 describe.each([
   ["sombre", dark],
@@ -122,6 +165,26 @@ describe.each([
       for (const token of INDICATORS) {
         const ratio = contrast(theme[token], theme[backdrop]);
         if (ratio < 3) failures.push(`${token} sur ${backdrop} = ${ratio.toFixed(2)}:1`);
+      }
+    }
+    expect(failures, `thème ${name}`).toEqual([]);
+  });
+
+  it("garde le texte d'état lisible sur son propre fond teinté (10 % et 15 %)", () => {
+    // `bg-danger-tint/10` & co : le bandeau, le bouton, le badge posent leur teinte
+    const failures: string[] = [];
+    for (const family of ["danger", "warning", "success"]) {
+      for (const backdrop of BACKDROPS) {
+        for (const alpha of [0.1, 0.15]) {
+          const tint = toRgb(theme[`${family}-tint`]);
+          const background = over({ ...tint, a: alpha }, toRgb(theme[backdrop]));
+          for (const role of [family, `${family}-soft`, `${family}-strong`]) {
+            const foreground = over(toRgb(theme[role]), background);
+            const [hi, lo] = [luminance(foreground), luminance(background)].sort((x, y) => y - x);
+            const ratio = (hi + 0.05) / (lo + 0.05);
+            if (ratio < 4.5) failures.push(`${role} sur ${family}-tint/${alpha * 100} + ${backdrop} = ${ratio.toFixed(2)}:1`);
+          }
+        }
       }
     }
     expect(failures, `thème ${name}`).toEqual([]);
@@ -157,6 +220,22 @@ describe("thème sombre : identité inchangée", () => {
       "token-literal": "#d9c8a8",
       "token-constant": "#c9a6ff",
       "patch-amber": "#ffb25c",
+      // états : exactement les couleurs de palette Tailwind d'avant
+      danger: "oklch(80.8% 0.114 19.571)",
+      "danger-soft": "oklch(88.5% 0.062 18.334)",
+      "danger-strong": "oklch(93.6% 0.032 17.717)",
+      "danger-line": "oklch(70.4% 0.191 22.216)",
+      "danger-tint": "oklch(63.7% 0.237 25.331)",
+      warning: "oklch(83.7% 0.128 66.29)",
+      "warning-soft": "oklch(90.1% 0.076 70.697)",
+      "warning-strong": "oklch(95.4% 0.038 75.164)",
+      "warning-line": "oklch(75% 0.183 55.934)",
+      "warning-tint": "oklch(70.5% 0.213 47.604)",
+      success: "oklch(84.5% 0.143 164.978)",
+      "success-soft": "oklch(90.5% 0.093 164.15)",
+      "success-strong": "oklch(95% 0.052 163.051)",
+      "success-line": "oklch(76.5% 0.177 163.223)",
+      "success-tint": "oklch(69.6% 0.17 162.48)",
     });
   });
 });

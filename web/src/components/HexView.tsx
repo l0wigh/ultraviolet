@@ -545,7 +545,7 @@ export function HexView({
           <span className="text-lilac-beam">{overwrite.hex.replace(/(.{2})/g, "$1 ").trim() || "—"}</span>
           <span className="ml-auto text-dim-fog">Enter to patch · Esc to cancel</span>
           {overwrite.error ? (
-            <span role="alert" className="text-red-300">
+            <span role="alert" className="text-danger">
               {overwrite.error}
             </span>
           ) : null}
@@ -553,12 +553,12 @@ export function HexView({
       ) : null}
 
       {goToError ? (
-        <p role="alert" className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[11px] text-red-300">
+        <p role="alert" className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[11px] text-danger">
           {goToError}
         </p>
       ) : null}
       {infoError ? (
-        <p role="alert" className="p-3 text-[12px] text-red-300">
+        <p role="alert" className="p-3 text-[12px] text-danger">
           {infoError}
         </p>
       ) : null}
@@ -662,7 +662,7 @@ export function HexView({
           {menu.location === null && menu.error === null ? (
             <p className="px-3 py-1 text-[11px] text-dim-fog">Resolving…</p>
           ) : menu.error ? (
-            <p className="px-3 py-1 text-[11px] text-red-300">{menu.error}</p>
+            <p className="px-3 py-1 text-[11px] text-danger">{menu.error}</p>
           ) : (
             <>
               <p className="px-3 py-1 font-mono text-[10px] text-dim-fog">offset {formatOffset(menu.offset)}</p>

@@ -144,7 +144,7 @@ export function InlineEditor({
         </ul>
       ) : null}
       {error ? (
-        <p role="alert" className="text-[12px] text-red-300">
+        <p role="alert" className="text-[12px] text-danger">
           {error}
         </p>
       ) : null}

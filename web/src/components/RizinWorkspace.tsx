@@ -1208,7 +1208,7 @@ export function RizinWorkspace({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="px-3 py-1 text-[11px] text-red-300">
+        <p role="alert" className="px-3 py-1 text-[11px] text-danger">
           {error}
         </p>
       ) : null}
