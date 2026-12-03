@@ -95,6 +95,7 @@ export interface FakeServiceOptions {
     kind?: "call" | "jump" | "cjump" | "ret" | "other";
     target?: string;
     targetFunction?: string;
+    ref?: { kind: "string" | "data" | "function"; address: string; text: string };
   }[];
   /** Nombre d'instructions du désassembleur simulé (40 par défaut). */
   disasmLines?: number;
@@ -1295,6 +1296,7 @@ export class FakeService {
           kind: (extra.kind ?? "other") as "call" | "jump" | "cjump" | "ret" | "other",
           ...(extra.target ? { target: extra.target } : {}),
           ...(extra.targetFunction ? { targetFunction: extra.targetFunction } : {}),
+          ...(extra.ref ? { ref: extra.ref } : {}),
         })),
       ].map(withComments),
     };
@@ -1364,6 +1366,7 @@ export class FakeService {
     kind?: "call" | "jump" | "cjump" | "ret" | "other";
     target?: string;
     targetFunction?: string;
+    ref?: { kind: "string" | "data" | "function"; address: string; text: string };
   }[] = [];
 
   /** Patchs en mémoire (source de vérité simulée). */
@@ -1606,6 +1609,7 @@ export class FakeService {
       kind: (entry.kind ?? "other") as "call" | "jump" | "cjump" | "ret" | "other",
       ...(entry.target ? { target: entry.target } : {}),
       ...(entry.targetFunction ? { targetFunction: entry.targetFunction } : {}),
+      ...(entry.ref ? { ref: entry.ref } : {}),
     }));
     return {
       function: functionId,

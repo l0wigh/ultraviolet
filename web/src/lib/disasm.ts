@@ -45,6 +45,8 @@ export interface DisasmRow {
   operands: { key: string; text: string; value: number | null }[];
   /** Cible de saut ou d'appel déclarée par le PTML sur l'instruction. */
   reference: string | null;
+  /** Référence en ligne fournie par le service (V5), si disponible. */
+  ref?: { kind: "string" | "data" | "function"; address: string; text: string };
 }
 
 /** "0x404870" attendu ; accepte aussi une location `/instruction/…`. */

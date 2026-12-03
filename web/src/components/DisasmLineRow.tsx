@@ -22,6 +22,8 @@ export interface DisasmLineRowProps {
   showBytes?: boolean;
   /** Largeur réservée à la colonne des mnémoniques. */
   column?: number;
+  /** Ouvre une donnée référencée (chaîne, symbole) à son adresse. */
+  onOpenData?: (address: string) => void;
   /** Éditeur de commentaire ouvert sur **cette** ligne. */
   editingComment?: boolean;
   commentValue?: string;
@@ -45,6 +47,7 @@ export function DisasmLineRow({
   showBytes = false,
   column = 0,
   editingComment = false,
+  onOpenData,
   commentValue = "",
   commentError = null,
   onCommentChange,
@@ -116,6 +119,18 @@ export function DisasmLineRow({
         />
       ) : row.comment ? (
         <span className="ml-2 text-dim-fog">{`; ${row.comment}`}</span>
+      ) : row.ref ? (
+        // référence en ligne (V5) : le commentaire utilisateur prime
+        <button
+          type="button"
+          data-inline-ref={row.ref.kind}
+          data-inline-ref-address={row.ref.address}
+          title={`${row.ref.kind} at ${row.ref.address}`}
+          onClick={() => onOpenData?.(row.ref!.address)}
+          className="ml-2 max-w-[280px] truncate text-token-literal hover:underline"
+        >
+          {row.ref.kind === "string" ? `; "${row.ref.text}"` : `; ${row.ref.text}`}
+        </button>
       ) : null}
       {commentError && editingComment ? (
         <span role="alert" className="ml-2 text-[11px] text-danger">

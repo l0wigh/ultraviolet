@@ -1184,6 +1184,7 @@ export function Workspace({
                 previewName={(address) =>
                   functions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.name ?? null
                 }
+                onOpenData={(address) => openListing(address)}
                 displayStore={displayStore}
                 projectId={projectId}
                 functionId={current.id}
@@ -1272,6 +1273,7 @@ export function Workspace({
                         onEdit={demo ? undefined : applyEdit}
                         editBusy={editBusy}
                         onBack={goBack}
+                        onOpenData={(address) => openListing(address)}
                         patches={patches}
                         onPatchAsm={demo ? undefined : patchAsm}
                       />

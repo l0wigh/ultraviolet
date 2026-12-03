@@ -69,6 +69,8 @@ interface Props {
   editBusy?: boolean;
   /** Retour arrière (Échap), comme Alt+←. */
   onBack?: () => void;
+  /** Ouvre une donnée référencée (V5) : Hex ou Listing à cette adresse. */
+  onOpenData?: (address: string) => void;
   /** Change à chaque epoch : les lignes (commentaires) sont relues. */
   epochToken?: string | number;
   /** Sources de navigation (appels, arbre) et d'index (appelants). */
@@ -106,6 +108,7 @@ export function DisasmView({
   onEdit,
   editBusy = false,
   onBack,
+  onOpenData,
   epochToken,
   nav = serviceNavSource,
   index,
@@ -931,6 +934,7 @@ export function DisasmView({
                 onCommentSubmit={() => void submitComment()}
                 onCommentCancel={() => setComment(null)}
                 patched={patchAt(patches, row.address)}
+                onOpenData={onOpenData}
                 onClick={(event) => onRowClick(event, row)}
                 onElement={(element) => {
                   if (element) rowElements.current.set(row.address, element);

@@ -97,6 +97,8 @@ export interface RizinWorkspaceProps {
   onBack?: () => void;
   /** Nom d'une cible connue (fonction), pour le titre de l'aperçu. */
   previewName?: (address: string) => string | null;
+  /** Ouvre une donnée (chaîne, symbole) : Hex ou Listing à cette adresse. */
+  onOpenData?: (address: string) => void;
   /** Navigation (appels) : même source que pour rev.ng. */
   nav?: NavSource;
   /** Index (fonctions, pour l'arbre d'appels). */
@@ -154,6 +156,7 @@ export function RizinWorkspace({
   onNavigate,
   onBack,
   previewName,
+  onOpenData,
   onShowCallers,
   engineLabel = "Rizin",
   engine = "revng",
@@ -1141,6 +1144,20 @@ export function RizinWorkspace({
           />
         ) : instruction.comment ? (
           <span className="ml-2 text-dim-fog">{`; ${instruction.comment}`}</span>
+        ) : instruction.ref ? (
+          // référence en ligne : le commentaire utilisateur, s'il existe, prime
+          <button
+            type="button"
+            data-inline-ref={instruction.ref.kind}
+            data-inline-ref-address={instruction.ref.address}
+            title={`${instruction.ref.kind} at ${instruction.ref.address}`}
+            onClick={() => onOpenData?.(instruction.ref!.address)}
+            className="ml-2 max-w-[280px] truncate text-token-literal hover:underline"
+          >
+            {instruction.ref.kind === "string"
+              ? `; "${instruction.ref.text}"`
+              : `; ${instruction.ref.text}`}
+          </button>
         ) : null}
       </div>
     );
