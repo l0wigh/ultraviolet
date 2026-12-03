@@ -14,6 +14,8 @@
  * Ultraviolet (prouvé sur `ls`, `sample-stripped` et `sample-vm`).
  */
 
+import { refOfOperands, type InlineRef, type RefResolver } from "./inline-refs";
+
 export interface RzNameContext {
 	/** Nom courant d'une adresse (renommage de Thomas compris), ou `null`. */
 	nameAt: (address: number) => string | null;
@@ -31,6 +33,11 @@ export interface RzNameContext {
 	 * `null`. Les autres spans n'en portent pas.
 	 */
 	varTarget?: (text: string) => string | null;
+	/**
+	 * Résolveur des références en ligne (V5). Construit par le service à partir
+	 * des tables **déjà en cache** ; sans lui, aucune instruction ne porte `ref`.
+	 */
+	refAt?: RefResolver;
 }
 
 /** Jeton d'assemblage, au vocabulaire de rev.ng. */
@@ -51,6 +58,12 @@ export interface RzInstruction {
 	targetFunction?: string;
 	comment?: string;
 	label?: string;
+	/**
+	 * Référence en ligne (V5) : première opérande d'adresse qui pointe sur une
+	 * chaîne, un symbole ou une fonction connue. **Absent** quand il n'y a rien
+	 * de résolu — le champ ne vaut jamais `null`.
+	 */
+	ref?: InlineRef;
 }
 
 export interface RzDisasm {
@@ -466,6 +479,7 @@ export function formatDisassembly(
 			if (operands.startsWith(text)) operands = `bb_${operands}`;
 		}
 		const comment = decodeComment(op.comment);
+		const ref = context.refAt ? refOfOperands(operands, context.refAt) : null;
 		return {
 			address,
 			bytes: typeof op.bytes === "string" ? op.bytes.toLowerCase().replace(/\s+/g, "") : "",
@@ -476,6 +490,7 @@ export function formatDisassembly(
 			...(target !== null && target > 0 ? { target: `0x${target.toString(16)}` } : {}),
 			...(targetFunction ? { targetFunction } : {}),
 			...(comment ? { comment } : {}),
+			...(ref === null ? {} : { ref }),
 		};
 	});
 	return { function: functionId, name, instructions };

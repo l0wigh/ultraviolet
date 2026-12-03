@@ -1,0 +1,82 @@
+/**
+ * V5 — **références en ligne** dans l'ASM : quand un opérande pointe sur une
+ * chaîne ou un symbole connu, l'instruction porte
+ * `ref: { kind, address, text }` (contrat : `docs/CONTRACT-disasm.md`).
+ *
+ * Deux règles qui viennent du contrat :
+ *  - **une seule `ref` par instruction** : la première opérande d'adresse qui se
+ *    résout ;
+ *  - le texte d'une chaîne est **échappé** (`\n`, `\t`, `"`), tronqué à
+ *    `REF_TEXT_MAX` caractères avec un `…` final, et **sans** guillemets (c'est
+ *    l'interface qui les ajoute).
+ *
+ * Le module est pur : les tables (chaînes, symboles, fonctions) sont fournies
+ * par l'appelant, qui les a **déjà en cache**. Aucune commande moteur ici.
+ */
+
+/** Longueur maximale du texte d'une `ref` (contrat V5). */
+export const REF_TEXT_MAX = 64;
+
+export interface InlineRef {
+	kind: "string" | "data" | "function";
+	/** `0x…` minuscules, espace d'adresses Ultraviolet. */
+	address: string;
+	text: string;
+}
+
+/** Résout une adresse en référence, ou `null` si rien de connu ne s'y trouve. */
+export type RefResolver = (address: number) => InlineRef | null;
+
+export interface RefTables {
+	/** Chaînes connues (`izj` pour rizin, données du modèle pour ghidra). */
+	strings: ReadonlyMap<number, string>;
+	/** Symboles de données. */
+	names: ReadonlyMap<number, string>;
+	/** Entrées de fonction. */
+	functions: ReadonlyMap<number, string>;
+}
+
+/** Échappe et tronque le texte affiché après l'instruction. */
+export function escapeRefText(value: string): string {
+	const escaped = value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t").replace(/"/g, '\\"');
+	if (escaped.length <= REF_TEXT_MAX) return escaped;
+	return `${escaped.slice(0, REF_TEXT_MAX)}…`;
+}
+
+/**
+ * Résolveur des trois tables, **dans l'ordre du contrat** : chaîne, puis
+ * symbole de donnée, puis fonction.
+ */
+export function stringRefResolver(tables: RefTables): RefResolver {
+	return (address: number): InlineRef | null => {
+		const key = `0x${address.toString(16)}`;
+		const value = tables.strings.get(address);
+		if (value !== undefined) return { kind: "string", address: key, text: escapeRefText(value) };
+		const name = tables.names.get(address);
+		if (name !== undefined) return { kind: "data", address: key, text: escapeRefText(name) };
+		const fn = tables.functions.get(address);
+		if (fn !== undefined) return { kind: "function", address: key, text: escapeRefText(fn) };
+		return null;
+	};
+}
+
+/** Adresse hexadécimale d'un opérande : `[0x1000636]`, `0x1000636`, `qword [rax+0x10]`. */
+const ADDRESS_IN_OPERAND = /0x([0-9a-fA-F]+)/g;
+
+/**
+ * Première opérande d'adresse **résolue** de l'instruction, ou `null`.
+ *
+ * Les adresses sont essayées dans l'ordre d'apparition : c'est la première qui
+ * a une cible connue qui l'emporte, jamais une heuristique sur le sens de
+ * l'instruction.
+ */
+export function refOfOperands(operands: string, resolve: RefResolver): InlineRef | null {
+	if (operands === "") return null;
+	for (const match of operands.matchAll(ADDRESS_IN_OPERAND)) {
+		const address = Number.parseInt(match[1]!, 16);
+		if (!Number.isFinite(address)) continue;
+		const ref = resolve(address);
+		if (ref !== null) return ref;
+	}
+	return null;
+}
