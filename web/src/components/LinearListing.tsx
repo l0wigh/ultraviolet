@@ -15,6 +15,7 @@ import { patchAt } from "../lib/patch-range";
 import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import { DisasmLineRow } from "./DisasmLineRow";
+import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { InlineEditor } from "./InlineEditor";
 
 /** Taille des pages du défilement infini (bornes du contrat : 200 / 2000). */
@@ -75,6 +76,8 @@ export function LinearListing({
   const [error, setError] = useState<string | null>(null);
   /** Adresse sélectionnée (celle que les touches corrigent). */
   const [selected, setSelected] = useState(start);
+  /** Explication des mnémoniques (préférence partagée avec les vues ASM). */
+  const explain = useExplainPreference();
   /** Éditeur d'assembleur ouvert (Shift+A). */
   const [asmEditor, setAsmEditor] = useState<{ address: string; initial: string } | null>(null);
   const [typeEditor, setTypeEditor] = useState<{ address: string; value: string; saving: boolean; error: string | null } | null>(
@@ -161,6 +164,12 @@ export function LinearListing({
   /** Touches P/U/C/A sur la ligne sélectionnée (jamais dans un champ). */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Shift+E bascule l'explication des mnémoniques, comme dans les vues ASM
+      if (event.key === "E" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        toggleExplainPreference();
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -304,6 +313,7 @@ export function LinearListing({
                     reference: null,
                   }}
                   selected={line.address === selected}
+                  explain={explain}
                   patched={patched}
                   striped={index % 2 !== 0}
                   onClick={() => setSelected(line.address)}

@@ -64,7 +64,9 @@ it("affiche la chaîne référencée entre guillemets, en commentaire", async ()
     expect(element).toBeTruthy();
     return element!;
   });
-  expect(ref.textContent).toBe('; "password: "');
+  // un seul `;` en tête de colonne (il est porté par le groupe de commentaires)
+  expect(ref.textContent).toBe('"password: "');
+  expect(ref.closest("[data-asm-comment]")?.textContent).toBe('; "password: "');
   expect(ref.getAttribute("data-inline-ref-address")).toBe("0x1002004");
   expect(ref.className).toContain("text-token-literal");
 });
@@ -89,9 +91,15 @@ it("le commentaire utilisateur prime sur la référence", async () => {
   const input = await screen.findByLabelText("Line comment");
   await user.type(input, "mine{Enter}");
 
+  // depuis la mission « explication des mnémoniques », le commentaire utilisateur
+  // et la référence **coexistent**, dans cet ordre (user · ref · explication)
   await waitFor(() => {
-    expect(view.container.querySelector('[data-inline-ref="string"]')).toBeNull();
-    expect(view.container.textContent).toContain("; mine");
+    const comment = view.container.querySelector('[data-row="0x1001846"] [data-asm-comment]');
+    expect(comment).toBeTruthy();
+    const text = comment!.textContent ?? "";
+    // un seul `;` en tête, puis l'utilisateur, puis la référence
+    expect(text).toBe('; mine · "password: "');
+    expect(text.indexOf("mine")).toBeLessThan(text.indexOf('"password: "'));
   });
 });
 
