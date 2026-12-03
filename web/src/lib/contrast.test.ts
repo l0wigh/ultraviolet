@@ -53,6 +53,20 @@ function oklchToRgb(lightness: number, chroma: number, hue: number): Rgb {
   return { r, g, b: bl, a: 1 };
 }
 
+/** Suit une chaîne de `var(--color-…)` jusqu'à une couleur réelle. */
+function resolveToken(theme: Record<string, string>, token: string): string {
+  let value = theme[token];
+  for (let hop = 0; hop < 5 && value?.startsWith("var("); hop += 1) {
+    const name = /var\(--color-([a-z0-9-]+)/.exec(value)?.[1];
+    if (!name) break;
+    const next = theme[name];
+    if (!next) throw new Error(`token inconnu : ${name}`);
+    value = next;
+  }
+  if (!value) throw new Error(`token inconnu : ${token}`);
+  return value;
+}
+
 function toRgb(value: string): Rgb {
   const oklch = value.match(/^oklch\(\s*([\d.]+)%?\s+([\d.]+)\s+([\d.]+)\s*\)$/);
   if (oklch) {
@@ -135,6 +149,9 @@ const TEXT = [
 ];
 
 /** Bordures, focus, sélection : 3:1 suffit. */
+/** Flèches de saut : indicateurs graphiques, seuil 3:1. */
+const ARROWS = ["arrow-cjump", "arrow-jump", "arrow-loop", "arrow-active"];
+
 const INDICATORS = [
   "horizon-glow",
   "lilac-beam",
@@ -142,6 +159,7 @@ const INDICATORS = [
   "danger-line",
   "warning-line",
   "success-line",
+  ...ARROWS,
 ];
 
 describe.each([
@@ -152,7 +170,7 @@ describe.each([
     const failures: string[] = [];
     for (const backdrop of BACKDROPS) {
       for (const token of TEXT) {
-        const ratio = contrast(theme[token], theme[backdrop]);
+        const ratio = contrast(resolveToken(theme, token), theme[backdrop]);
         if (ratio < 4.5) failures.push(`${token} sur ${backdrop} = ${ratio.toFixed(2)}:1`);
       }
     }
@@ -163,7 +181,7 @@ describe.each([
     const failures: string[] = [];
     for (const backdrop of BACKDROPS) {
       for (const token of INDICATORS) {
-        const ratio = contrast(theme[token], theme[backdrop]);
+        const ratio = contrast(resolveToken(theme, token), theme[backdrop]);
         if (ratio < 3) failures.push(`${token} sur ${backdrop} = ${ratio.toFixed(2)}:1`);
       }
     }
@@ -179,7 +197,7 @@ describe.each([
           const tint = toRgb(theme[`${family}-tint`]);
           const background = over({ ...tint, a: alpha }, toRgb(theme[backdrop]));
           for (const role of [family, `${family}-soft`, `${family}-strong`]) {
-            const foreground = over(toRgb(theme[role]), background);
+            const foreground = over(toRgb(resolveToken(theme, role)), background);
             const [hi, lo] = [luminance(foreground), luminance(background)].sort((x, y) => y - x);
             const ratio = (hi + 0.05) / (lo + 0.05);
             if (ratio < 4.5) failures.push(`${role} sur ${family}-tint/${alpha * 100} + ${backdrop} = ${ratio.toFixed(2)}:1`);

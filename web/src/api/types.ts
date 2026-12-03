@@ -585,6 +585,19 @@ export const ENGINE_OPTION_LABEL: Record<Engine, string> = {
   ghidra: "Ghidra",
 };
 
+/**
+ * Référence en ligne d'une instruction (V5) : chaîne ou donnée pointée par un
+ * opérande. Champ **facultatif** : absent d'un service plus ancien, et de
+ * rev.ng quand son modèle n'a pas de table.
+ */
+export interface InstructionRef {
+  kind: "string" | "data" | "function";
+  /** Adresse de la donnée (`0x…` minuscules, espace Ultraviolet). */
+  address: string;
+  /** Chaîne (sans guillemets, 64 caractères au plus) ou nom du symbole. */
+  text: string;
+}
+
 export interface RzInstruction {
   address: string;
   bytes: string;
@@ -601,6 +614,8 @@ export interface RzInstruction {
   comment?: string;
   /** Nom de bloc si l'adresse est une cible de saut. */
   label?: string;
+  /** Chaîne ou donnée pointée par un opérande (V5, facultatif). */
+  ref?: InstructionRef;
 }
 
 export interface RzDisasm {

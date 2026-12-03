@@ -26,7 +26,10 @@ function AppContent() {
 
   if (route.name === "home") {
     return (
-      <Home demo={isDemoMode()} onOpen={(projectId) => navigate({ name: "workspace", projectId, functionId: null })} />
+      <Home
+        demo={isDemoMode()}
+        onOpen={(projectId) => navigate({ name: "workspace", projectId, functionId: null, at: null })}
+      />
     );
   }
 
@@ -35,12 +38,13 @@ function AppContent() {
       key={route.projectId}
       projectId={route.projectId}
       functionId={route.functionId}
+      at={route.at}
       onHome={() => navigate({ name: "home" })}
-      onSelect={(functionId) =>
-        navigate({ name: "workspace", projectId: route.projectId, functionId })
+      onSelect={(functionId, at = null) =>
+        navigate({ name: "workspace", projectId: route.projectId, functionId, at })
       }
-      onReplaceSelection={(functionId) =>
-        navigate({ name: "workspace", projectId: route.projectId, functionId }, { replace: true })
+      onReplaceSelection={(functionId, at = null) =>
+        navigate({ name: "workspace", projectId: route.projectId, functionId, at }, { replace: true })
       }
     />
   );
@@ -50,11 +54,16 @@ interface ProjectWorkspaceProps {
   projectId: string;
   /** Fonction lue dans l'URL (`#/project/<id>/fn/<id-fn>`), ou `null`. */
   functionId: string | null;
+  /** Instruction lue dans l'URL (`…/at/0x…`), ou `null`. */
+  at: string | null;
   onHome: () => void;
-  /** Sélection d'une fonction : nouvelle entrée d'historique. */
-  onSelect: (functionId: string) => void;
+  /**
+   * Sélection d'une fonction (et, si fournie, d'une instruction) : nouvelle
+   * entrée d'historique — c'est l'historique du suivi de saut, façon IDA.
+   */
+  onSelect: (functionId: string, at?: string | null) => void;
   /** Fonction par défaut : inscrite dans l'URL sans créer d'entrée d'historique. */
-  onReplaceSelection: (functionId: string) => void;
+  onReplaceSelection: (functionId: string, at?: string | null) => void;
 }
 
 /**
@@ -70,6 +79,7 @@ interface ProjectWorkspaceProps {
 function ProjectWorkspace({
   projectId,
   functionId,
+  at,
   onHome,
   onSelect,
   onReplaceSelection,
@@ -156,10 +166,12 @@ function ProjectWorkspace({
       loading={loading}
       error={error}
       selectedId={functionId}
+      at={at}
       source={source}
       index={index}
       projectName={demo ? "Demo workspace" : (project?.name ?? projectId)}
       onSelect={onSelect}
+      onReplaceSelection={onReplaceSelection}
       onHome={onHome}
       onFunctionsChanged={reload}
     />

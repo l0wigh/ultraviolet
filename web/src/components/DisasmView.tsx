@@ -9,6 +9,15 @@ import {
   parseDisasmRows,
   type DisasmRow,
 } from "../lib/disasm";
+import { fromDisasmRow, type AsmLine } from "../lib/branch";
+import { JumpArrowGutter } from "./JumpArrowGutter";
+import { blockInfo, formatXrefs } from "../lib/block-labels";
+import { rowIndex, visualRows } from "../lib/visual-lines";
+import { TargetPreview } from "./TargetPreview";
+import { useTargetPreview } from "../lib/use-target-preview";
+import { PREVIEW_LINES } from "../lib/preview";
+import { service } from "../api/service";
+import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { sanitizePtml } from "../lib/sanitize";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
@@ -44,7 +53,7 @@ interface Props {
   disasm: DisasmSource;
   functions: FunctionSummary[];
   /** Navigation vers une autre fonction, éventuellement à une adresse précise. */
-  onNavigate: (functionId: string, address?: string) => void;
+  onNavigate: (functionId: string, address?: string, from?: string) => void;
   /** Adresse hors fonction : ouvrir le listing linéaire (touche `G`). */
   onOpenListing?: (address: string) => void;
   /** Touches P/U/C/A : une ligne de commande, une seule à la fois. */
@@ -60,6 +69,8 @@ interface Props {
   editBusy?: boolean;
   /** Retour arrière (Échap), comme Alt+←. */
   onBack?: () => void;
+  /** Ouvre une donnée référencée (V5) : Hex ou Listing à cette adresse. */
+  onOpenData?: (address: string) => void;
   /** Change à chaque epoch : les lignes (commentaires) sont relues. */
   epochToken?: string | number;
   /** Sources de navigation (appels, arbre) et d'index (appelants). */
@@ -97,6 +108,7 @@ export function DisasmView({
   onEdit,
   editBusy = false,
   onBack,
+  onOpenData,
   epochToken,
   nav = serviceNavSource,
   index,
@@ -107,6 +119,8 @@ export function DisasmView({
   const [linesError, setLinesError] = useState<string | null>(null);
   const [display, setDisplay] = useState<Record<string, string>>({});
   const [showBytes, setShowBytes] = useState(false);
+  /** Flèches de saut (préférence partagée avec les vues rizin/ghidra). */
+  const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
   const [selected, setSelected] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
@@ -178,25 +192,68 @@ export function DisasmView({
     [report.html, lines, display, highlight, functionId],
   );
   const column = useMemo(() => commentColumn(rows), [rows]);
+  /** Modèle commun (type de saut, cible) : source de la gouttière. */
+  const asmLinesForArrows = useMemo(() => rows.map((row) => fromDisasmRow(row)), [rows]);
   const indexByAddress = useMemo(() => {
     const map = new Map<string, number>();
     rows.forEach((row, index) => map.set(row.address, index));
     return map;
   }, [rows]);
 
-  // Sélection initiale : première instruction, ou adresse demandée.
+  /**
+   * L'adresse demandée (`/at/…`) ne s'applique qu'à son **changement** : sinon
+   * chaque recalcul des lignes ramenait la sélection dessus et un clic sur un
+   * `call` était perdu (Échap revenait alors au mauvais endroit).
+   */
+  const lastWanted = useRef<string | null>(null);
+  const appliedRequest = useRef<string | null>(null);
+
+  // Sélection initiale : première instruction, ou adresse demandée (une fois
+  // par couple fonction/adresse, réessayée tant que la ligne n'existe pas).
   useEffect(() => {
-    if (rows.length === 0) return;
     const wanted = normalizeAddress(requestedAddress ?? null);
-    if (wanted && indexByAddress.has(wanted)) {
-      setSelected(wanted);
+    if (wanted !== lastWanted.current) {
+      lastWanted.current = wanted;
+      appliedRequest.current = null;
+    }
+    if (rows.length === 0) return;
+    if (wanted === null) {
+      setSelected((current) => (current && indexByAddress.has(current) ? current : rows[0].address));
       return;
     }
-    setSelected((current) => (current && indexByAddress.has(current) ? current : rows[0].address));
-  }, [indexByAddress, requestedAddress, rows]);
+    const key = `${functionId}|${wanted}`;
+    if (appliedRequest.current === key) return;
+    if (!indexByAddress.has(wanted)) return; // pas encore chargée : on réessaiera
+    appliedRequest.current = key;
+    setSelected(wanted);
+  }, [functionId, indexByAddress, requestedAddress, rows]);
 
   const selectedIndex = selected ? (indexByAddress.get(selected) ?? -1) : -1;
   const selectedRow = selectedIndex >= 0 ? rows[selectedIndex] : null;
+
+  /* --- lignes visuelles : rendu, gouttière et défilement partent d'ici --- */
+  const blocks = useMemo(() => blockInfo(asmLinesForArrows), [asmLinesForArrows]);
+  const visual = useMemo(
+    () =>
+      visualRows(asmLinesForArrows, blocks, (address) => {
+        const row = rows.find((entry) => entry.address === address);
+        // label déjà rendu par le PTML du moteur : on n'en ajoute pas un second
+        return row?.html.includes("data-token=\"asm.label\"") ? "engine" : null;
+      }),
+    [asmLinesForArrows, blocks, rows],
+  );
+  const visualIndex = useMemo(() => rowIndex(visual), [visual]);
+  const visualSelected = selected ? (visualIndex.get(selected) ?? -1) : -1;
+
+  /* --- aperçu au survol d'une cible (V4) --- */
+  const previewText = useCallback((line: AsmLine) => rows.find((row) => row.address === line.address)?.text ?? "", [rows]);
+  const loadExternalPreview = useCallback(async (address: string) => {
+    // cible hors fonction : le listing linéaire existant
+    const page = await service.linearDisasm(address, { before: 0, after: PREVIEW_LINES });
+    return page.lines.slice(0, PREVIEW_LINES).map((line) => ({ address: line.address, text: line.disasm }));
+  }, []);
+  const preview = useTargetPreview({ lines: asmLinesForArrows, textOf: previewText, loadExternal: loadExternalPreview });
+  const previewTitle = useCallback((address: string) => address, []);
 
   /** Amène la ligne à l'écran en gardant trois lignes de marge. */
   const scrollTo = useCallback((index: number) => {
@@ -216,11 +273,11 @@ export function DisasmView({
   }, [onSelectedAddress, selected]);
 
   useEffect(() => {
-    if (selectedIndex < 0) return;
-    scrollTo(selectedIndex);
+    if (visualSelected < 0) return;
+    scrollTo(visualSelected);
     // Sans focus, ↑/↓ feraient défiler la page au lieu de déplacer la sélection.
     scroller.current?.focus({ preventScroll: true });
-  }, [scrollTo, selectedIndex]);
+  }, [scrollTo, visualSelected]);
 
   /** Déplacement : on saute les lignes qui ne portent pas d'instruction. */
   const move = useCallback(
@@ -576,8 +633,12 @@ export function DisasmView({
           if (callsTab) {
             setCallsTab(null);
             focusView();
-          } else if (highlight) setHighlight(null);
-          else onBack?.();
+            return;
+          }
+          // Le surlignage d'un saut n'est pas un panneau : on efface **et** on
+          // revient, sinon Échap demanderait deux appuis pour revenir.
+          if (highlight) setHighlight(null);
+          onBack?.();
           return;
         case ";":
           event.preventDefault();
@@ -624,12 +685,25 @@ export function DisasmView({
         token?.closest("[data-action-context-location^='/function/']")?.getAttribute("data-action-context-location") ||
         "";
       if (location.startsWith("/function/") || location.startsWith("/dynamic-function/")) {
-        onNavigate(location);
+        // on emmène l'instruction de départ : Échap doit revenir sur le call
+        onNavigate(location, undefined, selected ?? undefined);
         return;
       }
       // Cible interne (libellé, bloc) : on sélectionne l'instruction visée.
       const target = lastAddressIn(location);
-      if (target && indexByAddress.has(target)) setSelected(target);
+      if (target && indexByAddress.has(target)) {
+        setSelected(target);
+        // on passe par la route : le saut entre dans l'historique (Échap revient)
+        onNavigate(functionId, target, selected ?? undefined);
+        return;
+      }
+      // Pas de référence sur le jeton : on suit le saut de la ligne elle-même
+      if (selectedRow) {
+        const line = fromDisasmRow(selectedRow);
+        if (line.target && line.kind !== "other" && line.kind !== "ret") {
+          onNavigate(line.targetFunction ?? functionId, line.target, line.address);
+        }
+      }
     }
 
     function selectedRowElement(): HTMLElement | null {
@@ -698,6 +772,18 @@ export function DisasmView({
         >
           Calls
         </button>
+        <label className="ml-2 flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={showArrows}
+            aria-label="Show jump arrows"
+            onChange={(event) => {
+              setShowArrows(event.target.checked);
+              writeArrowsPreference(event.target.checked);
+            }}
+          />
+          Arrows
+        </label>
         <label className="ml-2 flex items-center gap-1">
           <input
             type="checkbox"
@@ -794,15 +880,81 @@ export function DisasmView({
           className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[12px] leading-[20px]"
           aria-label="Disassembly"
           tabIndex={0}
+          onMouseOver={(event) => {
+            const element = (event.target as HTMLElement).closest("[data-row]");
+            const address = element?.getAttribute("data-row") ?? null;
+            if (!address) return;
+            const line = asmLinesForArrows.find((entry) => entry.address === address.toLowerCase());
+            if (!line?.target) return;
+            preview.enter(line.target, previewTitle(line.target), {
+              x: Math.min(event.clientX + 16, window.innerWidth - 540),
+              y: event.clientY + 18,
+            });
+          }}
+          onMouseOut={preview.close}
           onDoubleClick={(event) => {
             const token = (event.target as HTMLElement).closest<HTMLElement>("[data-location-references]");
             const location = token?.getAttribute("data-location-references") ?? "";
             if (location.startsWith("/function/")) onNavigate(location);
           }}
         >
-          {rows.map((row, index) => {
-            const isSelected = row.address === selected;
-            const editing = comment?.address === row.address;
+          <div className="flex items-start" data-asm-layout="flex">
+            {showArrows ? (
+              <JumpArrowGutter
+                lines={asmLinesForArrows}
+                selected={selected}
+                rowHeight={ROW_HEIGHT}
+                rowOf={(address) => visualIndex.get(address) ?? -1}
+                rowCount={visual.length}
+                onFollow={(target, from) => onNavigate(functionId, target, from)}
+              />
+            ) : null}
+            <div className="min-w-0 flex-1" data-asm-layout="column">
+              {visual.map((line) => {
+                if (line.type === "blank") {
+                  return (
+                    <div
+                      key={line.key}
+                      data-visual="blank"
+                      data-asm-layout="row"
+                      style={{ height: ROW_HEIGHT }}
+                      aria-hidden="true"
+                    />
+                  );
+                }
+                if (line.type === "sep") {
+                  return (
+                    <div
+                      key={line.key}
+                      data-visual="sep"
+                      data-asm-layout="row"
+                      style={{ height: ROW_HEIGHT }}
+                      aria-hidden="true"
+                    >
+                      <div className="border-b border-glass-white-10" style={{ height: ROW_HEIGHT / 2 }} />
+                    </div>
+                  );
+                }
+                if (line.type === "label") {
+                  return (
+                    <div
+                      key={line.key}
+                      data-block-label={line.label}
+                      data-block-xrefs={line.info.xrefs.length}
+                      data-asm-layout="label"
+                      className="flex items-center gap-2 whitespace-pre"
+                      style={{ height: ROW_HEIGHT }}
+                    >
+                      <span className="text-lilac-beam">{line.label}:</span>
+                      <span className="text-dim-fog">{`; ${formatXrefs(line.info.xrefs)}`}</span>
+                    </div>
+                  );
+                }
+                const index = line.index;
+                const row = rows[index];
+                if (!row) return null;
+                const isSelected = row.address === selected;
+                const editing = comment?.address === row.address;
             return (
               <DisasmLineRow
                 key={row.location}
@@ -819,14 +971,17 @@ export function DisasmView({
                 onCommentSubmit={() => void submitComment()}
                 onCommentCancel={() => setComment(null)}
                 patched={patchAt(patches, row.address)}
+                onOpenData={onOpenData}
                 onClick={(event) => onRowClick(event, row)}
                 onElement={(element) => {
                   if (element) rowElements.current.set(row.address, element);
                   else rowElements.current.delete(row.address);
                 }}
               />
-            );
-          })}
+              );
+            })}
+            </div>
+          </div>
         </div>
 
         {callsTab && index ? (
@@ -908,9 +1063,20 @@ export function DisasmView({
       <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
         <span className="ml-auto">
-          ↑↓ move · PgUp/PgDn · Home/End · Enter follow · X xrefs · ; comment · H/R operand · G jump
+          ↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · H/R operand · G jump
         </span>
       </footer>
+
+      {preview.preview ? (
+        <TargetPreview
+          title={preview.preview.title}
+          address={preview.preview.address}
+          lines={preview.preview.lines}
+          loading={preview.preview.loading}
+          x={preview.preview.x}
+          y={preview.preview.y}
+        />
+      ) : null}
     </div>
   );
 }

@@ -48,6 +48,8 @@ export interface FakeServiceOptions {
   engineFails?: boolean;
   /** Latence simulée des artefacts, pour rendre le recouvrement observable. */
   artifactDelayMs?: number;
+  /** Délai du désassemblage rizin/ghidra (ms). */
+  rzDisasmDelayMs?: number;
   /** Erreur à renvoyer pour `rz/comment` ou `rz/rename` (code HTTP + message). */
   rzError?: { status: number; code: string; message: string };
   /** Latence des artefacts par objet (`/function/…`), pour des réponses désordonnées. */
@@ -89,7 +91,14 @@ export interface FakeServiceOptions {
   /** Patchs d'octets déjà présents dans le projet. */
   patches?: Patch[];
   /** Instructions supplémentaires du désassemblage simulé (adresses réelles). */
-  disasmExtra?: { address: string; mnemonic?: string }[];
+  disasmExtra?: {
+    address: string;
+    mnemonic?: string;
+    kind?: "call" | "jump" | "cjump" | "ret" | "other";
+    target?: string;
+    targetFunction?: string;
+    ref?: { kind: "string" | "data" | "function"; address: string; text: string };
+  }[];
   /** Nombre d'instructions du désassembleur simulé (40 par défaut). */
   disasmLines?: number;
   /** Adresse de retour de `resolve` pour une requête donnée. */
@@ -269,6 +278,7 @@ export class FakeService {
     this.projects = [...(options.projects ?? [])];
     this.engineFails = options.engineFails ?? false;
     this.artifactDelayMs = options.artifactDelayMs ?? 0;
+    this.rzDisasmDelayMs = options.rzDisasmDelayMs ?? 0;
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
@@ -391,6 +401,9 @@ export class FakeService {
 
   /** Délai (ms) avant de répondre à `/disasm/linear`, comme un vrai listing. */
   linearDelayMs = 0;
+
+  /** Délai (ms) avant de répondre au désassemblage rizin/ghidra. */
+  rzDisasmDelayMs = 0;
 
   /** Effets forcés de la prochaine commande (simule un service plus ancien). */
   nextCommandEffects: { reload: boolean; functionsChanged: boolean; navigate: string | null; navigateAddress?: string | null } | null =
@@ -686,6 +699,9 @@ export class FakeService {
       const functionId = decodeURIComponent(params.get("function") ?? "");
 
       if (path.startsWith("/api/uv/rz/disasm")) {
+        if (this.rzDisasmDelayMs > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, this.rzDisasmDelayMs));
+        }
         const engineNow = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
         return this.json(engineNow === "ghidra" ? this.ghidraDisasm(functionId) : this.rzDisasm(functionId));
       }
@@ -1206,10 +1222,17 @@ export class FakeService {
             ? // instruction volontairement longue : elle dépasse la colonne des commentaires
               `<span data-token="asm.register">rax</span>, <span data-token="asm.memory-operand">[rbp-0x1234567890]</span>, ${immediate}, ${immediate}, ${immediate}`
             : `<span data-token="asm.register">rax</span>, ${immediate}`;
+        const extra = this.disasmExtra.find((entry) => entry.address === instruction.address);
+        // saut supplémentaire : la référence est portée par **l'opérande**,
+        // comme le fait rev.ng (c'est ce que corrige instructionReference)
+        const jump = extra && (extra.kind === "cjump" || extra.kind === "jump") && extra.target ? extra : null;
         const reference =
           index === 5
             ? ` data-location-references="/function/0x1010:Code_x86_64"`
             : "";
+        const target = jump
+          ? `${jump.target}`
+          : null;
         return (
           `<div data-scope="asm.instruction" data-action-context-location="${location}"${reference}>` +
           `<span data-token="indentation">  </span>` +
@@ -1217,8 +1240,10 @@ export class FakeService {
           `<span data-token="asm.instruction-address">:</span>` +
           `<span data-token="indentation">  </span>` +
           `<span data-token="asm.helper">fn_${objectPath.split("/").pop()?.split(":")[0] ?? "?"}</span> ` +
-          `<span data-token="asm.mnemonic">${index % 5 === 0 ? "call" : "mov"}</span> ` +
-          operands +
+          `<span data-token="asm.mnemonic">${jump ? (jump.mnemonic ?? "jne") : index % 5 === 0 ? "call" : "mov"}</span> ` +
+          (jump && target
+            ? `<span data-location-references="/instruction/${objectPath.split("/").pop()}/${target}:Code_x86_64/${target}:Code_x86_64"><span data-token="asm.immediate-value">${target}</span></span>`
+            : operands) +
           `</div>`
         );
       })
@@ -1280,6 +1305,17 @@ export class FakeService {
             { text: "bb_0x1000", token: "asm.label" },
           ],
         },
+        // instructions de test (sauts internes, chaînes référencées…)
+        ...this.disasmExtra.map((extra) => ({
+          address: extra.address,
+          bytes: "9090",
+          mnemonic: extra.mnemonic ?? "nop",
+          operands: extra.target ?? "",
+          kind: (extra.kind ?? "other") as "call" | "jump" | "cjump" | "ret" | "other",
+          ...(extra.target ? { target: extra.target } : {}),
+          ...(extra.targetFunction ? { targetFunction: extra.targetFunction } : {}),
+          ...(extra.ref ? { ref: extra.ref } : {}),
+        })),
       ].map(withComments),
     };
   }
@@ -1342,7 +1378,14 @@ export class FakeService {
   }
 
   /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
-  disasmExtra: { address: string; mnemonic?: string }[] = [];
+  disasmExtra: {
+    address: string;
+    mnemonic?: string;
+    kind?: "call" | "jump" | "cjump" | "ret" | "other";
+    target?: string;
+    targetFunction?: string;
+    ref?: { kind: "string" | "data" | "function"; address: string; text: string };
+  }[] = [];
 
   /** Patchs en mémoire (source de vérité simulée). */
   patchList: Patch[] = [];
@@ -1580,8 +1623,11 @@ export class FakeService {
       address: entry.address,
       bytes: "9090",
       mnemonic: entry.mnemonic ?? "nop",
-      operands: "",
-      kind: "other" as const,
+      operands: entry.target ?? "",
+      kind: (entry.kind ?? "other") as "call" | "jump" | "cjump" | "ret" | "other",
+      ...(entry.target ? { target: entry.target } : {}),
+      ...(entry.targetFunction ? { targetFunction: entry.targetFunction } : {}),
+      ...(entry.ref ? { ref: entry.ref } : {}),
     }));
     return {
       function: functionId,

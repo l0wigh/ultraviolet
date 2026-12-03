@@ -8,6 +8,14 @@ import type { RizinSource } from "../api/rizin";
 import type { Engine, ProjectSource } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
+import { fromRzInstruction, type AsmLine } from "../lib/branch";
+import { JumpArrowGutter } from "./JumpArrowGutter";
+import { blockInfo, formatXrefs } from "../lib/block-labels";
+import { rowIndex, visualRows } from "../lib/visual-lines";
+import { TargetPreview } from "./TargetPreview";
+import { useTargetPreview } from "../lib/use-target-preview";
+import { PREVIEW_LINES } from "../lib/preview";
+import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
@@ -84,7 +92,13 @@ export interface RizinWorkspaceProps {
   source: ProjectSource;
   epochToken: string | number;
   /** Ouvre une autre fonction. */
-  onNavigate: (functionId: string, address?: string) => void;
+  onNavigate: (functionId: string, address?: string, from?: string) => void;
+  /** Retour à l'instruction précédente (Échap, quand rien n'est à fermer). */
+  onBack?: () => void;
+  /** Nom d'une cible connue (fonction), pour le titre de l'aperçu. */
+  previewName?: (address: string) => string | null;
+  /** Ouvre une donnée (chaîne, symbole) : Hex ou Listing à cette adresse. */
+  onOpenData?: (address: string) => void;
   /** Navigation (appels) : même source que pour rev.ng. */
   nav?: NavSource;
   /** Index (fonctions, pour l'arbre d'appels). */
@@ -140,6 +154,9 @@ export function RizinWorkspace({
   rizin,
   epochToken,
   onNavigate,
+  onBack,
+  previewName,
+  onOpenData,
   onShowCallers,
   engineLabel = "Rizin",
   engine = "revng",
@@ -166,6 +183,8 @@ export function RizinWorkspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
   const [showBytes, setShowBytes] = useState(false);
+  /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
+  const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
   const [goTo, setGoTo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Pliage de la ligne « N warnings » affichée au-dessus du C. */
@@ -367,24 +386,93 @@ export function RizinWorkspace({
   }, [instructions, onCommand, selected]);
 
 
+  /**
+   * Adresse demandée (`/at/…`, `g`, xref) : appliquée **une fois par couple
+   * (fonction, adresse)**, et réessayée tant que la ligne n'existe pas — la
+   * navigation change de fonction avant que ses instructions soient chargées.
+   * Une fois appliquée, un clic de l'utilisateur n'est plus écrasé.
+   */
+  const lastWanted = useRef<string | null>(null);
+  const appliedRequest = useRef<string | null>(null);
   useEffect(() => {
+    const wanted = requestedAddress?.toLowerCase() ?? null;
+    if (wanted !== lastWanted.current) {
+      lastWanted.current = wanted;
+      appliedRequest.current = null;
+    }
     if (instructions.length === 0) return;
-    const wanted = requestedAddress?.toLowerCase();
-    setSelected((current) => {
-      if (wanted && instructions.some((instruction) => instruction.address.toLowerCase() === wanted)) return wanted;
-      if (current && instructions.some((instruction) => instruction.address === current)) return current;
-      return instructions[0].address;
-    });
-  }, [instructions, requestedAddress]);
+    if (wanted === null) {
+      setSelected((current) =>
+        current && instructions.some((instruction) => instruction.address === current)
+          ? current
+          : instructions[0].address,
+      );
+      return;
+    }
+    const key = `${functionId}|${wanted}`;
+    if (appliedRequest.current === key) return;
+    const found = instructions.find((instruction) => instruction.address.toLowerCase() === wanted);
+    if (!found) return; // pas encore chargée : on réessaiera au prochain rendu
+    appliedRequest.current = key;
+    setSelected(found.address);
+  }, [functionId, instructions, requestedAddress]);
 
   const index = instructions.findIndex((instruction) => instruction.address === selected);
   const current = index >= 0 ? instructions[index] : null;
 
+  /* --- lignes visuelles : source commune du rendu, des flèches et du défilement --- */
+  const asmLines = useMemo(() => instructions.map((instruction) => fromRzInstruction(instruction)), [instructions]);
+  const blocks = useMemo(() => blockInfo(asmLines), [asmLines]);
+  const visual = useMemo(
+    () => visualRows(asmLines, blocks, (address) => {
+      const instruction = instructions.find((entry) => entry.address.toLowerCase() === address);
+      return instruction?.label ?? null;
+    }),
+    [asmLines, blocks, instructions],
+  );
+  const visualIndex = useMemo(() => rowIndex(visual), [visual]);
+  /** Indice **visuel** de la sélection (les labels et séparateurs décalent). */
+  const visualSelected = selected ? (visualIndex.get(selected.toLowerCase()) ?? -1) : -1;
+
+  /* --- aperçu au survol d'une cible (V4) --- */
+  const previewText = useCallback(
+    (line: AsmLine) => {
+      const instruction = instructions.find((entry) => entry.address.toLowerCase() === line.address);
+      return instruction ? `${instruction.mnemonic} ${instruction.operands}`.trim() : "";
+    },
+    [instructions],
+  );
+  const loadExternalPreview = useCallback(async (address: string) => {
+    // cible hors fonction : le listing linéaire existant, aucune route nouvelle
+    const page = await service.linearDisasm(address, { before: 0, after: PREVIEW_LINES });
+    return page.lines.slice(0, PREVIEW_LINES).map((line) => ({ address: line.address, text: line.disasm }));
+  }, []);
+  const preview = useTargetPreview({
+    lines: asmLines,
+    textOf: previewText,
+    loadExternal: loadExternalPreview,
+  });
+  /** Survol d'une ligne qui saute : on prépare l'aperçu de sa cible. */
+  const onPreviewHover = (event: React.MouseEvent<HTMLElement>) => {
+    const element = (event.target as HTMLElement).closest("[data-row]");
+    const address = element?.getAttribute("data-row")?.toLowerCase() ?? null;
+    if (!address) return;
+    const line = asmLines.find((entry) => entry.address === address);
+    if (!line?.target) return;
+    preview.enter(line.target, previewTitle(line.target), {
+      x: Math.min(event.clientX + 16, window.innerWidth - 540),
+      y: event.clientY + 18,
+    });
+  };
+
+  /** Nom lisible d'une cible (fonction connue, sinon l'adresse). */
+  const previewTitle = useCallback((address: string) => previewName?.(address) ?? address, [previewName]);
+
   useEffect(() => {
-    if (index < 0) return;
+    if (visualSelected < 0) return;
     const element = scroller.current;
     if (!element) return;
-    const top = index * ROW_HEIGHT;
+    const top = visualSelected * ROW_HEIGHT;
     const margin = MARGIN * ROW_HEIGHT;
     const height = element.clientHeight || 400;
     if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
@@ -392,7 +480,7 @@ export function RizinWorkspace({
       element.scrollTop = top + ROW_HEIGHT + margin - height;
     }
     element.focus({ preventScroll: true });
-  }, [index]);
+  }, [visualSelected]);
 
   /** Ligne C correspondant à une adresse (donnée par le service, aucune analyse). */
   const cLineFor = useCallback(
@@ -829,6 +917,7 @@ export function RizinWorkspace({
           void openAddressXrefs();
           return;
         case "Escape":
+          // Échap ferme d'abord ce qui est ouvert, puis revient (façon IDA)
           if (addressXrefs) {
             setAddressXrefs(null);
             scroller.current?.focus({ preventScroll: true });
@@ -838,6 +927,12 @@ export function RizinWorkspace({
             setRegisterHighlight(null);
             return;
           }
+          if (goTo !== null) {
+            setGoTo(null);
+            scroller.current?.focus({ preventScroll: true });
+            return;
+          }
+          onBack?.();
           return;
         case "n":
         case "N":
@@ -855,10 +950,16 @@ export function RizinWorkspace({
           event.preventDefault();
           void switchView();
           return;
-        case "Enter":
+        case "Enter": {
           event.preventDefault();
-          if (current?.targetFunction) onNavigate(current.targetFunction, current.target);
+          if (!current) return;
+          // suit **tout** saut ou appel : interne à la fonction, ou vers une
+          // autre fonction quand le service la nomme
+          const line = fromRzInstruction(current);
+          if (!line.target || line.kind === "other" || line.kind === "ret") return;
+          onNavigate(line.targetFunction ?? functionId, line.target, line.address);
           return;
+        }
         default:
           return;
       }
@@ -876,6 +977,7 @@ export function RizinWorkspace({
     move,
     numbers,
     onNavigate,
+    onBack,
     openAddressXrefs,
     registerHighlight,
     renameFunction,
@@ -891,6 +993,52 @@ export function RizinWorkspace({
     );
     return Math.max(48, longest + 4);
   }, [instructions]);
+
+  /** Rend la liste visuelle : instructions, labels de bloc et séparateurs. */
+  const renderVisualRows = () =>
+    visual.map((row) => {
+      if (row.type === "blank") {
+        return (
+          <div
+            key={row.key}
+            data-visual="blank"
+            data-asm-layout="row"
+            style={{ height: ROW_HEIGHT }}
+            aria-hidden="true"
+          />
+        );
+      }
+      if (row.type === "sep") {
+        return (
+          <div
+            key={row.key}
+            data-visual="sep"
+            data-asm-layout="row"
+            style={{ height: ROW_HEIGHT }}
+            aria-hidden="true"
+          >
+            <div className="border-b border-glass-white-10" style={{ height: ROW_HEIGHT / 2 }} />
+          </div>
+        );
+      }
+      if (row.type === "label") {
+        return (
+          <div
+            key={row.key}
+            data-block-label={row.label}
+            data-block-xrefs={row.info.xrefs.length}
+            data-asm-layout="label"
+            className="flex items-center gap-2 whitespace-pre"
+            style={{ height: ROW_HEIGHT }}
+          >
+            <span className="text-lilac-beam">{row.label}:</span>
+            <span className="text-dim-fog">{`; ${formatXrefs(row.info.xrefs)}`}</span>
+          </div>
+        );
+      }
+      const instruction = instructions[row.index];
+      return instruction ? renderInstruction(instruction) : null;
+    });
 
   const renderInstruction = (instruction: RzInstruction) => {
     const isSelected = instruction.address === selected;
@@ -1032,6 +1180,20 @@ export function RizinWorkspace({
           />
         ) : instruction.comment ? (
           <span className="ml-2 text-dim-fog">{`; ${instruction.comment}`}</span>
+        ) : instruction.ref ? (
+          // référence en ligne : le commentaire utilisateur, s'il existe, prime
+          <button
+            type="button"
+            data-inline-ref={instruction.ref.kind}
+            data-inline-ref-address={instruction.ref.address}
+            title={`${instruction.ref.kind} at ${instruction.ref.address}`}
+            onClick={() => onOpenData?.(instruction.ref!.address)}
+            className="ml-2 max-w-[280px] truncate text-token-literal hover:underline"
+          >
+            {instruction.ref.kind === "string"
+              ? `; "${instruction.ref.text}"`
+              : `; ${instruction.ref.text}`}
+          </button>
         ) : null}
       </div>
     );
@@ -1174,6 +1336,18 @@ export function RizinWorkspace({
         <label className="ml-auto flex items-center gap-1">
           <input
             type="checkbox"
+            aria-label="Show jump arrows"
+            checked={showArrows}
+            onChange={(event) => {
+              setShowArrows(event.target.checked);
+              writeArrowsPreference(event.target.checked);
+            }}
+          />
+          Arrows
+        </label>
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
             aria-label="Show opcode bytes"
             checked={showBytes}
             onChange={(event) => setShowBytes(event.target.checked)}
@@ -1269,8 +1443,30 @@ export function RizinWorkspace({
             </div>
           </section>
           <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Rizin disassembly">
-            <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml min-h-0 flex-1 overflow-auto px-2 py-1">
-              {instructions.map(renderInstruction)}
+            <div
+              ref={scroller}
+              data-pane="asm"
+              tabIndex={0}
+              aria-label="Disassembly"
+              onMouseOver={onPreviewHover}
+              onMouseOut={preview.close}
+              className="ptml min-h-0 flex-1 overflow-auto px-2 py-1"
+            >
+              <div className="flex" data-asm-layout="flex">
+                {showArrows ? (
+                  <JumpArrowGutter
+                    lines={asmLines}
+                    selected={selected}
+                    rowHeight={ROW_HEIGHT}
+                    rowOf={(address) => visualIndex.get(address.toLowerCase()) ?? -1}
+                    rowCount={visual.length}
+                    onFollow={(target, from) => onNavigate(functionId, target, from)}
+                  />
+                ) : null}
+                <div className="min-w-0 flex-1" data-asm-layout="column">
+                  {renderVisualRows()}
+                </div>
+              </div>
             </div>
           </section>
         </div>
@@ -1303,8 +1499,30 @@ export function RizinWorkspace({
               )}
             </div>
           ) : (
-            <div ref={scroller} data-pane="asm" tabIndex={0} aria-label="Disassembly" className="ptml h-full overflow-auto px-2 py-1">
-              {instructions.map(renderInstruction)}
+            <div
+              ref={scroller}
+              data-pane="asm"
+              tabIndex={0}
+              aria-label="Disassembly"
+              onMouseOver={onPreviewHover}
+              onMouseOut={preview.close}
+              className="ptml h-full overflow-auto px-2 py-1"
+            >
+              <div className="flex" data-asm-layout="flex">
+                {showArrows ? (
+                  <JumpArrowGutter
+                    lines={asmLines}
+                    selected={selected}
+                    rowHeight={ROW_HEIGHT}
+                    rowOf={(address) => visualIndex.get(address.toLowerCase()) ?? -1}
+                    rowCount={visual.length}
+                    onFollow={(target, from) => onNavigate(functionId, target, from)}
+                  />
+                ) : null}
+                <div className="min-w-0 flex-1" data-asm-layout="column">
+                  {renderVisualRows()}
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -1443,7 +1661,7 @@ export function RizinWorkspace({
 
       <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
-        <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow</span>
+        <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow · Esc/Alt+← back</span>
       </footer>
       {numbers.menu ? (
         <NumberFormatMenu
@@ -1458,6 +1676,16 @@ export function RizinWorkspace({
         />
       ) : null}
 
+      {preview.preview ? (
+        <TargetPreview
+          title={preview.preview.title}
+          address={preview.preview.address}
+          lines={preview.preview.lines}
+          loading={preview.preview.loading}
+          x={preview.preview.x}
+          y={preview.preview.y}
+        />
+      ) : null}
     </div>
   );
 }
