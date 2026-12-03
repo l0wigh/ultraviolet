@@ -977,11 +977,25 @@ export function RizinWorkspace({
   const renderVisualRows = () =>
     visual.map((row) => {
       if (row.type === "blank") {
-        return <div key={row.key} data-visual="blank" style={{ height: ROW_HEIGHT }} aria-hidden="true" />;
+        return (
+          <div
+            key={row.key}
+            data-visual="blank"
+            data-asm-layout="row"
+            style={{ height: ROW_HEIGHT }}
+            aria-hidden="true"
+          />
+        );
       }
       if (row.type === "sep") {
         return (
-          <div key={row.key} data-visual="sep" style={{ height: ROW_HEIGHT }} aria-hidden="true">
+          <div
+            key={row.key}
+            data-visual="sep"
+            data-asm-layout="row"
+            style={{ height: ROW_HEIGHT }}
+            aria-hidden="true"
+          >
             <div className="border-b border-glass-white-10" style={{ height: ROW_HEIGHT / 2 }} />
           </div>
         );
@@ -992,6 +1006,7 @@ export function RizinWorkspace({
             key={row.key}
             data-block-label={row.label}
             data-block-xrefs={row.info.xrefs.length}
+            data-asm-layout="label"
             className="flex items-center gap-2 whitespace-pre"
             style={{ height: ROW_HEIGHT }}
           >
@@ -1416,7 +1431,7 @@ export function RizinWorkspace({
               onMouseOut={preview.close}
               className="ptml min-h-0 flex-1 overflow-auto px-2 py-1"
             >
-              <div className="flex">
+              <div className="flex" data-asm-layout="flex">
                 {showArrows ? (
                   <JumpArrowGutter
                     lines={asmLines}
@@ -1427,7 +1442,9 @@ export function RizinWorkspace({
                     onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
                   />
                 ) : null}
-                <div className="min-w-0 flex-1">{renderVisualRows()}</div>
+                <div className="min-w-0 flex-1" data-asm-layout="column">
+                  {renderVisualRows()}
+                </div>
               </div>
             </div>
           </section>
@@ -1470,7 +1487,7 @@ export function RizinWorkspace({
               onMouseOut={preview.close}
               className="ptml h-full overflow-auto px-2 py-1"
             >
-              <div className="flex">
+              <div className="flex" data-asm-layout="flex">
                 {showArrows ? (
                   <JumpArrowGutter
                     lines={asmLines}
@@ -1481,7 +1498,9 @@ export function RizinWorkspace({
                     onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
                   />
                 ) : null}
-                <div className="min-w-0 flex-1">{renderVisualRows()}</div>
+                <div className="min-w-0 flex-1" data-asm-layout="column">
+                  {renderVisualRows()}
+                </div>
               </div>
             </div>
           )}

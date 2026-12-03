@@ -1213,10 +1213,17 @@ export class FakeService {
             ? // instruction volontairement longue : elle dépasse la colonne des commentaires
               `<span data-token="asm.register">rax</span>, <span data-token="asm.memory-operand">[rbp-0x1234567890]</span>, ${immediate}, ${immediate}, ${immediate}`
             : `<span data-token="asm.register">rax</span>, ${immediate}`;
+        const extra = this.disasmExtra.find((entry) => entry.address === instruction.address);
+        // saut supplémentaire : la référence est portée par **l'opérande**,
+        // comme le fait rev.ng (c'est ce que corrige instructionReference)
+        const jump = extra && (extra.kind === "cjump" || extra.kind === "jump") && extra.target ? extra : null;
         const reference =
           index === 5
             ? ` data-location-references="/function/0x1010:Code_x86_64"`
             : "";
+        const target = jump
+          ? `${jump.target}`
+          : null;
         return (
           `<div data-scope="asm.instruction" data-action-context-location="${location}"${reference}>` +
           `<span data-token="indentation">  </span>` +
@@ -1224,8 +1231,10 @@ export class FakeService {
           `<span data-token="asm.instruction-address">:</span>` +
           `<span data-token="indentation">  </span>` +
           `<span data-token="asm.helper">fn_${objectPath.split("/").pop()?.split(":")[0] ?? "?"}</span> ` +
-          `<span data-token="asm.mnemonic">${index % 5 === 0 ? "call" : "mov"}</span> ` +
-          operands +
+          `<span data-token="asm.mnemonic">${jump ? (jump.mnemonic ?? "jne") : index % 5 === 0 ? "call" : "mov"}</span> ` +
+          (jump && target
+            ? `<span data-location-references="/instruction/${objectPath.split("/").pop()}/${target}:Code_x86_64/${target}:Code_x86_64"><span data-token="asm.immediate-value">${target}</span></span>`
+            : operands) +
           `</div>`
         );
       })

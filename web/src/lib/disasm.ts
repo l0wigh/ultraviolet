@@ -143,6 +143,18 @@ export function renderOperand(text: string, format: OperandFormat | string, valu
  * sur l'adresse de la location PTML (`/instruction/<fn>/<bb>/<instr>`, où
  * `<instr>` vaut `0x404874:Code_x86_64`).
  */
+/**
+ * Référence de l'instruction : la dernière portée par un descendant (opérande),
+ * sinon celle de l'élément lui-même. C'est elle qui désigne la cible d'un saut.
+ */
+export function instructionReference(element: HTMLElement): string | null {
+  const carried = [...element.querySelectorAll("[data-location-references]")]
+    .map((node) => node.getAttribute("data-location-references") ?? "")
+    .filter((value) => value.length > 0);
+  if (carried.length > 0) return carried[carried.length - 1];
+  return element.getAttribute("data-location-references");
+}
+
 export function parseDisasmRows(
   html: string,
   lines: DisasmLine[],
@@ -272,7 +284,11 @@ export function parseDisasmRows(
       text,
       tokens,
       operands,
-      reference: element.getAttribute("data-location-references"),
+      // Cible de saut/appel : rev.ng porte souvent la référence sur l'opérande
+      // et pas sur l'élément d'instruction. La **dernière** référence de
+      // l'instruction est celle de l'opérande (la première peut être la
+      // fonction courante) ; à défaut, celle de l'instruction.
+      reference: instructionReference(element),
     });
   }
 

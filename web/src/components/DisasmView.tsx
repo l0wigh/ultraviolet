@@ -616,8 +616,12 @@ export function DisasmView({
           if (callsTab) {
             setCallsTab(null);
             focusView();
-          } else if (highlight) setHighlight(null);
-          else onBack?.();
+            return;
+          }
+          // Le surlignage d'un saut n'est pas un panneau : on efface **et** on
+          // revient, sinon Échap demanderait deux appuis pour revenir.
+          if (highlight) setHighlight(null);
+          onBack?.();
           return;
         case ";":
           event.preventDefault();
@@ -876,7 +880,7 @@ export function DisasmView({
             if (location.startsWith("/function/")) onNavigate(location);
           }}
         >
-          <div className="flex items-start">
+          <div className="flex items-start" data-asm-layout="flex">
             {showArrows ? (
               <JumpArrowGutter
                 lines={asmLinesForArrows}
@@ -887,14 +891,28 @@ export function DisasmView({
                 onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
               />
             ) : null}
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1" data-asm-layout="column">
               {visual.map((line) => {
                 if (line.type === "blank") {
-                  return <div key={line.key} data-visual="blank" style={{ height: ROW_HEIGHT }} aria-hidden="true" />;
+                  return (
+                    <div
+                      key={line.key}
+                      data-visual="blank"
+                      data-asm-layout="row"
+                      style={{ height: ROW_HEIGHT }}
+                      aria-hidden="true"
+                    />
+                  );
                 }
                 if (line.type === "sep") {
                   return (
-                    <div key={line.key} data-visual="sep" style={{ height: ROW_HEIGHT }} aria-hidden="true">
+                    <div
+                      key={line.key}
+                      data-visual="sep"
+                      data-asm-layout="row"
+                      style={{ height: ROW_HEIGHT }}
+                      aria-hidden="true"
+                    >
                       <div className="border-b border-glass-white-10" style={{ height: ROW_HEIGHT / 2 }} />
                     </div>
                   );
@@ -905,6 +923,7 @@ export function DisasmView({
                       key={line.key}
                       data-block-label={line.label}
                       data-block-xrefs={line.info.xrefs.length}
+                      data-asm-layout="label"
                       className="flex items-center gap-2 whitespace-pre"
                       style={{ height: ROW_HEIGHT }}
                     >

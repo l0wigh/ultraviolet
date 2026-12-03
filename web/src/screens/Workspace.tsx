@@ -154,6 +154,10 @@ export function Workspace({
   const [disasmTarget, setDisasmTarget] = useState<string | null>(at);
   useEffect(() => {
     setDisasmTarget(at);
+    // Un `/at/` désigne toujours une instruction : la vue qui l'affiche est le
+    // désassemblage. Sans ça, revenir sur un appel depuis le C d'une fonction
+    // (Échap) laissait le C affiché, donc aucune ligne sélectionnée.
+    if (at) setTab("disassembly");
   }, [at]);
   /** Split view : deux vues côte à côte, désactivé par défaut, état mémorisé. */
   const [split, setSplit] = useState<boolean>(() => {
@@ -385,15 +389,19 @@ export function Workspace({
   }, []);
 
   /**
-   * Retour à l'instruction précédente. On ne remonte que si l'URL porte une
-   * instruction (`/at/…`) : l'entrée d'avant a forcément été créée dans le
-   * projet, donc Échap ne ramène jamais à l'accueil.
+   * Nombre de navigations que **nous** avons poussées dans ce projet. Échap ne
+   * remonte que dans ce cas : il ne peut donc jamais ramener à l'accueil, même
+   * après un rechargement de la page (le compteur repart à zéro).
    */
+  const pushed = useRef(0);
+
+  /** Retour à l'instruction précédente (Échap, Alt+← restant natif). */
   const goBack = useCallback(() => {
-    if (!disasmTarget) return;
+    if (pushed.current <= 0) return;
     if (window.history.length <= 1) return;
+    pushed.current -= 1;
     window.history.back();
-  }, [disasmTarget]);
+  }, []);
 
   const openListing = useCallback(
     (address: string, options: { focus?: boolean } = {}) => {
@@ -419,16 +427,20 @@ export function Workspace({
       // Suivre un saut depuis une instruction qui n'est pas encore dans l'URL :
       // on inscrit d'abord l'origine (remplacement, sans entrée) pour qu'Échap
       // retrouve exactement l'instruction de départ.
-      if (from && functionId === selectedId && !at) onReplaceSelection?.(functionId, from.toLowerCase());
+      // valable aussi quand le saut change de fonction (appel) : l'entrée
+      // courante devient /at/<origine>, donc Échap retrouve l'appel
+      if (from && selectedId && !at) onReplaceSelection?.(selectedId, from.toLowerCase());
       // sans adresse (navigation par nom), on garde la vue courante
       if (wanted === null) {
         setDisasmTarget(null);
+        pushed.current += 1;
         onSelect(functionId, null);
         return;
       }
       const inside = entry !== null && wanted !== entry.toLowerCase();
       // `/at/` : un nouvel `at` crée une entrée d'historique, même quand la
       // fonction ne change pas (saut interne)
+      pushed.current += 1;
       onSelect(functionId, inside ? wanted : null);
       setDisasmTarget(inside ? wanted : null);
       setTab(inside ? "disassembly" : "c");

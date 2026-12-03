@@ -409,9 +409,37 @@ html[data-theme="light"] {
    `white-space: pre` qui les respecte sans replier les longues lignes. */
 /* `:not([data-row])` : la vue désassemblage place ses propres lignes en `div`
    dans ce conteneur (flex). Elles doivent garder leur boîte, seul le contenu
-   PTML est « transparent ». */
-.ptml div:not([data-row]) {
+   PTML est « transparent ».
+   `:not([data-asm-layout])` : la vue ASM ajoute des conteneurs structurels
+   (gouttière + code) et des lignes visuelles (label, vide, séparateur). Sans
+   cette exclusion, `display: contents` les dissout : la gouttière s'empile
+   au-dessus du code et les lignes visuelles font 0 px. */
+.ptml div:not([data-row]):not([data-asm-layout]):not([data-c-line]) {
   display: contents;
+  white-space: pre;
+}
+
+/* Conteneurs structurels de la vue ASM : de vraies boîtes, jamais dissoutes. */
+.ptml [data-asm-layout="flex"] {
+  display: flex;
+  align-items: flex-start;
+}
+
+.ptml [data-asm-layout="column"] {
+  display: block;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ptml [data-asm-layout="row"] {
+  display: block;
+  height: 20px;
+}
+
+.ptml [data-asm-layout="label"] {
+  display: flex;
+  align-items: center;
+  height: 20px;
   white-space: pre;
 }
 

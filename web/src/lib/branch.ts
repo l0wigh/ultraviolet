@@ -51,7 +51,10 @@ export function fromRzInstruction<T extends RzLineInput>(instruction: T): AsmLin
 
 /** Adaptateur rev.ng : type déduit du premier mot du texte, cible de `reference`. */
 export function fromDisasmRow(row: { address: string; text: string; reference: string | null }): AsmLine {
-  const mnemonic = row.text.trim().split(/\s+/)[0] ?? "";
+  // rev.ng préfixe le texte par le helper (`fn_…  jne 0x…`) : on cherche le
+  // mnémonique de branchement dans la ligne au lieu de prendre le premier mot.
+  const words = row.text.trim().split(/\s+/);
+  const mnemonic = words.find((word) => /^(call|jmp|j[a-z]+|retn?|retf)$/i.test(word)) ?? words[0] ?? "";
   const kind = branchKindOf(mnemonic);
   const reference = row.reference ?? "";
   const isFunction = /^\/(?:dynamic-)?function\//.test(reference);
