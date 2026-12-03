@@ -138,7 +138,7 @@ import {
 } from "./engines/rizin-journal";
 import type { RzStructureAction } from "./engines/rizin-journal";
 import { guardRizin } from "./command/rizin-guard";
-import { commandHelp, parseCommand, type Command } from "./command/parse";
+import { commandHelp, parseCommand, rewriteRizinWrite, type Command } from "./command/parse";
 import {
 	MAX_PATCH_BYTES,
 	applyOverlay,
@@ -3266,6 +3266,21 @@ export class UltravioletService {
 			// `?v <expr>` / `? <expr>` : la famille `?` de ce rizin ne calcule plus
 			// (mesuré : « Error while parsing command ») ; l'équivalent est `%`.
 			const translated = translateQuestionMath(command.line);
+			// Les écritures ne sont **jamais** exécutées brutes : elles passent par
+			// le store de patchs, comme l'UI, pour que l'export et l'historique
+			// voient la même chose.
+			const write = rewriteRizinWrite(translated);
+			if (write !== null) {
+				if ("error" in write) return apiError("invalid-command", write.error, 400);
+				const applied = await this.#patchFromCommand(activeId, write);
+				if (applied instanceof Response) return applied;
+				return json({
+					ok: true,
+					command: "patch",
+					output: applied.output,
+					effects: { reload: true, functionsChanged: false, navigate: null, edit: this.#rzEditState(activeId) },
+				});
+			}
 			const guarded = guardRizin(translated);
 			if (!guarded.ok) return apiError(guarded.code, guarded.message, guarded.code === "forbidden-command" ? 403 : 400);
 			const active = this.#rzActive();
@@ -3297,6 +3312,85 @@ export class UltravioletService {
 				command: "native",
 				output,
 				effects: { reload: true, functionsChanged: true, navigate: null, edit: this.#rzEditState(activeId) },
+			});
+		}
+
+		if (
+			command.kind === "patch" ||
+			command.kind === "asm" ||
+			command.kind === "nop" ||
+			command.kind === "invert"
+		) {
+			const resolved = await this.#commandResolve(command.target);
+			if (resolved instanceof Response) return resolved;
+			const body =
+				command.kind === "patch"
+					? { kind: "bytes", address: resolved.address, bytes: command.bytes }
+					: command.kind === "asm"
+						? { kind: "asm", address: resolved.address, asm: command.asm }
+						: command.kind === "nop"
+							? { kind: "nop", address: resolved.address, count: command.count }
+							: { kind: "invert", address: resolved.address };
+			const applied = await this.#patchFromCommand(activeId, body);
+			if (applied instanceof Response) return applied;
+			return json({
+				ok: true,
+				command: command.kind,
+				output: applied.output,
+				effects: { reload: true, functionsChanged: false, navigate: null, edit: this.#rzEditState(activeId) },
+			});
+		}
+
+		if (command.kind === "unpatch") {
+			const all = command.target === "all";
+			let response: Response;
+			if (all) {
+				response = await this.patchDelete(null);
+			} else {
+				const resolved = await this.#commandResolve(command.target);
+				if (resolved instanceof Response) return resolved;
+				// Le patch qui **contient** l'adresse : `invert` en couvre deux.
+				const wanted = Number.parseInt(resolved.address, 16);
+				const store = this.#patchesOf(activeId);
+				const covering = store.patches.find((patch) => {
+					const start = Number.parseInt(patch.address, 16);
+					return wanted >= start && wanted < start + patch.patched.length / 2;
+				});
+				if (!covering) {
+					return apiError("patch-not-found", `No patch covers ${resolved.address}.`, 404);
+				}
+				response = await this.patchDelete(covering.id);
+			}
+			if (response.status !== 200) return response;
+			const payload = (await response.clone().json()) as { patches?: Patch[] };
+			return json({
+				ok: true,
+				command: "unpatch",
+				output: all ? "All patches removed." : `Patch removed. ${payload.patches?.length ?? 0} left.`,
+				effects: { reload: true, functionsChanged: false, navigate: null, edit: this.#rzEditState(activeId) },
+			});
+		}
+
+		if (command.kind === "patches") {
+			const store = this.#patchesOf(activeId);
+			const lines = store.patches.map(
+				(patch) => `${patch.address}  ${patch.original} -> ${patch.patched}  ${patch.kind}  ${patch.source}`,
+			);
+			return json({
+				ok: true,
+				command: "patches",
+				output: lines.length === 0 ? "No patches." : lines.join("\n"),
+				effects: { reload: false, functionsChanged: false, navigate: null },
+			});
+		}
+
+		if (command.kind === "export") {
+			const url = command.format === "dif" ? "/api/uv/patches/export?format=dif" : "/api/uv/patches/export";
+			return json({
+				ok: true,
+				command: "export",
+				output: url,
+				effects: { reload: false, functionsChanged: false, navigate: null },
 			});
 		}
 
@@ -3551,6 +3645,27 @@ export class UltravioletService {
 	 * Cible d'une commande : `0x…` est une adresse, tout le reste passe par la
 	 * **même** résolution que `/api/uv/resolve` (aucune logique dupliquée).
 	 */
+	/**
+	 * Applique un patch depuis la barre de commandes : même chemin que
+	 * `POST /api/uv/patches` (`#planPatch` puis `#commitPatch`), donc mêmes
+	 * erreurs, même store, même resynchronisation.
+	 */
+	async #patchFromCommand(
+		activeId: string,
+		body: Record<string, unknown>,
+	): Promise<Response | { output: string }> {
+		const planned = await this.#planPatch(activeId, body);
+		if ("code" in planned) return apiError(planned.code, planned.message, planned.status);
+		const response = await this.#commitPatch(activeId, planned, null);
+		if (response.status !== 200) return response;
+		const payload = (await response.clone().json()) as { patch: Patch | null };
+		if (payload.patch === null) return { output: "Nothing to patch: the bytes are already the same." };
+		const patch = payload.patch;
+		return {
+			output: `${patch.address}  ${patch.original} -> ${patch.patched}  ${patch.kind} (${patch.patched.length / 2} bytes)`,
+		};
+	}
+
 	async #commandResolve(target: string): Promise<Response | { address: string; function: string | null }> {
 		const address = /^0x[0-9a-f]+$/i.test(target) ? target.toLowerCase() : null;
 		if (address !== null) {

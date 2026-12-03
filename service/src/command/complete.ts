@@ -65,6 +65,15 @@ export function parseHelpLine(line: string): CompletionItem | null {
 }
 
 /**
+ * Tête **tapable** d'une ligne d'aide : `wx[f]` → `wx`. C'est elle que la garde
+ * évalue — sinon `wx[f]` n'était pas reconnu comme une tête d'écriture et
+ * disparaissait de la complétion (P3).
+ */
+function typableHead(usage: string): string {
+	return (usage.split(/\s+/, 1)[0] ?? "").replace(/\[[^\]]*\]/g, "");
+}
+
+/**
  * Entrées d'aide rizin, dédoublonnées par tête, filtrées par la garde et
  * limitées à `MAX_ITEMS`.
  */
@@ -78,8 +87,8 @@ export function parseHelp(
 	for (const line of output.split("\n")) {
 		const item = parseHelpLine(line);
 		if (!item) continue;
-		const head = item.usage.split(/\s+/, 1)[0]!;
-		if (seen.has(head)) continue;
+		const head = typableHead(item.usage);
+		if (head === "" || seen.has(head)) continue;
 		seen.add(head);
 		if (!filter(head)) continue;
 		items.push(item);
@@ -105,7 +114,7 @@ export function completeRizin(
 	for (const line of output.split("\n")) {
 		const item = parseHelpLine(line);
 		if (!item) continue;
-		const head = item.usage.split(/\s+/, 1)[0]!;
+		const head = typableHead(item.usage);
 		if (!head.toLowerCase().startsWith(wanted)) continue;
 		if (seen.has(head)) continue;
 		seen.add(head);

@@ -19,11 +19,17 @@ describe("refus", () => {
 		}
 	});
 
-	test("familles hors périmètre : fichiers, projets, écriture, config, débogage, scripts", () => {
+	// `wx`, `wa` et `wao` ont quitté cette liste en P3 : ils sont désormais
+	// **réécrits** en patchs du store (`command-patch.test.ts`) au lieu d'être
+	// exécutés bruts. Les autres `w*` restent refusés ici.
+	test("familles hors périmètre : fichiers, projets, écriture binaire, config, débogage, scripts", () => {
 		for (const line of [
 			"o /etc/passwd",
 			"Ps /tmp/x",
-			"wx 90 @ 0x10017c0",
+			"wt /tmp/x",
+			"wf /tmp/x",
+			"w0 90",
+			"wv 90 @ 0x10017c0",
 			"e cfg.sandbox=false",
 			". /tmp/s.rz",
 			"q",
