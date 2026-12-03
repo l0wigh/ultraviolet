@@ -17,6 +17,8 @@
   --color-ash-lilac: #9b96b0;
   --color-dim-fog: #85808c;
   --color-ultraviolet-core: #713dff;
+  /* Accent des flèches du saut sélectionné : magenta UV, réservé à cet usage */
+  --color-flare: #ff4fd8;
   --color-lilac-beam: #b7a4fb;
   --color-horizon-glow: #8562ff;
   --color-glass-white-04: rgb(255 255 255 / 0.04);
@@ -59,7 +61,7 @@
   --color-arrow-cjump: var(--color-horizon-glow);
   --color-arrow-jump: var(--color-ash-lilac);
   --color-arrow-loop: var(--color-warning);
-  --color-arrow-active: var(--color-ultraviolet-core);
+  --color-arrow-active: var(--color-flare);
 
 
   /* Typographie */
@@ -152,6 +154,7 @@ html[data-theme="light"] {
 
   /* Accents : la marque ne change pas, le texte accent s'assombrit pour lire */
   --color-ultraviolet-core: #713dff;
+  --color-flare: #c2188f;
   --color-lilac-beam: #4b2a9e;
   --color-horizon-glow: #5a34d8;
 
@@ -170,7 +173,7 @@ html[data-theme="light"] {
   --color-arrow-cjump: var(--color-horizon-glow);
   --color-arrow-jump: var(--color-ash-lilac);
   --color-arrow-loop: var(--color-warning);
-  --color-arrow-active: var(--color-ultraviolet-core);
+  --color-arrow-active: var(--color-flare);
 
   /*
    * États en clair : le **texte** s'assombrit (≥ 4,5:1 sur les panneaux et sur
