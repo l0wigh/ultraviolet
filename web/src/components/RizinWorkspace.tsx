@@ -10,6 +10,8 @@ import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
 import { fromRzInstruction } from "../lib/branch";
 import { JumpArrowGutter } from "./JumpArrowGutter";
+import { blockInfo, formatXrefs } from "../lib/block-labels";
+import { rowIndex, visualRows } from "../lib/visual-lines";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
@@ -388,11 +390,25 @@ export function RizinWorkspace({
   const index = instructions.findIndex((instruction) => instruction.address === selected);
   const current = index >= 0 ? instructions[index] : null;
 
+  /* --- lignes visuelles : source commune du rendu, des flèches et du défilement --- */
+  const asmLines = useMemo(() => instructions.map((instruction) => fromRzInstruction(instruction)), [instructions]);
+  const blocks = useMemo(() => blockInfo(asmLines), [asmLines]);
+  const visual = useMemo(
+    () => visualRows(asmLines, blocks, (address) => {
+      const instruction = instructions.find((entry) => entry.address.toLowerCase() === address);
+      return instruction?.label ?? null;
+    }),
+    [asmLines, blocks, instructions],
+  );
+  const visualIndex = useMemo(() => rowIndex(visual), [visual]);
+  /** Indice **visuel** de la sélection (les labels et séparateurs décalent). */
+  const visualSelected = selected ? (visualIndex.get(selected.toLowerCase()) ?? -1) : -1;
+
   useEffect(() => {
-    if (index < 0) return;
+    if (visualSelected < 0) return;
     const element = scroller.current;
     if (!element) return;
-    const top = index * ROW_HEIGHT;
+    const top = visualSelected * ROW_HEIGHT;
     const margin = MARGIN * ROW_HEIGHT;
     const height = element.clientHeight || 400;
     if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
@@ -400,7 +416,7 @@ export function RizinWorkspace({
       element.scrollTop = top + ROW_HEIGHT + margin - height;
     }
     element.focus({ preventScroll: true });
-  }, [index]);
+  }, [visualSelected]);
 
   /** Ligne C correspondant à une adresse (donnée par le service, aucune analyse). */
   const cLineFor = useCallback(
@@ -914,8 +930,36 @@ export function RizinWorkspace({
     return Math.max(48, longest + 4);
   }, [instructions]);
 
-  /** Modèle commun (type de saut, cible) : source des flèches. */
-  const asmLines = useMemo(() => instructions.map((instruction) => fromRzInstruction(instruction)), [instructions]);
+  /** Rend la liste visuelle : instructions, labels de bloc et séparateurs. */
+  const renderVisualRows = () =>
+    visual.map((row) => {
+      if (row.type === "blank") {
+        return <div key={row.key} data-visual="blank" style={{ height: ROW_HEIGHT }} aria-hidden="true" />;
+      }
+      if (row.type === "sep") {
+        return (
+          <div key={row.key} data-visual="sep" style={{ height: ROW_HEIGHT }} aria-hidden="true">
+            <div className="border-b border-glass-white-10" style={{ height: ROW_HEIGHT / 2 }} />
+          </div>
+        );
+      }
+      if (row.type === "label") {
+        return (
+          <div
+            key={row.key}
+            data-block-label={row.label}
+            data-block-xrefs={row.info.xrefs.length}
+            className="flex items-center gap-2 whitespace-pre"
+            style={{ height: ROW_HEIGHT }}
+          >
+            <span className="text-lilac-beam">{row.label}:</span>
+            <span className="text-dim-fog">{`; ${formatXrefs(row.info.xrefs)}`}</span>
+          </div>
+        );
+      }
+      const instruction = instructions[row.index];
+      return instruction ? renderInstruction(instruction) : null;
+    });
 
   const renderInstruction = (instruction: RzInstruction) => {
     const isSelected = instruction.address === selected;
@@ -1313,10 +1357,12 @@ export function RizinWorkspace({
                     lines={asmLines}
                     selected={selected}
                     rowHeight={ROW_HEIGHT}
+                    rowOf={(address) => visualIndex.get(address.toLowerCase()) ?? -1}
+                    rowCount={visual.length}
                     onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
                   />
                 ) : null}
-                <div className="min-w-0 flex-1">{instructions.map(renderInstruction)}</div>
+                <div className="min-w-0 flex-1">{renderVisualRows()}</div>
               </div>
             </div>
           </section>
@@ -1357,10 +1403,12 @@ export function RizinWorkspace({
                     lines={asmLines}
                     selected={selected}
                     rowHeight={ROW_HEIGHT}
+                    rowOf={(address) => visualIndex.get(address.toLowerCase()) ?? -1}
+                    rowCount={visual.length}
                     onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
                   />
                 ) : null}
-                <div className="min-w-0 flex-1">{instructions.map(renderInstruction)}</div>
+                <div className="min-w-0 flex-1">{renderVisualRows()}</div>
               </div>
             </div>
           )}

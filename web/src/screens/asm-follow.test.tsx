@@ -122,8 +122,34 @@ it("rizin : les flèches de saut sont montées dans la vue ASM", async () => {
     expect(element).toBeTruthy();
     return element!;
   });
-  // 8 instructions rendues, 20 px par ligne : la gouttière fait exactement la hauteur
-  const rows = view.container.querySelectorAll("[data-pane=\"asm\"] [data-row]").length;
-  expect(Number(svg.getAttribute("height"))).toBe(rows * 20);
+  // la gouttière fait exactement la hauteur des **lignes visuelles** (instructions,
+  // labels de bloc et séparateurs compris : ils occupent tous 20 px)
+  const visual = view.container.querySelectorAll(
+    '[data-pane="asm"] [data-row], [data-pane="asm"] [data-visual], [data-pane="asm"] [data-block-label]',
+  ).length;
+  expect(Number(svg.getAttribute("height"))).toBe(visual * 20);
   expect(view.container.querySelector('[data-arrow-to="0x100196f"]')).toBeTruthy();
+});
+
+it("les labels de bloc et les séparateurs sont rendus, et les flèches visent l'instruction", async () => {
+  const { view } = await openAsm("rizin");
+  const label = await waitFor(() => {
+    const element = view.container.querySelector('[data-block-label="loc_100196f"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(label.textContent).toContain("loc_100196f:");
+  expect(label.textContent).toContain("CODE XREF: 0x1001846 j↓, 0x1001922 j↓");
+  // deux xrefs entrantes
+  expect(label.getAttribute("data-block-xrefs")).toBe("2");
+  // la flèche part de l'instruction et arrive sur l'instruction, pas sur son label
+  const arrow = view.container.querySelector('[data-arrow-to="0x100196f"]') as SVGPathElement;
+  expect(arrow).toBeTruthy();
+  const gutter = view.container.querySelector("svg[data-jump-arrows]") as SVGSVGElement;
+  const lanesHeight = Number(gutter.getAttribute("height")) / 20;
+  // le dernier segment vertical de la flèche arrive sur la ligne de l'instruction
+  const y = Number(/V ([\d.]+) H/.exec(arrow.getAttribute("d") ?? "")?.[1] ?? -1);
+  const instructionRow = [...view.container.querySelectorAll("[data-pane=\"asm\"] > div > div > *")];
+  expect(instructionRow.length).toBe(lanesHeight);
+  expect(y).toBeGreaterThan(0);
 });

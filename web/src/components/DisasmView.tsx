@@ -11,6 +11,8 @@ import {
 } from "../lib/disasm";
 import { fromDisasmRow } from "../lib/branch";
 import { JumpArrowGutter } from "./JumpArrowGutter";
+import { blockInfo, formatXrefs } from "../lib/block-labels";
+import { rowIndex, visualRows } from "../lib/visual-lines";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { sanitizePtml } from "../lib/sanitize";
 import { commandForKey } from "../lib/command-keys";
@@ -205,6 +207,20 @@ export function DisasmView({
   const selectedIndex = selected ? (indexByAddress.get(selected) ?? -1) : -1;
   const selectedRow = selectedIndex >= 0 ? rows[selectedIndex] : null;
 
+  /* --- lignes visuelles : rendu, gouttière et défilement partent d'ici --- */
+  const blocks = useMemo(() => blockInfo(asmLinesForArrows), [asmLinesForArrows]);
+  const visual = useMemo(
+    () =>
+      visualRows(asmLinesForArrows, blocks, (address) => {
+        const row = rows.find((entry) => entry.address === address);
+        // label déjà rendu par le PTML du moteur : on n'en ajoute pas un second
+        return row?.html.includes("data-token=\"asm.label\"") ? "engine" : null;
+      }),
+    [asmLinesForArrows, blocks, rows],
+  );
+  const visualIndex = useMemo(() => rowIndex(visual), [visual]);
+  const visualSelected = selected ? (visualIndex.get(selected) ?? -1) : -1;
+
   /** Amène la ligne à l'écran en gardant trois lignes de marge. */
   const scrollTo = useCallback((index: number) => {
     const element = scroller.current;
@@ -223,11 +239,11 @@ export function DisasmView({
   }, [onSelectedAddress, selected]);
 
   useEffect(() => {
-    if (selectedIndex < 0) return;
-    scrollTo(selectedIndex);
+    if (visualSelected < 0) return;
+    scrollTo(visualSelected);
     // Sans focus, ↑/↓ feraient défiler la page au lieu de déplacer la sélection.
     scroller.current?.focus({ preventScroll: true });
-  }, [scrollTo, selectedIndex]);
+  }, [scrollTo, visualSelected]);
 
   /** Déplacement : on saute les lignes qui ne portent pas d'instruction. */
   const move = useCallback(
@@ -837,11 +853,40 @@ export function DisasmView({
                 lines={asmLinesForArrows}
                 selected={selected}
                 rowHeight={ROW_HEIGHT}
+                rowOf={(address) => visualIndex.get(address) ?? -1}
+                rowCount={visual.length}
                 onFollow={(target) => onNavigate(functionId, target, selected ?? undefined)}
               />
             ) : null}
             <div className="min-w-0 flex-1">
-              {rows.map((row, index) => {
+              {visual.map((line) => {
+                if (line.type === "blank") {
+                  return <div key={line.key} data-visual="blank" style={{ height: ROW_HEIGHT }} aria-hidden="true" />;
+                }
+                if (line.type === "sep") {
+                  return (
+                    <div key={line.key} data-visual="sep" style={{ height: ROW_HEIGHT }} aria-hidden="true">
+                      <div className="border-b border-glass-white-10" style={{ height: ROW_HEIGHT / 2 }} />
+                    </div>
+                  );
+                }
+                if (line.type === "label") {
+                  return (
+                    <div
+                      key={line.key}
+                      data-block-label={line.label}
+                      data-block-xrefs={line.info.xrefs.length}
+                      className="flex items-center gap-2 whitespace-pre"
+                      style={{ height: ROW_HEIGHT }}
+                    >
+                      <span className="text-lilac-beam">{line.label}:</span>
+                      <span className="text-dim-fog">{`; ${formatXrefs(line.info.xrefs)}`}</span>
+                    </div>
+                  );
+                }
+                const index = line.index;
+                const row = rows[index];
+                if (!row) return null;
                 const isSelected = row.address === selected;
                 const editing = comment?.address === row.address;
             return (

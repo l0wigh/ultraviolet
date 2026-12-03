@@ -79,8 +79,8 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
         return (
           <path
             key={`${arrow.from}-${arrow.to}`}
-            data-arrow-from={lines[arrow.from]?.address}
-            data-arrow-to={lines[arrow.to]?.address}
+            data-arrow-from={arrow.fromAddress}
+            data-arrow-to={arrow.toAddress}
             data-arrow-kind={arrow.kind}
             data-arrow-backward={arrow.backward ? "true" : undefined}
             data-arrow-active={active ? "true" : undefined}
@@ -93,9 +93,9 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
             opacity={active || selectedIndex < 0 ? 1 : 0.55}
             markerEnd={`url(#uv-arrow-${tone})`}
             style={{ pointerEvents: "stroke", cursor: "pointer" }}
-            onClick={() => onFollow(lines[arrow.to].address)}
+            onClick={() => onFollow(arrow.toAddress)}
           >
-            <title>{`${lines[arrow.from]?.address} → ${lines[arrow.to]?.address}`}</title>
+            <title>{`${arrow.fromAddress} → ${arrow.toAddress}`}</title>
           </path>
         );
       })}

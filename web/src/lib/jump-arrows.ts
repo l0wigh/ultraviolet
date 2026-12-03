@@ -19,8 +19,12 @@
 import type { AsmLine, BranchKind } from "./branch";
 
 export interface JumpArrow {
+  /** Indices **visuels** des extrémités (labels et séparateurs compris). */
   from: number;
   to: number;
+  /** Adresses des extrémités, pour l'affichage et le clic. */
+  fromAddress: string;
+  toAddress: string;
   kind: Extract<BranchKind, "jump" | "cjump">;
   lane: number;
   backward: boolean;
@@ -28,7 +32,9 @@ export interface JumpArrow {
 }
 
 export interface ExternalJump {
+  /** Indice visuel de la ligne qui saute. */
   from: number;
+  fromAddress: string;
   target: string;
   kind: Extract<BranchKind, "jump" | "cjump">;
 }
@@ -49,18 +55,28 @@ export function layoutArrows(
   maxLanes = 8,
   rowOf: (address: string) => number = (address) => lines.findIndex((line) => line.address === address),
 ): ArrowLayout {
+  const known = new Set(lines.map((line) => line.address));
   const pending: Omit<JumpArrow, "lane" | "overflow">[] = [];
   const external: ExternalJump[] = [];
-  lines.forEach((line, from) => {
-    if ((line.kind !== "jump" && line.kind !== "cjump") || !line.target) return;
+  for (const line of lines) {
+    if ((line.kind !== "jump" && line.kind !== "cjump") || !line.target) continue;
+    const from = rowOf(line.address);
     const to = rowOf(line.target);
-    if (to < 0 || lines[to]?.address !== line.target) {
-      external.push({ from, target: line.target, kind: line.kind });
-      return;
+    if (from < 0) continue;
+    if (!known.has(line.target) || to < 0) {
+      external.push({ from, fromAddress: line.address, target: line.target, kind: line.kind });
+      continue;
     }
-    if (to === from) return;
-    pending.push({ from, to, kind: line.kind, backward: to < from });
-  });
+    if (to === from) continue;
+    pending.push({
+      from,
+      to,
+      fromAddress: line.address,
+      toAddress: line.target,
+      kind: line.kind,
+      backward: to < from,
+    });
+  }
 
   // courts d'abord, puis ordre de la fonction : les sauts courts prennent le couloir 0
   pending.sort(

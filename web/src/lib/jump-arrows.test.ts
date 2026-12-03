@@ -34,7 +34,7 @@ describe("layoutArrows", () => {
       [3, 4],
       [6, 0],
     ]);
-    expect(external).toEqual([{ from: 7, target: "0x999", kind: "jump" }]);
+    expect(external).toEqual([{ from: 7, fromAddress: "0x17", target: "0x999", kind: "jump" }]);
   });
 
   it("court = couloir 0 ; imbriqué = couloir supérieur", () => {
