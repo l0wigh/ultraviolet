@@ -89,9 +89,14 @@ it("le commentaire utilisateur prime sur la référence", async () => {
   const input = await screen.findByLabelText("Line comment");
   await user.type(input, "mine{Enter}");
 
+  // depuis la mission « explication des mnémoniques », le commentaire utilisateur
+  // et la référence **coexistent**, dans cet ordre (user · ref · explication)
   await waitFor(() => {
-    expect(view.container.querySelector('[data-inline-ref="string"]')).toBeNull();
-    expect(view.container.textContent).toContain("; mine");
+    const comment = view.container.querySelector('[data-row="0x1001846"] [data-asm-comment]');
+    expect(comment).toBeTruthy();
+    const text = comment!.textContent ?? "";
+    expect(text).toContain("; mine");
+    expect(text.indexOf("; mine")).toBeLessThan(text.indexOf('; "password: "'));
   });
 });
 

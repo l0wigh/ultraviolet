@@ -15,6 +15,7 @@ import { blockInfo, formatXrefs } from "../lib/block-labels";
 import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
+import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { PREVIEW_LINES } from "../lib/preview";
 import { service } from "../api/service";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
@@ -121,6 +122,8 @@ export function DisasmView({
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut (préférence partagée avec les vues rizin/ghidra). */
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
+  /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
+  const explain = useExplainPreference();
   const [selected, setSelected] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
@@ -667,6 +670,10 @@ export function DisasmView({
           event.preventDefault();
           void cycleOperand("char");
           return;
+        case "E":
+          event.preventDefault();
+          toggleExplainPreference();
+          return;
         default:
           return;
       }
@@ -783,6 +790,15 @@ export function DisasmView({
             }}
           />
           Arrows
+        </label>
+        <label className="ml-2 flex items-center gap-1">
+          <input
+            type="checkbox"
+            aria-label="Show mnemonic explanations"
+            checked={explain}
+            onChange={(event) => setExplainPreference(event.target.checked)}
+          />
+          Explain
         </label>
         <label className="ml-2 flex items-center gap-1">
           <input
@@ -972,6 +988,7 @@ export function DisasmView({
                 onCommentCancel={() => setComment(null)}
                 patched={patchAt(patches, row.address)}
                 onOpenData={onOpenData}
+                explain={explain}
                 onClick={(event) => onRowClick(event, row)}
                 onElement={(element) => {
                   if (element) rowElements.current.set(row.address, element);

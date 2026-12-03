@@ -9,6 +9,7 @@
  * listing linéaire (`LinearListing`) réutilise exactement le même rendu.
  */
 import type { MouseEvent } from "react";
+import { AsmComment } from "./AsmComment";
 import { formatBytes, formatIdaAddress, type DisasmRow } from "../lib/disasm";
 
 export interface DisasmLineRowProps {
@@ -24,6 +25,8 @@ export interface DisasmLineRowProps {
   column?: number;
   /** Ouvre une donnée référencée (chaîne, symbole) à son adresse. */
   onOpenData?: (address: string) => void;
+  /** Explication du mnémonique en commentaire (interrupteur `Explain`). */
+  explain?: boolean;
   /** Éditeur de commentaire ouvert sur **cette** ligne. */
   editingComment?: boolean;
   commentValue?: string;
@@ -48,6 +51,7 @@ export function DisasmLineRow({
   column = 0,
   editingComment = false,
   onOpenData,
+  explain = false,
   commentValue = "",
   commentError = null,
   onCommentChange,
@@ -117,21 +121,15 @@ export function DisasmLineRow({
           }}
           className="ml-2 w-[220px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none"
         />
-      ) : row.comment ? (
-        <span className="ml-2 text-dim-fog">{`; ${row.comment}`}</span>
-      ) : row.ref ? (
-        // référence en ligne (V5) : le commentaire utilisateur prime
-        <button
-          type="button"
-          data-inline-ref={row.ref.kind}
-          data-inline-ref-address={row.ref.address}
-          title={`${row.ref.kind} at ${row.ref.address}`}
-          onClick={() => onOpenData?.(row.ref!.address)}
-          className="ml-2 max-w-[280px] truncate text-token-literal hover:underline"
-        >
-          {row.ref.kind === "string" ? `; "${row.ref.text}"` : `; ${row.ref.text}`}
-        </button>
-      ) : null}
+      ) : (
+        <AsmComment
+          comment={row.comment ?? null}
+          ref={row.ref ?? null}
+          mnemonicText={row.text}
+          explain={explain}
+          onOpenData={onOpenData}
+        />
+      )}
       {commentError && editingComment ? (
         <span role="alert" className="ml-2 text-[11px] text-danger">
           {commentError}

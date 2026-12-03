@@ -14,6 +14,8 @@ import { blockInfo, formatXrefs } from "../lib/block-labels";
 import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
+import { AsmComment } from "./AsmComment";
+import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { PREVIEW_LINES } from "../lib/preview";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
 import { CallsWindow } from "./CallsWindow";
@@ -185,6 +187,8 @@ export function RizinWorkspace({
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
+  /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
+  const explain = useExplainPreference();
   const [goTo, setGoTo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Pliage de la ligne « N warnings » affichée au-dessus du C. */
@@ -916,6 +920,10 @@ export function RizinWorkspace({
           event.preventDefault();
           void openAddressXrefs();
           return;
+        case "E":
+          event.preventDefault();
+          toggleExplainPreference();
+          return;
         case "Escape":
           // Échap ferme d'abord ce qui est ouvert, puis revient (façon IDA)
           if (addressXrefs) {
@@ -1178,23 +1186,15 @@ export function RizinWorkspace({
             }}
             className="ml-2 w-[200px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[12px] text-soft-quartz"
           />
-        ) : instruction.comment ? (
-          <span className="ml-2 text-dim-fog">{`; ${instruction.comment}`}</span>
-        ) : instruction.ref ? (
-          // référence en ligne : le commentaire utilisateur, s'il existe, prime
-          <button
-            type="button"
-            data-inline-ref={instruction.ref.kind}
-            data-inline-ref-address={instruction.ref.address}
-            title={`${instruction.ref.kind} at ${instruction.ref.address}`}
-            onClick={() => onOpenData?.(instruction.ref!.address)}
-            className="ml-2 max-w-[280px] truncate text-token-literal hover:underline"
-          >
-            {instruction.ref.kind === "string"
-              ? `; "${instruction.ref.text}"`
-              : `; ${instruction.ref.text}`}
-          </button>
-        ) : null}
+        ) : (
+          <AsmComment
+            comment={instruction.comment ?? null}
+            ref={instruction.ref ?? null}
+            mnemonicText={`${instruction.mnemonic} ${instruction.operands}`}
+            explain={explain}
+            onOpenData={onOpenData}
+          />
+        )}
       </div>
     );
   };
@@ -1344,6 +1344,15 @@ export function RizinWorkspace({
             }}
           />
           Arrows
+        </label>
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            aria-label="Show mnemonic explanations"
+            checked={explain}
+            onChange={(event) => setExplainPreference(event.target.checked)}
+          />
+          Explain
         </label>
         <label className="flex items-center gap-1">
           <input
