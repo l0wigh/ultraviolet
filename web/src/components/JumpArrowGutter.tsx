@@ -49,6 +49,8 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
   const y = (index: number) => index * rowHeight + rowHeight / 2;
   const x = (lane: number) => width - PAD - lane * LANE;
   const tones = ["cjump", "jump", "loop", "active"] as const;
+  const isActive = (arrow: { from: number; to: number }) =>
+    arrow.from === selectedIndex || arrow.to === selectedIndex;
 
   return (
     <svg
@@ -75,8 +77,9 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
           </marker>
         ))}
       </defs>
-      {arrows.map((arrow) => {
-        const active = arrow.from === selectedIndex || arrow.to === selectedIndex;
+      {/* Les actives sont dessinées en dernier : au-dessus des autres. */}
+      {[...arrows.filter((arrow) => !isActive(arrow)), ...arrows.filter(isActive)].map((arrow) => {
+        const active = isActive(arrow);
         const tone = active ? "active" : arrow.backward ? "loop" : arrow.kind;
         const laneX = x(arrow.lane);
         return (
@@ -91,7 +94,7 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
             d={`M ${width} ${y(arrow.from)} H ${laneX} V ${y(arrow.to)} H ${width - 1}`}
             fill="none"
             stroke={`var(--color-arrow-${tone})`}
-            strokeWidth={active ? 2 : 1.25}
+            strokeWidth={active ? 2.5 : 1.25}
             strokeDasharray={arrow.overflow ? "2 2" : undefined}
             opacity={active || selectedIndex < 0 ? 1 : 0.55}
             markerEnd={`url(#uv-arrow-${tone})`}

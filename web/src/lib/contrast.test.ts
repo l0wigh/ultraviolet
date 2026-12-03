@@ -188,6 +188,14 @@ describe.each([
     expect(failures, `thème ${name}`).toEqual([]);
   });
 
+  it("garde la flèche du saut sélectionné (flare) ≥ 3:1 sur les deux fonds", () => {
+    for (const backdrop of BACKDROPS) {
+      const ratio = contrast(resolveToken(theme, "flare"), theme[backdrop]);
+      expect(ratio, `flare sur ${backdrop}`).toBeGreaterThanOrEqual(3);
+      expect(resolveToken(theme, "arrow-active")).toBe(resolveToken(theme, "flare"));
+    }
+  });
+
   it("garde le texte d'état lisible sur son propre fond teinté (10 % et 15 %)", () => {
     // `bg-danger-tint/10` & co : le bandeau, le bouton, le badge posent leur teinte
     const failures: string[] = [];

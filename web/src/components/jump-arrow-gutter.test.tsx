@@ -61,6 +61,17 @@ describe("JumpArrowGutter", () => {
     expect(Number(svg.getAttribute("height"))).toBe(LINES.length * ROW_HEIGHT);
   });
 
+  it("dessine la flèche active en dernier, au-dessus des autres", () => {
+    const { container } = render(
+      <JumpArrowGutter lines={LINES} selected="0x15" rowHeight={ROW_HEIGHT} onFollow={() => undefined} />,
+    );
+    const paths = [...container.querySelectorAll("path[data-arrow-from]")];
+    const last = paths[paths.length - 1];
+    expect(last.getAttribute("data-arrow-from")).toBe("0x11");
+    expect(last.getAttribute("stroke")).toBe("var(--color-arrow-active)");
+    expect(last.getAttribute("stroke-width")).toBe("2.5");
+  });
+
   it("colore par type de saut via les tokens (aucune couleur en dur)", () => {
     const { container } = render(
       <JumpArrowGutter lines={LINES} selected="0x15" rowHeight={ROW_HEIGHT} onFollow={() => undefined} />,
