@@ -207,8 +207,13 @@ export function CommandBar({
       const nextHistory = [...readHistory(projectId), line].slice(-HISTORY_LIMIT);
       writeHistory(projectId, nextHistory);
       setHistory(nextHistory);
+      let movedFocus = false;
       try {
         const result = await onRun(line, mode);
+        // `goto` qui sélectionne une instruction : la vue a pris le focus, on ne
+        // le reprend pas (règle C1 inchangée pour toutes les autres commandes)
+        movedFocus = Boolean(result.effects?.navigateAddress);
+        if (movedFocus) movedFocus = true;
         append({ prompt, line, output: result.output ?? "", error: false });
       } catch (cause) {
         // `403 forbidden-command`, `400 invalid-command`, `422` : message du service
@@ -216,8 +221,9 @@ export function CommandBar({
       } finally {
         busy.current = false;
         setRunning(false);
-        // le focus reste dans la barre : succès, erreur, ou navigation comprise
-        inputRef.current?.focus();
+        // le focus reste dans la barre, sauf si `goto` a déplacé la vue sur une
+        // instruction précise
+        if (!movedFocus) inputRef.current?.focus();
       }
     },
     [append, mode, onRun, projectId, prompt],

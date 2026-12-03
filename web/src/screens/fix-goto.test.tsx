@@ -213,3 +213,52 @@ it("rev.ng : g vers une instruction d'une autre fonction bascule sur son désass
     expect(view.container.querySelector('[data-row="0x5010"][data-selected="true"]')).toBeTruthy(),
   );
 });
+
+/* --- Focus après un `g`/`goto` qui sélectionne une instruction ------------ */
+
+it("goto vers le Listing : le focus passe à la vue, la ligne est sélectionnée", async () => {
+  const service = new FakeService({ projects: [project("ghidra")], functionCount: 2 }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+
+  // `goto` sur une adresse hors fonction : `navigate` = /address/…, plus l'adresse
+  service.nextCommandEffects = {
+    reload: false,
+    functionsChanged: false,
+    navigate: "/address/0x1001846",
+    navigateAddress: "0x1001846",
+  };
+  fireEvent.keyDown(window, { key: ":" });
+  const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
+  await user.type(input, "g 0x1001846{Enter}");
+
+  const pane = await waitFor(() => {
+    const element = view.container.querySelector('[data-pane="listing"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  await waitFor(() => expect(document.activeElement).toBe(pane));
+  expect(view.container.querySelector('[data-linear-row="0x1001846"]')).toBeTruthy();
+});
+
+it("une commande sans navigateAddress laisse le focus dans la barre", async () => {
+  const service = new FakeService({ projects: [project("rizin")], functionCount: 2 }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(document.querySelector(".ptml")).toBeTruthy());
+
+  fireEvent.keyDown(window, { key: ":" });
+  const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
+  // `afn` : mutation rizin, aucun navigateAddress dans la réponse
+  await user.type(input, "afn foo @ 0x1000{Enter}");
+
+  await waitFor(() =>
+    expect(screen.getByLabelText("Command line")).toBeTruthy(),
+  );
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
+});

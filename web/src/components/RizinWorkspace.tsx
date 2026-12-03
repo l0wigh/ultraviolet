@@ -655,6 +655,8 @@ export function RizinWorkspace({
         window.setTimeout(() => {
           const row = scroller.current?.querySelector<HTMLElement>(`[data-row="${match.address}"]`);
           if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
+          // le focus quitte le champ de saut : Shift+J doit agir tout de suite
+          scroller.current?.focus({ preventScroll: true });
         }, 0);
       } else {
         onSwitchView?.("c");

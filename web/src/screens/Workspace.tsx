@@ -349,6 +349,30 @@ export function Workspace({
   );
 
   /**
+   * Donne le focus à la vue qui affiche la ligne visée. Après un `g`/`goto`, on
+   * veut pouvoir enchaîner Shift+J sans quitter la barre des yeux ; les autres
+   * commandes laissent le focus dans la barre.
+   */
+  const focusPane = useCallback((pane: "asm" | "listing") => {
+    window.setTimeout(() => {
+      const element = document.querySelector<HTMLElement>(`[data-pane="${pane}"]`);
+      if (!element) return;
+      element.tabIndex = -1;
+      element.focus();
+    }, 0);
+  }, []);
+
+  const openListing = useCallback(
+    (address: string, options: { focus?: boolean } = {}) => {
+      setListingAddress(address);
+      setFocusLine(null);
+      setTab("listing");
+      if (options.focus) focusPane("listing");
+    },
+    [focusPane],
+  );
+
+  /**
    * Ouvre une fonction, et **l'instruction** si l'adresse n'est pas son entrée.
    *
    * `g 0x1001846` (main commence en `0x10017c0`) doit montrer l'instruction :
@@ -369,17 +393,13 @@ export function Workspace({
       setDisasmTarget(inside ? wanted : null);
       onSelect(functionId);
       setTab(inside ? "disassembly" : "c");
+      // `g` vers une instruction : le focus passe à la vue, pas au C
+      if (inside) focusPane("asm");
     },
-    [functions, onSelect],
+    [focusPane, functions, onSelect],
   );
 
   /** Ouvre le listing linéaire à cette adresse (aucune fonction ne la porte). */
-  const openListing = useCallback((address: string) => {
-    setListingAddress(address);
-    setFocusLine(null);
-    setTab("listing");
-  }, []);
-
   // Les patchs suivent le projet et chaque rechargement (une édition peut en
   // créer : `nop`, `invert`, éditeur d'assembleur).
   useEffect(() => {
@@ -479,7 +499,8 @@ export function Workspace({
         if (navigate && !navigate.startsWith("/address/") && result.effects.navigateAddress) {
           openFunctionAt(navigate, result.effects.navigateAddress);
         } else if (navigate && navigate.startsWith("/address/")) {
-          openListing(navigate.slice("/address/".length));
+          // `goto` sur une adresse hors fonction : Listing, avec le focus
+          openListing(navigate.slice("/address/".length), { focus: true });
         } else if (navigate) {
           // `navigateAddress` (goto) : même règle que le champ `G` — on ouvre le
           // désassemblage et on sélectionne l'instruction. Absent : comportement
