@@ -485,8 +485,11 @@ export function formatDisassembly(
 		// la source la plus sûre, le texte étant souvent symbolisé
 		// (`qword str.password:`). Pas de `ref` sur un saut ou un appel direct :
 		// `target` dit déjà où il va.
+		const self = typeof op.offset === "number" ? op.offset : null;
 		const addresses = [
-			typeof op.ptr === "number" && op.ptr > 0 ? op.ptr : null,
+			// `ptr` qui pointe sur l'instruction elle-même (drapeau `case_…`) n'est
+			// pas une référence : c'est le marqueur de l'instruction courante.
+			typeof op.ptr === "number" && op.ptr > 0 && op.ptr !== self ? op.ptr : null,
 			...(Array.isArray(op.xrefs_from)
 				? (op.xrefs_from as Array<{ addr?: unknown }>).map((entry) => (typeof entry.addr === "number" ? entry.addr : null))
 				: []),

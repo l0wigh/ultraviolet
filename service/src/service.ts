@@ -1806,8 +1806,9 @@ export class UltravioletService {
 				const address = Number.parseInt(match[1]!.slice(2), 16);
 				if (!Number.isFinite(address)) continue;
 				const cleaned = cleanSymbolName(match[3]!, { nameAt: () => null, functionAt: () => null });
-				// Les segments ne désignent pas une cible d'opérande.
-				if (match[3]!.startsWith("segment.")) continue;
+				// Segments et sections ne désignent pas une cible d'opérande : ce sont
+				// des bornes, pas des symboles (`section..got` masquait le reloc).
+				if (/^(segment|section)\./.test(match[3]!)) continue;
 				const kind = /^(sym|fcn|loc|bb|method)[._]/.test(match[3]!) ? "function" : "data";
 				if (!flags.has(address)) flags.set(address, { name: cleaned, kind });
 			}
