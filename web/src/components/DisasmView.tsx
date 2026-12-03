@@ -9,6 +9,7 @@ import {
   parseDisasmRows,
   type DisasmRow,
 } from "../lib/disasm";
+import { fromDisasmRow } from "../lib/branch";
 import { sanitizePtml } from "../lib/sanitize";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
@@ -44,7 +45,7 @@ interface Props {
   disasm: DisasmSource;
   functions: FunctionSummary[];
   /** Navigation vers une autre fonction, éventuellement à une adresse précise. */
-  onNavigate: (functionId: string, address?: string) => void;
+  onNavigate: (functionId: string, address?: string, from?: string) => void;
   /** Adresse hors fonction : ouvrir le listing linéaire (touche `G`). */
   onOpenListing?: (address: string) => void;
   /** Touches P/U/C/A : une ligne de commande, une seule à la fois. */
@@ -629,7 +630,19 @@ export function DisasmView({
       }
       // Cible interne (libellé, bloc) : on sélectionne l'instruction visée.
       const target = lastAddressIn(location);
-      if (target && indexByAddress.has(target)) setSelected(target);
+      if (target && indexByAddress.has(target)) {
+        setSelected(target);
+        // on passe par la route : le saut entre dans l'historique (Échap revient)
+        onNavigate(functionId, target, selected ?? undefined);
+        return;
+      }
+      // Pas de référence sur le jeton : on suit le saut de la ligne elle-même
+      if (selectedRow) {
+        const line = fromDisasmRow(selectedRow);
+        if (line.target && line.kind !== "other" && line.kind !== "ret") {
+          onNavigate(line.targetFunction ?? functionId, line.target, line.address);
+        }
+      }
     }
 
     function selectedRowElement(): HTMLElement | null {

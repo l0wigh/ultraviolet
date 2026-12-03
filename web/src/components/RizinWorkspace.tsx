@@ -8,6 +8,7 @@ import type { RizinSource } from "../api/rizin";
 import type { Engine, ProjectSource } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
+import { fromRzInstruction } from "../lib/branch";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
@@ -84,7 +85,9 @@ export interface RizinWorkspaceProps {
   source: ProjectSource;
   epochToken: string | number;
   /** Ouvre une autre fonction. */
-  onNavigate: (functionId: string, address?: string) => void;
+  onNavigate: (functionId: string, address?: string, from?: string) => void;
+  /** Retour à l'instruction précédente (Échap, quand rien n'est à fermer). */
+  onBack?: () => void;
   /** Navigation (appels) : même source que pour rev.ng. */
   nav?: NavSource;
   /** Index (fonctions, pour l'arbre d'appels). */
@@ -140,6 +143,7 @@ export function RizinWorkspace({
   rizin,
   epochToken,
   onNavigate,
+  onBack,
   onShowCallers,
   engineLabel = "Rizin",
   engine = "revng",
@@ -829,6 +833,7 @@ export function RizinWorkspace({
           void openAddressXrefs();
           return;
         case "Escape":
+          // Échap ferme d'abord ce qui est ouvert, puis revient (façon IDA)
           if (addressXrefs) {
             setAddressXrefs(null);
             scroller.current?.focus({ preventScroll: true });
@@ -838,6 +843,12 @@ export function RizinWorkspace({
             setRegisterHighlight(null);
             return;
           }
+          if (goTo !== null) {
+            setGoTo(null);
+            scroller.current?.focus({ preventScroll: true });
+            return;
+          }
+          onBack?.();
           return;
         case "n":
         case "N":
@@ -855,10 +866,16 @@ export function RizinWorkspace({
           event.preventDefault();
           void switchView();
           return;
-        case "Enter":
+        case "Enter": {
           event.preventDefault();
-          if (current?.targetFunction) onNavigate(current.targetFunction, current.target);
+          if (!current) return;
+          // suit **tout** saut ou appel : interne à la fonction, ou vers une
+          // autre fonction quand le service la nomme
+          const line = fromRzInstruction(current);
+          if (!line.target || line.kind === "other" || line.kind === "ret") return;
+          onNavigate(line.targetFunction ?? functionId, line.target, line.address);
           return;
+        }
         default:
           return;
       }
@@ -876,6 +893,7 @@ export function RizinWorkspace({
     move,
     numbers,
     onNavigate,
+    onBack,
     openAddressXrefs,
     registerHighlight,
     renameFunction,

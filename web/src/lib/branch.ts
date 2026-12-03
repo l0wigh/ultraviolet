@@ -30,11 +30,17 @@ export function branchKindOf(mnemonic: string): BranchKind {
   return "other";
 }
 
-type RzLineInput = Pick<RzInstruction, "address"> &
-  Partial<Pick<RzInstruction, "mnemonic" | "kind" | "target" | "targetFunction">>;
+/** Ce que l'adaptateur lit d'une instruction rizin/ghidra (le reste est ignoré). */
+interface RzLineInput {
+  address: string;
+  mnemonic?: string;
+  kind?: RzInstruction["kind"];
+  target?: string | null;
+  targetFunction?: string | null;
+}
 
 /** Adaptateur rizin / ghidra : `kind` et `target` sont déjà fournis par le service. */
-export function fromRzInstruction(instruction: RzLineInput): AsmLine {
+export function fromRzInstruction<T extends RzLineInput>(instruction: T): AsmLine {
   return {
     address: instruction.address.toLowerCase(),
     kind: instruction.kind ?? branchKindOf(instruction.mnemonic ?? ""),

@@ -89,7 +89,13 @@ export interface FakeServiceOptions {
   /** Patchs d'octets déjà présents dans le projet. */
   patches?: Patch[];
   /** Instructions supplémentaires du désassemblage simulé (adresses réelles). */
-  disasmExtra?: { address: string; mnemonic?: string }[];
+  disasmExtra?: {
+    address: string;
+    mnemonic?: string;
+    kind?: "call" | "jump" | "cjump" | "ret" | "other";
+    target?: string;
+    targetFunction?: string;
+  }[];
   /** Nombre d'instructions du désassembleur simulé (40 par défaut). */
   disasmLines?: number;
   /** Adresse de retour de `resolve` pour une requête donnée. */
@@ -1280,6 +1286,16 @@ export class FakeService {
             { text: "bb_0x1000", token: "asm.label" },
           ],
         },
+        // instructions de test (sauts internes, chaînes référencées…)
+        ...this.disasmExtra.map((extra) => ({
+          address: extra.address,
+          bytes: "9090",
+          mnemonic: extra.mnemonic ?? "nop",
+          operands: extra.target ?? "",
+          kind: (extra.kind ?? "other") as "call" | "jump" | "cjump" | "ret" | "other",
+          ...(extra.target ? { target: extra.target } : {}),
+          ...(extra.targetFunction ? { targetFunction: extra.targetFunction } : {}),
+        })),
       ].map(withComments),
     };
   }
@@ -1342,7 +1358,13 @@ export class FakeService {
   }
 
   /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
-  disasmExtra: { address: string; mnemonic?: string }[] = [];
+  disasmExtra: {
+    address: string;
+    mnemonic?: string;
+    kind?: "call" | "jump" | "cjump" | "ret" | "other";
+    target?: string;
+    targetFunction?: string;
+  }[] = [];
 
   /** Patchs en mémoire (source de vérité simulée). */
   patchList: Patch[] = [];
@@ -1580,8 +1602,10 @@ export class FakeService {
       address: entry.address,
       bytes: "9090",
       mnemonic: entry.mnemonic ?? "nop",
-      operands: "",
-      kind: "other" as const,
+      operands: entry.target ?? "",
+      kind: (entry.kind ?? "other") as "call" | "jump" | "cjump" | "ret" | "other",
+      ...(entry.target ? { target: entry.target } : {}),
+      ...(entry.targetFunction ? { targetFunction: entry.targetFunction } : {}),
     }));
     return {
       function: functionId,

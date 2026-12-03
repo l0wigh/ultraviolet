@@ -9,31 +9,43 @@ import { useEffect, useState } from "react";
  *   #/                          → accueil (liste des projets)
  *   #/project/<id>              → espace de travail du projet
  *   #/project/<id>/fn/<id-fn>   → fonction affichée
- *   #/demo[/fn/<id-fn>]         → espace de travail en mode démo
+ *   #/project/<id>/fn/<fn>/at/<adresse>  → instruction sélectionnée
+ *   #/demo[/fn/<id-fn>[/at/<adresse>]]   → espace de travail en mode démo
+ *
+ * Le segment `/at/` porte l'instruction visée : c'est lui qui donne un
+ * historique au suivi de saut (Entrée) et le retour (Échap, Alt+←), comme IDA.
  */
 export type Route =
   | { name: "home" }
-  | { name: "workspace"; projectId: string; functionId: string | null };
+  | {
+      name: "workspace";
+      projectId: string;
+      functionId: string | null;
+      /** Adresse d'instruction sélectionnée (`0x…`), ou `null`. */
+      at: string | null;
+    };
 
 /** Identifiant de projet réservé au mode démo. */
 export const DEMO_PROJECT_ID = "demo";
 
 export function parseRoute(hash: string): Route {
   const clean = hash.replace(/^#\/?/, "");
-  const project = /^project\/(.+?)(?:\/fn\/(.+))?$/.exec(clean);
+  const project = /^project\/(.+?)(?:\/fn\/([^/]+))?(?:\/at\/(0x[0-9a-f]+))?$/i.exec(clean);
   if (project) {
     return {
       name: "workspace",
       projectId: decodeURIComponent(project[1]),
       functionId: project[2] ? decodeURIComponent(project[2]) : null,
+      at: project[3]?.toLowerCase() ?? null,
     };
   }
-  const demo = /^demo(?:\/fn\/(.+))?$/.exec(clean);
+  const demo = /^demo(?:\/fn\/([^/]+))?(?:\/at\/(0x[0-9a-f]+))?$/i.exec(clean);
   if (demo) {
     return {
       name: "workspace",
       projectId: DEMO_PROJECT_ID,
       functionId: demo[1] ? decodeURIComponent(demo[1]) : null,
+      at: demo[2]?.toLowerCase() ?? null,
     };
   }
   return { name: "home" };
@@ -43,7 +55,8 @@ export function routeToHash(route: Route): string {
   if (route.name === "home") return "#/";
   const base =
     route.projectId === DEMO_PROJECT_ID ? "#/demo" : `#/project/${encodeURIComponent(route.projectId)}`;
-  return route.functionId ? `${base}/fn/${encodeURIComponent(route.functionId)}` : base;
+  const withFunction = route.functionId ? `${base}/fn/${encodeURIComponent(route.functionId)}` : base;
+  return route.functionId && route.at ? `${withFunction}/at/${route.at.toLowerCase()}` : withFunction;
 }
 
 export interface NavigateOptions {

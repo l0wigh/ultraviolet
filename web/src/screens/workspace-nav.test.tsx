@@ -238,7 +238,8 @@ describe("cibles de saut dans le désassemblage", () => {
     // un clic sélectionne, Entrée suit la cible (comme dans IDA)
     await user.click(view.container.querySelector('[data-location-references^="/function/"]') as HTMLElement);
     await user.keyboard("{Enter}");
-    expect(onSelect).toHaveBeenCalledWith("/function/0x2000:Code_x86_64");
+    // la sélection passe désormais par la route : fonction + instruction (`/at/`)
+    expect(onSelect).toHaveBeenCalledWith("/function/0x2000:Code_x86_64", null);
   });
 
   it("une cible interne fait défiler jusqu'à sa définition (surlignage)", async () => {

@@ -64,7 +64,12 @@ interface Props {
   loading: boolean;
   error: string | null;
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  /** Instruction sélectionnée, lue dans l'URL (`…/at/0x…`) : historique du suivi. */
+  at?: string | null;
+  /** Sélection d'une fonction, et éventuellement d'une instruction (`/at/`). */
+  onSelect: (id: string, at?: string | null) => void;
+  /** Écrit l'instruction courante dans l'URL sans créer d'entrée. */
+  onReplaceSelection?: (id: string, at?: string | null) => void;
   onHome: () => void;
   /** Relecture de la liste des fonctions (les noms ont pu changer après édition). */
   onFunctionsChanged?: () => void;
@@ -117,7 +122,9 @@ export function Workspace({
   loading,
   error,
   selectedId,
+  at = null,
   onSelect,
+  onReplaceSelection,
   onHome,
   onFunctionsChanged,
   disasm = serviceDisasmSource,
@@ -138,8 +145,16 @@ export function Workspace({
   const [focusLine, setFocusLine] = useState<number | null>(null);
   /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
   const [hexTarget, setHexTarget] = useState<number | null>(null);
-  /** Adresse visée dans le désassemblage (aller à, xref, marque-page). */
-  const [disasmTarget, setDisasmTarget] = useState<string | null>(null);
+  /**
+   * Adresse visée dans le désassemblage. Elle vient de l'URL (`/at/…`) : c'est
+   * l'entrée d'historique qui rend Échap/Alt+← capables de revenir sur
+   * l'instruction d'où l'on vient. Les usages internes (synchronisation C→ASM,
+   * xref local) la posent sans créer d'entrée.
+   */
+  const [disasmTarget, setDisasmTarget] = useState<string | null>(at);
+  useEffect(() => {
+    setDisasmTarget(at);
+  }, [at]);
   /** Split view : deux vues côte à côte, désactivé par défaut, état mémorisé. */
   const [split, setSplit] = useState<boolean>(() => {
     try {
@@ -369,6 +384,17 @@ export function Workspace({
     }, 0);
   }, []);
 
+  /**
+   * Retour à l'instruction précédente. On ne remonte que si l'URL porte une
+   * instruction (`/at/…`) : l'entrée d'avant a forcément été créée dans le
+   * projet, donc Échap ne ramène jamais à l'accueil.
+   */
+  const goBack = useCallback(() => {
+    if (!disasmTarget) return;
+    if (window.history.length <= 1) return;
+    window.history.back();
+  }, [disasmTarget]);
+
   const openListing = useCallback(
     (address: string, options: { focus?: boolean } = {}) => {
       setListingAddress(address);
@@ -387,23 +413,29 @@ export function Workspace({
    * Le début de la fonction, lui, ouvre toujours le C.
    */
   const openFunctionAt = useCallback(
-    (functionId: string, address?: string | null) => {
+    (functionId: string, address?: string | null, from?: string | null) => {
       const entry = functions.find((entry) => entry.id === functionId)?.address ?? null;
       const wanted = address?.toLowerCase() ?? null;
+      // Suivre un saut depuis une instruction qui n'est pas encore dans l'URL :
+      // on inscrit d'abord l'origine (remplacement, sans entrée) pour qu'Échap
+      // retrouve exactement l'instruction de départ.
+      if (from && functionId === selectedId && !at) onReplaceSelection?.(functionId, from.toLowerCase());
       // sans adresse (navigation par nom), on garde la vue courante
       if (wanted === null) {
         setDisasmTarget(null);
-        onSelect(functionId);
+        onSelect(functionId, null);
         return;
       }
       const inside = entry !== null && wanted !== entry.toLowerCase();
+      // `/at/` : un nouvel `at` crée une entrée d'historique, même quand la
+      // fonction ne change pas (saut interne)
+      onSelect(functionId, inside ? wanted : null);
       setDisasmTarget(inside ? wanted : null);
-      onSelect(functionId);
       setTab(inside ? "disassembly" : "c");
       // `g` vers une instruction : le focus passe à la vue, pas au C
       if (inside) focusPane("asm");
     },
-    [focusPane, functions, onSelect],
+    [at, focusPane, functions, onReplaceSelection, onSelect, selectedId],
   );
 
   /** Ouvre le listing linéaire à cette adresse (aucune fonction ne la porte). */
@@ -1148,6 +1180,7 @@ export function Workspace({
               />
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
+                onBack={goBack}
                 displayStore={displayStore}
                 projectId={projectId}
                 functionId={current.id}
@@ -1162,7 +1195,7 @@ export function Workspace({
                 view={tab === "c" ? "c" : "disassembly"}
                 onSwitchView={(next) => setTab(next)}
                 requestedAddress={disasmTarget}
-                onNavigate={(id, address) => openFunctionAt(id, address)}
+                onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
                 onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
                 engineLabel={ENGINE_LABEL[engine]}
                 engine={engine}
@@ -1196,7 +1229,7 @@ export function Workspace({
                     {splitDocs.key === currentDocKey && splitDocs.c && current ? (
                       <PtmlView
                         html={splitDocs.c}
-                        onNavigate={(id) => onSelect(id)}
+                        onNavigate={(id, address) => openFunctionAt(id, address)}
                         onEdit={demo ? undefined : applyEdit}
                         editBusy={editBusy}
                         functionId={current.id}
@@ -1232,13 +1265,10 @@ export function Workspace({
                           setAsmSelected(address);
                           setSyncLines(address ? (syncMap?.linesByAddress.get(address) ?? []) : []);
                         }}
-                        onNavigate={(id, address) => {
-                          setDisasmTarget(address ?? null);
-                          onSelect(id);
-                        }}
+                        onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
                         onEdit={demo ? undefined : applyEdit}
                         editBusy={editBusy}
-                        onBack={() => window.history.back()}
+                        onBack={goBack}
                         patches={patches}
                         onPatchAsm={demo ? undefined : patchAsm}
                       />
@@ -1286,7 +1316,7 @@ export function Workspace({
                 nav={nav}
                 index={index}
                 onSelectedAddress={setAsmSelected}
-                onNavigate={(id, address) => openFunctionAt(id, address)}
+                onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
                 onEdit={demo ? undefined : applyEdit}
                 editBusy={editBusy}
                 onBack={() => window.history.back()}
@@ -1307,7 +1337,7 @@ export function Workspace({
                 capabilities={capabilities}
                 loadTypes={demo ? undefined : async () => (await service.getTypes()).types}
                 loadCurrent={demo ? undefined : (target) => service.getCurrentValue(target)}
-                onNavigate={(id) => onSelect(id)}
+                onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
                 onLineClick={setCLine}
                 onSanitized={(value) => setReport((previous) => ({ ...previous, ...value }))}
               />
