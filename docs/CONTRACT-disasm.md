@@ -131,9 +131,14 @@ Sources par moteur :
 | ghidra | `strings` du modèle (`ExportModel`) | `names` + `globals` du modèle | `functions` du modèle |
 | rev.ng | `strings.json` de l'index | `names.json` de l'index | `functions.json` de l'index |
 
-**Limite rev.ng** : la référence vient de l'index de lecture. Si ces tables ne sont pas encore
-écrites (index en cours, binaire sans chaînes détectées), `ref` est **absent** partout pour ce
-moteur — le service ne devine pas et ne relance pas de désassemblage pour ça.
+**Limite rev.ng**, mesurée : la référence vient de l'index de lecture, et elle n'existe que si
+l'adresse de l'opérande est dans **notre** espace. Sur `/bin/ls`, le PTML écrit
+`lea rdi, [rip + offset_to(0x41d0c2)]` et l'adresse est la bonne : `main` porte 69 `ref`
+(chaînes comprises). Sur `revchall`, le PTML écrit `offset_to(0x1002996)` pour la chaîne située à
+`0x1000636` — un autre espace — donc **aucune** `ref` ne se résout sur ce binaire. Le service ne
+rebase pas ce champ à l'aveugle et ne relance pas de désassemblage : `ref` reste absent, ce qui est
+le comportement prévu par le contrat. Une fonction nommée seulement par son adresse ne produit pas
+de `ref` de type `function` (le texte répéterait `address`).
 
 ## Listing linéaire (B3)
 

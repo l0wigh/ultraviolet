@@ -1789,7 +1789,9 @@ export class UltravioletService {
 		const entries = new Map<number, string>();
 		for (const fn of functions) {
 			const address = Number.parseInt(fn.address, 16);
-			if (Number.isFinite(address)) entries.set(address, fn.name);
+			// rev.ng nomme beaucoup de fonctions par leur adresse : ce n'est pas un
+			// nom, et l'afficher répéterait `address` en commentaire.
+			if (Number.isFinite(address) && fn.name && fn.name !== fn.address) entries.set(address, fn.name);
 		}
 		return stringRefResolver({ strings, names, functions: entries });
 	}
