@@ -13,6 +13,7 @@ import type { AddressMap } from "./address-map";
 import type { AddressRef } from "../read-index";
 import type { TypeEntry } from "../model-types";
 import type { Edit } from "../edits";
+import { decodeRefText, looksAddressLike, refOfOperands, stringRefResolver, type InlineRef, type RefResolver } from "./inline-refs";
 import { tokenizeInstruction, type RzNameContext, type RzToken } from "./rizin-format";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
@@ -656,7 +657,8 @@ export function ghidraCallees(
 	const strings = new Map<number, string>();
 	for (const entry of model.strings) {
 		const raw = parseHex(entry.address);
-		if (raw !== null) strings.set(toServiceAddress(model, map, raw), entry.value);
+		// `ExportModel` échappe déjà : on décode, `escapeRefText` ré-échappe une fois.
+		if (raw !== null) strings.set(toServiceAddress(model, map, raw), decodeRefText(entry.value));
 	}
 
 	const data = new Map<string, DataRefEntry>();
@@ -1196,6 +1198,8 @@ export interface GhidraDisasm {
 		kind?: "call" | "jump" | "cjump" | "ret" | "other";
 		target?: string;
 		targetFunction?: string;
+		/** Référence en ligne (V5) : chaîne, symbole ou fonction. */
+		ref?: InlineRef;
 	}>;
 }
 
@@ -1499,6 +1503,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 	}
 	const block = model.disasm.find((item) => parseHex(item.entry) === parseHex(fn.entry));
 	const context = asmContext(model, map);
+	const refAt = inlineRefResolver(model, map);
 	const instructions = (block?.lines ?? []).map((line) => {
 		const raw = parseHex(line.address);
 		const instruction = raw === null ? null : toServiceAddress(model, map, raw);
@@ -1509,6 +1514,12 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		// sinon l'utilisateur lit des adresses qui n'existent nulle part ailleurs
 		// (`G` échoue, xrefs et hex ne correspondent pas).
 		const operands = rebaseOperandAddresses(model, map, line.operands ?? "");
+		// Pas de `ref` sur un saut ou un appel **direct** : `target` le dit déjà.
+		// Un appel indirect (`call qword ptr [GOT]`) garde la sienne, c'est
+		// justement là que le nom de l'import est utile.
+		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
+		const ref =
+			(controlFlow && to !== null) || !looksAddressLike(operands) ? null : refOfOperands(operands, refAt);
 		return {
 			address: instruction === null ? line.address : `0x${instruction.toString(16)}`,
 			bytes: line.bytes,
@@ -1522,9 +1533,40 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 			...(kind ? { kind } : {}),
 			...(to === null ? {} : { target: `0x${to.toString(16)}` }),
 			...(to === null || !starts.has(to) ? {} : { targetFunction: `/function/0x${to.toString(16)}:Code_x86_64` }),
+			...(ref === null ? {} : { ref }),
 		};
 	});
 	return { function: `/function/${entry}:Code_x86_64`, name: fn.name, instructions };
+}
+
+/**
+ * Tables des références en ligne (V5) du modèle Ghidra : chaînes, symboles de
+ * données, entrées de fonction. Toutes les adresses sont passées dans **notre**
+ * espace (`toServiceAddress`), comme les opérandes.
+ */
+function inlineRefResolver(model: GhidraModel, map: AddressMap): RefResolver {
+	const strings = new Map<number, string>();
+	for (const entry of model.strings) {
+		const raw = parseHex(entry.address);
+		if (raw !== null) strings.set(toServiceAddress(model, map, raw), entry.value);
+	}
+	const names = new Map<number, string>();
+	for (const entry of model.names) {
+		const raw = parseHex(entry.address);
+		if (raw !== null) names.set(toServiceAddress(model, map, raw), entry.name);
+	}
+	for (const entry of model.globals) {
+		const raw = parseHex(entry.address);
+		if (raw !== null && !names.has(toServiceAddress(model, map, raw))) {
+			names.set(toServiceAddress(model, map, raw), entry.name);
+		}
+	}
+	const functions = new Map<number, string>();
+	for (const candidate of model.functions) {
+		const raw = parseHex(candidate.entry);
+		if (raw !== null) functions.set(toServiceAddress(model, map, raw), candidate.name);
+	}
+	return stringRefResolver({ strings, names, functions });
 }
 
 /** Contexte de noms pour `tokenizeInstruction`, construit depuis le modèle. */

@@ -14,6 +14,8 @@
  * Ultraviolet (prouvé sur `ls`, `sample-stripped` et `sample-vm`).
  */
 
+import { looksAddressLike, refOfAddresses, refOfOperands, type InlineRef, type RefResolver } from "./inline-refs";
+
 export interface RzNameContext {
 	/** Nom courant d'une adresse (renommage de Thomas compris), ou `null`. */
 	nameAt: (address: number) => string | null;
@@ -31,6 +33,13 @@ export interface RzNameContext {
 	 * `null`. Les autres spans n'en portent pas.
 	 */
 	varTarget?: (text: string) => string | null;
+	/**
+	 * Résolveur des références en ligne (V5). Construit par le service à partir
+	 * des tables **déjà en cache** ; sans lui, aucune instruction ne porte `ref`.
+	 */
+	refAt?: RefResolver;
+	/** Noms de flags/symboles → adresse, pour les opérandes symbolisés (V5). */
+	refNames?: ReadonlyMap<string, number>;
 }
 
 /** Jeton d'assemblage, au vocabulaire de rev.ng. */
@@ -51,6 +60,12 @@ export interface RzInstruction {
 	targetFunction?: string;
 	comment?: string;
 	label?: string;
+	/**
+	 * Référence en ligne (V5) : première opérande d'adresse qui pointe sur une
+	 * chaîne, un symbole ou une fonction connue. **Absent** quand il n'y a rien
+	 * de résolu — le champ ne vaut jamais `null`.
+	 */
+	ref?: InlineRef;
 }
 
 export interface RzDisasm {
@@ -466,6 +481,27 @@ export function formatDisassembly(
 			if (operands.startsWith(text)) operands = `bb_${operands}`;
 		}
 		const comment = decodeComment(op.comment);
+		// Rizin calcule déjà l'adresse de l'opérande (`ptr`) et ses xrefs : c'est
+		// la source la plus sûre, le texte étant souvent symbolisé
+		// (`qword str.password:`). Pas de `ref` sur un saut ou un appel direct :
+		// `target` dit déjà où il va.
+		const self = typeof op.offset === "number" ? op.offset : null;
+		const addresses = [
+			// `ptr` qui pointe sur l'instruction elle-même (drapeau `case_…`) n'est
+			// pas une référence : c'est le marqueur de l'instruction courante.
+			typeof op.ptr === "number" && op.ptr > 0 && op.ptr !== self ? op.ptr : null,
+			...(Array.isArray(op.xrefs_from)
+				? (op.xrefs_from as Array<{ addr?: unknown }>).map((entry) => (typeof entry.addr === "number" ? entry.addr : null))
+				: []),
+		];
+		// Un saut ou un appel **direct** a déjà `target` : pas de doublon. Un appel
+		// indirect (`call qword [GOT]`) garde sa ref, c'est là qu'elle sert.
+		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
+		const ref =
+			context.refAt && !(controlFlow && target !== null) && looksAddressLike(operands)
+				? refOfAddresses(addresses, context.refAt) ??
+					refOfOperands(operands, context.refAt, context.refNames)
+				: null;
 		return {
 			address,
 			bytes: typeof op.bytes === "string" ? op.bytes.toLowerCase().replace(/\s+/g, "") : "",
@@ -476,6 +512,7 @@ export function formatDisassembly(
 			...(target !== null && target > 0 ? { target: `0x${target.toString(16)}` } : {}),
 			...(targetFunction ? { targetFunction } : {}),
 			...(comment ? { comment } : {}),
+			...(ref === null ? {} : { ref }),
 		};
 	});
 	return { function: functionId, name, instructions };

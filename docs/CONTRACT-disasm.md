@@ -74,6 +74,7 @@ type DisasmLine = {
   section: string;          // ".text" (ou nom de segment)
   bytes: string;            // "4889e5" (octets réels, lus dans le binaire via la logique du hex viewer)
   comment?: string;         // commentaire utilisateur courant
+  ref?: InlineRef;          // V5 — voir « Références en ligne » ci-dessous
 };
 type AddressRef = {
   kind: "call" | "jump" | "data";
@@ -95,6 +96,49 @@ type AddressRef = {
 - L'interface garde le PTML rev.ng pour le rendu des instructions (couleurs, actions) et y **ajoute** colonne
   d'adresses, octets et commentaires grâce à `lines`, en faisant correspondre l'adresse à l'attribut d'instruction du
   PTML.
+
+## Références en ligne (`ref`, V5)
+
+Champ **facultatif** et **additif** : quand un opérande pointe sur une chaîne ou un symbole connu,
+l'instruction le porte. Absent = rien de résolu ; il ne vaut **jamais** `null`.
+
+```ts
+type InlineRef = {
+  kind: "string" | "data" | "function";
+  address: string;   // "0x1000636", minuscules, espace d'adresses Ultraviolet
+  text: string;      // chaîne échappée et tronquée, ou nom du symbole
+};
+```
+
+Porté par :
+- `GET /api/uv/rz/disasm?function=` → sur chaque `RzInstruction` (rizin **et** ghidra) ;
+- `GET /api/uv/disasm/lines?function=` → sur chaque `DisasmLine` (les trois moteurs).
+
+Règles :
+- **une seule** `ref` par instruction : la **première** opérande d'adresse qui se résout, dans l'ordre
+  d'apparition ; les adresses non résolues sont sautées, jamais devinées ;
+- ordre de résolution : chaîne, puis symbole de donnée, puis entrée de fonction ;
+- `kind: "string"` : `text` est le **contenu** de la chaîne, sans guillemets (l'interface les ajoute),
+  avec `\n`, `\r`, `\t`, `"` et `\\` échappés, **tronqué à 64 caractères** et terminé par `…` si
+  tronqué ;
+- `kind: "data"` / `"function"` : `text` = nom du symbole (mêmes échappement et troncature) ;
+- une instruction **sans opérande d'adresse** (`ret`, `xor eax, eax`, `push rbp`) n'a jamais de `ref`.
+
+Sources par moteur :
+| moteur | chaînes | symboles | fonctions |
+|---|---|---|---|
+| rizin | `izj` du modèle, **déjà en cache** (`/index/strings`) — `izj` n'est jamais relancé par fonction | `isj`, mis en cache une fois par génération | `aflj` du modèle |
+| ghidra | `strings` du modèle (`ExportModel`) | `names` + `globals` du modèle | `functions` du modèle |
+| rev.ng | `strings.json` de l'index | `names.json` de l'index | `functions.json` de l'index |
+
+**Limite rev.ng**, mesurée : la référence vient de l'index de lecture, et elle n'existe que si
+l'adresse de l'opérande est dans **notre** espace. Sur `/bin/ls`, le PTML écrit
+`lea rdi, [rip + offset_to(0x41d0c2)]` et l'adresse est la bonne : `main` porte 69 `ref`
+(chaînes comprises). Sur `revchall`, le PTML écrit `offset_to(0x1002996)` pour la chaîne située à
+`0x1000636` — un autre espace — donc **aucune** `ref` ne se résout sur ce binaire. Le service ne
+rebase pas ce champ à l'aveugle et ne relance pas de désassemblage : `ref` reste absent, ce qui est
+le comportement prévu par le contrat. Une fonction nommée seulement par son adresse ne produit pas
+de `ref` de type `function` (le texte répéterait `address`).
 
 ## Listing linéaire (B3)
 

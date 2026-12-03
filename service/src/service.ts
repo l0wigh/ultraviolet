@@ -95,7 +95,8 @@ import {
 	searchGhidraModel,
 	type GhidraModel,
 } from "./engines/ghidra-model";
-import { cleanRizinSymbols } from "./engines/rizin-format";
+import { cleanRizinSymbols, cleanSymbolName } from "./engines/rizin-format";
+import { decodeRefText, refOfOperands, stringRefResolver, type RefResolver } from "./engines/inline-refs";
 import { LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
 import {
 	addressRefs,
@@ -1574,6 +1575,10 @@ export class UltravioletService {
 		return model;
 	}
 	readonly #rzCache = new Map<string, string>();
+	/** Symboles `isj` par projet et génération (références en ligne, V5). */
+	readonly #rzSymbols = new Map<string, Map<number, string>>();
+	/** Drapeaux `fl` par projet et génération (références en ligne, V5). */
+	readonly #rzFlags = new Map<string, Map<number, { name: string; kind: "data" | "function" }>>();
 
 	/** Taille d'une fonction (`aflj` du modèle, ou `afij`). */
 	async #rzSize(active: { id: string; engine: RizinEngine }, address: number): Promise<number | null> {
@@ -1718,6 +1723,158 @@ export class UltravioletService {
 	}
 
 	/** Contexte de noms pour la mise en forme (un seul endroit). */
+
+	/**
+	 * Résolveur des références en ligne (V5) pour un projet **rizin** : table des
+	 * chaînes du modèle (`izj`, déjà en cache et **jamais relancé par fonction**),
+	 * symboles de données (`isj`, mis en cache une fois par génération) et entrées
+	 * de fonction.
+	 */
+	async #rzRefResolver(active: { id: string; path: string; engine: RizinEngine }): Promise<{
+		refAt: RefResolver;
+		refNames: Map<string, number>;
+	}> {
+		const model = await this.#rzModel(active);
+		const strings = new Map<number, string>();
+		for (const entry of model.strings) {
+			const address = Number.parseInt(entry.address.replace(/^0x/, ""), 16);
+			// `izj` échappe déjà : décoder ici, `escapeRefText` ré-échappe une fois.
+			if (Number.isFinite(address)) strings.set(address, decodeRefText(entry.value));
+		}
+		const functions = new Map<number, string>();
+		const refNames = new Map<string, number>();
+		for (const entry of model.functions) {
+			functions.set(entry.address, entry.name);
+			refNames.set(entry.name, entry.address);
+			refNames.set(`sub_${entry.address.toString(16)}`, entry.address);
+		}
+		// Imports : le stub PLT donne l'adresse, et `pdj` les rend `reloc.<nom>`.
+		for (const entry of model.imports) {
+			if (entry.address === null) continue;
+			functions.set(entry.address, entry.name);
+			refNames.set(entry.name, entry.address);
+			refNames.set(`reloc.${entry.name}`, entry.address);
+			refNames.set(`sym.imp.${entry.name}`, entry.address);
+		}
+		const symbols = await this.#rzSymbolNames(active);
+		for (const [address, name] of symbols) {
+			refNames.set(name, address);
+			refNames.set(`sym.${name}`, address);
+			refNames.set(`data.${address.toString(16)}`, address);
+		}
+		// Drapeaux : dernier recours pour un opérande symbolisé sans adresse.
+		const flags = await this.#rzFlagTable(active);
+		for (const [address, flag] of flags) {
+			refNames.set(flag.name, address);
+			refNames.set(`data.${address.toString(16)}`, address);
+		}
+		// Relocations (`irj`) : `[reloc.__libc_start_main]` n'a pas d'adresse dans
+		// le texte, le nom de la relocation la donne.
+		try {
+			const raw = await active.engine.command(active.id, "irj", { expectData: true });
+			const start = raw.indexOf("[");
+			if (start >= 0) {
+				for (const entry of JSON.parse(raw.slice(start)) as Array<Record<string, unknown>>) {
+					if (typeof entry.name !== "string" || typeof entry.vaddr !== "number") continue;
+					refNames.set(`reloc.${entry.name}`, entry.vaddr);
+					refNames.set(entry.name, entry.vaddr);
+					if (!flags.has(entry.vaddr)) flags.set(entry.vaddr, { name: entry.name, kind: "data" });
+				}
+			}
+		} catch {
+			// Sans relocations, les flags et les fonctions suffisent.
+		}
+		return { refAt: stringRefResolver({ strings, names: symbols, functions, flags }), refNames };
+	}
+
+	/**
+	 * Drapeaux du projet (`fl`, une seule fois par génération) : c'est la seule
+	 * source qui donne **le nom** d'un emplacement pointé par un opérande
+	 * symbolisé (`qword data_10017c0`). `fj` ne rend rien dans ce rizin 0.9.1.
+	 */
+	async #rzFlagTable(active: { id: string; path: string; engine: RizinEngine }): Promise<Map<number, { name: string; kind: "data" | "function" }>> {
+		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
+		const cached = this.#rzFlags.get(key);
+		if (cached) return cached;
+		const flags = new Map<number, { name: string; kind: "data" | "function" }>();
+		try {
+			const raw = await active.engine.command(active.id, "fl", { expectData: true });
+			for (const line of raw.split("\n")) {
+				// `0x01000000 64 segment.ehdr` → adresse, taille, nom
+				const match = /^(0x[0-9a-fA-F]+)\s+(\d+)\s+(\S+)/.exec(line.trim());
+				if (!match) continue;
+				const address = Number.parseInt(match[1]!.slice(2), 16);
+				if (!Number.isFinite(address)) continue;
+				const cleaned = cleanSymbolName(match[3]!, { nameAt: () => null, functionAt: () => null });
+				// Segments et sections ne désignent pas une cible d'opérande : ce sont
+				// des bornes, pas des symboles (`section..got` masquait le reloc).
+				if (/^(segment|section)\./.test(match[3]!)) continue;
+				const kind = /^(sym|fcn|loc|bb|method)[._]/.test(match[3]!) ? "function" : "data";
+				if (!flags.has(address)) flags.set(address, { name: cleaned, kind });
+			}
+		} catch {
+			// Sans flags, les chaînes et les fonctions restent utilisables.
+		}
+		this.#rzFlags.set(key, flags);
+		return flags;
+	}
+
+	/** Symboles **non-importés** (`isj`), en cache par projet et génération. */
+	async #rzSymbolNames(active: { id: string; path: string; engine: RizinEngine }): Promise<Map<number, string>> {
+		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
+		const cached = this.#rzSymbols.get(key);
+		if (cached) return cached;
+		const names = new Map<number, string>();
+		try {
+			const raw = await active.engine.command(active.id, "isj", { expectData: true });
+			const start = raw.indexOf("[");
+			if (start >= 0) {
+				for (const entry of JSON.parse(raw.slice(start)) as Array<Record<string, unknown>>) {
+					if (typeof entry.name !== "string" || typeof entry.vaddr !== "number") continue;
+					if (entry.is_imported === true) continue;
+					// `flagname` porte le nom sans préfixe ; `name` en a un (`sym.`, `obj.`…).
+					const source = typeof entry.flagname === "string" ? entry.flagname : entry.name;
+					names.set(entry.vaddr, source.replace(/^(sym|obj|str|loc)\./, ""));
+				}
+			}
+		} catch {
+			// Sans symboles, les chaînes et les fonctions suffisent.
+		}
+		this.#rzSymbols.set(key, names);
+		return names;
+	}
+
+	/**
+	 * Résolveur des références en ligne pour une lecture **rev.ng** : chaînes et
+	 * noms de l'index, plus les fonctions du modèle. Quand ces tables ne sont pas
+	 * encore écrites, le résolveur reste vide et **aucune** instruction ne porte
+	 * `ref` — c'est la limite documentée de rev.ng.
+	 */
+	#readRefResolver(
+		active: { id: string },
+		epoch: number,
+		functions: Iterable<{ address: string; name: string }>,
+	): RefResolver {
+		const strings = new Map<number, string>();
+		for (const entry of this.#indexer.readNewest<StringEntry[]>(active.id, "strings.json", epoch) ?? []) {
+			const address = Number.parseInt(entry.address.replace(/^0x/, ""), 16);
+			if (Number.isFinite(address)) strings.set(address, decodeRefText(entry.value));
+		}
+		const names = new Map<number, string>();
+		for (const entry of this.#indexer.readNewest<Array<{ address: string; name: string }>>(active.id, "names.json", epoch) ?? []) {
+			const address = Number.parseInt(entry.address.replace(/^0x/, ""), 16);
+			if (Number.isFinite(address) && entry.name) names.set(address, entry.name);
+		}
+		const entries = new Map<number, string>();
+		for (const fn of functions) {
+			const address = Number.parseInt(fn.address, 16);
+			// rev.ng nomme beaucoup de fonctions par leur adresse : ce n'est pas un
+			// nom, et l'afficher répéterait `address` en commentaire.
+			if (Number.isFinite(address) && fn.name && fn.name !== fn.address) entries.set(address, fn.name);
+		}
+		return stringRefResolver({ strings, names, functions: entries });
+	}
+
 	#rzContext(entries: Array<{ address: number; name: string }>, path: string, projectId?: string): RzNameContext {
 		const byAddress = new Map(entries.map((entry) => [entry.address, entry.name]));
 		return {
@@ -4191,7 +4348,10 @@ export class UltravioletService {
 			JSON.parse(raw.slice(start)) as Record<string, unknown>,
 			functionLocation(address),
 			entry.name,
-			this.#rzContext(functions, active.path, active.id),
+			{
+				...this.#rzContext(functions, active.path, active.id),
+				...(await this.#rzRefResolver(active)),
+			},
 			// Bornes de la fonction : au-delà, une cible n'est pas un bloc local.
 			{ start: address, end: address + Math.max(entry.size ?? 0, 1) },
 		);
@@ -4604,6 +4764,13 @@ export class UltravioletService {
 		if (!page) return apiError("engine-down", `The engine did not return the disassembly of "${functionId}".`, 503);
 
 		const { instructions } = parseDisassembly(page, functionId);
+		// Références en ligne (V5) : chaînes et noms de l'index. Si les tables ne
+		// sont pas encore écrites, `ref` reste absent (limite documentée rev.ng).
+		const refAt = this.#readRefResolver(
+			active,
+			model.epoch,
+			this.#indexer.readNewest<Array<{ address: string; name: string }>>(active.id, "functions.json", model.epoch) ?? [],
+		);
 		const bytes = readWholeFile(active.path);
 		const size = bytes.byteLength;
 		// Adresse rev.ng → offset fichier : mêmes segments que le hex viewer. Le
@@ -4649,11 +4816,13 @@ export class UltravioletService {
 			// Le PTML fait foi (c'est ce que l'interface affiche) ; le modèle sert de repli.
 			const comment =
 				instruction.comment ?? comments.find((entry) => entry.location.includes(`0x${address.toString(16)}`))?.body;
+			const ref = refOfOperands(instruction.text, refAt);
 			return {
 				address: `0x${address.toString(16)}`,
 				section: section?.name ?? ".text",
 				bytes: [...raw].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
 				...(comment ? { comment } : {}),
+				...(ref === null ? {} : { ref }),
 			};
 		});
 		return json({ epoch: model.epoch, function: `/function/${functionId}`, lines });
