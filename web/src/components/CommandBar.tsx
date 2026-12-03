@@ -457,7 +457,7 @@ export function CommandBar({
                 <pre
                   className={[
                     "whitespace-pre-wrap",
-                    entry.error ? "text-red-300" : "text-ash-lilac",
+                    entry.error ? "text-danger" : "text-ash-lilac",
                   ].join(" ")}
                 >
                   {entry.output}

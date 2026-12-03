@@ -24,6 +24,34 @@
   --color-glass-white-02: rgb(255 255 255 / 0.02);
   --color-overlay-veil: #16092a;
   --color-deep-fade-veil: #16092a;
+  /* Teintes de coloration : des tokens, pour que le thème clair les assombrisse
+     sans toucher aux règles (les valeurs sombres sont celles d'avant). */
+  --color-token-type: #8fd4c1;
+  --color-token-literal: #d9c8a8;
+  --color-token-constant: #c9a6ff;
+  --color-patch-amber: #ffb25c;
+  /* Voile des fonds de modale (était `bg-black/30` et `/40`) */
+  --color-scrim: rgb(0 0 0 / 0.3);
+
+  /* États — tokens sémantiques. Les valeurs sombres sont **exactement** celles
+     des couleurs de palette Tailwind utilisées jusqu'ici (red/orange/emerald
+     300/400/500), pour que le thème sombre ne bouge pas d'un pixel. */
+  --color-danger: oklch(80.8% 0.114 19.571);
+  --color-danger-soft: oklch(88.5% 0.062 18.334);
+  --color-danger-strong: oklch(93.6% 0.032 17.717);
+  --color-danger-line: oklch(70.4% 0.191 22.216);
+  --color-danger-tint: oklch(63.7% 0.237 25.331);
+  --color-warning: oklch(83.7% 0.128 66.29);
+  --color-warning-soft: oklch(90.1% 0.076 70.697);
+  --color-warning-strong: oklch(95.4% 0.038 75.164);
+  --color-warning-line: oklch(75% 0.183 55.934);
+  --color-warning-tint: oklch(70.5% 0.213 47.604);
+  --color-success: oklch(84.5% 0.143 164.978);
+  --color-success-soft: oklch(90.5% 0.093 164.15);
+  --color-success-strong: oklch(95% 0.052 163.051);
+  --color-success-line: oklch(76.5% 0.177 163.223);
+  --color-success-tint: oklch(69.6% 0.17 162.48);
+
 
   /* Typographie */
   --font-inter: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -83,6 +111,75 @@
   );
 }
 
+
+/*
+ * Thème clair — mêmes tokens, valeurs inversées. Rien n'est dupliqué : les
+ * composants ne connaissent que les tokens, donc basculer revient à changer ces
+ * variables sur <html data-theme="light">.
+ *
+ * Règles tenues :
+ *  - l'identité ne bouge pas : l'accent ultraviolet (#713dff) reste la marque,
+ *    les lilas restent les éléments secondaires, l'ambre des patchs reste ambre ;
+ *  - les fonds sont des blancs cassés **teintés lilas** (jamais du gris neutre) ;
+ *  - le texte est violet nuit ; les teintes de coloration gardent la même
+ *    famille, assombries juste assez pour rester lisibles sur fond clair ;
+ *  - les « glass » deviennent des voiles **sombres**, sinon ils disparaissent ;
+ *  - contrastes vérifiés par src/lib/contrast.test.ts (WCAG AA : 4,5:1 texte,
+ *    3:1 bordures et indicateurs).
+ */
+html[data-theme="light"] {
+  /* Surfaces */
+  --color-night-violet: #f8f4ff;
+  --color-void-plum: #efe7fc;
+  --color-overlay-veil: #e6ddf7;
+  --color-deep-fade-veil: #e6ddf7;
+  --color-scrim: rgb(26 16 48 / 0.28);
+
+  /* Texte */
+  --color-soft-quartz: #1a1030;
+  --color-muted-steel: #241738;
+  --color-ash-lilac: #4a3a63;
+  --color-dim-fog: #5d4d78;
+
+  /* Accents : la marque ne change pas, le texte accent s'assombrit pour lire */
+  --color-ultraviolet-core: #713dff;
+  --color-lilac-beam: #4b2a9e;
+  --color-horizon-glow: #5a34d8;
+
+  /* Voiles : sombres sur fond clair */
+  --color-glass-white-02: rgb(26 16 48 / 0.03);
+  --color-glass-white-04: rgb(26 16 48 / 0.05);
+  --color-glass-white-10: rgb(26 16 48 / 0.12);
+
+  /* Coloration : même famille, assombrie */
+  --color-token-type: #0d6b56;
+  --color-token-literal: #6b4718;
+  --color-token-constant: #5b2ea6;
+  --color-patch-amber: #8a4b00;
+
+  /*
+   * États en clair : le **texte** s'assombrit (≥ 4,5:1 sur les panneaux et sur
+   * son propre fond teinté), les **fonds** deviennent pâles (un voile à 10-15 %
+   * d'un rouge déjà sombre rendrait le texte illisible) et les **bordures**
+   * restent franches (≥ 3:1). Même famille de teinte que le sombre.
+   */
+  --color-danger: oklch(54% 0.2 25);
+  --color-danger-soft: oklch(48% 0.19 24);
+  --color-danger-strong: oklch(43% 0.17 23);
+  --color-danger-line: oklch(58% 0.2 25);
+  --color-danger-tint: oklch(93% 0.06 25);
+  --color-warning: oklch(50% 0.14 55);
+  --color-warning-soft: oklch(45% 0.13 55);
+  --color-warning-strong: oklch(40% 0.12 55);
+  --color-warning-line: oklch(58% 0.16 55);
+  --color-warning-tint: oklch(94% 0.06 60);
+  --color-success: oklch(50% 0.13 160);
+  --color-success-soft: oklch(45% 0.12 160);
+  --color-success-strong: oklch(40% 0.11 160);
+  --color-success-line: oklch(57% 0.15 160);
+  --color-success-tint: oklch(93% 0.065 160);
+}
+
 @layer base {
   html,
   body,
@@ -102,7 +199,7 @@
   }
 
   ::selection {
-    background: rgb(133 98 255 / 0.35);
+    background: color-mix(in oklab, var(--color-horizon-glow) 35%, transparent);
     color: var(--color-soft-quartz);
   }
 
@@ -128,8 +225,8 @@
 
 @utility halo-active {
   box-shadow:
-    0 0 0 1px rgb(133 98 255 / 0.55),
-    0 0 18px -4px rgb(133 98 255 / 0.65);
+    0 0 0 1px color-mix(in oklab, var(--color-horizon-glow) 55%, transparent),
+    0 0 18px -4px color-mix(in oklab, var(--color-horizon-glow) 65%, transparent);
 }
 
 /* Coloration syntaxique PTML — mappée sur les `data-token` RÉELS de rev.ng.
@@ -152,7 +249,7 @@
 }
 
 .ptml [data-token="c.type"] {
-  color: #8fd4c1;
+  color: var(--color-token-type);
 }
 
 .ptml [data-token="c.function"],
@@ -166,15 +263,15 @@
 }
 
 .ptml [data-token="c.macro"] {
-  color: #d9c8a8;
+  color: var(--color-token-literal);
 }
 
 .ptml [data-token="c.constant"] {
-  color: #c9a6ff;
+  color: var(--color-token-constant);
 }
 
 .ptml [data-token="c.string_literal"] {
-  color: #d9c8a8;
+  color: var(--color-token-literal);
 }
 
 .ptml [data-token="c.goto_label"] {
@@ -210,15 +307,15 @@
 }
 
 .ptml [data-token="asm.register"] {
-  color: #8fd4c1;
+  color: var(--color-token-type);
 }
 
 .ptml [data-token="asm.immediate-value"] {
-  color: #c9a6ff;
+  color: var(--color-token-constant);
 }
 
 .ptml [data-token="asm.memory-operand"] {
-  color: #d9c8a8;
+  color: var(--color-token-literal);
 }
 
 .ptml [data-token="asm.helper"] {
@@ -246,8 +343,8 @@
  * coloration PTML et des teintes de plage existantes.
  */
 .uv-patched {
-  background-color: rgb(255 178 92 / 0.22);
-  box-shadow: inset 0 -1px 0 rgb(255 178 92 / 0.55);
+  background-color: color-mix(in oklab, var(--color-patch-amber) 22%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--color-patch-amber) 55%, transparent);
 }
 
 /*
@@ -258,11 +355,11 @@
  */
 .uv-patched [data-token],
 .uv-patched [data-asm-body] {
-  color: #ffb25c;
+  color: var(--color-patch-amber);
 }
 
 .uv-patched [data-patched-glyph] {
-  color: #ffb25c;
+  color: var(--color-patch-amber);
 }
 
 /* --- Références : fonction = navigable, le reste = info-bulle seule --- */
@@ -276,17 +373,17 @@
   text-decoration: underline;
   text-decoration-style: dotted;
   text-underline-offset: 3px;
-  text-decoration-color: rgb(155 150 176 / 0.35);
+  text-decoration-color: color-mix(in oklab, var(--color-ash-lilac) 35%, transparent);
 }
 
 /* Seules les cibles réellement cliquables changent de curseur. */
 .ptml [data-action-context-location^="/function/"] {
   cursor: pointer;
-  text-decoration-color: rgb(133 98 255 / 0.6);
+  text-decoration-color: color-mix(in oklab, var(--color-horizon-glow) 60%, transparent);
 }
 
 .ptml [data-action-context-location^="/function/"]:hover {
-  background: rgb(133 98 255 / 0.16);
+  background: color-mix(in oklab, var(--color-horizon-glow) 16%, transparent);
   color: var(--color-soft-quartz);
 }
 
@@ -347,7 +444,7 @@
 
 /* Cible d'un saut interne (label de bloc, instruction, adresse) : surlignage bref */
 .ptml [data-flash] {
-  background: rgb(133 98 255 / 0.28);
+  background: color-mix(in oklab, var(--color-horizon-glow) 28%, transparent);
   border-radius: 3px;
 }
 
@@ -357,7 +454,7 @@
 }
 
 .ptml [data-token="asm.instruction-address"]:hover {
-  background: rgb(133 98 255 / 0.16);
+  background: color-mix(in oklab, var(--color-horizon-glow) 16%, transparent);
   border-radius: 3px;
 }
 
@@ -365,7 +462,7 @@
 .ptml [data-location-references^="/basic-block/"],
 .ptml [data-location-references^="/instruction/"] {
   cursor: pointer;
-  text-decoration-color: rgb(133 98 255 / 0.6);
+  text-decoration-color: color-mix(in oklab, var(--color-horizon-glow) 60%, transparent);
 }
 
 /* --- split view : ligne C suivie (API CSS Custom Highlight) --- */

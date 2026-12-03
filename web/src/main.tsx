@@ -12,6 +12,11 @@ import "@fontsource/jetbrains-mono/500.css";
 
 import "./index.css";
 import App from "./App";
+import { applyTheme, readThemeChoice, resolveTheme } from "./lib/theme";
+
+/* le script d'index.html l'a déjà fait avant le premier rendu ; on le refait
+   ici pour que le thème reste correct même si ce script est bloqué. */
+applyTheme(resolveTheme(readThemeChoice()));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

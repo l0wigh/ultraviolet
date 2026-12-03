@@ -68,7 +68,7 @@ export function CalledBy({ index, epochToken, target, label, title = "Called by"
               Indexing… {callers.status.done} / {callers.status.total} functions
             </p>
           ) : callers.error ? (
-            <p role="alert" className="px-3 py-1 text-[11px] text-red-300">
+            <p role="alert" className="px-3 py-1 text-[11px] text-danger">
               {callers.error}
             </p>
           ) : list.length === 0 ? (

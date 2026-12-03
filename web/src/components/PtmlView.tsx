@@ -665,7 +665,7 @@ export function PtmlView({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {!belongs ? (
-        <p role="alert" className="p-4 text-[12px] text-red-300">
+        <p role="alert" className="p-4 text-[12px] text-danger">
           This document belongs to another function.
         </p>
       ) : null}

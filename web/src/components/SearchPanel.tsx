@@ -54,7 +54,7 @@ export function SearchPanel({ index, epochToken, onOpenHit, onClose }: Props) {
   }
 
   return (
-    <div className="absolute inset-0 z-20 bg-black/30" data-testid="search-backdrop">
+    <div className="absolute inset-0 z-20 bg-[var(--color-scrim)]" data-testid="search-backdrop">
       <div
         ref={panel}
         role="dialog"
@@ -84,7 +84,7 @@ export function SearchPanel({ index, epochToken, onOpenHit, onClose }: Props) {
             </p>
           ) : null}
           {search.error ? (
-            <p role="alert" className="px-4 py-3 text-[12px] text-red-300">
+            <p role="alert" className="px-4 py-3 text-[12px] text-danger">
               {search.error}
             </p>
           ) : null}

@@ -773,7 +773,7 @@ export function DisasmView({
             </ul>
           ) : null}
           {gotoError ? (
-            <p role="alert" className="px-2 pt-1 text-[11px] text-red-300">
+            <p role="alert" className="px-2 pt-1 text-[11px] text-danger">
               {gotoError}
             </p>
           ) : null}
@@ -781,7 +781,7 @@ export function DisasmView({
       ) : null}
 
       {linesError ? (
-        <p role="alert" className="p-2 text-[11px] text-red-300">
+        <p role="alert" className="p-2 text-[11px] text-danger">
           {linesError}
         </p>
       ) : null}

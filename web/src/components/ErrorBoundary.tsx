@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div role="alert" data-error-boundary="" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-[13px] text-soft-quartz">{this.props.title ?? "Something went wrong"}</p>
-        <p className="max-w-[520px] font-mono text-[12px] text-red-200">{error.message}</p>
+        <p className="max-w-[520px] font-mono text-[12px] text-danger-soft">{error.message}</p>
         <div className="flex items-center gap-2">
           <button
             type="button"

@@ -343,7 +343,7 @@ export function SidePanel({
           loadingFunctions ? (
             <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
           ) : errorFunctions ? (
-            <p className="p-3 text-[12px] text-red-300">{errorFunctions}</p>
+            <p className="p-3 text-[12px] text-danger">{errorFunctions}</p>
           ) : (
             <VirtualList
               items={filteredFunctions}
@@ -390,7 +390,7 @@ export function SidePanel({
           imports.status && !imports.value ? (
             <p className="p-3 text-[12px] text-dim-fog">Indexing imports…</p>
           ) : imports.error ? (
-            <p className="p-3 text-[12px] text-red-300">{imports.error}</p>
+            <p className="p-3 text-[12px] text-danger">{imports.error}</p>
           ) : (
             <VirtualList
               items={filteredImports}
@@ -441,7 +441,7 @@ export function SidePanel({
             </div>
             <div className="min-h-0 flex-1">
               {navError ? (
-                <p role="alert" className="p-2 text-[11px] text-red-300">
+                <p role="alert" className="p-2 text-[11px] text-danger">
                   {navError}
                 </p>
               ) : names === null ? (
@@ -489,7 +489,7 @@ export function SidePanel({
         {tab === "exports" ? (
           <div className="h-full">
             {navError ? (
-              <p role="alert" className="p-2 text-[11px] text-red-300">
+              <p role="alert" className="p-2 text-[11px] text-danger">
                 {navError}
               </p>
             ) : exports === null ? (
@@ -521,7 +521,7 @@ export function SidePanel({
         {tab === "segments" ? (
           <div className="h-full">
             {navError ? (
-              <p role="alert" className="p-2 text-[11px] text-red-300">
+              <p role="alert" className="p-2 text-[11px] text-danger">
                 {navError}
               </p>
             ) : segments === null ? (
@@ -630,7 +630,7 @@ export function SidePanel({
               Indexing… {strings.status.done} / {strings.status.total} functions
             </p>
           ) : strings.error ? (
-            <p className="p-3 text-[12px] text-red-300">{strings.error}</p>
+            <p className="p-3 text-[12px] text-danger">{strings.error}</p>
           ) : (
             <VirtualList
               items={filteredStrings}

@@ -242,7 +242,7 @@ export function LinearListing({
         P create function · U undefine · C disassemble · D data · A string
       </div>
       {error ? (
-        <p role="alert" className="shrink-0 px-3 py-1 text-[11px] text-red-300">
+        <p role="alert" className="shrink-0 px-3 py-1 text-[11px] text-danger">
           {error}
         </p>
       ) : null}

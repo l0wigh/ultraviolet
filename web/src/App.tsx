@@ -129,9 +129,9 @@ function ProjectWorkspace({
   if (failure) {
     return (
       <main className="flex min-h-full items-center justify-center bg-night-violet px-8">
-        <div className="flex max-w-[560px] flex-col gap-4 rounded-2xl border border-red-400/40 bg-red-500/10 p-6">
+        <div className="flex max-w-[560px] flex-col gap-4 rounded-2xl border border-danger-line/40 bg-danger-tint/10 p-6">
           <h1 className="font-sora text-[20px] font-bold text-soft-quartz">This project could not be opened</h1>
-          <p role="alert" className="text-body text-red-200">
+          <p role="alert" className="text-body text-danger-soft">
             {failure}
           </p>
           <button
