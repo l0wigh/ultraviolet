@@ -64,7 +64,7 @@ interface CommandBody {
 	ok?: boolean;
 	command?: string;
 	output?: string;
-	effects?: { reload: boolean; functionsChanged: boolean; navigate: string | null };
+	effects?: { reload: boolean; functionsChanged: boolean; navigate: string | null; navigateAddress: string | null };
 	error?: { code: string; message: string };
 }
 
@@ -87,6 +87,37 @@ describe("langage uv", () => {
 		expect(body.command).toBe("goto");
 		expect(body.effects?.navigate).toBe("/function/0x404870:Code_x86_64");
 		expect(body.effects?.reload).toBe(false);
+	});
+
+	// `navigate` désigne la **vue** à ouvrir ; `navigateAddress` porte l'adresse
+	// visée, pour que l'UI sélectionne l'instruction (`g 0x1001846` tombe dans
+	// `main` et sans ce champ l'adresse était perdue).
+	test("g 0x404870 donne l'adresse visée dans navigateAddress", async () => {
+		const context = await setup();
+		const { body } = await run(context, "g 0x404870");
+		expect(body.effects?.navigate).toBe("/function/0x404870:Code_x86_64");
+		expect(body.effects?.navigateAddress).toBe("0x404870");
+	});
+
+	test("g <nom de fonction> donne l'adresse d'entrée", async () => {
+		const context = await setup();
+		const { status, body } = await run(context, "g strlen_2");
+		expect(status).toBe(200);
+		expect(body.effects?.navigate).toBe("/function/0x404870:Code_x86_64");
+		expect(body.effects?.navigateAddress).toBe("0x404870");
+		// Une adresse écrite en majuscules et sans `0x` est normalisée.
+		const upper = await run(context, "g 404870");
+		expect(upper.body.effects?.navigateAddress).toBe("0x404870");
+	});
+
+	test("une commande sans navigation porte navigateAddress: null", async () => {
+		const context = await setup();
+		for (const line of ["help", "reload", "patches", "export"]) {
+			const { status, body } = await run(context, line);
+			expect(status).toBe(200);
+			// `??` traiterait `null` comme absent : on teste la valeur, pas la présence.
+			expect(body.effects?.navigateAddress).toBeNull();
+		}
 	});
 
 	test("g 0x1000 (hors fonction) → navigate vers /address/", async () => {

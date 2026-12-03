@@ -3278,7 +3278,7 @@ export class UltravioletService {
 					ok: true,
 					command: "patch",
 					output: applied.output,
-					effects: { reload: true, functionsChanged: false, navigate: null, edit: this.#rzEditState(activeId) },
+					effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
 				});
 			}
 			const guarded = guardRizin(translated);
@@ -3290,7 +3290,7 @@ export class UltravioletService {
 			if (outside !== null) return outside;
 			if (!guarded.mutating) {
 				const output = await this.#rzCommandOutput(active, guarded.commands);
-				return json({ ok: true, command: "native", output, effects: { reload: false, functionsChanged: false, navigate: null } });
+				return json({ ok: true, command: "native", output, effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null } });
 			}
 			// Mutation : sous le même verrou que les éditions, puis journalisée pour
 			// que l'undo repasse par `#rzRebuild` (aucun second mécanisme).
@@ -3311,7 +3311,7 @@ export class UltravioletService {
 				ok: true,
 				command: "native",
 				output,
-				effects: { reload: true, functionsChanged: true, navigate: null, edit: this.#rzEditState(activeId) },
+				effects: { reload: true, functionsChanged: true, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
 			});
 		}
 
@@ -3337,7 +3337,7 @@ export class UltravioletService {
 				ok: true,
 				command: command.kind,
 				output: applied.output,
-				effects: { reload: true, functionsChanged: false, navigate: null, edit: this.#rzEditState(activeId) },
+				effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
 			});
 		}
 
@@ -3367,7 +3367,7 @@ export class UltravioletService {
 				ok: true,
 				command: "unpatch",
 				output: all ? "All patches removed." : `Patch removed. ${payload.patches?.length ?? 0} left.`,
-				effects: { reload: true, functionsChanged: false, navigate: null, edit: this.#rzEditState(activeId) },
+				effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
 			});
 		}
 
@@ -3380,7 +3380,7 @@ export class UltravioletService {
 				ok: true,
 				command: "patches",
 				output: lines.length === 0 ? "No patches." : lines.join("\n"),
-				effects: { reload: false, functionsChanged: false, navigate: null },
+				effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
 			});
 		}
 
@@ -3390,7 +3390,7 @@ export class UltravioletService {
 				ok: true,
 				command: "export",
 				output: url,
-				effects: { reload: false, functionsChanged: false, navigate: null },
+				effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
 			});
 		}
 
@@ -3402,7 +3402,7 @@ export class UltravioletService {
 				wanted !== null && found
 					? `${found.name}${found.aliases.length > 0 ? ` (${found.aliases.join(", ")})` : ""}: ${found.usage}`
 					: commands.map((entry) => `${entry.name}${entry.aliases.length > 0 ? ` (${entry.aliases.join(", ")})` : ""} — ${entry.usage}`).join("\n");
-			return json({ ok: true, command: "help", output, effects: { reload: false, functionsChanged: false, navigate: null } });
+			return json({ ok: true, command: "help", output, effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null } });
 		}
 
 		if (command.kind === "undo" || command.kind === "redo") {
@@ -3413,7 +3413,7 @@ export class UltravioletService {
 				ok: true,
 				command: command.kind,
 				output: `History: ${command.kind}.`,
-				effects: { reload: true, functionsChanged: true, navigate: null, edit: payload },
+				effects: { reload: true, functionsChanged: true, navigate: null, navigateAddress: null, edit: payload },
 			});
 		}
 
@@ -3422,7 +3422,7 @@ export class UltravioletService {
 				ok: true,
 				command: "reload",
 				output: "reloaded",
-				effects: { reload: true, functionsChanged: false, navigate: null },
+				effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null },
 			});
 		}
 
@@ -3447,7 +3447,7 @@ export class UltravioletService {
 					ok: true,
 					command: "hexdump",
 					output: output.trimEnd(),
-					effects: { reload: false, functionsChanged: false, navigate: null },
+					effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
 				});
 			} catch (error) {
 				return apiError("engine-down", `The hexdump process failed: ${(error as Error).message}`, 503);
@@ -3458,7 +3458,20 @@ export class UltravioletService {
 			const resolved = await this.#commandResolve(command.target);
 			if (resolved instanceof Response) return resolved;
 			const navigate = resolved.function ?? `/address/${resolved.address}`;
-			return json({ ok: true, command: "goto", output: navigate, effects: { reload: false, functionsChanged: false, navigate } });
+			// `navigate` = la vue à ouvrir ; `navigateAddress` = l'adresse visée,
+			// sinon l'UI ne peut pas sélectionner l'instruction (`g 0x1001846`
+			// retombait sur le début de `main`).
+			return json({
+				ok: true,
+				command: "goto",
+				output: navigate,
+				effects: {
+					reload: false,
+					functionsChanged: false,
+					navigate,
+					navigateAddress: `0x${Number.parseInt(resolved.address, 16).toString(16)}`,
+				},
+			});
 		}
 
 		if (command.kind === "xrefs") {
@@ -3472,7 +3485,7 @@ export class UltravioletService {
 				ok: true,
 				command: "xrefs",
 				output: output === "" ? "No cross-reference." : output,
-				effects: { reload: false, functionsChanged: false, navigate: null },
+				effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
 			});
 		}
 

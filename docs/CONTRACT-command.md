@@ -17,7 +17,12 @@ Réponse `200` :
   "ok": true,
   "command": "create-function",
   "output": "create-function at 0x10017c0",
-  "effects": { "reload": true, "functionsChanged": true, "navigate": "/function/0x10017c0:Code_x86_64" }
+  "effects": {
+    "reload": true,
+    "functionsChanged": true,
+    "navigate": "/function/0x10017c0:Code_x86_64",
+    "navigateAddress": "0x1001846"
+  }
 }
 ```
 
@@ -30,6 +35,12 @@ Réponse `200` :
 - `effects.functionsChanged` : l'index des fonctions a changé.
 - `effects.navigate` : id de fonction (`/function/0x…:Code_x86_64`) ou adresse
   (`/address/0x…`) vers laquelle aller, sinon `null`.
+- `effects.navigateAddress` : l'adresse **visée**, normalisée en `0x…` minuscule, ou `null`.
+  Il est renseigné par `goto` seulement — c'est un **ajout** : `navigate` garde son type et
+  son sens, pour ne rien casser. `navigate` dit quelle vue ouvrir, `navigateAddress` dit
+  quelle instruction sélectionner : `g 0x1001846` ouvre `main` (`/function/0x10017c0:…`)
+  mais l'adresse demandée est `0x1001846`. `g main` donne l'adresse d'entrée de `main`.
+  Toutes les autres commandes portent `"navigateAddress": null`.
 - `effects.edit` (facultatif) : l'état d'historique renvoyé par `/edits`, pour que la
   barre mette à jour Undo/Redo sans second appel.
 
