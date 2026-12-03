@@ -83,6 +83,16 @@ export function stringRefResolver(tables: RefTables): RefResolver {
 	};
 }
 
+/**
+ * L'opérande peut-il désigner quelque chose ? Registre seul (`rdx`, `eax, eax`)
+ * non : une ref y serait un bruit (le `ptr` d'une instruction peut viser un
+ * drapeau interne). Un crochet (`[reloc.x]`), une adresse (`0x…`) ou un nom de
+ * flag (`data_10017c0`, `str_password`) oui.
+ */
+export function looksAddressLike(operands: string): boolean {
+	return /\[|0x|[A-Za-z_][\w.:]*[._][\w.:]+/.test(operands);
+}
+
 /** Adresse hexadécimale d'un opérande : `[0x1000636]`, `0x1000636`, `qword [rax+0x10]`. */
 const ADDRESS_IN_OPERAND = /0x([0-9a-fA-F]+)/g;
 

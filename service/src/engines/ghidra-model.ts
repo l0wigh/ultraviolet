@@ -13,7 +13,7 @@ import type { AddressMap } from "./address-map";
 import type { AddressRef } from "../read-index";
 import type { TypeEntry } from "../model-types";
 import type { Edit } from "../edits";
-import { decodeRefText, refOfOperands, stringRefResolver, type InlineRef, type RefResolver } from "./inline-refs";
+import { decodeRefText, looksAddressLike, refOfOperands, stringRefResolver, type InlineRef, type RefResolver } from "./inline-refs";
 import { tokenizeInstruction, type RzNameContext, type RzToken } from "./rizin-format";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
@@ -1518,7 +1518,8 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		// Un appel indirect (`call qword ptr [GOT]`) garde la sienne, c'est
 		// justement là que le nom de l'import est utile.
 		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
-		const ref = controlFlow && to !== null ? null : refOfOperands(operands, refAt);
+		const ref =
+			(controlFlow && to !== null) || !looksAddressLike(operands) ? null : refOfOperands(operands, refAt);
 		return {
 			address: instruction === null ? line.address : `0x${instruction.toString(16)}`,
 			bytes: line.bytes,

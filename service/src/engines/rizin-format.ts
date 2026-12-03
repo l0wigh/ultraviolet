@@ -14,7 +14,7 @@
  * Ultraviolet (prouvé sur `ls`, `sample-stripped` et `sample-vm`).
  */
 
-import { refOfAddresses, refOfOperands, type InlineRef, type RefResolver } from "./inline-refs";
+import { looksAddressLike, refOfAddresses, refOfOperands, type InlineRef, type RefResolver } from "./inline-refs";
 
 export interface RzNameContext {
 	/** Nom courant d'une adresse (renommage de Thomas compris), ou `null`. */
@@ -498,7 +498,7 @@ export function formatDisassembly(
 		// indirect (`call qword [GOT]`) garde sa ref, c'est là qu'elle sert.
 		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
 		const ref =
-			context.refAt && !(controlFlow && target !== null)
+			context.refAt && !(controlFlow && target !== null) && looksAddressLike(operands)
 				? refOfAddresses(addresses, context.refAt) ??
 					refOfOperands(operands, context.refAt, context.refNames)
 				: null;
