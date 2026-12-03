@@ -8,7 +8,7 @@
  *  - #713dff ne sert JAMAIS de couleur de texte (3,7:1) : texte accent = #8562ff ou #b7a4fb ;
  *  - deux densités : l'accueil garde l'aération de la charte, l'espace de travail est dense.
  */
-@theme {
+@theme static {
   /* Couleurs */
   --color-night-violet: #0a0118;
   --color-void-plum: #0c0616;
@@ -58,7 +58,7 @@
      boucle = `warning` et **non** l'ambre des patchs, pour qu'une boucle ne se
      confonde jamais avec un patch ; la flèche liée à la ligne sélectionnée
      passe en accent plein. */
-  --color-arrow-cjump: var(--color-horizon-glow);
+  --color-arrow-cjump: var(--color-lilac-beam);
   --color-arrow-jump: var(--color-ash-lilac);
   --color-arrow-loop: var(--color-warning);
   --color-arrow-active: var(--color-flare);

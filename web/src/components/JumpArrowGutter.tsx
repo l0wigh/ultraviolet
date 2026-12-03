@@ -94,9 +94,9 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
             d={`M ${width} ${y(arrow.from)} H ${laneX} V ${y(arrow.to)} H ${width - 1}`}
             fill="none"
             stroke={`var(--color-arrow-${tone})`}
-            strokeWidth={active ? 2.5 : 1.25}
+            strokeWidth={active ? 2.5 : 1.5}
             strokeDasharray={arrow.overflow ? "2 2" : undefined}
-            opacity={active || selectedIndex < 0 ? 1 : 0.55}
+            opacity={active || selectedIndex < 0 ? 1 : 0.75}
             markerEnd={`url(#uv-arrow-${tone})`}
             style={{ pointerEvents: "stroke", cursor: "pointer" }}
             onClick={() => onFollow(arrow.toAddress, arrow.fromAddress)}

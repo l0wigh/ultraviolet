@@ -72,6 +72,15 @@ describe("JumpArrowGutter", () => {
     expect(last.getAttribute("stroke-width")).toBe("2.5");
   });
 
+  it("rend les flèches non liées plus épaisses et plus visibles avec une ligne sélectionnée", () => {
+    const { container } = render(
+      <JumpArrowGutter lines={LINES} selected="0x15" rowHeight={ROW_HEIGHT} onFollow={() => undefined} />,
+    );
+    const inactive = container.querySelector('[data-arrow-from="0x13"]') as SVGPathElement;
+    expect(inactive.getAttribute("stroke-width")).toBe("1.5");
+    expect(inactive.getAttribute("opacity")).toBe("0.75");
+  });
+
   it("colore par type de saut via les tokens (aucune couleur en dur)", () => {
     const { container } = render(
       <JumpArrowGutter lines={LINES} selected="0x15" rowHeight={ROW_HEIGHT} onFollow={() => undefined} />,

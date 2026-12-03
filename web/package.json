@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && bun run check:tokens",
     "check": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:tokens": "bun scripts/check-tokens.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.5",
