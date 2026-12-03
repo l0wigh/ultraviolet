@@ -21,6 +21,7 @@ import type {
   SegmentEntry,
   EditAction,
   LinearLine,
+  Patch,
   EditState,
   ImportEntry,
   IndexStatus,
@@ -85,6 +86,8 @@ export interface FakeServiceOptions {
   exports?: ExportEntry[];
   /** Segments (`/api/uv/index/segments`). */
   segmentsIndex?: SegmentEntry[];
+  /** Patchs d'octets déjà présents dans le projet. */
+  patches?: Patch[];
   /** Nombre d'instructions du désassembleur simulé (40 par défaut). */
   disasmLines?: number;
   /** Adresse de retour de `resolve` pour une requête donnée. */
@@ -267,6 +270,7 @@ export class FakeService {
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
+    this.patchList = [...(options.patches ?? [])];
     this.projectContent = options.projectContent ?? {};
     this.indexOptions = options.index ?? {};
     this.binaryOptions = options.binary ?? {};
@@ -551,6 +555,71 @@ export class FakeService {
         const after = Math.min(Number(query.get("after") ?? 20) || 20, 2000);
         const before = Math.min(Number(query.get("before") ?? 0) || 0, 200);
         return this.json(this.linear(address, before, after));
+      }
+
+      if (path.startsWith("/api/uv/patches")) {
+        if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
+        const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine ?? "rizin";
+
+        if (path.startsWith("/api/uv/patches/export")) {
+          if (path.includes("format=dif")) {
+            return new Response(
+              "This difference file has been created by Ultraviolet\nrevchall\n00000846: 0F 84\n",
+              { status: 200, headers: { "content-type": "text/plain" } },
+            );
+          }
+          return new Response(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), {
+            status: 200,
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-disposition": 'attachment; filename="revchall.patched"',
+            },
+          });
+        }
+
+        if (path === "/api/uv/patches/fork" && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { name?: string };
+          const fork = this.makeProject(body.name ?? "revchall.patched", 4);
+          fork.engine = engine;
+          this.projects.unshift(fork);
+          return this.json({ id: fork.id, name: fork.name, engine: fork.engine }, 201);
+        }
+
+        if (path === "/api/uv/patches" && method === "GET") {
+          return this.json({ patches: [...this.patchList].sort((a, b) => a.offset - b.offset), engineSync: this.engineSyncFor(engine) });
+        }
+
+        if (path === "/api/uv/patches" && method === "DELETE") {
+          this.patchList = [];
+          this.bumpPatchEpoch();
+          return this.json({ patches: [], engineSync: this.engineSyncFor(engine), effects: { reload: true, functionsChanged: false } });
+        }
+
+        if (path.startsWith("/api/uv/patches/") && method === "DELETE") {
+          const id = decodeURIComponent(path.slice("/api/uv/patches/".length));
+          const found = this.patchList.find((entry) => entry.id === id);
+          if (!found) return this.error("patch-not-found", "No such patch", 404);
+          this.patchList = this.patchList.filter((entry) => entry.id !== id);
+          this.bumpPatchEpoch();
+          return this.json({
+            patch: found,
+            patches: this.patchList,
+            engineSync: this.engineSyncFor(engine),
+            effects: { reload: true, functionsChanged: false },
+          });
+        }
+
+        if (path === "/api/uv/patches" && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            kind?: string;
+            address?: string;
+            bytes?: string;
+            asm?: string;
+            count?: number;
+            dryRun?: boolean;
+          };
+          return this.applyPatch(body, engine);
+        }
       }
 
       if (path.startsWith("/api/uv/command/complete")) {
@@ -1250,6 +1319,71 @@ export class FakeService {
       items: [],
       current: { usage: "afn <new name> @ <addr>", description: "Rename function at current seek", example: "afn op_add @ 0x10019a0" },
     };
+  }
+
+  /** Patchs en mémoire (source de vérité simulée). */
+  patchList: Patch[] = [];
+  /** `stale` = rev.ng : son C/ASM ne reflète pas les patchs. */
+  patchSync: "live" | "stale" | null = null;
+  /** Panne simulée de `/patches` (dryRun). */
+  patchDryRunError: { status: number; code: string; message: string } | null = null;
+
+  private engineSyncFor(engine: string): "live" | "stale" {
+    if (this.patchSync) return this.patchSync;
+    return engine === "revng" ? "stale" : "live";
+  }
+
+  /** Une écriture invalide l'index, comme le service. */
+  private bumpPatchEpoch(): void {
+    const engine = this.activeEngine();
+    if (engine) engine.epoch += 1;
+  }
+
+  private applyPatch(
+    body: { kind?: string; address?: string; bytes?: string; asm?: string; count?: number; dryRun?: boolean },
+    engine: string,
+  ): Response {
+    if (this.patchDryRunError) {
+      const failure = this.patchDryRunError;
+      this.patchDryRunError = null;
+      return this.error(failure.code, failure.message, failure.status);
+    }
+    const address = body.address ?? "0x1001846";
+    const kind = body.kind ?? "bytes";
+    const originalHex = kind === "invert" ? "0f85" : kind === "bytes" ? (body.bytes ?? "").replace(/\s+/g, "") : "0f8523010000";
+    const patchedHex =
+      kind === "invert" ? "0f84" : kind === "nop" ? "90" : kind === "asm" ? "31c0c3" : originalHex;
+    const base = Number.parseInt(address, 16);
+    if (body.dryRun) {
+      return this.json({
+        preview: {
+          address,
+          original: originalHex,
+          patched: patchedHex,
+          size: patchedHex.length / 2,
+          // complément NOP fréquent : `pa` encode au plus court
+          overwritten: kind === "asm" ? ["jne 0x1001830", "mov eax, 1"] : ["jne 0x1001830"],
+        },
+      });
+    }
+    const patch: Patch = {
+      id: `p_${(this.patchList.length + 1).toString(16).padStart(12, "0")}`,
+      address,
+      offset: base & 0xffffff,
+      original: originalHex,
+      patched: patchedHex,
+      kind: kind as Patch["kind"],
+      source: kind === "asm" ? (body.asm ?? "") : kind,
+      at: this.nowIso(),
+    };
+    this.patchList = [...this.patchList.filter((entry) => entry.address !== address), patch];
+    this.bumpPatchEpoch();
+    return this.json({
+      patch,
+      patches: this.patchList,
+      engineSync: this.engineSyncFor(engine),
+      effects: { reload: true, functionsChanged: false },
+    });
   }
 
   /** Panne simulée de `/command/complete` (le popup doit rester muet). */

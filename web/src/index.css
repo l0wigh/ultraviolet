@@ -239,6 +239,32 @@
   white-space: pre;
 }
 
+/*
+ * Octets patchés : UNE seule classe, une teinte d'accent atténuée, utilisée par
+ * le Listing, le désassemblage et le Hex (octets de la plage, jamais la ligne
+ * entière). Volontairement discrète : elle doit rester lisible à côté de la
+ * coloration PTML et des teintes de plage existantes.
+ */
+.uv-patched {
+  background-color: rgb(255 178 92 / 0.22);
+  box-shadow: inset 0 -1px 0 rgb(255 178 92 / 0.55);
+}
+
+/*
+ * Une ligne patchée se reconnaît **sans** dépendre du fond : octets et
+ * mnémorique en ambre, et un glyphe plein dans la gouttière. La sélection pose
+ * son propre fond, ces deux marques restent visibles par-dessus.
+ * Règles placées après les `data-token` PTML pour l'emporter à spécificité égale.
+ */
+.uv-patched [data-token],
+.uv-patched [data-asm-body] {
+  color: #ffb25c;
+}
+
+.uv-patched [data-patched-glyph] {
+  color: #ffb25c;
+}
+
 /* --- Références : fonction = navigable, le reste = info-bulle seule --- */
 .ptml [data-action-context-location],
 .ptml [data-location-references] {

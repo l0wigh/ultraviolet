@@ -17,6 +17,9 @@ import {
   toHex,
 } from "../lib/hex";
 import { useIndex } from "../lib/useIndex";
+import { service } from "../api/service";
+import type { Patch } from "../api/types";
+import { patchAtOffset } from "../lib/patch-range";
 
 const ROW_HEIGHT = 18;
 const OVERSCAN = 12;
@@ -34,6 +37,10 @@ interface Props {
   initialOffset?: number | null;
   onOpenFunction: (id: string) => void;
   onShowStringUses: (target: string, value: string) => void;
+  /** Appelé après un patch d'octets réussi (rechargement des vues). */
+  onPatched?: () => void;
+  /** Patchs : les octets de la plage portent `uv-patched` (jamais la ligne). */
+  patches?: Patch[];
 }
 
 interface MenuState {
@@ -56,12 +63,21 @@ export function HexView({
   initialOffset,
   onOpenFunction,
   onShowStringUses,
+  onPatched,
+  patches = [],
 }: Props) {
   const [info, setInfo] = useState<BinaryInfo | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
   const [selection, setSelection] = useState<{ anchor: number; end: number } | null>(null);
+  /**
+   * Mode « overwrite » (`E` sur un octet sélectionné) : les chiffres hex
+   * remplacent les octets un à un, Entrée envoie **un seul** patch d'octets.
+   */
+  const [overwrite, setOverwrite] = useState<{ offset: number; hex: string; error: string | null; saving: boolean } | null>(
+    null,
+  );
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [goToOpen, setGoToOpen] = useState(false);
   const [goToText, setGoToText] = useState("");
@@ -235,6 +251,31 @@ export function HexView({
   }, [menu]);
 
   /* --- raccourcis : Ctrl+G / Cmd+G et G --- */
+  const selectionStart = selection ? Math.min(selection.anchor, selection.end) : null;
+  /** Envoie un seul patch d'octets couvrant la plage modifiée. */
+  const submitOverwrite = useCallback(async () => {
+    if (!overwrite || overwrite.hex.length === 0) {
+      setOverwrite(null);
+      return;
+    }
+    const hex = overwrite.hex.length % 2 === 1 ? `${overwrite.hex}0` : overwrite.hex;
+    const address = info ? addressOfRow(info, overwrite.offset) : null;
+    if (!address) {
+      setOverwrite({ ...overwrite, error: "This offset has no address." });
+      return;
+    }
+    setOverwrite({ ...overwrite, saving: true, error: null });
+    try {
+      await service.createPatch({ kind: "bytes", address, bytes: hex });
+      setOverwrite(null);
+      onPatched?.();
+    } catch (cause) {
+      setOverwrite((current) =>
+        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
+      );
+    }
+  }, [info, onPatched, overwrite]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -301,7 +342,38 @@ export function HexView({
     }
   };
 
-  const selectionStart = selection ? Math.min(selection.anchor, selection.end) : null;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+
+      if (!overwrite) {
+        if (event.key.toLowerCase() === "e" && !event.ctrlKey && !event.metaKey && !event.altKey && selectionStart !== null) {
+          event.preventDefault();
+          setOverwrite({ offset: selectionStart, hex: "", error: null, saving: false });
+        }
+        return;
+      }
+
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOverwrite(null);
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void submitOverwrite();
+        return;
+      }
+      if (/^[0-9a-fA-F]$/.test(event.key)) {
+        event.preventDefault();
+        setOverwrite((current) => (current ? { ...current, hex: `${current.hex}${event.key.toLowerCase()}` } : current));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overwrite, selectionStart, submitOverwrite]);
+
   const selectionEnd = selection ? Math.max(selection.anchor, selection.end) : null;
   const selectedBytes =
     selectionStart !== null ? bytesAt(selectionStart, (selectionEnd ?? 0) - selectionStart + 1) : null;
@@ -333,10 +405,14 @@ export function HexView({
             const selected =
               selectionStart !== null && position >= selectionStart && position <= (selectionEnd ?? 0);
             const tinted = inRanges(ranges, position);
+            // un octet patché : la plage du patch, jamais la ligne entière
+            const patchedByte = patchAtOffset(patches, position);
             return (
               <span
                 key={position}
                 data-byte={position}
+                data-uv-patched={patchedByte ? "true" : undefined}
+                title={patchedByte ? `patched: ${patchedByte.original} → ${patchedByte.patched}` : undefined}
                 onMouseDown={(event) => {
                   if (event.button !== 0) return;
                   if (event.shiftKey && selection) {
@@ -363,7 +439,10 @@ export function HexView({
                         : byte === 0
                           ? "text-dim-fog"
                           : "text-soft-quartz",
-                ].join(" ")}
+                  patchedByte ? "uv-patched" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
                 {byte === null ? "··" : toHex(byte, 2)}
               </span>
@@ -456,6 +535,22 @@ export function HexView({
           )}
         </div>
       </div>
+
+      {overwrite ? (
+        <div
+          data-hex-overwrite=""
+          className="flex shrink-0 items-center gap-2 border-b border-horizon-glow/50 bg-night-violet px-3 py-1 font-mono text-[11px]"
+        >
+          <span className="text-dim-fog">overwrite @{info ? addressOfRow(info, overwrite.offset) ?? "—" : "—"}</span>
+          <span className="text-lilac-beam">{overwrite.hex.replace(/(.{2})/g, "$1 ").trim() || "—"}</span>
+          <span className="ml-auto text-dim-fog">Enter to patch · Esc to cancel</span>
+          {overwrite.error ? (
+            <span role="alert" className="text-red-300">
+              {overwrite.error}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {goToError ? (
         <p role="alert" className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[11px] text-red-300">

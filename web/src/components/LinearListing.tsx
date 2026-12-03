@@ -10,6 +10,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LinearLine } from "../api/types";
 import { commandForKey } from "../lib/command-keys";
+import { patchActionForKey, patchCommand } from "../lib/patch-keys";
+import { patchAt } from "../lib/patch-range";
+import { PatchAsmEditor } from "./PatchAsmEditor";
+import type { Patch } from "../api/types";
 import { DisasmLineRow } from "./DisasmLineRow";
 import { InlineEditor } from "./InlineEditor";
 
@@ -30,6 +34,10 @@ export interface LinearListingProps {
   loadType?: (address: string) => Promise<string>;
   /** Une commande est-elle déjà en vol ? */
   busy?: boolean;
+  /** Patchs à surligner (`uv-patched`) et à proposer au revert. */
+  patches?: Patch[];
+  /** Écrit un patch d'assembleur ; le parent applique les effets. */
+  onPatchAsm?: (address: string, asm: string) => Promise<void>;
 }
 
 /** Normalise une adresse (`0x…`, `…` hexadécimal) en minuscules `0x…`. */
@@ -48,6 +56,8 @@ export function LinearListing({
   load,
   loadType,
   busy = false,
+  patches = [],
+  onPatchAsm,
 }: LinearListingProps) {
   const start = useMemo(() => normalizeListingAddress(address), [address]);
   const [lines, setLines] = useState<LinearLine[]>([]);
@@ -55,6 +65,8 @@ export function LinearListing({
   const [error, setError] = useState<string | null>(null);
   /** Adresse sélectionnée (celle que les touches corrigent). */
   const [selected, setSelected] = useState(start);
+  /** Éditeur d'assembleur ouvert (Shift+A). */
+  const [asmEditor, setAsmEditor] = useState<{ address: string; initial: string } | null>(null);
   const [typeEditor, setTypeEditor] = useState<{ address: string; value: string; saving: boolean; error: string | null } | null>(
     null,
   );
@@ -113,6 +125,16 @@ export function LinearListing({
     );
   }, [fetchPage]);
 
+  /**
+   * Ouverture de l'éditeur : la ligne éditée reste à l'écran, sans remonter ni
+   * envoyer le défilement en bas (`block: "nearest"` ne bouge pas s'il faut).
+   */
+  useEffect(() => {
+    if (!asmEditor) return;
+    const row = scroller.current?.querySelector<HTMLElement>(`[data-linear-row="${asmEditor.address}"]`);
+    if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
+  }, [asmEditor]);
+
   /** Touches P/U/C/A sur la ligne sélectionnée (jamais dans un champ). */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -122,6 +144,24 @@ export function LinearListing({
       if (busy) return;
       const line = lines.find((entry) => entry.address === selected);
       if (!line) return;
+      // AVANT `commandForKey`, qui met la touche en minuscule : Shift+A ne doit
+      // pas devenir `a <addr>` (define-string)
+      const patchAction = patchActionForKey({
+        key: event.key,
+        shiftKey: event.shiftKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+      });
+      if (patchAction) {
+        event.preventDefault();
+        if (patchAction === "assemble") {
+          setAsmEditor({ address: line.address, initial: line.disasm });
+          return;
+        }
+        void onCommand(patchCommand(patchAction, line.address) ?? "").catch(() => undefined);
+        return;
+      }
       const command = commandForKey(event.key, {
         address: line.address,
         functionStart: Boolean(line.function) && line.address === startOfFunction(lines, line),
@@ -183,6 +223,21 @@ export function LinearListing({
           {error}
         </p>
       ) : null}
+      {asmEditor && onPatchAsm ? (
+        <div className="shrink-0 border-t border-glass-white-10 p-2">
+          <PatchAsmEditor
+            address={asmEditor.address}
+            initial={asmEditor.initial}
+            onCommit={async (address, asm) => {
+              await onPatchAsm(address, asm);
+              setAsmEditor(null);
+            }}
+            onCancel={() => setAsmEditor(null)}
+          />
+        </div>
+      ) : null}
+
+
       <div
         ref={scroller}
         onScroll={onScroll}
@@ -193,6 +248,7 @@ export function LinearListing({
         {loading && lines.length === 0 ? <p className="text-[12px] text-dim-fog">Loading…</p> : null}
         {lines.map((line, index) => {
           const header = line.function && line.function !== lines[index - 1]?.function ? line.function : null;
+          const patched = patchAt(patches, line.address);
           return (
             <div key={`${line.address}-${index}`}>
               {header ? (
@@ -225,6 +281,7 @@ export function LinearListing({
                     reference: null,
                   }}
                   selected={line.address === selected}
+                  patched={patched}
                   striped={index % 2 !== 0}
                   onClick={() => setSelected(line.address)}
                 />

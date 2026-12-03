@@ -9,6 +9,7 @@ import type {
   StringEntry,
 } from "../api/types";
 import type { NavSource } from "../api/nav";
+import type { Patch } from "../api/types";
 import type { IndexSource } from "../api/indexSource";
 import { filterBy } from "../lib/fuzzy";
 import { formatBytes } from "../lib/format";
@@ -17,7 +18,7 @@ import { service } from "../api/service";
 import { InlineEditor } from "./InlineEditor";
 import { VirtualList } from "./VirtualList";
 
-export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments";
+export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches";
 
 /** Clé de mémorisation de la case « Show PLT stubs ». */
 export const SHOW_STUBS_KEY = "ultraviolet.showPltStubs";
@@ -56,6 +57,17 @@ interface Props {
   onEdit?: (action: "rename", target: string, value: string) => Promise<void>;
   /** Appelé après un renommage réussi : la liste des segments se relit. */
   onSegmentRenamed?: () => void;
+  /** Patchs d'octets (onglet Patches). */
+  patches?: Patch[];
+  /** Revert d'un patch, revert de tous, navigation vers un patch. */
+  onRevertPatch?: (id: string) => void;
+  onRevertAllPatches?: () => void;
+  onOpenPatch?: (address: string) => void;
+  /** Liens d'export (téléchargement direct par le navigateur). */
+  exportBinaryHref?: string;
+  exportDifHref?: string;
+  /** Fork du projet patché : rev.ng seulement. */
+  onForkPatched?: () => Promise<void>;
   loadingFunctions: boolean;
   errorFunctions?: string | null;
 }
@@ -82,6 +94,13 @@ export function SidePanel({
   onOpenSegment,
   onEdit,
   onSegmentRenamed,
+  patches = [],
+  onRevertPatch,
+  onRevertAllPatches,
+  onOpenPatch,
+  exportBinaryHref,
+  exportDifHref,
+  onForkPatched,
   loadingFunctions,
   errorFunctions,
   engine = "revng",
@@ -255,12 +274,14 @@ export function SidePanel({
             ? "Filter names"
             : tab === "exports"
               ? "Filter exports"
-              : "Filter segments";
+              : tab === "patches"
+                ? "Filter patches"
+                : "Filter segments";
 
   return (
     <aside className="flex w-[320px] shrink-0 flex-col border-r border-glass-white-10">
       <div className="side-tabs shrink-0 border-b border-glass-white-10 px-2 py-1">
-        {(["functions", "imports", "strings", "names", "exports", "segments"] as SideTab[]).map((entry) => (
+        {(["functions", "imports", "strings", "names", "exports", "segments", "patches"] as SideTab[]).map((entry) => (
           <button
             key={entry}
             type="button"
@@ -531,6 +552,75 @@ export function SidePanel({
                 )}
               />
             )}
+          </div>
+        ) : null}
+
+        {tab === "patches" ? (
+          <div className="h-full overflow-auto p-2" data-patch-tab="">
+            {patches.length === 0 ? (
+              <p className="p-2 text-[11px] text-dim-fog">No patched bytes.</p>
+            ) : (
+              <table className="w-full text-left text-[11px]">
+                <thead className="text-dim-fog">
+                  <tr>
+                    <th className="pr-2">address</th>
+                    <th className="pr-2">original → patched</th>
+                    <th className="pr-2">kind</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody className="font-mono text-ash-lilac">
+                  {patches.map((patch) => (
+                    <tr key={patch.id} data-patch-row={patch.id}>
+                      <td className="pr-2">
+                        <button type="button" onClick={() => onOpenPatch?.(patch.address)} className="text-soft-quartz hover:underline">
+                          {patch.address}
+                        </button>
+                      </td>
+                      <td className="pr-2">
+                        <span className="text-dim-fog">{patch.original}</span> → <span className="text-lilac-beam">{patch.patched}</span>
+                      </td>
+                      <td className="pr-2">{patch.kind}</td>
+                      <td>
+                        <button
+                          type="button"
+                          aria-label={`Revert ${patch.address}`}
+                          onClick={() => onRevertPatch?.(patch.id)}
+                          className="rounded border border-glass-white-10 px-2 text-[10px] text-ash-lilac hover:text-soft-quartz"
+                        >
+                          Revert
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onRevertAllPatches?.()}
+                disabled={patches.length === 0}
+                className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz disabled:opacity-40"
+              >
+                Revert all
+              </button>
+              <a href={exportBinaryHref ?? "#"} download className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
+                Export binary
+              </a>
+              <a href={exportDifHref ?? "#"} download className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
+                Export .dif
+              </a>
+              {onForkPatched ? (
+                <button
+                  type="button"
+                  onClick={() => void onForkPatched()}
+                  className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz"
+                >
+                  Fork patched project
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
