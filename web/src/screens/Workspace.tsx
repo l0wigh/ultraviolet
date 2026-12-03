@@ -349,13 +349,19 @@ export function Workspace({
   );
 
   /**
-   * Donne le focus à la vue qui affiche la ligne visée. Après un `g`/`goto`, on
-   * veut pouvoir enchaîner Shift+J sans quitter la barre des yeux ; les autres
-   * commandes laissent le focus dans la barre.
+   * Focus de la vue visée par un `g`/`goto`. Le Listing le pose lui-même
+   * (`autoFocus`) une fois monté : un `setTimeout(0)` ici tirait avant que le
+   * panneau existe quand on venait de l'onglet C.
    */
+  const [listingFocus, setListingFocus] = useState(false);
+
   const focusPane = useCallback((pane: "asm" | "listing") => {
+    if (pane === "listing") {
+      setListingFocus(true);
+      return;
+    }
     window.setTimeout(() => {
-      const element = document.querySelector<HTMLElement>(`[data-pane="${pane}"]`);
+      const element = document.querySelector<HTMLElement>('[data-pane="asm"]');
       if (!element) return;
       element.tabIndex = -1;
       element.focus();
@@ -1126,6 +1132,8 @@ export function Workspace({
                 busy={commandRunning}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
+                autoFocus={listingFocus}
+                onFocused={() => setListingFocus(false)}
                 load={(address, options) =>
                   service.linearDisasm(address, options).then((payload) => payload.lines)
                 }

@@ -38,6 +38,14 @@ export interface LinearListingProps {
   patches?: Patch[];
   /** Écrit un patch d'assembleur ; le parent applique les effets. */
   onPatchAsm?: (address: string, asm: string) => Promise<void>;
+  /**
+   * Le parent demande le focus après un `goto` : on le pose **ici**, une fois la
+   * vue montée (et après l'arrivée des lignes), jamais depuis un `setTimeout`
+   * lancé à l'aveugle par l'appelant.
+   */
+  autoFocus?: boolean;
+  /** Appelé une fois le focus posé, pour que le parent remette le drapeau à zéro. */
+  onFocused?: () => void;
 }
 
 /** Normalise une adresse (`0x…`, `…` hexadécimal) en minuscules `0x…`. */
@@ -58,6 +66,8 @@ export function LinearListing({
   busy = false,
   patches = [],
   onPatchAsm,
+  autoFocus = false,
+  onFocused,
 }: LinearListingProps) {
   const start = useMemo(() => normalizeListingAddress(address), [address]);
   const [lines, setLines] = useState<LinearLine[]>([]);
@@ -134,6 +144,19 @@ export function LinearListing({
     const row = scroller.current?.querySelector<HTMLElement>(`[data-linear-row="${asmEditor.address}"]`);
     if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
   }, [asmEditor]);
+
+  // Focus demandé par un `goto` : uniquement une fois la vue rendue (les lignes
+  // peuvent arriver après le changement d'onglet).
+  useEffect(() => {
+    if (!autoFocus) return;
+    const pane = scroller.current;
+    if (!pane) return;
+    // on attend la fin du chargement : la vue est montée *et* les lignes rendues
+    if (loading) return;
+    pane.tabIndex = -1;
+    pane.focus({ preventScroll: true });
+    onFocused?.();
+  }, [autoFocus, loading, lines.length, onFocused]);
 
   /** Touches P/U/C/A sur la ligne sélectionnée (jamais dans un champ). */
   useEffect(() => {

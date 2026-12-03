@@ -389,6 +389,9 @@ export class FakeService {
    */
   structuralUndo = false;
 
+  /** Délai (ms) avant de répondre à `/disasm/linear`, comme un vrai listing. */
+  linearDelayMs = 0;
+
   /** Effets forcés de la prochaine commande (simule un service plus ancien). */
   nextCommandEffects: { reload: boolean; functionsChanged: boolean; navigate: string | null; navigateAddress?: string | null } | null =
     null;
@@ -561,7 +564,12 @@ export class FakeService {
         const address = query.get("address") ?? "0x10017c0";
         const after = Math.min(Number(query.get("after") ?? 20) || 20, 2000);
         const before = Math.min(Number(query.get("before") ?? 0) || 0, 200);
-        return this.json(this.linear(address, before, after));
+        const payload = this.linear(address, before, after);
+        // `linearDelayMs` simule un listing qui arrive après le changement d'onglet
+        if (this.linearDelayMs > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, this.linearDelayMs));
+        }
+        return this.json(payload);
       }
 
       if (path.startsWith("/api/uv/patches")) {

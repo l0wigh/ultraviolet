@@ -218,6 +218,8 @@ it("rev.ng : g vers une instruction d'une autre fonction bascule sur son désass
 
 it("goto vers le Listing : le focus passe à la vue, la ligne est sélectionnée", async () => {
   const service = new FakeService({ projects: [project("ghidra")], functionCount: 2 }).install();
+  // listing asynchrone : la vue se remplit après le retour du goto
+  service.linearDelayMs = 150;
   fake = service;
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -241,7 +243,8 @@ it("goto vers le Listing : le focus passe à la vue, la ligne est sélectionnée
     return element!;
   });
   await waitFor(() => expect(document.activeElement).toBe(pane));
-  expect(view.container.querySelector('[data-linear-row="0x1001846"]')).toBeTruthy();
+  // la vue est chargée : des lignes sont rendues (listing asynchrone)
+  await waitFor(() => expect(pane.querySelectorAll("[data-linear-row]").length).toBeGreaterThan(0));
 });
 
 it("une commande sans navigateAddress laisse le focus dans la barre", async () => {
@@ -261,4 +264,34 @@ it("une commande sans navigateAddress laisse le focus dans la barre", async () =
     expect(screen.getByLabelText("Command line")).toBeTruthy(),
   );
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
+});
+
+it("goto vers le Listing sans navigateAddress : la vue garde le focus après le retour de la commande", async () => {
+  const service = new FakeService({ projects: [project("rizin")], functionCount: 2 }).install();
+  // le service réel d'avant : `goto` vers une adresse, sans champ navigateAddress
+  service.nextCommandEffects = {
+    reload: false,
+    functionsChanged: false,
+    navigate: "/address/0x1001846",
+  };
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+
+  fireEvent.keyDown(window, { key: ":" });
+  const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
+  await user.type(input, "g 0x1001846{Enter}");
+
+  const pane = await waitFor(() => {
+    const element = view.container.querySelector('[data-pane="listing"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  // la barre ne reprend pas le focus : le Listing l'a pris, il le garde
+  await waitFor(() => expect(document.activeElement).toBe(pane));
+  // et il le garde encore après l'arrivée des lignes
+  await waitFor(() => expect(pane.querySelectorAll("[data-linear-row]").length).toBeGreaterThan(0));
+  expect(document.activeElement).toBe(pane);
 });

@@ -221,9 +221,12 @@ export function CommandBar({
       } finally {
         busy.current = false;
         setRunning(false);
-        // le focus reste dans la barre, sauf si `goto` a déplacé la vue sur une
-        // instruction précise
-        if (!movedFocus) inputRef.current?.focus();
+        // Le focus reste dans la barre, sauf si `goto` a déplacé la vue sur une
+        // instruction (`navigateAddress`) ou si une vue le détient déjà — le
+        // Listing le prend dans un effet, une fois monté, donc après ce finally.
+        const active = document.activeElement;
+        const inPane = active instanceof HTMLElement && active.closest("[data-pane]") !== null;
+        if (!movedFocus && !inPane) inputRef.current?.focus();
       }
     },
     [append, mode, onRun, projectId, prompt],
