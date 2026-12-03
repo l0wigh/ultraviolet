@@ -58,7 +58,7 @@
      boucle = `warning` et **non** l'ambre des patchs, pour qu'une boucle ne se
      confonde jamais avec un patch ; la flèche liée à la ligne sélectionnée
      passe en accent plein. */
-  --color-arrow-cjump: var(--color-horizon-glow);
+  --color-arrow-cjump: var(--color-lilac-beam);
   --color-arrow-jump: var(--color-ash-lilac);
   --color-arrow-loop: var(--color-warning);
   --color-arrow-active: var(--color-flare);
