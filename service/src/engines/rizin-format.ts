@@ -489,8 +489,11 @@ export function formatDisassembly(
 				? (op.xrefs_from as Array<{ addr?: unknown }>).map((entry) => (typeof entry.addr === "number" ? entry.addr : null))
 				: []),
 		];
+		// Un saut ou un appel **direct** a déjà `target` : pas de doublon. Un appel
+		// indirect (`call qword [GOT]`) garde sa ref, c'est là qu'elle sert.
+		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
 		const ref =
-			context.refAt && target === null
+			context.refAt && !(controlFlow && target !== null)
 				? refOfAddresses(addresses, context.refAt) ?? refOfOperands(operands, context.refAt)
 				: null;
 		return {

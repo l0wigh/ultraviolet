@@ -1514,7 +1514,10 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		// (`G` échoue, xrefs et hex ne correspondent pas).
 		const operands = rebaseOperandAddresses(model, map, line.operands ?? "");
 		// Pas de `ref` sur un saut ou un appel **direct** : `target` le dit déjà.
-		const ref = to === null ? refOfOperands(operands, refAt) : null;
+		// Un appel indirect (`call qword ptr [GOT]`) garde la sienne, c'est
+		// justement là que le nom de l'import est utile.
+		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
+		const ref = controlFlow && to !== null ? null : refOfOperands(operands, refAt);
 		return {
 			address: instruction === null ? line.address : `0x${instruction.toString(16)}`,
 			bytes: line.bytes,
