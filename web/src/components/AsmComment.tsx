@@ -2,6 +2,9 @@
  * Commentaire d'une ligne ASM : **utilisateur, puis référence en ligne, puis
  * explication du mnémonique**, séparés par ` · `. Aucun n'en remplace un autre.
  *
+ * Un seul `;` en tête de colonne, quel que soit le nombre de parties :
+ * `; "password: " · Load effective address`.
+ *
  * Aucune couleur en dur : `--color-dim-fog` pour l'utilisateur et l'explication,
  * `--color-token-literal` pour la référence (qui est une donnée du binaire).
  */
@@ -38,10 +41,11 @@ export function AsmComment({ comment, ref, mnemonicText, explain, onOpenData }: 
 
   return (
     <span data-asm-comment className="ml-2 text-dim-fog">
+      <span aria-hidden="true">; </span>
       {parts.map((part, index) => (
         <span key={part.kind}>
           {index > 0 ? <span aria-hidden="true"> · </span> : null}
-          {part.kind === "user" ? <span>{`; ${comment}`}</span> : null}
+          {part.kind === "user" ? <span>{comment}</span> : null}
           {part.kind === "ref" && ref ? (
             <button
               type="button"
@@ -51,7 +55,7 @@ export function AsmComment({ comment, ref, mnemonicText, explain, onOpenData }: 
               onClick={() => onOpenData?.(ref.address)}
               className="max-w-[280px] truncate text-token-literal hover:underline"
             >
-              {ref.kind === "string" ? `; "${ref.text}"` : `; ${ref.text}`}
+              {ref.kind === "string" ? `"${ref.text}"` : ref.text}
             </button>
           ) : null}
           {part.kind === "help" && explanation ? (
@@ -61,7 +65,7 @@ export function AsmComment({ comment, ref, mnemonicText, explain, onOpenData }: 
               title={explanation.long ?? undefined}
               className="italic"
             >
-              {`; ${explanation.short}`}
+              {explanation.short}
             </span>
           ) : null}
         </span>

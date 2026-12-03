@@ -75,7 +75,7 @@ it("l'interrupteur Explain affiche l'explication et la mémorise", async () => {
     expect(element).toBeTruthy();
     return element!;
   });
-  expect(help.textContent).toBe("; Load effective address");
+  expect(help.textContent).toBe("Load effective address");
   expect(help.className).toContain("italic");
   expect(help.getAttribute("title")).toContain("effective address");
   expect(window.localStorage.getItem(EXPLAIN_KEY)).toBe("1");
@@ -113,16 +113,9 @@ it("ordre des commentaires : utilisateur, référence, explication", async () =>
     expect(element).toBeTruthy();
     return element!;
   });
-  const parts = [...comment.querySelectorAll("[data-inline-ref], [data-mnemonic-help], span")]
-    .map((element) => element.textContent ?? "")
-    .filter((text) => text.startsWith(";"));
-  // ordre imposé, séparés par ·
-  expect(comment.textContent).toContain("; mine");
-  const text = comment.textContent ?? "";
-  expect(text.indexOf("; mine")).toBeLessThan(text.indexOf('; "password: "'));
-  expect(text.indexOf('; "password: "')).toBeLessThan(text.indexOf("; Load effective address"));
-  expect(text).toContain(" · ");
-  expect(parts.length).toBeGreaterThanOrEqual(3);
+  // ordre imposé, séparés par ·, et **un seul** `;` en tête de colonne
+  expect(comment.textContent).toBe('; mine · "password: " · Load effective address');
+  expect((comment.textContent ?? "").match(/;/g)?.length).toBe(1);
 });
 
 /** Sonde : deux composants qui lisent la même préférence. */
