@@ -348,13 +348,64 @@ export function Workspace({
     [afterEdit],
   );
 
-  /** Ouvre le listing linéaire à cette adresse (aucune fonction ne la porte). */
-  const openListing = useCallback((address: string) => {
-    setListingAddress(address);
-    setFocusLine(null);
-    setTab("listing");
+  /**
+   * Focus de la vue visée par un `g`/`goto`. Le Listing le pose lui-même
+   * (`autoFocus`) une fois monté : un `setTimeout(0)` ici tirait avant que le
+   * panneau existe quand on venait de l'onglet C.
+   */
+  const [listingFocus, setListingFocus] = useState(false);
+
+  const focusPane = useCallback((pane: "asm" | "listing") => {
+    if (pane === "listing") {
+      setListingFocus(true);
+      return;
+    }
+    window.setTimeout(() => {
+      const element = document.querySelector<HTMLElement>('[data-pane="asm"]');
+      if (!element) return;
+      element.tabIndex = -1;
+      element.focus();
+    }, 0);
   }, []);
 
+  const openListing = useCallback(
+    (address: string, options: { focus?: boolean } = {}) => {
+      setListingAddress(address);
+      setFocusLine(null);
+      setTab("listing");
+      if (options.focus) focusPane("listing");
+    },
+    [focusPane],
+  );
+
+  /**
+   * Ouvre une fonction, et **l'instruction** si l'adresse n'est pas son entrée.
+   *
+   * `g 0x1001846` (main commence en `0x10017c0`) doit montrer l'instruction :
+   * on bascule sur le désassemblage, l'instruction est sélectionnée et centrée.
+   * Le début de la fonction, lui, ouvre toujours le C.
+   */
+  const openFunctionAt = useCallback(
+    (functionId: string, address?: string | null) => {
+      const entry = functions.find((entry) => entry.id === functionId)?.address ?? null;
+      const wanted = address?.toLowerCase() ?? null;
+      // sans adresse (navigation par nom), on garde la vue courante
+      if (wanted === null) {
+        setDisasmTarget(null);
+        onSelect(functionId);
+        return;
+      }
+      const inside = entry !== null && wanted !== entry.toLowerCase();
+      setDisasmTarget(inside ? wanted : null);
+      onSelect(functionId);
+      setTab(inside ? "disassembly" : "c");
+      // `g` vers une instruction : le focus passe à la vue, pas au C
+      if (inside) focusPane("asm");
+    },
+    [focusPane, functions, onSelect],
+  );
+
+  /** Ouvre le listing linéaire à cette adresse (aucune fonction ne la porte). */
   // Les patchs suivent le projet et chaque rechargement (une édition peut en
   // créer : `nop`, `invert`, éditeur d'assembleur).
   useEffect(() => {
@@ -449,11 +500,24 @@ export function Workspace({
         if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
         if (result.output) setCommandNotice(result.output);
         const navigate = result.effects.navigate;
-        if (navigate && navigate.startsWith("/address/")) {
-          openListing(navigate.slice("/address/".length));
+        // `navigateAddress` (goto) : on ouvre la fonction **et** l'instruction,
+        // même si `navigate` porte aussi une adresse de repli
+        if (navigate && !navigate.startsWith("/address/") && result.effects.navigateAddress) {
+          openFunctionAt(navigate, result.effects.navigateAddress);
+        } else if (navigate && navigate.startsWith("/address/")) {
+          // `goto` sur une adresse hors fonction : Listing, avec le focus
+          openListing(navigate.slice("/address/".length), { focus: true });
         } else if (navigate) {
-          onSelect(navigate);
-          setTab("c");
+          // `navigateAddress` (goto) : même règle que le champ `G` — on ouvre le
+          // désassemblage et on sélectionne l'instruction. Absent : comportement
+          // historique (le C de la fonction), compatible service plus ancien.
+          const instruction = result.effects.navigateAddress ?? null;
+          if (instruction) {
+            openFunctionAt(navigate, instruction);
+          } else {
+            onSelect(navigate);
+            setTab("c");
+          }
         }
         if (result.effects.functionsChanged) {
           onFunctionsChanged?.();
@@ -1068,6 +1132,8 @@ export function Workspace({
                 busy={commandRunning}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
+                autoFocus={listingFocus}
+                onFocused={() => setListingFocus(false)}
                 load={(address, options) =>
                   service.linearDisasm(address, options).then((payload) => payload.lines)
                 }
@@ -1094,10 +1160,7 @@ export function Workspace({
                 view={tab === "c" ? "c" : "disassembly"}
                 onSwitchView={(next) => setTab(next)}
                 requestedAddress={disasmTarget}
-                onNavigate={(id, address) => {
-                  setDisasmTarget(address ?? null);
-                  onSelect(id);
-                }}
+                onNavigate={(id, address) => openFunctionAt(id, address)}
                 onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
                 engineLabel={ENGINE_LABEL[engine]}
                 engine={engine}
@@ -1174,6 +1237,8 @@ export function Workspace({
                         onEdit={demo ? undefined : applyEdit}
                         editBusy={editBusy}
                         onBack={() => window.history.back()}
+                        patches={patches}
+                        onPatchAsm={demo ? undefined : patchAsm}
                       />
                     ) : (
                       <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
@@ -1219,15 +1284,14 @@ export function Workspace({
                 nav={nav}
                 index={index}
                 onSelectedAddress={setAsmSelected}
-                onNavigate={(id, address) => {
-                  setDisasmTarget(address ?? null);
-                  onSelect(id);
-                }}
+                onNavigate={(id, address) => openFunctionAt(id, address)}
                 onEdit={demo ? undefined : applyEdit}
                 editBusy={editBusy}
                 onBack={() => window.history.back()}
                 onOpenListing={openListing}
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
+                patches={patches}
+                onPatchAsm={demo ? undefined : patchAsm}
               />
             ) : content && content.tab === tab ? (
               <PtmlView

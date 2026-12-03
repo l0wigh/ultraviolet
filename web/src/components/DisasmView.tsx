@@ -349,8 +349,15 @@ export function DisasmView({
           onOpenListing(target);
           return;
         }
-        if (result.function && result.function !== functionId) onNavigate(result.function, target ?? undefined);
-        else if (target) setSelected(target);
+        // nom de fonction : on ouvre la fonction sans adresse (la vue courante
+        // est conservée) ; adresse d'instruction : on la transmet pour qu'elle
+        // soit sélectionnée et centrée
+        if (result.kind === "function" && result.function) {
+          onNavigate(result.function);
+          return;
+        }
+        if (target) onNavigate(result.function ?? functionId, target);
+        else if (result.function) onNavigate(result.function);
       } catch (cause) {
         setGotoError(cause instanceof Error ? cause.message : String(cause));
       }
@@ -367,6 +374,15 @@ export function DisasmView({
     const row = document.querySelector<HTMLElement>(`[data-row="${asmEditor.address}"]`);
     if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
   }, [asmEditor]);
+
+  /** L'instruction demandée (saut `g`, navigation) est centrée dans la vue. */
+  useEffect(() => {
+    if (!requestedAddress) return;
+    const wanted = normalizeAddress(requestedAddress);
+    if (!wanted) return;
+    const row = rowElements.current.get(wanted);
+    if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
+  }, [requestedAddress, rows]);
 
   /** Touches de correction (P/U/C/A) sur la ligne sélectionnée, hors saisie. */
   useEffect(() => {
