@@ -474,12 +474,23 @@ export function Workspace({
         if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
         if (result.output) setCommandNotice(result.output);
         const navigate = result.effects.navigate;
-        if (navigate && navigate.startsWith("/address/")) {
+        // `navigateAddress` (goto) : on ouvre la fonction **et** l'instruction,
+        // même si `navigate` porte aussi une adresse de repli
+        if (navigate && !navigate.startsWith("/address/") && result.effects.navigateAddress) {
+          openFunctionAt(navigate, result.effects.navigateAddress);
+        } else if (navigate && navigate.startsWith("/address/")) {
           openListing(navigate.slice("/address/".length));
         } else if (navigate) {
-          // fonction créée / cible d'une commande : on ouvre son C
-          onSelect(navigate);
-          setTab("c");
+          // `navigateAddress` (goto) : même règle que le champ `G` — on ouvre le
+          // désassemblage et on sélectionne l'instruction. Absent : comportement
+          // historique (le C de la fonction), compatible service plus ancien.
+          const instruction = result.effects.navigateAddress ?? null;
+          if (instruction) {
+            openFunctionAt(navigate, instruction);
+          } else {
+            onSelect(navigate);
+            setTab("c");
+          }
         }
         if (result.effects.functionsChanged) {
           onFunctionsChanged?.();

@@ -147,6 +147,12 @@ export interface CommandEffects {
   edit?: EditState;
   /** `true` : identifiant de fonction ; sinon `/address/0x…` (listing linéaire). */
   navigate: string | null;
+  /**
+   * Adresse d'instruction résolue par `goto` (`0x…` minuscules), quand le
+   * service la connaît. Champ **supplémentaire** : absent ou `null` sur un
+   * service plus ancien, et `navigate` ne change pas.
+   */
+  navigateAddress?: string | null;
 }
 
 /** Une entrée de `GET /api/uv/command/help`. */

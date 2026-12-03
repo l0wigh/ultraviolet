@@ -124,3 +124,92 @@ it("rev.ng : la ligne patchée est marquée dans le désassemblage de la fonctio
   expect(marked.className).toContain("uv-patched");
   expect(marked.getAttribute("title")).toBe("patched: 0f85 → 0f84");
 });
+
+/* --- `goto` depuis la barre de commandes : effects.navigateAddress -------- */
+
+/** `g <adresse>` tapé dans la barre de commandes (cas principal de Thomas). */
+async function barGoto(user: ReturnType<typeof userEvent.setup>, line: string) {
+  fireEvent.keyDown(window, { key: ":" });
+  const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
+  await user.type(input, `${line}{Enter}`);
+}
+
+it("barre de commandes : navigateAddress sélectionne l'instruction dans le désassemblage", async () => {
+  const service = new FakeService({
+    projects: [project("ghidra")],
+    functionCount: 2,
+    // l'instruction existe réellement dans le désassemblage simulé
+    disasmExtra: [{ address: "0x1001846", mnemonic: "jne" }],
+  }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+
+  // réponse de `/command` telle que le service la renverra
+  service.nextCommandEffects = {
+    reload: false,
+    functionsChanged: false,
+    navigate: "/function/0x1000:Code_x86_64",
+    navigateAddress: "0x1001846",
+  };
+  await barGoto(user, "g 0x1001846");
+
+  await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
+  await waitFor(() =>
+    expect(view.container.querySelector('[data-row="0x1001846"][data-selected="true"]')).toBeTruthy(),
+  );
+  expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+it("barre de commandes : sans navigateAddress, le comportement d'avant est conservé", async () => {
+  const { service, view, user } = await openProject("ghidra");
+  // service plus ancien : `effects` sans navigateAddress
+  service.nextCommandEffects = {
+    reload: false,
+    functionsChanged: false,
+    navigate: "/function/0x1000:Code_x86_64",
+  };
+  await barGoto(user, "g 0x1000");
+
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy());
+});
+
+/* --- `g` vers une instruction d'une AUTRE fonction ------------------------ */
+
+it("ghidra : g vers une instruction d'une autre fonction l'ouvre et la sélectionne", async () => {
+  const service = new FakeService({
+    projects: [project("ghidra")],
+    functionCount: 2,
+    disasmExtra: [{ address: "0x1001846", mnemonic: "jne" }],
+  }).install();
+  fake = service;
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
+
+  await barGoto(user, "g 0x1001846");
+  await waitFor(() => expect(view.container.querySelector('[data-row="0x1001846"][data-selected="true"]')).toBeTruthy());
+});
+
+it("rev.ng : g vers une instruction d'une autre fonction bascule sur son désassemblage", async () => {
+  const { view, user } = await openProject(
+    "revng",
+    [],
+    {
+      "0x5010": { kind: "instruction", function: "/function/0x1010:Code_x86_64", address: "0x5010" },
+    },
+  );
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
+
+  await goto(user, "0x5010");
+
+  // la fonction visée est ouverte (hash) et l'instruction est sélectionnée
+  await waitFor(() => expect(window.location.hash).toContain("0x1010"));
+  await waitFor(() =>
+    expect(view.container.querySelector('[data-row="0x5010"][data-selected="true"]')).toBeTruthy(),
+  );
+});

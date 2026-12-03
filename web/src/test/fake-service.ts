@@ -88,6 +88,8 @@ export interface FakeServiceOptions {
   segmentsIndex?: SegmentEntry[];
   /** Patchs d'octets déjà présents dans le projet. */
   patches?: Patch[];
+  /** Instructions supplémentaires du désassemblage simulé (adresses réelles). */
+  disasmExtra?: { address: string; mnemonic?: string }[];
   /** Nombre d'instructions du désassembleur simulé (40 par défaut). */
   disasmLines?: number;
   /** Adresse de retour de `resolve` pour une requête donnée. */
@@ -271,6 +273,7 @@ export class FakeService {
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
     this.patchList = [...(options.patches ?? [])];
+    this.disasmExtra = [...(options.disasmExtra ?? [])];
     this.projectContent = options.projectContent ?? {};
     this.indexOptions = options.index ?? {};
     this.binaryOptions = options.binary ?? {};
@@ -385,6 +388,10 @@ export class FakeService {
    * canRedo}`, **sans** `undo`/`redo`/`epoch`.
    */
   structuralUndo = false;
+
+  /** Effets forcés de la prochaine commande (simule un service plus ancien). */
+  nextCommandEffects: { reload: boolean; functionsChanged: boolean; navigate: string | null; navigateAddress?: string | null } | null =
+    null;
 
   /** Erreur unique sur le prochain `POST /command`. */
   nextCommandError: { status: number; code: string; message: string } | null = null;
@@ -651,6 +658,11 @@ export class FakeService {
         if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
         const body = JSON.parse(String(init?.body ?? "{}")) as { line?: string; mode?: string };
         if (this.deferCommands) await new Promise<void>((resolve) => this.pendingCommands.push(resolve));
+        if (this.nextCommandEffects) {
+          const effects = this.nextCommandEffects;
+          this.nextCommandEffects = null;
+          return this.json({ ok: true, command: "goto", output: "", effects });
+        }
         if (this.nextCommandError) {
           const failure = this.nextCommandError;
           this.nextCommandError = null;
@@ -1321,6 +1333,9 @@ export class FakeService {
     };
   }
 
+  /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
+  disasmExtra: { address: string; mnemonic?: string }[] = [];
+
   /** Patchs en mémoire (source de vérité simulée). */
   patchList: Patch[] = [];
   /** `stale` = rev.ng : son C/ASM ne reflète pas les patchs. */
@@ -1388,6 +1403,20 @@ export class FakeService {
 
   /** Panne simulée de `/command/complete` (le popup doit rester muet). */
   completeFails = false;
+
+  /** Id de fonction qui contient (ou commence à) cette adresse, si connue. */
+  private knownFunction(address: string): string | null {
+    const wanted = Number.parseInt(address, 16);
+    if (!Number.isFinite(wanted)) return null;
+    const created = this.activeEngine()?.created ?? [];
+    for (const id of created) {
+      if (Number.parseInt(id.match(/0x[0-9a-f]+/i)?.[0] ?? "", 16) === wanted) return id;
+    }
+    for (const [id] of this.currentNames()) {
+      if (Number.parseInt(id.match(/0x[0-9a-f]+/i)?.[0] ?? "", 16) === wanted) return id;
+    }
+    return null;
+  }
 
   /** Réponse de `POST /command` : effet par commande, comme le service. */
   private commandResult(line: string) {
@@ -1480,11 +1509,18 @@ export class FakeService {
         });
       }
       case "g":
+        // `goto` : `navigate` = fonction (ou listing), `navigateAddress` = l'adresse
+        // d'instruction, comme le champ supplémentaire du contrat
         return this.json({
           ok: true,
           command: "goto",
           output: "",
-          effects: { reload: false, functionsChanged: false, navigate: `/address/${address}` },
+          effects: {
+            reload: false,
+            functionsChanged: false,
+            navigate: this.knownFunction(address) ?? `/address/${address}`,
+            navigateAddress: address.toLowerCase(),
+          },
         });
       default:
         return this.error("invalid-command", `Unknown command "${verb}".`, 400);
@@ -1532,10 +1568,18 @@ export class FakeService {
 
   /** Désassemblage Ghidra simulé : un opérande immédiat `0x28` à formater. */
   private ghidraDisasm(functionId: string) {
+    const extra = this.disasmExtra.map((entry) => ({
+      address: entry.address,
+      bytes: "9090",
+      mnemonic: entry.mnemonic ?? "nop",
+      operands: "",
+      kind: "other" as const,
+    }));
     return {
       function: functionId,
       name: "main",
       instructions: [
+        ...extra,
         { address: "0x1000", bytes: "f30f1efa", mnemonic: "endbr64", operands: "", kind: "other" as const },
         {
           address: "0x1004",
