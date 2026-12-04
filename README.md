@@ -1,60 +1,64 @@
 # Ultraviolet
 
 ```text
-░▒▓████████████████████████████████████████████████████████████████████████▓▒░
-            ██╗   ██╗██╗  ████████╗██████╗  █████╗
-            ██║   ██║██║  ╚══██╔══╝██╔══██╗██╔══██╗
-            ██║   ██║██║     ██║   ██████╔╝███████║
-            ██║   ██║██║     ██║   ██╔══██╗██╔══██║
-            ╚██████╔╝███████╗██║   ██║  ██║██║  ██║
-             ╚═════╝ ╚══════╝╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
-            ██╗   ██╗██╗ ██████╗ ██╗     ███████╗████████╗
-            ██║   ██║██║██╔═══██╗██║     ██╔════╝╚══██╔══╝
-            ██║   ██║██║██║   ██║██║     █████╗     ██║
-            ╚██╗ ██╔╝██║██║   ██║██║     ██╔══╝     ██║
-             ╚████╔╝ ██║╚██████╔╝███████╗███████╗   ██║
-              ╚═══╝  ╚═╝ ╚═════╝ ╚══════╝╚══════╝   ╚═╝
-░▒▓████████████████████████████████████████████████████████████████████████▓▒░
+       ·∙·░▒▓█▓▒░·∙·  ▄▄▄▓▒░ ULTRAViOLET presents ░▒▓▄▄▄  ·∙·░▒▓█▓▒░·∙·
 
-                        ·:·  ULTRAViOLET presents  ·:·
+            ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀ ▄▀▄▀
+   ·   ·   +
+ █   █  █      █████  ████    ███   █   █  █████   ███   █      █████  █████
+ █▒  █▒ █▒      ▒█▒▒▒ █▒▒▒█  █ ▒▒█  █▒  █▒  ▒█▒▒▒ █ ▒▒█  █▒     █▒▒▒▒▒  ▒█▒▒▒
+ █▒  █▒ █▒       █▒   ████ ▒ █████▒ █▒  █▒   █▒   █▒  █▒ █▒     ████     █▒
+ █▒  █▒ █▒       █▒   █▒█▒▒  █▒▒▒█▒  █ █ ▒   █▒   █▒  █▒ █▒     █▒▒▒▒    █▒
+  ███ ▒ █████    █▒   █▒ █   █▒  █▒   █ ▒  █████   ███ ▒ █████  █████    █▒
+   ▒▒▒   ▒▒▒▒▒    ▒    ▒  ▒   ▒   ▒    ▒    ▒▒▒▒▒   ▒▒▒   ▒▒▒▒▒  ▒▒▒▒▒    ▒
 
-╔════════════════════════════════════════════════════════════════════════════╗
-║ ULTRAViOLET  *  PUBLIC RELEASE  *  rev.ng / Rizin / Ghidra                 ║
-║ local decompiler, disassembler & hex viewer  *  127.0.0.1:7777             ║
-╚════════════════════════════════════════════════════════════════════════════╝
+   ▀             ▀       ▀       ▀    ▀             ▀                    ▀
 
-┌─ RELEASE INFO ─────────────────────────────────────────────────────────────┐
-└────────────────────────────────────────────────────────────────────────────┘
-   NAME.......: Ultraviolet
-   GROUP......: ULTRAViOLET
-   TYPE.......: decompiler + disassembler + hex viewer, in a browser
-   SUPPLIER...: the UV crew
-   CRACKER....: nobody. there is nothing to crack (no DRM, no key)
-   PROTECTION.: none -- your binary never leaves the box
-   ENGINES....: rev.ng (default) | Rizin + rz-ghidra | Ghidra
-   URL........: http://127.0.0.1:7777
-   LICENSE....: see GREETZ, we only borrowed the good parts
+                                                                         uv!
+      ▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀
+
+      ░▒▓█▓▒░  PUBLIC RELEASE  ░▒▓█▓▒░  rev.ng / Rizin / Ghidra  ░▒▓█▓▒░
+        local decompiler · disassembler · hex viewer · 127.0.0.1:7777
+
+                          ▄▄▄▓▒░ RELEASE iNFO ░▒▓▄▄▄
+                          ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+   NAME......: Ultraviolet
+   GROUP.....: ULTRAViOLET
+   DATE......: 2026-12
+   TYPE......: decompiler + disassembler + hex viewer, in a browser
+   SiZE......: 1 image
+   FORMAT....: Docker
+   ARCH......: x86 / x86-64 (patching)
+   ENGINES...: rev.ng (default) | Rizin + rz-ghidra | Ghidra
+   SUPPLIER..: the UV crew
+   CRACKER...: nobody. there is nothing to crack (no DRM, no key)
+   PROTECTION: none -- your binary never leaves the box
+   URL.......: http://127.0.0.1:7777
+   LICENSE...: see CREDITS below, we only borrowed the good parts
 
    One image. One command. No cloud, no telemetry, no phone home.
    Your spare time is the only thing that leaves the machine.
 
-┌─ RELEASE NOTES ────────────────────────────────────────────────────────────┐
-└────────────────────────────────────────────────────────────────────────────┘
-   * three engines, one per project, chosen at import, kept for life
-   * full Ghidra analysis at import (analyzeHeadless, one pass)
-   * rename, retype, comment, P/U/C/A, undo / redo
-   * patch bytes on the three engines; the original file is never touched
-   * command bar: uv mode and a whitelisted rizin mode, with completion
-   * IDA-style ASM: follow jumps, labels, xrefs, hover preview
-   * x64dbg-style mnemonic explanations (Shift+E)
-   * theme: system / light / dark
+                         ▄▄▄▓▒░ RELEASE NOTES ░▒▓▄▄▄
+                         ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-┌─ FEATURES ─────────────────────────────────────────────────────────────────┐
-└────────────────────────────────────────────────────────────────────────────┘
+   ▸ three engines, one per project, chosen at import, kept for life
+   ▸ full Ghidra analysis at import (analyzeHeadless, one pass)
+   ▸ rename, retype, comment, P/U/C/A, undo / redo
+   ▸ patch bytes on the three engines; the original file is never touched
+   ▸ command bar: uv mode and a whitelisted rizin mode, with completion
+   ▸ IDA-style ASM: follow jumps, labels, xrefs, hover preview
+   ▸ x64dbg-style mnemonic explanations (Shift+E)
+   ▸ theme: system / light / dark
+
+                            ▄▄▄▓▒░ FEATURES ░▒▓▄▄▄
+                            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
    [x] Decompiled C, regenerated after every edit
    [x] Linear listing and IDA-style ASM: bytes, comments, xrefs
    [x] Jump arrows: conditional (lilac), unconditional (grey),
-       loop (amber), selected (magenta)
+           loop (amber), selected (magenta)
    [x] Labels loc_ and CODE XREF, hover preview
    [x] Strings and symbols inline, one reference per instruction
    [x] Hex viewer, overwrite a byte with E
@@ -62,16 +66,18 @@
    [x] Code search (Ctrl+Shift+F), palette (Ctrl+P), split C/ASM
    [x] Export the patched binary, or an IDA .dif file
 
-┌─ INSTALL ──────────────────────────────────────────────────────────────────┐
-└────────────────────────────────────────────────────────────────────────────┘
+                            ▄▄▄▓▒░ INSTALL ░▒▓▄▄▄
+                            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
    1. Install Docker, reachable by your user (see REQUIREMENTS below).
    2. From the repository root:      ./ultraviolet start
       (first run builds the image: a few minutes, go make coffee)
    3. Open http://127.0.0.1:7777 and import a binary.
    4. Pick the engine at import. rev.ng is the default. Done.
 
-┌─ KEYBOARD ─────────────────────────────────────────────────────────────────┐
-└────────────────────────────────────────────────────────────────────────────┘
+                            ▄▄▄▓▒░ KEYBOARD ░▒▓▄▄▄
+                            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
    GLOBAL   :            command bar       Ctrl+P    palette
             Ctrl+Shift+F code search       Ctrl+Shift+S  split C/ASM
             Ctrl+Z  undo   Ctrl+Shift+Z  redo
@@ -92,27 +98,35 @@
             Shift+A  assemble (opens the editor)
    HEX      E        overwrite the selected byte(s), Esc cancels
 
-┌─ GREETZ ───────────────────────────────────────────────────────────────────┐
-└────────────────────────────────────────────────────────────────────────────┘
+                             ▄▄▄▓▒░ GREETZ ░▒▓▄▄▄
+                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+   rev.ng · Rizin · rz-ghidra · Ghidra · PARADOX · RAZOR 1911 · FAIRLIGHT ·
+     CORE · every crew that ever shipped a release with a proper header ·
+                     everyone who reads a NFO to the end
+
+   CREDITS & LICENSES
    rev.ng............ the decompiler engine doing the heavy lifting (GPLv2)
    Rizin............. the second engine host (LGPLv3)
    rz-ghidra......... Ghidra decompiler integration for Rizin (LGPLv3)
    Ghidra............ the decompiler and headless analysis (Apache 2.0)
    React, Vite, Tailwind, DOMPurify, YAML.... the plumbing (MIT)
 
-   Greetings to the old guard who taught us that a NFO is read to the
-   end: PARADOX, RAZOR 1911, FAIRLIGHT, CORE, and every crew that ever
-   shipped a release with a proper header.
+                            ▄▄▄▓▒░ CONTACT ░▒▓▄▄▄
+                            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-┌─ CONTACT ──────────────────────────────────────────────────────────────────┐
-└────────────────────────────────────────────────────────────────────────────┘
    WE ARE NOT a cracking group. This is a tool for reversing and CTFs,
    an homage to the scene's aesthetics. No DRM, no phone home, no
    license check: there is nothing to crack, so nobody will.
    Bugs: open an issue on the repository. Do not ask us to unrar.
 
-                                - ULTRAViOLET -
-                   one image, one command, no cloud, no telemetry
+
+       ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+                         █▌ U L T R A V I O L E T ▐█
+     ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                          -=[ ULTRAViOLET · 2026 ]=-
+                one image, one command, no cloud, no telemetry
+         ░▒▓█▓▒░ · · · · · · · · · · · · · · · · · · · · · · ░▒▓█▓▒░
 ```
 
 ---
