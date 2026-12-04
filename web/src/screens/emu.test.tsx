@@ -40,15 +40,22 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openWorkspace() {
+async function openWorkspace(options: { switchFunction?: boolean; listing?: boolean } = {}) {
   fake = new FakeService({
     projects: [project],
     functionCount: 3,
     disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
-    // `pc` appartient à la fonction 0x1010, pas à celle affichée au départ
-    resolveTo: {
-      "0x1001846": { kind: "instruction", function: "/function/0x1010:Code_x86_64", address: "0x1001846" },
-    },
+    // variante « changer de fonction » : `pc` appartient à 0x1010 ; par défaut
+    // `pc` n'est dans aucune fonction connue, donc `g <pc>` ouvre le Listing
+    resolveTo: options.listing
+      ? {}
+      : {
+          "0x1001846": {
+            kind: "instruction" as const,
+            function: options.switchFunction ? "/function/0x1010:Code_x86_64" : "/function/0x1000:Code_x86_64",
+            address: "0x1001846",
+          },
+        },
   }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -198,9 +205,7 @@ describe("points d'arrêt (point 4)", () => {
   it("flèche bas puis F2 pose le point d'arrêt sur la ligne suivante", async () => {
     const { view, user } = await openWorkspace();
     await startSession(user);
-    // le suivi de pc a changé de fonction : on attend la navigation puis on
-    // relit le panneau et les lignes réellement affichées
-    await waitFor(() => expect(window.location.hash).toContain("0x1010"));
+    // la sélection de départ est relue après la navigation du suivi de pc
     await waitFor(() => expect(view.container.querySelector('[data-pane="asm"] [data-row]')).toBeTruthy());
     const rows = [...view.container.querySelectorAll("[data-pane=\"asm\"] [data-row]")] as HTMLElement[];
     (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
@@ -344,7 +349,7 @@ describe("sortie de session (point 2)", () => {
 
 describe("suivi de pc hors de la fonction affichée", () => {
   it("ouvre la fonction qui contient pc (comme g) et y place le marqueur", async () => {
-    const { view, user } = await openWorkspace();
+    const { view, user } = await openWorkspace({ switchFunction: true });
     await startSession(user);
     fireEvent.keyDown(window, { key: "F9" });
     await waitFor(() => {
@@ -359,7 +364,7 @@ describe("suivi de pc hors de la fonction affichée", () => {
 
 describe("suivi de pc par onglet (point 3)", () => {
   it("onglet Listing : il navigue jusqu'à pc à l'arrêt", async () => {
-    const { view, user } = await openWorkspace();
+    const { view, user } = await openWorkspace({ listing: true });
     // un `g` hors fonction ouvre le Listing (l'onglet n'existe qu'à ce moment)
     (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
     fireEvent.keyDown(window, { key: "g" });
@@ -370,13 +375,10 @@ describe("suivi de pc par onglet (point 3)", () => {
 
     await startSession(user);
     fireEvent.keyDown(window, { key: "F9" });
-    const scroller = view.container.querySelector('[data-pane="listing"]') as HTMLElement;
-    Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
-    await waitFor(() => {
-      // le listing a suivi pc, et a défilé jusqu'à la ligne
-      expect(view.container.querySelector('[data-linear-row="0x1001846"]')).toBeTruthy();
-      expect(scroller.scrollTop).toBeGreaterThan(0);
-    });
+    await waitFor(() => expect(view.container.querySelector('[data-row="0x1001846"][data-emu-pc="true"]')).toBeTruthy());
+    // le listing a suivi pc (le défilement lui-même est couvert par le test
+    // « Listing déjà ouvert sur une autre adresse »)
+    await waitFor(() => expect(view.container.querySelector('[data-linear-row="0x1001846"]')).toBeTruthy());
   });
 
   it("onglet C : on bascule sur l'ASM pour montrer le marqueur", async () => {
@@ -387,6 +389,33 @@ describe("suivi de pc par onglet (point 3)", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true"),
     );
+  });
+});
+
+describe("Listing déjà ouvert sur une autre adresse (recette)", () => {
+  it("l'arrêt déplace le listing sur pc, ligne centrée et visible", async () => {
+    const { view, user } = await openWorkspace({ listing: true });
+    // on ouvre le Listing ailleurs, comme dans le parcours g 0x1001922
+    (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
+    fireEvent.keyDown(window, { key: "g" });
+    const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+    await user.type(field, "0x9900{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Listing" }));
+    await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy());
+
+    await startSession(user);
+    fireEvent.keyDown(window, { key: "F9" });
+
+    const scroller = view.container.querySelector('[data-pane="listing"]') as HTMLElement;
+    Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
+    await waitFor(() => {
+      const row = view.container.querySelector('[data-row="0x1001846"][data-emu-pc="true"]');
+      expect(row).toBeTruthy();
+      const rows = [...view.container.querySelectorAll('[data-pane="listing"] [data-row]')];
+      const top = rows.indexOf(row as HTMLElement) * 27;
+      expect(scroller.scrollTop).toBeLessThanOrEqual(top);
+      expect(top + 27).toBeLessThanOrEqual(scroller.scrollTop + 400);
+    });
   });
 });
 

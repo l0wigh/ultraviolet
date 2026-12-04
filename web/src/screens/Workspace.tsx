@@ -962,13 +962,10 @@ export function Workspace({
     if (!pc || current?.status !== "paused" || lastPc.current === pc) return;
     lastPc.current = pc;
     setEmuCursor(pc);
-    if (tab === "listing") {
-      openListing(pc);
-      return;
-    }
-    // Exactement comme `g <pc>` : la commande résout l'adresse et ouvre la
-    // fonction qui la contient (ou le Listing si aucune fonction ne la porte).
-    // Rester sur la fonction affichée laissait le marqueur hors sujet.
+    // Toujours par `g <pc>`, y compris quand le Listing est déjà ouvert : c'est
+    // la commande qui met l'URL (`/address/…` ou `/fn/…/at/…`) à jour et qui
+    // recharge le listing ; un `openListing` direct laissait l'URL et les lignes
+    // sur l'adresse précédente.
     void runLine(`g ${pc}`).catch(() => undefined);
   }, [emu.state, openListing, runLine, tab]);
 
