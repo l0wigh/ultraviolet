@@ -86,6 +86,38 @@ RUN cd /app/service && (bun install --frozen-lockfile --production || bun instal
 # 2 bis. Scripts Ghidra : exécutés par `analyzeHeadless` depuis /app/ghidra-scripts.
 COPY service/ghidra-scripts/ /app/ghidra-scripts/
 
+# 2 ter. Démon d'émulation : lancé par le service, un processus par session.
+#        Copié avant le pip -r ci-dessous, qui lit emu/requirements.txt.
+COPY emu/ /app/emu/
+
+# Émulation (Qiling/Unicorn) : venv isolé, jamais le Python de rev.ng.
+# `--no-deps` d'abord : `python-fx` (dépendance transitive déclarée par qiling)
+# tire `pillow`, qui n'a pas de wheel pour Python 3.14 et ne compile pas.
+# Les versions sont épinglées dans emu/requirements.txt (pip freeze de E0.2).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-venv \
+ && python3 -m venv /opt/uv-emu \
+ && /opt/uv-emu/bin/pip install --no-cache-dir --no-deps 'qiling==1.4.6' \
+ && /opt/uv-emu/bin/pip install --no-cache-dir -r /app/emu/requirements.txt \
+ && rm -rf /var/lib/apt/lists/*
+
+# Rootfs minimal x86-64 Linux : ld.so + libc + libm de l'image (LGPL), copié en
+# lecture seule dans un dossier temporaire au début de chaque session.
+RUN mkdir -p /opt/uv-emu/rootfs/x8664_linux/lib64 \
+              /opt/uv-emu/rootfs/x8664_linux/lib/x86_64-linux-gnu \
+              /opt/uv-emu/rootfs/x8664_linux/tmp \
+ && cp -L /lib64/ld-linux-x86-64.so.2 /opt/uv-emu/rootfs/x8664_linux/lib64/ \
+ && cp -L /lib/x86_64-linux-gnu/libc.so.6 /lib/x86_64-linux-gnu/libm.so.6 \
+          /opt/uv-emu/rootfs/x8664_linux/lib/x86_64-linux-gnu/
+
+ENV UV_EMU_PYTHON=/opt/uv-emu/bin/python \
+    UV_EMU_DAEMON=/app/emu/uv_emu.py \
+    UV_EMU_ROOTFS=/opt/uv-emu/rootfs \
+    UV_EMU_HISTORY=10000 \
+    UV_EMU_STEP_LIMIT=50000000 \
+    UV_EMU_COMMAND_TIMEOUT_MS=30000 \
+    UV_EMU_MEMORY_LIMIT=1073741824
+
 # 3. Métadonnées utiles au service (/api/uv/health) et au script hôte.
 COPY docker/ /app/docker/
 COPY docs/CONTRACT-bloc1.md /app/docs/CONTRACT-bloc1.md
