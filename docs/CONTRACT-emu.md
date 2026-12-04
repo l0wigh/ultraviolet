@@ -175,19 +175,38 @@ POST /to-patch {address, size}   // copie la mémoire émulée en patch (contrat
 
 ## PE (E4)
 
-- Un PE x86-64 est accepté **en mode `function`** seulement (D2a) : le binaire est chargé par le
-  chargeur PE de Qiling, les imports sont bouchonnés comme ci-dessus (IAT), la convention par défaut
-  est **Microsoft x64**.
-- `mode: "process"` sur un PE est **refusé** : `emu_unsupported_format` (409), message
-  « PE would need its Windows DLLs; use mode "function" ». Aucune DLL n'est fournie ni téléchargée.
-- Un PE 32 bits (PE32) répond `emu_unsupported_arch`.
+- **État : bloqué par Qiling 1.4.6, et le blocage est dit, pas contourné.** Qiling ne charge un PE que
+  dans son environnement Windows complet : il exige une ruche de registre
+  (`Windows/registry`) puis les DLL que l'image importe (`msvcrt.dll`, `kernel32.dll`).
+  Mesures :
+
+  ```console
+  $ Qiling(["check-pe.exe"], "<rootfs Linux>")
+  QlErrorFileNotFound: Windows registry directory not found: "<rootfs>/Windows/registry"!
+  $ # avec un dossier `Windows/registry` vide :
+  QlErrorFileNotFound: Windows registry hive not found
+  ```
+
+  Aucune ruche ni DLL Windows n'est présente dans l'image, et la mission interdit tout
+  téléchargement. Le démon répond donc `emu_unsupported_format` avec le message de Qiling.
+- Ce qui est en place : détection du format (`MZ` + en-tête `PE\0\0`), **refus explicite** de
+  `mode:"process"` sur un PE (`emu_unsupported_format`, 409, message orientant vers le mode
+  fonction), et convention `ms` par défaut en mode fonction.
+- Ce qui lèverait le blocage : fournir un rootfs Windows minimal dans l'image (ruche de registre +
+  DLL bouchons compilées par nous), ou passer à un émulateur PE dédié. Les deux sont des blocs à
+  part entière ; rien n'est promis ici.
+- Un PE 32 bits (PE32) répond `emu_unsupported_arch` (non testé : aucune fixture PE32).
 
 ## Écriture dans le code (`memWrite`, E4)
 
-`memWrite` est autorisé **partout**, `.text` compris. La cause du `faulted` observé en E2 était le
-**cache de traduction d'unicorn** : le bloc déjà traduit continuait de s'exécuter. Le démon appelle
-`ctl_remove_cache(début, fin)` après chaque écriture, donc l'instruction suivante est **relue**.
-Test : écrire `90 90` sur un `jnz`, faire un pas, le pas suivant avance de 2 octets sans saut.
+`memWrite` est autorisé **partout**, `.text` compris. Mesure : l'écriture est prise en compte
+**immédiatement** (`90 90` sur le `jnz` de `0x1001846` → le pas suivant donne `0x1001847`, puis
+`0x1001848`), y compris dans un bloc déjà exécuté. Le `faulted` observé en E2 venait d'ailleurs : les
+**quatre autres octets** de l'instruction écrasée (`23 01 00 00`, un `and`) s'exécutaient ensuite et
+faisaient dériver le flot. Écrire dans le code est donc permis, mais **une instruction patchée doit
+être écrasée en entier** (ou complétée par des `nop`), sinon l'exécution casse — c'est la sémantique,
+pas un bug.
+Par sécurité, le démon appelle `uc.ctl_flush_tb()` après chaque écriture (aucun coût mesurable).
 
 ## `events` décodés (E4)
 
@@ -208,10 +227,21 @@ Chaque entrée porte `name`, `args` (liste de valeurs lisibles) et `result` :
 
 ## Retour arrière pendant `cont` (E4)
 
-Le journal de deltas est **actif pendant `cont`**, en **fenêtre glissante de 10 000 pas** (les plus
-anciens sont oubliés : `historyDepth` plafonne à 10 000). `stepBack` remonte donc aussi les
-instructions d'un `cont`. Le surcoût doit rester **< ×2** sur la recette (mesuré et publié dans la
-PR) ; au-delà, la profondeur est réduite et le chiffre est dit.
+Le journal de deltas est **actif pendant `cont`**, en **fenêtre glissante de 10 000 entrées** (les
+plus anciennes sont oubliées : `historyDepth` plafonne à 10 000).
+
+**Granularité** (mesurée, c'est le point qui compte) :
+
+| commande | granularité du journal | coût sur la recette `revchall` |
+|---|---|---|
+| `step`, `stepOver`, `stepOut` | **une entrée par instruction** | négligeable (quelques pas) |
+| `cont`, `runTo` | **une entrée par bloc de base** | **×1,03** (0,755 s contre 0,736 s sans journal) |
+
+Le journal par instruction pendant `cont` a été implémenté puis **rejeté** : **×12,5** sur la phase
+de `cont` (0,213 s contre 0,017 s) et **×3,04** sur la recette complète — au-delà de la limite de ×2.
+Un `stepBack` après un `cont` recule donc **jusqu'au début du dernier bloc de base**, pas d'une
+instruction : c'est le compromis retenu, et `historyDepth` le dit (une entrée = un bloc pour un
+`cont`). Le démarrage du *loader* n'est jamais enregistré (98 000 instructions de bruit).
 
 ## Couverture (E5)
 
