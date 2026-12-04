@@ -94,12 +94,33 @@ export function symbolAt(symbols: readonly EmuSymbol[], address: number): EmuSym
 	return found;
 }
 
-/** `main+0x46` (ou `main` sur le point d'entrée), `null` si rien ne contient l'adresse. */
+/** Écart maximal admis pour le symbole de repli (4 Kio, contrat E5). */
+export const PC_SYMBOL_FALLBACK = 0x1000;
+
+/**
+ * `main+0x46` (ou `main` sur le point d'entrée), `null` si rien ne contient
+ * l'adresse.
+ *
+ * **Repli** : quand aucune fonction ne contient l'adresse (cas de rizin, où
+ * `main` n'est pas une fonction connue), on nomme le symbole connu **le plus
+ * proche en dessous**, mais seulement s'il est à moins de 4 Kio — au-delà, un
+ * nom serait une invention.
+ */
 export function pcSymbolFor(symbols: readonly EmuSymbol[], address: number): string | null {
 	const entry = symbolAt(symbols, address);
-	if (!entry) return null;
-	if (address === entry.start) return entry.name;
-	return `${entry.name}+0x${(address - entry.start).toString(16)}`;
+	if (entry) {
+		if (address === entry.start) return entry.name;
+		return `${entry.name}+0x${(address - entry.start).toString(16)}`;
+	}
+	let nearest: EmuSymbol | null = null;
+	for (const candidate of symbols) {
+		if (candidate.start > address) break;
+		nearest = candidate;
+	}
+	if (!nearest) return null;
+	const delta = address - nearest.start;
+	if (delta <= 0 || delta > PC_SYMBOL_FALLBACK) return null;
+	return `${nearest.name}+0x${delta.toString(16)}`;
 }
 
 /** `main` si la valeur pointe **dans** une fonction connue, sinon `null`. */
