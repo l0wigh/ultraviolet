@@ -58,7 +58,7 @@
    ▸ IDA-style ASM: follow jumps, labels, xrefs, hover preview
    ▸ x64dbg-style mnemonic explanations (Shift+E)
    ▸ theme: system / light / dark
-   ▸ modular layout: sidebar, split, code and UI fonts, all remembered
+   ▸ layout: sidebar toggle, resizable split, code and UI fonts, remembered
 
                             ▄▄▄▓▒░ FEATURES ░▒▓▄▄▄
                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -73,7 +73,7 @@
    [x] Xrefs, Called by, Calls window (depth 1 to 3)
    [x] Code search (Ctrl+Shift+F), palette (Ctrl+P), split C/ASM
    [x] Export the patched binary, or an IDA .dif file
-   [x] Resizable sidebar and split, Settings: fonts and sizes
+   [x] Toggleable sidebar, resizable split, Settings: fonts and sizes
 
                             ▄▄▄▓▒░ INSTALL ░▒▓▄▄▄
                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -206,8 +206,8 @@ macOS and Windows: Docker Desktop.
 
 ## Layout and fonts
 
-- **Sidebar**: `Ctrl+B` or its button toggles it. Drag its edge to resize it
-  (180 px minimum, at most half the window).
+- **Sidebar**: `Ctrl+B`, its button, or the strip on its edge toggles it.
+  The width is fixed.
 - **Split C/ASM**: `Ctrl+Shift+S`. Drag the handle, or move it with `←` `→`
   (2 % steps). Double-click puts it back at 50/50. The split stays between
   15 % and 85 %.
