@@ -46,6 +46,14 @@ import {
 const SCROLL_MARGIN = 3;
 
 interface Props {
+  /** Ligne courante de l'émulation (mode Debug). */
+  emuPc?: string | null;
+  emuBreakpoints?: string[];
+  /** Adresse sélectionnée, remontée pour F2 / F4. */
+  onEmuCursor?: (address: string | null) => void;
+  onEmuBreakpointMenu?: (address: string) => void;
+  /** `pc` absent des lignes chargées : aucune fonction connue ne le porte. */
+  onEmuPcMissing?: (pc: string) => void;
   projectId: string;
   /** PTML brut du désassemblage, déjà chargé par l'espace de travail. */
   html: string;
@@ -116,6 +124,12 @@ export function DisasmView({
   index,
   syncAddresses,
   onSelectedAddress,
+  emuPc = null,
+  emuBreakpoints = [],
+  onEmuBreakpointMenu,
+  onEmuCursor,
+  onEmuPcMissing,
+
 }: Props) {
   const [lines, setLines] = useState<DisasmLine[] | null>(null);
   const [linesError, setLinesError] = useState<string | null>(null);
@@ -128,6 +142,18 @@ export function DisasmView({
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();
   const [selected, setSelected] = useState<string | null>(null);
+
+  /** La sélection remonte au parent, quelle qu'en soit l'origine (g, flèches, clic). */
+  useEffect(() => {
+    onEmuCursor?.(selected);
+  }, [onEmuCursor, selected]);
+
+  // rev.ng : `pc` hors des lignes de la fonction affichée
+  useEffect(() => {
+    if (!emuPc) return;
+    const rows = rowElements.current;
+    if (rows && rows.size > 0 && !rows.has(emuPc)) onEmuPcMissing?.(emuPc);
+  }, [emuPc, onEmuPcMissing]);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
   /** Menu de format d'un immédiat (clic droit), comme dans IDA. */
@@ -978,6 +1004,9 @@ export function DisasmView({
               <DisasmLineRow
                 key={row.location}
                 row={row}
+                emuPc={emuPc !== null && row.address === emuPc}
+                emuBp={emuBreakpoints.includes(row.address)}
+                onBreakpointMenu={onEmuBreakpointMenu}
                 selected={isSelected}
                 highlighted={Boolean(syncAddresses?.includes(row.address))}
                 striped={index % 2 !== 0}

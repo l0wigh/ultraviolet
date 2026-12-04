@@ -89,6 +89,16 @@ function editableActions(
 const MARGIN = 3;
 
 export interface RizinWorkspaceProps {
+  /** Ligne courante de l'émulation (mode Debug). */
+  emuPc?: string | null;
+  /** Adresses portant un point d'arrêt. */
+  emuBreakpoints?: string[];
+  /** Clic droit sur une pastille : condition / action. */
+  onEmuBreakpointMenu?: (address: string) => void;
+  /** Adresse sélectionnée, remontée pour F2 / F4. */
+  onEmuCursor?: (address: string | null) => void;
+  /** `pc` absent des instructions chargées : aucune fonction connue ne le porte. */
+  onEmuPcMissing?: (pc: string) => void;
   projectId: string;
   functionId: string;
   functionName?: string;
@@ -177,6 +187,11 @@ export function RizinWorkspace({
   view = "disassembly",
   onSwitchView,
   displayStore,
+  emuPc = null,
+  emuBreakpoints = [],
+  onEmuBreakpointMenu,
+  onEmuPcMissing,
+  onEmuCursor,
 }: RizinWorkspaceProps) {
   /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
   const numbers = useNumberFormats(displayStore ?? serviceDisasmSource);
@@ -504,6 +519,25 @@ export function RizinWorkspace({
     },
     [ROW_HEIGHT],
   );
+
+  // la sélection remonte, quelle qu'en soit l'origine (g, flèches, clic)
+  useEffect(() => {
+    onEmuCursor?.(selected ?? null);
+  }, [onEmuCursor, selected]);
+
+  // la vue suit `pc` : même défilement que `g`
+  useEffect(() => {
+    if (!emuPc) return;
+    const visual = visualIndex.get(emuPc.toLowerCase());
+    if (visual === undefined) {
+      // pc hors de la fonction affichée : l'appelant bascule sur le Listing
+      if (instructions.length > 0) onEmuPcMissing?.(emuPc);
+      return;
+    }
+    scrollVisualIntoView(visual);
+    setSelected(emuPc);
+    onEmuCursor?.(emuPc);
+  }, [emuPc, scrollVisualIntoView, visualIndex]);
 
   useEffect(() => {
     if (visualSelected < 0) return;
@@ -1094,17 +1128,42 @@ export function RizinWorkspace({
         data-selected={isSelected ? "true" : "false"}
         data-uv-patched={patched ? "true" : undefined}
         title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
-        onClick={() => setSelected(instruction.address)}
+        data-emu-pc={instruction.address === emuPc ? "true" : undefined}
+        data-emu-bp={emuBreakpoints.includes(instruction.address) ? "true" : undefined}
+        onClick={() => {
+          setSelected(instruction.address);
+          onEmuCursor?.(instruction.address);
+        }}
         onContextMenu={handleRowContextMenu}
         className={[
           "flex w-max min-w-full items-baseline whitespace-pre uv-code",
-          isSelected ? "bg-ultraviolet-core/30" : "",
+          instruction.address === emuPc ? "bg-emu-pc/20" : isSelected ? "bg-ultraviolet-core/30" : "",
           patched ? "uv-patched" : "",
         ]
           .filter(Boolean)
           .join(" ")}
       >
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
+        {emuBreakpoints.includes(instruction.address) ? (
+          <button
+            type="button"
+            aria-label={`Breakpoint at ${instruction.address}`}
+            data-emu-bp-pip=""
+            title="Breakpoint — right click for condition / action"
+            className="mr-1 shrink-0 text-emu-bp"
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onEmuBreakpointMenu?.(instruction.address);
+            }}
+          >
+            ●
+          </button>
+        ) : null}
+        {instruction.address === emuPc ? (
+          <span aria-label="Current instruction" data-emu-pc-marker="" className="mr-1 shrink-0 text-emu-pc">
+            ▶
+          </span>
+        ) : null}
         <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
         {patched ? (
           <span aria-hidden="true" data-patched-glyph="" title="patched byte" className="ml-2 shrink-0">

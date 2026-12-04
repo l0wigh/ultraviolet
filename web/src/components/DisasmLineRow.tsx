@@ -40,6 +40,12 @@ export interface DisasmLineRowProps {
   onElement?: (element: HTMLDivElement | null) => void;
   /** Patch qui couvre cette instruction : classe `uv-patched` + title. */
   patched?: { original: string; patched: string } | null;
+  /** Ligne courante de l'émulation (mode Debug). */
+  emuPc?: boolean;
+  /** Cette adresse porte un point d'arrêt. */
+  emuBp?: boolean;
+  /** Clic droit sur la pastille : édition condition / action. */
+  onBreakpointMenu?: (address: string) => void;
 }
 
 export function DisasmLineRow({
@@ -60,6 +66,9 @@ export function DisasmLineRow({
   onClick,
   onElement,
   patched = null,
+  emuPc = false,
+  emuBp = false,
+  onBreakpointMenu,
 }: DisasmLineRowProps) {
   return (
     <div
@@ -68,12 +77,14 @@ export function DisasmLineRow({
       data-sync={highlighted ? "true" : undefined}
       data-location-references={row.reference ?? undefined}
       data-uv-patched={patched ? "true" : undefined}
+      data-emu-pc={emuPc ? "true" : undefined}
+      data-emu-bp={emuBp ? "true" : undefined}
       title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
       ref={onElement}
       onClick={onClick}
       className={[
         "flex w-max min-w-full items-baseline whitespace-pre",
-        selected ? "bg-ultraviolet-core/30" : highlighted ? "bg-lilac-beam/15" : striped ? "bg-glass-white-02" : "",
+        emuPc ? "bg-emu-pc/20" : selected ? "bg-ultraviolet-core/30" : highlighted ? "bg-lilac-beam/15" : striped ? "bg-glass-white-02" : "",
         patched ? "uv-patched" : "",
       ]
         .filter(Boolean)
@@ -86,6 +97,26 @@ export function DisasmLineRow({
           " ",
         )}
       />
+      {emuBp ? (
+        <button
+          type="button"
+          aria-label={`Breakpoint at ${row.address}`}
+          data-emu-bp-pip=""
+          title="Breakpoint — right click for condition / action"
+          className="mr-1 shrink-0 text-emu-bp"
+          onContextMenu={(event) => {
+            event.preventDefault();
+            onBreakpointMenu?.(row.address);
+          }}
+        >
+          ●
+        </button>
+      ) : null}
+      {emuPc ? (
+        <span aria-label="Current instruction" data-emu-pc-marker="" title="Current instruction" className="mr-1 shrink-0 text-emu-pc">
+          ▶
+        </span>
+      ) : null}
       <span className="shrink-0 text-dim-fog">{formatIdaAddress(row.section, row.address)}</span>
       {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(row.bytes)}</span> : null}
       {patched ? (

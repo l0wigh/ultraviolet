@@ -1,0 +1,191 @@
+/**
+ * Session d'émulation côté interface : démarrage/arrêt, commandes, points
+ * d'arrêt mémorisés par projet, et état long-pollé.
+ *
+ * Les points d'arrêt sont stockés dans `localStorage` sous
+ * `uv.emu.bp.<projectId>` et **reposés** à chaque démarrage : le démon repart de
+ * zéro à chaque `load`, il ne connaît donc aucun point d'arrêt.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { emuApi, useEmuState, type EmuBreakpoint, type EmuState } from "./emu-api";
+
+export const breakpointsKey = (projectId: string): string => `uv.emu.bp.${projectId}`;
+
+export function readBreakpoints(projectId: string): EmuBreakpoint[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(breakpointsKey(projectId));
+    const parsed = raw ? (JSON.parse(raw) as EmuBreakpoint[]) : [];
+    return Array.isArray(parsed)
+      ? parsed
+          .filter((bp) => typeof bp?.address === "string")
+          .map((bp) => ({ ...bp, address: bp.address.toLowerCase() }))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeBreakpoints(projectId: string, breakpoints: EmuBreakpoint[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(breakpointsKey(projectId), JSON.stringify(breakpoints));
+  } catch {
+    /* quota plein : la session reste utilisable */
+  }
+}
+
+export interface StartInput {
+  argv: string[];
+  stdin: string;
+  mode: "process" | "function";
+  entry?: string;
+}
+
+/** Tout ce que l'interface d'émulation doit savoir pour un projet. */
+export function useEmu(projectId: string) {
+  const [active, setActive] = useState(false);
+  const [startOpen, setStartOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [breakpoints, setBreakpoints] = useState<EmuBreakpoint[]>(() => readBreakpoints(projectId));
+  const [error, setError] = useState<string | null>(null);
+  const [bpMenu, setBpMenu] = useState<string | null>(null);
+  /** Dernier démarrage : la boîte se réouvre préremplie (F9 après `exited`). */
+  const [lastStart, setLastStart] = useState<StartInput | null>(null);
+  const state = useEmuState(active);
+
+  // changement de projet : on relit les points d'arrêt de ce projet
+  useEffect(() => {
+    setBreakpoints(readBreakpoints(projectId));
+    setActive(false);
+    setState_clear();
+  }, [projectId]);
+
+  function setState_clear() {
+    setError(null);
+  }
+
+  // une émulation terminée ferme la session (l'UI redevient normale)
+  useEffect(() => {
+    if (state && (state.status === "exited" || state.status === "faulted")) {
+      // on garde la session visible pour lire la trace, seul `stop` la ferme
+    }
+  }, [state]);
+
+  const run = useCallback(async (action: () => Promise<EmuState | void>) => {
+    try {
+      setError(null);
+      await action();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
+
+  const start = useCallback(
+    async (input: StartInput) => {
+      setLastStart(input);
+      await run(async () => {
+        await emuApi.start({
+          argv: input.argv,
+          stdin: input.stdin,
+          mode: input.mode,
+          entry: input.entry,
+        });
+        // les points d'arrêt du projet sont reposés à chaque démarrage
+        for (const bp of breakpoints) {
+          await emuApi.setBreakpoint(bp).catch(() => undefined);
+        }
+        setActive(true);
+        setDrawerOpen(true);
+        setStartOpen(false);
+      });
+    },
+    [breakpoints, run],
+  );
+
+  const stop = useCallback(async () => {
+    await run(async () => {
+      await emuApi.stop().catch(() => undefined);
+      setActive(false);
+      setDrawerOpen(false);
+    });
+  }, [run]);
+
+  const toggleBreakpoint = useCallback(
+    async (address: string) => {
+      const wanted = address.toLowerCase();
+      const existing = breakpoints.find((bp) => bp.address === wanted);
+      const next = existing
+        ? breakpoints.filter((bp) => bp.address !== wanted)
+        : [...breakpoints, { address: wanted }].sort((a, b) => Number(BigInt(a.address) - BigInt(b.address)));
+      setBreakpoints(next);
+      writeBreakpoints(projectId, next);
+      if (!active) return;
+      await run(async () => {
+        if (existing) await emuApi.deleteBreakpoint(wanted);
+        else await emuApi.setBreakpoint({ address: wanted });
+      });
+    },
+    [active, breakpoints, projectId, run],
+  );
+
+  const updateBreakpoint = useCallback(
+    async (address: string, patch: Partial<EmuBreakpoint>) => {
+      const wanted = address.toLowerCase();
+      const next = breakpoints.map((bp) => (bp.address === wanted ? { ...bp, ...patch } : bp));
+      setBreakpoints(next);
+      writeBreakpoints(projectId, next);
+      if (!active) return;
+      const bp = next.find((item) => item.address === wanted);
+      if (bp) await run(async () => void (await emuApi.setBreakpoint(bp)));
+    },
+    [active, breakpoints, projectId, run],
+  );
+
+  const removeBreakpoint = useCallback(
+    async (address: string) => {
+      const wanted = address.toLowerCase();
+      const next = breakpoints.filter((bp) => bp.address !== wanted);
+      setBreakpoints(next);
+      writeBreakpoints(projectId, next);
+      if (active)
+        await run(async () => {
+          await emuApi.deleteBreakpoint(wanted).catch(() => undefined);
+        });
+    },
+    [active, breakpoints, projectId, run],
+  );
+
+  const addresses = useMemo(() => breakpoints.map((bp) => bp.address), [breakpoints]);
+
+  return {
+    active,
+    state,
+    error,
+    breakpoints,
+    breakpointAddresses: addresses,
+    startOpen,
+    lastStart,
+    openStart: () => setStartOpen(true),
+    closeStart: () => setStartOpen(false),
+    start,
+    stop,
+    drawerOpen,
+    setDrawerOpen,
+    toggleBreakpoint,
+    updateBreakpoint,
+    removeBreakpoint,
+    bpMenu,
+    setBpMenu,
+    step: () => run(() => emuApi.step()),
+    stepOver: () => run(() => emuApi.stepOver()),
+    stepOut: () => run(() => emuApi.stepOut()),
+    stepBack: () => run(() => emuApi.stepBack()),
+    cont: () => run(() => emuApi.cont()),
+    pause: () => run(() => emuApi.pause()),
+    runTo: (address: string) => run(() => emuApi.runTo(address)),
+    setRegister: (name: string, value: string) => run(() => emuApi.setRegister(name, value)),
+  };
+}
+
+export type EmuSession = ReturnType<typeof useEmu>;

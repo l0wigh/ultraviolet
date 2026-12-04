@@ -8,6 +8,7 @@
  * entre, et les touches P/U/C/A corrigent la ligne sélectionnée.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCodeMetrics } from "../lib/layout-prefs";
 import type { LinearLine } from "../api/types";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
@@ -23,6 +24,14 @@ export const PAGE_AFTER = 500;
 export const PAGE_BEFORE = 200;
 
 export interface LinearListingProps {
+  /** Ligne courante de l'émulation (mode Debug). */
+  emuPc?: string | null;
+  /** Adresses portant un point d'arrêt. */
+  emuBreakpoints?: string[];
+  /** Clic droit sur une pastille : condition / action. */
+  onEmuBreakpointMenu?: (address: string) => void;
+  /** Adresse sélectionnée, remontée (F2 / F4 suivent la sélection). */
+  onEmuCursor?: (address: string | null) => void;
   /** Adresse d'ouverture (celle du champ « G » ou de `navigate`). */
   address: string;
   /** Ouvre la fonction qui contient la ligne (double-clic, en-tête). */
@@ -59,6 +68,10 @@ export function normalizeListingAddress(value: string): string {
 const addressValue = (address: string): number => Number.parseInt(address, 16);
 
 export function LinearListing({
+  emuPc = null,
+  emuBreakpoints = [],
+  onEmuBreakpointMenu,
+  onEmuCursor,
   address,
   onOpenFunction,
   onCommand,
@@ -76,6 +89,28 @@ export function LinearListing({
   const [error, setError] = useState<string | null>(null);
   /** Adresse sélectionnée (celle que les touches corrigent). */
   const [selected, setSelected] = useState(start);
+
+  /** La sélection remonte au parent, quelle qu'en soit l'origine (g, flèches, clic). */
+  useEffect(() => {
+    onEmuCursor?.(selected ?? null);
+  }, [onEmuCursor, selected]);
+
+  /**
+   * Mode Debug : à l'arrêt, le listing défile jusqu'à `pc`. Le calcul se fait
+   * **après** le rendu des lignes (dépendance sur `lines`), avec la même
+   * arithmétique que `g` : `scrollTop` sur le scroller, jamais `scrollIntoView`
+   * (qui déplace la page et laissait la ligne hors de vue).
+   */
+  useEffect(() => {
+    if (!emuPc) return;
+    const element = scroller.current;
+    if (!element) return;
+    const index = lines.findIndex((line) => line.address.toLowerCase() === emuPc.toLowerCase());
+    if (index < 0) return;
+    const height = element.clientHeight || 400;
+    element.scrollTop = Math.max(0, index * ROW_HEIGHT - Math.max(0, (height - ROW_HEIGHT) / 2));
+    setSelected(lines[index].address);
+  }, [emuPc, lines]);
   /** Explication des mnémoniques (préférence partagée avec les vues ASM). */
   const explain = useExplainPreference();
   /** Éditeur d'assembleur ouvert (Shift+A). */
@@ -83,6 +118,7 @@ export function LinearListing({
   const [typeEditor, setTypeEditor] = useState<{ address: string; value: string; saving: boolean; error: string | null } | null>(
     null,
   );
+  const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const scroller = useRef<HTMLDivElement | null>(null);
   /** Évite d'empiler les chargements quand on reste en bas. */
   const loadingPage = useRef(false);
@@ -300,6 +336,9 @@ export function LinearListing({
                 onDoubleClick={() => (line.function ? onOpenFunction(line.function, line.address) : undefined)}
               >
                 <DisasmLineRow
+                  emuPc={emuPc !== null && line.address === emuPc}
+                  emuBp={emuBreakpoints.includes(line.address)}
+                  onBreakpointMenu={onEmuBreakpointMenu}
                   row={{
                     location: "",
                     address: line.address,
