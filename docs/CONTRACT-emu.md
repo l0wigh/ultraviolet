@@ -114,23 +114,50 @@ passée dans `load.base`), pour que toutes ses adresses soient celles de l'UI.
 
 ## Routes HTTP (service, préfixe `/api/uv/emu`, projet courant)
 
+**Convention de forme, sans exception** : l'état est **toujours imbriqué** sous la clé `state`,
+**jamais** à la racine de la réponse. `-> {state: EmuState}` se lit donc `{"state": {...}}`, et
+`{"status": "paused", ...}` à la racine n'existe nulle part. Les autres clés (`ok`, `breakpoints`,
+`chunks`, …) sont **à côté** de `state`, jamais à sa place.
+
 ```
-POST /start      {argv?, env?, stdin?, mode?, entry?, args?}  -> EmuState
-POST /stop                                                     -> {ok:true}
-POST /step | /step-over | /step-out | /step-back | /continue | /pause | /run-to {address}
-GET  /state?after=<seq>      (long-poll 25 s)                  -> EmuState
-POST /breakpoints {address, condition?, action?, autoContinue?}  DELETE /breakpoints/<address>
-GET  /breakpoints
-POST /watchpoints {...}  DELETE /watchpoints/<address>
-POST /registers {name, value}
-GET  /memory?address=&size=   POST /memory {address, hex}
-     → GET répond {address, bytes: <base64>, hex: <hexadécimal>}
-POST /stdin {text}           GET /output?after=   GET /events?after=
-GET  /stack   GET  /maps   GET  /coverage
-POST /snapshots {name}  POST /snapshots/<name>/restore
-POST /to-patch {address, size}   // copie la mémoire émulée en patch (contrat patch,
-                                 // kind "manual", source "emu", via mergePatch)
+POST /start      {argv?, env?, stdin?, mode?, entry?, args?}      -> {state}
+POST /stop                                                         -> {ok: true, stopped: bool}
+POST /step {count?} | /step-back {count?} | /step-over | /step-out | /pause
+                                                                   -> {state}
+POST /continue {limit?}                                            -> {state}   (status "running")
+POST /run-to {address}                                             -> {state}
+GET  /state?after=<seq>      (long-poll 25 s)                      -> {state}
+POST /registers {name, value}                                      -> {state}
+GET  /breakpoints  -> {breakpoints: ["0x…"]}
+POST /breakpoints {address, condition?, action?, autoContinue?}    -> {breakpoints, state}
+DELETE /breakpoints/<address>                                      -> {breakpoints, state?}
+POST /watchpoints {address, size, access}                          -> {watchpoints, state}
+DELETE /watchpoints/<address>                                      -> {watchpoints, state?}
+GET  /memory?address=&size=                                        -> {address, bytes: <base64>, hex}
+POST /memory {address, hex}                                        -> {state}
+POST /stdin {text}                                                 -> {written, state}
+GET  /output?after=   -> {chunks: [{fd, b64, seq}]}
+GET  /events?after=   -> {events: [EmuEvent]}
+GET  /stack?count=    -> {sp, entries: [{address, value, symbol}]}
+GET  /maps            -> {regions: [{start, end, perms, label}]}
+GET  /coverage        -> {addresses: ["0x…"], limit, truncated}
+POST /snapshots {name}                                             -> {ok: true, snapshot}
+POST /snapshots/<name>/restore                                     -> {ok: true, state}
+POST /to-patch {address, size}                                     -> {patch, patches}
+POST /trace {on}      -> {on, lines, limit}                        (E5)
+GET  /trace.csv       -> text/csv  address,instruction,changed     (E5)
 ```
+
+Routes renvoyant **`{ok: true}`** seul (plus un champ propre) : `POST /stop` (`+ stopped`),
+`POST /snapshots` (`+ snapshot`). `POST /snapshots/<name>/restore` renvoie `{ok: true, state}`.
+Toutes les routes marquées `-> {state}` renvoient **exactement une clé `state`** et rien d'autre
+(`/breakpoints` et `/watchpoints` ajoutent leur liste quand il y en a une).
+
+**Les routes E4/E5 suivent la même convention** : `coverage`, `trace`, `trace.csv`, `to-patch` ne
+mettent jamais `state` à la racine ; celles qui pourraient en renvoyer un l'imbriquent.
+
+`POST /to-patch` passe par la couche de patchs existante (`mergePatch`, `kind: "manual"`,
+`source: "emu"`) : le patch apparaît dans `/api/uv/patches` comme les autres.
 
 ## Fonction isolée (`mode:"function"`, E4)
 

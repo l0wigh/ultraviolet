@@ -2572,6 +2572,8 @@ export class UltravioletService {
 			const state = reply.state as EmuState | undefined;
 			return json({
 				...(reply.breakpoints ? { breakpoints: reply.breakpoints } : {}),
+				...(reply.watchpoints ? { watchpoints: reply.watchpoints } : {}),
+				...(typeof reply.written === "number" ? { written: reply.written } : {}),
 				...(reply.bytes ? { address: reply.address, bytes: reply.bytes } : {}),
 				...(state ? { state: await this.#emuEnrich(active.id, state) } : { ok: true }),
 			});

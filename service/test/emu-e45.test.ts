@@ -166,6 +166,53 @@ describe("`uv emu …` par /api/uv/command", () => {
 	});
 });
 
+// --------------------------------------------------- forme des réponses (contrat)
+describe("forme de réponse : l'état est toujours imbriqué sous `state`", () => {
+	test("/start renvoie {state} et pas un état à la racine", async () => {
+		const ctx = await context();
+		const response = await post(ctx, "/api/uv/emu/start", { stdin: "AAAA\n" });
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as Record<string, unknown>;
+		// La clé existe et porte l'état…
+		expect(typeof body.state).toBe("object");
+		const state = body.state as Record<string, unknown>;
+		expect(typeof state.status).toBe("string");
+		expect(typeof state.pc).toBe("string");
+		expect(typeof state.seq).toBe("number");
+		// …et rien de l'état n'est remonté à la racine.
+		expect(body.status).toBeUndefined();
+		expect(body.pc).toBeUndefined();
+		expect(body.regs).toBeUndefined();
+	});
+
+	test("/state (long-poll) renvoie la même forme", async () => {
+		const ctx = await context();
+		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as {
+			state: { seq: number };
+		};
+		const response = await ctx.app.fetch(
+			new Request(`http://127.0.0.1/api/uv/emu/state?after=${started.state.seq}`),
+		);
+		const body = (await response.json()) as Record<string, unknown>;
+		expect(typeof body.state).toBe("object");
+		expect((body.state as Record<string, unknown>).seq).toBeGreaterThanOrEqual(started.state.seq);
+		expect(body.status).toBeUndefined();
+		expect(body.pc).toBeUndefined();
+	});
+
+	test("les routes E4/E5 gardent la convention", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		const coverage = (await (await ctx.app.fetch(new Request("http://127.0.0.1/api/uv/emu/coverage"))).json()) as
+			Record<string, unknown>;
+		expect(Array.isArray(coverage.addresses)).toBe(true);
+		expect(coverage.state).toBeUndefined();
+		const trace = (await (await post(ctx, "/api/uv/emu/trace", { on: true })).json()) as Record<string, unknown>;
+		expect(trace.on).toBe(true);
+		expect(trace.state).toBeUndefined();
+	});
+});
+
 // ------------------------------------------------------------ trace et couverture
 describe("trace et couverture", () => {
 	test("trace activable, CSV servi avec en-tête", async () => {
