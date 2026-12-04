@@ -36,6 +36,8 @@ export function DebugBar({
   drawerOpen,
 }: Props) {
   const status = state?.status ?? "idle";
+  /** Session terminée : on relance par la boîte de démarrage, pas par `cont`. */
+  const finished = status === "exited" || status === "faulted";
   const reason = state?.reason ? ` — ${state.reason}` : "";
   const where = state?.pc ? ` @ ${state.pc}` : "";
   return (
@@ -50,19 +52,22 @@ export function DebugBar({
         {reason}
         {where}
       </span>
-      <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} onClick={onContinue} disabled={status === "running"}>
+      <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} onClick={onContinue} disabled={status === "running" || finished}>
         ▶
       </button>
       <button type="button" aria-label="Debug pause" title="Pause" className={BUTTON} onClick={onPause} disabled={status !== "running"}>
         ⏸
       </button>
-      <button type="button" aria-label="Debug step into" title="Step into (F7)" className={BUTTON} onClick={onStep}>
+      <button type="button" aria-label="Debug step into" title="Step into (F7)" className={BUTTON} onClick={onStep}
+        disabled={finished}>
         ⤵
       </button>
-      <button type="button" aria-label="Debug step over" title="Step over (F8)" className={BUTTON} onClick={onStepOver}>
+      <button type="button" aria-label="Debug step over" title="Step over (F8)" className={BUTTON} onClick={onStepOver}
+        disabled={finished}>
         ⤼
       </button>
-      <button type="button" aria-label="Debug step out" title="Step out (Shift+F8)" className={BUTTON} onClick={onStepOut}>
+      <button type="button" aria-label="Debug step out" title="Step out (Shift+F8)" className={BUTTON} onClick={onStepOut}
+        disabled={finished}>
         ⤴
       </button>
       <button
@@ -71,7 +76,7 @@ export function DebugBar({
         title="Step back (Shift+F7)"
         className={BUTTON}
         onClick={onStepBack}
-        disabled={!canStepBack}
+        disabled={!canStepBack || finished}
         data-step-back-disabled={!canStepBack}
       >
         ↩

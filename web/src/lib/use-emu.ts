@@ -50,6 +50,8 @@ export function useEmu(projectId: string) {
   const [breakpoints, setBreakpoints] = useState<EmuBreakpoint[]>(() => readBreakpoints(projectId));
   const [error, setError] = useState<string | null>(null);
   const [bpMenu, setBpMenu] = useState<string | null>(null);
+  /** Dernier démarrage : la boîte se réouvre préremplie (F9 après `exited`). */
+  const [lastStart, setLastStart] = useState<StartInput | null>(null);
   const state = useEmuState(active);
 
   // changement de projet : on relit les points d'arrêt de ce projet
@@ -81,6 +83,7 @@ export function useEmu(projectId: string) {
 
   const start = useCallback(
     async (input: StartInput) => {
+      setLastStart(input);
       await run(async () => {
         await emuApi.start({
           argv: input.argv,
@@ -162,6 +165,7 @@ export function useEmu(projectId: string) {
     breakpoints,
     breakpointAddresses: addresses,
     startOpen,
+    lastStart,
     openStart: () => setStartOpen(true),
     closeStart: () => setStartOpen(false),
     start,

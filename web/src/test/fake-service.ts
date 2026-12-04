@@ -503,6 +503,8 @@ export class FakeService {
     historyDepth: number;
   } = null;
   emuStarts: unknown[] = [];
+  /** Le prochain `/continue` termine la session (`exited`). */
+  emuExitOnContinue = false;
   emuRegisters: { name: string; value: string }[] = [];
   emuBreakpoints: { address: string }[] = [];
   emuStdin: string[] = [];
@@ -568,7 +570,12 @@ export class FakeService {
         if (state.historyDepth <= 0) return this.error("emu_no_history", "No history", 409);
         return bump({ status: "paused", reason: "step", pc: "0x10017c0", historyDepth: state.historyDepth - 1, changed: ["rip"] });
       }
-      if (rest === "/continue") return bump({ status: "paused", reason: "breakpoint", pc: "0x1001846", steps: state.steps + 12, changed: ["rip", "rcx"] });
+      if (rest === "/continue") {
+        if (this.emuExitOnContinue) {
+          return bump({ status: "exited", reason: "exit", exitCode: 0, steps: state.steps + 12 });
+        }
+        return bump({ status: "paused", reason: "breakpoint", pc: "0x1001846", steps: state.steps + 12, changed: ["rip", "rcx"] });
+      }
       if (rest === "/pause") return bump({ status: "paused", reason: "user" });
       if (rest === "/run-to") {
         const body = JSON.parse(String(init?.body ?? "{}")) as { address?: string };

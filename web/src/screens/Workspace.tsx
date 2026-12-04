@@ -1019,15 +1019,27 @@ export function Workspace({
       if (!["F9", "F7", "F8", "F4", "F2", "F5"].includes(key)) return;
       // les champs de saisie gardent leurs touches
       if (focusIsEditable()) return;
-      if (!session.active && key !== "F9") return;
 
-      // F9 : démarre (boîte) ou continue
+      // F2 pose un point d'arrêt **même sans session** : on les pose avant de
+      // démarrer, ils sont mémorisés par projet puis reposés au démarrage.
+      if (key === "F2") {
+        event.preventDefault();
+        const target = emuCursorRef.current ?? session.state?.pc;
+        if (target) void session.toggleBreakpoint(target);
+        return;
+      }
+      const finished = session.state?.status === "exited" || session.state?.status === "faulted";
+
+      // F9 : démarre (boîte) ou continue ; sur une session terminée, on relance
       if (key === "F9" && !event.shiftKey) {
         event.preventDefault();
-        if (!session.active) session.openStart();
+        if (!session.active || finished) session.openStart();
         else void session.cont();
         return;
       }
+
+      // tout le reste demande une session en cours
+      if (!session.active) return;
       if (key === "F5" && event.shiftKey) {
         event.preventDefault();
         void session.stop();
@@ -1043,12 +1055,6 @@ export function Workspace({
         event.preventDefault();
         if (event.shiftKey) void session.stepOut();
         else void session.stepOver();
-        return;
-      }
-      if (key === "F2") {
-        event.preventDefault();
-        const target = emuCursorRef.current ?? session.state?.pc;
-        if (target) void session.toggleBreakpoint(target);
         return;
       }
       if (key === "F4") {
@@ -1725,6 +1731,7 @@ export function Workspace({
       {emu.startOpen ? (
         <StartDebugDialog
           projectName={projectName ?? "project"}
+          initial={emu.lastStart}
           onCancel={emu.closeStart}
           onStart={(input) => void emu.start(input)}
         />

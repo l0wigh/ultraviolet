@@ -208,6 +208,59 @@ describe("points d'arrêt (point 4)", () => {
     );
   });
 
+  it("F2 pose un point d'arrêt sans session (on les pose avant de démarrer)", async () => {
+    const { view, user } = await openWorkspace();
+    // aucune session : pas de barre Debug
+    expect(view.container.querySelector("[data-debug-bar]")).toBeNull();
+    const row = view.container.querySelector('[data-row="0x1001846"]') as HTMLElement;
+    await user.click(row);
+
+    fireEvent.keyDown(window, { key: "F2" });
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-row="0x1001846"][data-emu-bp="true"]')).toBeTruthy(),
+    );
+    expect(window.localStorage.getItem(breakpointsKey("p1"))).toContain("0x1001846");
+    // aucune route d'émulation appelée : tout est local avant le démarrage
+    expect(fake!.calls.some((call) => call.url.includes("/emu/breakpoints"))).toBe(false);
+  });
+
+  it("les points d'arrêt posés hors session sont reposés au démarrage", async () => {
+    const { view, user } = await openWorkspace();
+    await user.click(view.container.querySelector('[data-row="0x1001846"]') as HTMLElement);
+    fireEvent.keyDown(window, { key: "F2" });
+    await waitFor(() => expect(window.localStorage.getItem(breakpointsKey("p1"))).toContain("0x1001846"));
+
+    await startSession(user);
+    await waitFor(() =>
+      expect(fake!.calls.some((call) => call.url.endsWith("/emu/breakpoints") && String(call.body).includes("0x1001846"))).toBe(true),
+    );
+  });
+
+  it("sur exited, F9 rouvre la boîte préremplie au lieu de continuer", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    // un démarrage avec stdin : la boîte doit le retrouver
+    fireEvent.keyDown(window, { key: "F5", shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Debug controls" })).toBeNull());
+
+    fireEvent.keyDown(window, { key: "F9" });
+    await user.type(await screen.findByLabelText("Stdin"), "AAAA{Enter}");
+    await user.click(screen.getByRole("button", { name: "Start emulation" }));
+    await screen.findByRole("toolbar", { name: "Debug controls" });
+
+    fake!.emuExitOnContinue = true;
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain("exited"));
+
+    const before = fake!.calls.filter((call) => call.url.endsWith("/emu/continue")).length;
+    fireEvent.keyDown(window, { key: "F9" });
+    const dialog = await screen.findByRole("dialog", { name: "Start debug session" });
+    expect(dialog).toBeTruthy();
+    // préremplie avec le dernier stdin
+    expect((screen.getByLabelText("Stdin") as HTMLTextAreaElement).value).toContain("AAAA");
+    expect(fake!.calls.filter((call) => call.url.endsWith("/emu/continue")).length).toBe(before);
+  });
+
   it("le clic droit sur la pastille ouvre Condition / Action", async () => {
     const { view, user } = await openWorkspace();
     window.localStorage.setItem(breakpointsKey("p1"), JSON.stringify([{ address: "0x1001846" }]));

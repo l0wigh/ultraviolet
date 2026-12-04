@@ -8,6 +8,8 @@ import type { StartInput } from "../lib/use-emu";
 
 interface Props {
   projectName: string;
+  /** Dernier démarrage : relance préremplie après `exited` / `faulted`. */
+  initial?: StartInput | null;
   onCancel: () => void;
   onStart: (input: StartInput) => void;
 }
@@ -15,10 +17,10 @@ interface Props {
 const FIELD =
   "w-full rounded border border-glass-white-10 bg-glass-white-04 px-2 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none";
 
-export function StartDebugDialog({ projectName, onCancel, onStart }: Props) {
-  const [argv, setArgv] = useState("");
-  const [stdin, setStdin] = useState("");
-  const [mode, setMode] = useState<"process" | "function">("process");
+export function StartDebugDialog({ projectName, initial = null, onCancel, onStart }: Props) {
+  const [argv, setArgv] = useState((initial?.argv ?? []).join(" "));
+  const [stdin, setStdin] = useState(initial?.stdin ?? "");
+  const [mode, setMode] = useState<"process" | "function">(initial?.mode ?? "process");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" data-start-dialog>
