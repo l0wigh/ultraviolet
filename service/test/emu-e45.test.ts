@@ -11,6 +11,7 @@ import { createApp } from "../src/app";
 import { parseCommand } from "../src/command/parse";
 import { completeUv } from "../src/command/complete";
 import { pcSymbolFor, PC_SYMBOL_FALLBACK, symbolsFromRevng } from "../src/emu/names";
+import { parseValue } from "../src/emu/values";
 import type { DaemonHandle } from "../src/engine";
 import { initialState, startFakeDaemon } from "./fake-model-daemon";
 import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
@@ -163,6 +164,76 @@ describe("`uv emu …` par /api/uv/command", () => {
 		const response = await command(ctx, "emu step");
 		expect(response.status).toBe(409);
 		expect((response.body.error as { code: string }).code).toBe("emu_not_running");
+	});
+});
+
+// ------------------------------------------- valeurs de registre et de drapeau
+describe("valeurs : `parseValue`", () => {
+	test("un drapeau accepte 0/1 sous toutes leurs écritures", () => {
+		for (const value of [1, "1", "0x1", true, "true", "TRUE"]) {
+			expect(parseValue("ZF", value)).toEqual({ ok: true, value: 1 });
+		}
+		for (const value of [0, "0", "0x0", false, "false"]) {
+			expect(parseValue("ZF", value)).toEqual({ ok: true, value: 0 });
+		}
+	});
+
+	test("un drapeau refuse tout le reste", () => {
+		for (const value of ["0x2", 2, "oui", "", [], {}, null]) {
+			const result = parseValue("ZF", value);
+			expect(result.ok).toBe(false);
+		}
+	});
+
+	test("un registre accepte décimal et hexadécimal, refuse le non-numérique", () => {
+		expect(parseValue("rcx", "0x10")).toEqual({ ok: true, value: 16 });
+		expect(parseValue("rcx", "16")).toEqual({ ok: true, value: 16 });
+		expect(parseValue("rcx", 16)).toEqual({ ok: true, value: 16 });
+		expect(parseValue("rcx", "abc").ok).toBe(false);
+		expect(parseValue("rcx", "").ok).toBe(false);
+	});
+});
+
+describe("route `/registers` : aucune valeur n'est ignorée en silence", () => {
+	test("`0x1` sur ZF change le drapeau", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		const response = await post(ctx, "/api/uv/emu/registers", { name: "ZF", value: "0x1" });
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as { state: { flags: Record<string, number> } };
+		expect(body.state.flags.ZF).toBe(1);
+	});
+
+	test("`0`, `0x0`, `false` remettent le drapeau à zéro", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		await post(ctx, "/api/uv/emu/registers", { name: "ZF", value: "0x1" });
+		for (const value of [0, "0x0", false]) {
+			const response = await post(ctx, "/api/uv/emu/registers", { name: "ZF", value });
+			const body = (await response.json()) as { state: { flags: Record<string, number> } };
+			expect(body.state.flags.ZF).toBe(0);
+		}
+	});
+
+	test("une valeur hors 0/1 renvoie 400 emu_bad_value", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		for (const value of ["0x2", 2, "oui"]) {
+			const response = await post(ctx, "/api/uv/emu/registers", { name: "ZF", value });
+			expect(response.status).toBe(400);
+			const body = (await response.json()) as { error: { code: string } };
+			expect(body.error.code).toBe("emu_bad_value");
+		}
+	});
+
+	test("un registre non numérique renvoie 400 emu_bad_value", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		const bad = await post(ctx, "/api/uv/emu/registers", { name: "rcx", value: "abc" });
+		expect(bad.status).toBe(400);
+		expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("emu_bad_value");
+		const good = await post(ctx, "/api/uv/emu/registers", { name: "rcx", value: "0x10" });
+		expect(good.status).toBe(200);
 	});
 });
 

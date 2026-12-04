@@ -170,7 +170,7 @@ async function emuRoute(service: UltravioletService, request: Request, url: URL)
 	if (path === "/pause") return allow("POST") ?? service.emuCommand(request, "pause");
 	if (path === "/continue") return allow("POST") ?? service.emuContinue(request);
 	if (path === "/run-to") return allow("POST") ?? service.emuRunTo(request);
-	if (path === "/registers") return allow("POST") ?? service.emuCommand(request, "regSet");
+	if (path === "/registers") return allow("POST") ?? service.emuRegister(request);
 	if (path === "/breakpoints") {
 		if (method === "GET") return service.emuBreakpoints();
 		if (method === "POST") return service.emuCommand(request, "bpSet");

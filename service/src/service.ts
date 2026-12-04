@@ -149,6 +149,7 @@ import {
 	type EmuSymbol,
 } from "./emu/names";
 import type { EmuState } from "./emu/protocol";
+import { parseValue } from "./emu/values";
 import { commandHelp, parseCommand, rewriteRizinWrite, type Command } from "./command/parse";
 import {
 	MAX_PATCH_BYTES,
@@ -2391,9 +2392,9 @@ export class UltravioletService {
 				}
 				case "set": {
 					const raw = command.value ?? "0";
-					const value = /^0x/i.test(raw) ? Number.parseInt(raw.slice(2), 16) : Number.parseInt(raw, 10);
-					if (!Number.isFinite(value)) return apiError("invalid-command", `"${raw}" is not a value.`, 400);
-					await session.command({ cmd: "regSet", name: command.register, value });
+					const parsedValue = parseValue(command.register ?? "", raw);
+					if (!parsedValue.ok) return apiError("emu_bad_value", parsedValue.message, 400);
+					await session.command({ cmd: "regSet", name: command.register, value: parsedValue.value });
 					return done(`${command.register} = ${raw}`);
 				}
 				case "x": {
@@ -2594,6 +2595,30 @@ export class UltravioletService {
 				typeof body.limit === "number" ? { limit: body.limit } : {},
 			);
 			return json({ state: await this.#emuEnrich(active.id, state) });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/**
+	 * `POST /api/uv/emu/registers {name, value}` — un drapeau n'accepte que
+	 * 0/1 (`0`, `1`, `0x0`, `0x1`, `true`, `false`) ; toute autre valeur est
+	 * `emu_bad_value` (400), jamais un échec silencieux.
+	 */
+	async emuRegister(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		if (typeof body.name !== "string" || body.name === "") {
+			return apiError("emu_bad_value", "A register name is required.", 400);
+		}
+		const parsed = parseValue(body.name, body.value);
+		if (!parsed.ok) return apiError("emu_bad_value", parsed.message, 400);
+		try {
+			const reply = await active.session.command({ cmd: "regSet", name: body.name, value: parsed.value });
+			const state = reply.state as EmuState | undefined;
+			return json({ ...(state ? { state: await this.#emuEnrich(active.id, state) } : { ok: true }) });
 		} catch (error) {
 			return this.#emuError(error);
 		}

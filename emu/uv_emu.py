@@ -62,6 +62,41 @@ def hexa(value: int) -> str:
     return f"0x{value:x}"
 
 
+TRUE_WORDS = ("true", "on", "yes")
+FALSE_WORDS = ("false", "off", "no")
+
+
+def parse_value(name: str, value) -> int:
+    """Valeur d'un registre ou d'un drapeau, ou `emu_bad_value`.
+
+    Un drapeau n'accepte que 0 ou 1, sous toutes ses écritures (`0`, `1`, `0x0`,
+    `0x1`, `true`, `false`) ; un registre accepte un entier, décimal ou
+    hexadécimal. Toute autre valeur est une **erreur du contrat**, jamais un
+    échec silencieux.
+    """
+    is_flag = isinstance(name, str) and name.upper() in FLAG_BITS
+    if isinstance(value, bool):
+        number = 1 if value else 0
+    elif isinstance(value, int):
+        number = value
+    elif isinstance(value, str):
+        text = value.strip().lower()
+        if text in TRUE_WORDS:
+            number = 1
+        elif text in FALSE_WORDS:
+            number = 0
+        else:
+            try:
+                number = int(text, 16) if text.startswith("0x") else int(text, 10)
+            except ValueError as error:
+                raise EmuError("emu_bad_value", f"{value!r} is not a value for {name}.") from error
+    else:
+        raise EmuError("emu_bad_value", f"{value!r} is not a value for {name}.")
+    if is_flag and number not in (0, 1):
+        raise EmuError("emu_bad_value", f"A flag takes 0 or 1, not {value!r}.")
+    return number
+
+
 def parse_hex(value) -> int:
     if isinstance(value, int):
         return value
@@ -257,18 +292,18 @@ class Session:
 
     def _set_reg(self, name: str, value) -> None:
         assert self.ql is not None
+        number = parse_value(name, value)
         upper = name.upper()
         if upper in FLAG_BITS:
-            assert self.ql is not None
             flags = self._eflags()
             bit = 1 << FLAG_BITS[upper]
-            flags = (flags | bit) if int(value) else (flags & ~bit)
+            flags = (flags | bit) if number else (flags & ~bit)
             self.ql.arch.regs.eflags = flags
             return
         lower = name.lower()
         if lower not in self.regs:
             raise EmuError("emu_bad_address", f"registre inconnu : {name}")
-        setattr(self.ql.arch.regs, lower, int(value))
+        setattr(self.ql.arch.regs, lower, number)
 
     def _watch_hook(self, access: str) -> None:
         assert self.ql is not None
@@ -747,7 +782,7 @@ def cmd_reg_set(session: Session, request: dict) -> dict:
     value = request.get("value")
     if not isinstance(name, str):
         raise EmuError("emu_bad_address", "nom de registre manquant")
-    session._set_reg(name, int(value))
+    session._set_reg(name, value)
     session._touch("paused", session.reason)
     return {"state": session.state()}
 

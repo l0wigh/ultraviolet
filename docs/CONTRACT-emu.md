@@ -148,6 +148,14 @@ POST /trace {on}      -> {on, lines, limit}                        (E5)
 GET  /trace.csv       -> text/csv  address,instruction,changed     (E5)
 ```
 
+**Valeurs de `regSet` / `POST /registers`** — un drapeau (`CF PF AF ZF SF TF IF DF OF`)
+n'accepte que **0 ou 1**, sous toutes ses écritures : `0`, `1`, `0x0`, `0x1`, `true`, `false`
+(chaînes ou booléens JSON). Un registre accepte un entier, **décimal ou hexadécimal** (`16`,
+`"0x10"`). Toute autre valeur — `"0x2"` sur un drapeau, `"abc"` sur un registre, un objet — renvoie
+`emu_bad_value` (**400**) et **ne change rien** : le service valide avant d'appeler le démon, qui
+valide à nouveau. Un échec silencieux est un bug : c'est ce qui se passait avec `"0x1"` sur `ZF`
+(valeur ignorée, aucune erreur).
+
 Routes renvoyant **`{ok: true}`** seul (plus un champ propre) : `POST /stop` (`+ stopped`),
 `POST /snapshots` (`+ snapshot`). `POST /snapshots/<name>/restore` renvoie `{ok: true, state}`.
 Toutes les routes marquées `-> {state}` renvoient **exactement une clé `state`** et rien d'autre
@@ -315,6 +323,7 @@ emu_busy              une commande est déjà en vol
 emu_unsupported_format  format non géré (ni ELF x86-64, ni ELF x86, ni PE)
 emu_unsupported_arch  architecture non gérée
 emu_bad_address       adresse invalide, non mappée, ou taille hors bornes
+emu_bad_value         valeur de registre/drapeau illisible, ou hors 0/1 pour un drapeau
 emu_bad_condition     condition de point d'arrêt illisible
 emu_limit             limite d'instructions ou de temps atteinte
 emu_fault             faute d'émulation (mémoire, appel système) ou exception interne

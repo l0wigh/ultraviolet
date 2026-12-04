@@ -229,3 +229,39 @@ def test_trace_records_changed_registers(daemon):
     rows = daemon("traceLines", after=0)["rows"]
     assert rows
     assert any("rip" in row["changed"] for row in rows), rows
+
+
+# ------------------------------------------------- valeurs de registre et drapeau
+def test_flag_accepts_every_spelling(daemon):
+    load(daemon)
+    for value, expected in [(1, 1), ("1", 1), ("0x1", 1), (True, 1), (0, 0), ("0", 0), ("0x0", 0), (False, 0)]:
+        answer = daemon("regSet", name="ZF", value=value)
+        assert answer["ok"], (value, answer)
+        assert answer["state"]["flags"]["ZF"] == expected, (value, answer["state"]["flags"])
+    assert daemon("regSet", name="OF", value="0x1")["state"]["flags"]["OF"] == 1
+
+
+def test_flag_rejects_anything_but_zero_or_one(daemon):
+    load(daemon)
+    before = daemon("regSet", name="ZF", value=1)["state"]["flags"]["ZF"]
+    for value in ("0x2", 2, "oui", "true,false", "", [], {}):
+        answer = daemon("regSet", name="ZF", value=value)
+        assert not answer["ok"], (value, answer)
+        assert answer["error"] == "emu_bad_value", (value, answer)
+    # Rien n'a bougé.
+    assert daemon("regSet", name="ZF", value=before)["state"]["flags"]["ZF"] == before
+
+
+def test_register_accepts_decimal_and_hex(daemon):
+    load(daemon)
+    assert daemon("regSet", name="rcx", value="0x10")["state"]["regs"]["rcx"] == "0x10"
+    assert daemon("regSet", name="rcx", value="16")["state"]["regs"]["rcx"] == "0x10"
+    assert daemon("regSet", name="rcx", value=16)["state"]["regs"]["rcx"] == "0x10"
+
+
+def test_register_rejects_non_numeric(daemon):
+    load(daemon)
+    for value in ("abc", "0xzz", "", [], {}):
+        answer = daemon("regSet", name="rcx", value=value)
+        assert not answer["ok"], (value, answer)
+        assert answer["error"] == "emu_bad_value", (value, answer)
