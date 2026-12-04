@@ -93,7 +93,9 @@ it("chaque conteneur structurel a une vraie boîte", () => {
   expect(layoutRule("flex")).toMatch(/display:\s*flex/);
   expect(layoutRule("column")).toMatch(/display:\s*block/);
   expect(layoutRule("column")).toMatch(/min-width:\s*0/);
-  expect(layoutRule("row")).toMatch(/height:\s*20px/);
+  // la hauteur des lignes visuelles vient de la taille du code (L3)
+  expect(layoutRule("row")).toMatch(/height:\s*var\(--uv-code-row\)/);
+  expect(CSS).toMatch(/--uv-code-row:\s*20px/);
   expect(layoutRule("label")).toMatch(/display:\s*flex/);
 });
 

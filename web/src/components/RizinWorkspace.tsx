@@ -15,6 +15,8 @@ import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
 import { AsmComment } from "./AsmComment";
+import { ResizeHandle } from "./ResizeHandle";
+import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { PREVIEW_LINES } from "../lib/preview";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
@@ -83,7 +85,7 @@ function editableActions(
   return none;
 }
 
-const ROW_HEIGHT = 20;
+
 const MARGIN = 3;
 
 export interface RizinWorkspaceProps {
@@ -184,6 +186,11 @@ export function RizinWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
+  /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
+  const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
+  const layout = useLayoutPrefs();
+  const [splitRatio, setSplitRatio] = useState(layout.split);
+  useEffect(() => setSplitRatio(layout.split), [layout.split]);
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
@@ -1061,7 +1068,7 @@ export function RizinWorkspace({
         onClick={() => setSelected(instruction.address)}
         onContextMenu={handleRowContextMenu}
         className={[
-          "flex w-max min-w-full items-baseline whitespace-pre font-mono text-[12px] leading-[20px]",
+          "flex w-max min-w-full items-baseline whitespace-pre uv-code",
           isSelected ? "bg-ultraviolet-core/30" : "",
           patched ? "uv-patched" : "",
         ]
@@ -1419,12 +1426,17 @@ export function RizinWorkspace({
 
       {split ? (
         <div className="split-view min-h-0 flex-1">
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-glass-white-10" aria-label="Rizin C">
+          <section
+            data-split-pane="c"
+            style={{ flexBasis: `${splitRatio * 100}%` }}
+            className="flex min-h-0 min-w-0 flex-col"
+            aria-label="Rizin C"
+          >
             <div
               ref={cScroller}
               data-pane="c"
               onContextMenu={openNumberMenu}
-              className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
+              className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
                 codeLines.map((text, line) => {
@@ -1451,7 +1463,26 @@ export function RizinWorkspace({
               )}
             </div>
           </section>
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Rizin disassembly">
+          <ResizeHandle
+            label="Resize split"
+            value={splitRatio}
+            min={SPLIT_MIN}
+            max={SPLIT_MAX}
+            onChange={(value) => {
+              setSplitRatio(value);
+              setLayoutPrefs({ split: value });
+            }}
+            onReset={() => {
+              setSplitRatio(0.5);
+              setLayoutPrefs({ split: 0.5 });
+            }}
+          />
+          <section
+            data-split-pane="asm"
+            style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}
+            className="flex min-h-0 min-w-0 flex-col"
+            aria-label="Rizin disassembly"
+          >
             <div
               ref={scroller}
               data-pane="asm"
@@ -1486,7 +1517,7 @@ export function RizinWorkspace({
               ref={cFullScroller}
               data-pane="c"
               onContextMenu={openNumberMenu}
-              className="ptml h-full overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
+              className="ptml h-full overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
                 codeLines.map((text, line) => {

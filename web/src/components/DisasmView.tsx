@@ -1,3 +1,4 @@
+import { useCodeMetrics } from "../lib/layout-prefs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisasmSource } from "../api/disasm";
 import type { AddressRef, DisasmLine, OperandFormat, ResolveResult } from "../api/types";
@@ -40,7 +41,7 @@ import {
   type NumericLiteral,
 } from "../lib/number";
 
-const ROW_HEIGHT = 20;
+
 /** Marge de lignes conservée autour de la sélection lors du défilement. */
 const SCROLL_MARGIN = 3;
 
@@ -121,6 +122,8 @@ export function DisasmView({
   const [display, setDisplay] = useState<Record<string, string>>({});
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut (préférence partagée avec les vues rizin/ghidra). */
+  /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
+  const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();

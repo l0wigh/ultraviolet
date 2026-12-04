@@ -32,6 +32,16 @@
           var root = document.documentElement;
           root.setAttribute("data-theme", dark ? "dark" : "light");
           root.style.colorScheme = dark ? "dark" : "light";
+          // métriques de mise en page (L3) : police et tailles du code, taille UI
+          var font = localStorage.getItem("uv.layout.codeFont") || "JetBrains Mono";
+          var codeSize = parseInt(localStorage.getItem("uv.layout.codeSize") || "12", 10);
+          if (!(codeSize >= 10 && codeSize <= 20)) codeSize = 12;
+          var uiSize = parseInt(localStorage.getItem("uv.layout.uiSize") || "13", 10);
+          if (!(uiSize >= 11 && uiSize <= 16)) uiSize = 13;
+          root.style.setProperty("--uv-code-font", font);
+          root.style.setProperty("--uv-code-size", codeSize + "px");
+          root.style.setProperty("--uv-code-row", Math.round((codeSize * 5) / 3) + "px");
+          root.style.setProperty("--uv-ui-size", uiSize + "px");
         } catch (error) {
           document.documentElement.setAttribute("data-theme", "dark");
         }
