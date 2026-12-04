@@ -58,6 +58,7 @@
    ▸ IDA-style ASM: follow jumps, labels, xrefs, hover preview
    ▸ x64dbg-style mnemonic explanations (Shift+E)
    ▸ theme: system / light / dark
+   ▸ emulation: step, breakpoints, registers, memory, on all 3 engines
    ▸ layout: sidebar toggle, resizable split, code and UI fonts, remembered
 
                             ▄▄▄▓▒░ FEATURES ░▒▓▄▄▄
@@ -74,6 +75,9 @@
    [x] Code search (Ctrl+Shift+F), palette (Ctrl+P), split C/ASM
    [x] Export the patched binary, or an IDA .dif file
    [x] Toggleable sidebar, resizable split, Settings: fonts and sizes
+   [x] Debugger on the emulator: conditional breakpoints, step back
+   [x] Isolated function, ELF and PE (x64): SysV or MS convention
+   [x] Execution trace (CSV), coverage, memory bytes to patch
 
                             ▄▄▄▓▒░ INSTALL ░▒▓▄▄▄
                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -107,6 +111,16 @@
             Shift+J  invert Jcc    Shift+N  nop    Shift+R  revert
             Shift+A  assemble (opens the editor)
    HEX      E        overwrite the selected byte(s), Esc cancels
+
+                            ▄▄▄▓▒░ DEBUG ░▒▓▄▄▄
+                            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+   F9        continue (starts the session if there is none)
+   F7        step into          Shift+F7   step back
+   F8        step over          Shift+F8   step out
+   F4        run to the selected line
+   F2        toggle a breakpoint on the selected line
+   Shift+F5  stop the session
 
                              ▄▄▄▓▒░ GREETZ ░▒▓▄▄▄
                              ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -199,6 +213,12 @@ macOS and Windows: Docker Desktop.
 | `Shift+A` | ASM, listing | assemble: opens the editor |
 | `Shift+R` | ASM, listing | revert the patch on this address |
 | `E` | Hex | overwrite the selected byte(s), `Esc` cancels |
+| `F9` | everywhere | continue; starts a session if there is none |
+| `F7` / `Shift+F7` | debug | step into / step back |
+| `F8` / `Shift+F8` | debug | step over / step out |
+| `F4` | debug | run to the selected line |
+| `F2` | everywhere | toggle a breakpoint on the selected line |
+| `Shift+F5` | debug | stop the session |
 
 `u` on the first address of a function runs `delfunc`, not `undefine`.
 `Shift+J/N/A/R` are read before `p/u/c/a`, so `Shift+A` never runs
@@ -216,6 +236,121 @@ macOS and Windows: Docker Desktop.
   UI size 11 to 16 px, set independently. Reset restores the defaults.
 - Everything is remembered in the browser's local storage, and works offline:
   the fonts are bundled with the interface.
+
+## Emulation
+
+Ultraviolet embeds an emulator: Qiling 1.4.6 on Unicorn 2.1.4, in its own
+virtualenv (`/opt/uv-emu`), never the Python of the service. The same
+emulator serves the three engines (rev.ng, Rizin, Ghidra). It runs x86 and
+x86-64 code, ELF and PE.
+
+### Starting a session
+
+- **Debug** button or `F9` opens the start dialog. Mode `process` runs the
+  program from its entry point, with argv and stdin. Mode `function` runs one
+  function, from an `entry` address you give.
+- Function arguments are typed: `int`, `string`, `ptr` or `bytes`. Strings and
+  bytes are copied into the emulated heap; the Memory tab shows where.
+- From the command bar: `emu start [stdin]`.
+- Breakpoints saved on the project are set again at each start.
+
+### Stepping and breakpoints
+
+- `F9` continue, `F7` step into, `F8` step over, `Shift+F8` step out,
+  `F4` run to the selected line, `Shift+F5` stop.
+- `F2` toggles a breakpoint on the selected line, with or without a session.
+- The **Breakpoints** tab edits a breakpoint: a **condition** (for example
+  `ZF==1`, `rcx==0`, `[rsp]==0x10`), an **action** that sets one register or
+  flag when the breakpoint is hit, and **Auto-continue**.
+- Without auto-continue, a breakpoint stops the run after its action.
+  With it, the run goes on: one `F9` can then cross a loop.
+
+**Example, a password check.** Put a breakpoint on the conditional jump
+(`jnz`) that decides the result. Edit it: action `ZF = 1`, Auto-continue on.
+Then press `F9` with your input. A `jnz` jumps when `ZF` is 0, so setting
+`ZF` to 1 at each pass inverts the choice and the run takes the other path.
+Read the outcome in the Console tab: the program decides, not Ultraviolet.
+
+### The drawer
+
+Six tabs: **Registers**, **Stack**, **Memory**, **Console** (program output
+and your stdin), **Breakpoints** and **Trace**. The Memory tab has
+**Break on write** and **Break on read** (watchpoints) and **Make patch**.
+
+### Going back
+
+- `Shift+F7` (step back) undoes the last step exactly, one instruction at
+  a time.
+- After a `F9` continue, the history has one entry per **basic block**: step
+  back returns to the start of the last block, not the previous instruction.
+- The history keeps the last 10 000 entries.
+
+### Isolated function
+
+Use mode `function` to run one routine without its program.
+
+- **SysV x86-64** (default for ELF): `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`,
+  then the stack.
+- **Microsoft x64** (default for PE): `rcx`, `rdx`, `r8`, `r9`, then the
+  stack, with 32 bytes of shadow space.
+- The return address is a sentinel. When the function returns, the session
+  is `exited` and the return value is `rax`.
+- Imports are replaced by stubs. These stubs compute the result:
+  `strlen`, `strcmp`, `strncmp`, `memcmp`, `memcpy`, `memmove`, `memset`.
+  These only write their output: `puts`, `printf`, `putchar`, `fputs`.
+  Any other import returns `0`. Every call is logged in the events.
+
+### PE
+
+- A PE (64-bit) runs in **function mode only**, without Windows. Its DLLs and
+  registry are not provided. The stubs are the list above, plus `lstrlenA`
+  and `lstrcmpA`.
+- An import outside that list returns `0`, and the event log says so. This is
+  not an emulation of the Windows API.
+- `process` mode on a PE is refused (`emu_unsupported_format`).
+- 32-bit PE is not supported. Snapshots are not available for a PE.
+
+### Trace and coverage
+
+- **Trace**: enable it from the drawer. It writes one CSV line per executed
+  instruction: `address,instruction,changed`, at most 1 000 000 lines. The
+  instruction text comes from capstone. Tracing slows the run by about four
+  times.
+- **Coverage**: the bar toggles it. It records one address per basic block,
+  up to 200 000 addresses.
+
+### Memory to patch
+
+**Make patch** in the Memory tab turns the selected bytes into a patch. The
+patch then appears with your other patches (`source: emu`). The original
+binary is not modified. Bytes written with `memWrite` change only the emulated
+memory, and the next start loads the patches.
+
+An overwritten instruction must be replaced in full, or padded with `nop`,
+otherwise the rest of its bytes still runs.
+
+### Commands
+
+In the command bar, `uv` mode:
+
+```
+emu start [stdin]     emu step [n]     emu cont        emu stop
+emu bp <addr> [cond]  emu bc <addr>    emu regs
+emu set <reg> <value> emu x <addr> [n]
+```
+
+### Sandbox
+
+- **No native execution.** The program runs only inside the emulator. The
+  emulator daemon does not start the binary on the host.
+- **Network off.** `socket` and `connect` fail with `ENETUNREACH`.
+- **Root filesystem copied** per session into a temporary directory, deleted
+  when the session ends.
+- **Limits**: 50 million instructions per command by default, a 30 s timeout
+  per command, and a 3 GiB address-space limit. The container memory limit
+  bounds the resident memory.
+- **Image size**: the emulator adds about 250 MB to the image, measured at
+  the spike stage, including a 138 MB virtualenv.
 
 ## Command bar
 
