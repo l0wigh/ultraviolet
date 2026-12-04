@@ -29,7 +29,7 @@ export function BreakpointDialog({ breakpoint, onCancel, onSave }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" data-breakpoint-dialog>
-      <div role="dialog" aria-label={`Breakpoint ${breakpoint.address}`} className="w-[380px] rounded-lg border border-glass-white-10 bg-prussian-deep p-4 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz">
+      <div role="dialog" aria-label={`Breakpoint ${breakpoint.address}`} className="w-[380px] rounded-lg border border-glass-white-10 bg-void-plum p-4 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz">
         <h2 className="mb-3 text-[calc(13px*var(--uv-ui-scale))] font-semibold">Breakpoint {breakpoint.address}</h2>
 
         <label className="mb-1 block text-dim-fog" htmlFor="bp-condition">
