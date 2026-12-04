@@ -1799,6 +1799,7 @@ export function Workspace({
           projectName={projectName ?? "project"}
           initial={emu.lastStart}
           defaultEntry={current?.address ?? null}
+          stdinMode={emu.stdinMode}
           format={emuFormat}
           error={emu.error}
           errorCode={emu.errorCode}

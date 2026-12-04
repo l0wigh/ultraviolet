@@ -507,6 +507,8 @@ export class FakeService {
   emuStarts: unknown[] = [];
   /** Le prochain `/continue` termine la session (`exited`). */
   emuExitOnContinue = false;
+  /** Délai du prochain long-poll `/state` (0 = immédiat). */
+  emuStateDelayMs = 0;
   /** Erreur d'émulation à renvoyer une fois (code, message, statut). */
   nextEmuError: { code: string; message: string; status: number } | null = null;
   /** Mode `function` : la fonction revient à la sentinelle. */
@@ -579,7 +581,12 @@ export class FakeService {
         return this.error(failure.code, failure.message, failure.status);
       }
       if (rest.startsWith("/state")) {
-        // long-poll immédiat dans le faux service : rend l'état courant
+        // long-poll : immédiat, sauf si un test veut le rendre lent (ou bloqué)
+        if (this.emuStateDelayMs > 0) {
+          const delay = this.emuStateDelayMs;
+          this.emuStateDelayMs = 0;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
         return this.json({ state });
       }
       if (rest === "/start" && method === "POST") {

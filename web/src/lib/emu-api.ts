@@ -161,6 +161,7 @@ export const emuApi = {
     argv?: string[];
     env?: Record<string, string>;
     stdin?: string;
+    stdinMode?: "tty" | "pipe";
     mode?: "process" | "function";
     entry?: string;
     args?: EmuArg[];
@@ -276,7 +277,10 @@ const POLL_IDLE_MS = 50;
  * La boucle s'arrête **au démontage** (drapeau + `AbortController`) et dès que
  * `active` passe à faux — c'est testé explicitement.
  */
-export function useEmuState(active: boolean): EmuState | null {
+export function useEmuState(
+  active: boolean,
+  onState?: (state: EmuState) => void,
+): EmuState | null {
   const [state, setState] = useState<EmuState | null>(null);
   const after = useRef(-1);
 
@@ -302,6 +306,7 @@ export function useEmuState(active: boolean): EmuState | null {
         if (next && next.seq > after.current) {
           after.current = next.seq;
           setState(next);
+          onState?.(next);
         }
       } catch {
         /* service absent : on retentera */
@@ -316,7 +321,7 @@ export function useEmuState(active: boolean): EmuState | null {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [active]);
+  }, [active, onState]);
 
   return state;
 }

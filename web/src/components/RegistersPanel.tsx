@@ -19,6 +19,28 @@ interface Props {
 
 const FLAGS = ["CF", "PF", "AF", "ZF", "SF", "TF", "IF", "DF", "OF"];
 
+/** Registres qui n'ont pas de colonne décimale (pointeur d'instruction, drapeaux). */
+const NO_DECIMAL = new Set(["rip", "eip", "ip", "eflags", "rflags", "flags"]);
+
+/**
+ * Valeur décimale **non signée** d'un registre, plus la valeur signée quand le
+ * bit de poids fort est à 1 (affichée en infobulle). Les registres 32 bits sont
+ * lus sur 32 bits, les autres sur 64.
+ */
+function decimalOf(value: string, name: string): { unsigned: string; signed: string | null } | null {
+  let raw: bigint;
+  try {
+    raw = BigInt(value);
+  } catch {
+    return null;
+  }
+  const bits = /^(e[a-z]{2}|eip|esp|ebp)$/i.test(name) ? 32n : 64n;
+  const mask = (1n << bits) - 1n;
+  const unsigned = raw & mask;
+  const signed = unsigned >= 1n << (bits - 1n) ? unsigned - (1n << bits) : null;
+  return { unsigned: unsigned.toString(10), signed: signed === null ? null : signed.toString(10) };
+}
+
 export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -60,6 +82,19 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
               <th scope="row" className="w-16 shrink-0 text-dim-fog">
                 {name}
               </th>
+              <td
+                className="uv-code w-24 shrink-0 text-right text-dim-fog"
+                data-register-decimal={name}
+                title={
+                  decimalOf(value, name)?.signed === null || decimalOf(value, name) === null
+                    ? undefined
+                    : `signed: ${decimalOf(value, name)!.signed}`
+                }
+              >
+                {NO_DECIMAL.has(name.toLowerCase()) || !decimalOf(value, name)
+                  ? ""
+                  : decimalOf(value, name)!.unsigned}
+              </td>
               <td className="uv-code min-w-0 truncate">
                 {editing === name ? (
                   <input

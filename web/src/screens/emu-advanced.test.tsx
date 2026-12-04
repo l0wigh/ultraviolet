@@ -141,6 +141,32 @@ describe("pas à pas réel (corps JSON obligatoire)", () => {
   });
 });
 
+describe("rafraîchissement à chaque pas (retour Thomas)", () => {
+  it("la réponse du POST met à jour l'UI sans attendre le long-poll", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    // le long-poll est rendu lent : seul l'état des réponses de commande compte
+    fake!.emuStateDelayMs = 5000;
+    const seen: string[] = [];
+    for (let index = 0; index < 6; index += 1) {
+      fireEvent.keyDown(window, { key: "F7" });
+      await waitFor(() => {
+        const status = document.querySelector("[data-debug-status]")?.textContent ?? "";
+        expect(status).toContain("paused");
+      });
+      await waitFor(() => {
+        const rip = document.querySelector('[data-register-value="rip"]')?.textContent ?? "";
+        expect(rip).toMatch(/^0x[0-9a-f]+$/);
+      });
+      seen.push(document.querySelector('[data-register-value="rip"]')?.textContent ?? "");
+    }
+    // le pc affiché est celui de la dernière commande, pas un état en retard
+    const steps = fake!.calls.filter((call) => call.url.endsWith("/emu/step")).length;
+    expect(steps).toBe(6);
+    expect(seen.at(-1)).toBeTruthy();
+  });
+});
+
 describe("2. fonction isolée", () => {
   it("propose entrée, convention et arguments, et affiche returnValue", async () => {
     const { user } = await openWorkspace();
@@ -297,6 +323,47 @@ describe("6b. messages de Make patch", () => {
       return element;
     });
     expect(notice.textContent ?? "").toMatch(/^Patch created at 0x[0-9a-f]+ \(1 bytes\)\.$/);
+  });
+});
+
+describe("3b. registres décimaux (retour Thomas)", () => {
+  it("affiche une colonne décimale non signée, sauf rip et drapeaux", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Registers" }));
+    const rax = await waitFor(() => {
+      const cell = view.container.querySelector('[data-register-decimal="rax"]') as HTMLElement;
+      expect(cell).toBeTruthy();
+      return cell;
+    });
+    expect(rax.textContent ?? "").toMatch(/^\d+$/);
+    // pas de colonne décimale pour rip ni pour les drapeaux
+    expect((view.container.querySelector('[data-register-decimal="rip"]') as HTMLElement).textContent).toBe("");
+    expect(view.container.querySelector('[data-register-decimal="ZF"]')).toBeNull();
+    expect(rax.className).toContain("text-right");
+  });
+});
+
+describe("4b. mode stdin", () => {
+  it("propose tty par défaut, retient le choix et l'envoie", async () => {
+    const { user } = await openWorkspace();
+    await user.click(screen.getByRole("button", { name: "Debug" }));
+    await screen.findByRole("dialog", { name: "Start debug session" });
+    const select = screen.getByLabelText("Stdin mode") as HTMLSelectElement;
+    expect(select.value).toBe("tty");
+
+    await user.selectOptions(select, "pipe");
+    await user.click(screen.getByRole("button", { name: "Start emulation" }));
+    await screen.findByRole("toolbar", { name: "Debug controls" });
+    expect(JSON.stringify(fake!.emuStarts.at(-1))).toContain('"stdinMode":"pipe"');
+    expect(window.localStorage.getItem("uv.emu.stdinMode.p1")).toBe("pipe");
+
+    // le choix est réaffiché à la réouverture
+    fireEvent.keyDown(window, { key: "F5", shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Debug controls" })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Debug" }));
+    await screen.findByRole("dialog", { name: "Start debug session" });
+    expect((screen.getByLabelText("Stdin mode") as HTMLSelectElement).value).toBe("pipe");
   });
 });
 

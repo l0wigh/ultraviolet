@@ -42,9 +42,20 @@ export function writeBreakpoints(projectId: string, breakpoints: EmuBreakpoint[]
   }
 }
 
+export const stdinModeKey = (projectId: string): string => `uv.emu.stdinMode.${projectId}`;
+
+export type StdinMode = "tty" | "pipe";
+
+export function readStdinMode(projectId: string): StdinMode {
+  if (typeof window === "undefined") return "tty";
+  return window.localStorage.getItem(stdinModeKey(projectId)) === "pipe" ? "pipe" : "tty";
+}
+
 export interface StartInput {
   argv: string[];
   stdin: string;
+  /** `tty` : un `read` rend une ligne à la fois ; `pipe` : tout d'un coup. */
+  stdinMode?: StdinMode;
   mode: "process" | "function";
   entry?: string;
   args?: EmuArg[];
@@ -66,7 +77,18 @@ export function useEmu(projectId: string) {
   const [bpMenu, setBpMenu] = useState<string | null>(null);
   /** Dernier démarrage : la boîte se réouvre préremplie (F9 après `exited`). */
   const [lastStart, setLastStart] = useState<StartInput | null>(null);
-  const state = useEmuState(active);
+  /**
+   * **Une seule** source d'état : le long-poll *et* chaque réponse de commande
+   * l'alimentent, par `seq` croissant. Sans cela, la réponse du `POST /step` (qui
+   * porte déjà l'état) était jetée et l'UI attendait le long-poll suivant : elle
+   * sautait un pas sur deux.
+   */
+  const [state, setState] = useState<EmuState | null>(null);
+  const applyState = useCallback((next: EmuState | null | undefined) => {
+    if (!next) return;
+    setState((current) => (!current || next.seq >= current.seq ? next : current));
+  }, []);
+  useEmuState(active, applyState);
 
   // changement de projet : on relit les points d'arrêt de ce projet
   useEffect(() => {
@@ -86,18 +108,21 @@ export function useEmu(projectId: string) {
     }
   }, [state]);
 
-  const run = useCallback(async (action: () => Promise<EmuState | void>) => {
+  const run = useCallback(
+    async (action: () => Promise<EmuState | void>) => {
     try {
       setError(null);
       setErrorCode(null);
-      await action();
+      // la réponse de la commande porte l'état : on l'applique tout de suite
+      const next = await action();
+      applyState(next as EmuState | void as EmuState | null | undefined);
     } catch (cause) {
       const code =
         cause && typeof cause === "object" && "code" in cause ? String((cause as { code: unknown }).code) : null;
       setErrorCode(code);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, []);
+  }, [applyState]);
 
   /** Couverture : relue à chaque `paused` / `exited` quand elle est active. */
   useEffect(() => {
@@ -158,10 +183,15 @@ export function useEmu(projectId: string) {
   const start = useCallback(
     async (input: StartInput) => {
       setLastStart(input);
+      // le choix du mode stdin est retenu par projet
+      if (typeof window !== "undefined" && input.stdinMode) {
+        window.localStorage.setItem(stdinModeKey(projectId), input.stdinMode);
+      }
       await run(async () => {
         await emuApi.start({
           argv: input.argv,
           stdin: input.stdin,
+          stdinMode: input.stdinMode,
           mode: input.mode,
           entry: input.entry,
           args: input.args,
@@ -258,6 +288,7 @@ export function useEmu(projectId: string) {
     breakpointAddresses: addresses,
     startOpen,
     lastStart,
+    stdinMode: readStdinMode(projectId),
     openStart: () => setStartOpen(true),
     closeStart: () => setStartOpen(false),
     start,
