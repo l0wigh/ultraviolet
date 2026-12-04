@@ -14,3 +14,11 @@ spike/bin/*
 *.exe
 *.bin
 *.elf
+
+# Exception : les fixtures de l'émulateur sont des binaires de test **committés**
+# (E4/E5), avec leur source et leur commande de compilation dans
+# `emu/test/fixtures/README.md`. Sans cette règle, `check-pe.exe` restait local et
+# la CI/les images ne l'avaient pas.
+!emu/test/fixtures/*.exe
+!emu/test/fixtures/*.elf
+!emu/test/fixtures/*.bin
