@@ -120,13 +120,13 @@ export function NumberFormatMenu({ literal, current, x, y, onPick, onClose }: Nu
             onClick={() => choose(index)}
           >
             <span>{label}</span>
-            <span className="text-dim-steel">{example}</span>
+            <span className="text-muted-steel">{example}</span>
           </button>
         );
       })}
       <div
         data-number-info="1"
-        className="mt-1 border-t border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-steel"
+        className="mt-1 border-t border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-muted-steel"
         title={literal.text}
       >
         {otherBases(literal)}

@@ -18,6 +18,8 @@ interface Props {
   initial?: StartInput | null;
   /** Fonction affichée, préremplie dans le champ `entry`. */
   defaultEntry?: string | null;
+  /** Mode stdin retenu par projet (`tty` par défaut). */
+  stdinMode?: "tty" | "pipe";
   /** Format du binaire : un PE impose la convention `ms`. */
   format?: string | null;
   error?: string | null;
@@ -39,6 +41,7 @@ export function StartDebugDialog({
   projectName,
   initial = null,
   defaultEntry = null,
+  stdinMode: initialStdinMode = "tty",
   format = null,
   error = null,
   errorCode = null,
@@ -47,6 +50,7 @@ export function StartDebugDialog({
 }: Props) {
   const [argv, setArgv] = useState((initial?.argv ?? []).join(" "));
   const [stdin, setStdin] = useState(initial?.stdin ?? "");
+  const [stdinMode, setStdinMode] = useState<"tty" | "pipe">(initial?.stdinMode ?? initialStdinMode);
   const [mode, setMode] = useState<"process" | "function">(initial?.mode ?? "process");
   const [entry, setEntry] = useState(initial?.entry ?? defaultEntry ?? "");
   const [convention, setConvention] = useState<"sysv" | "ms">(
@@ -75,7 +79,7 @@ export function StartDebugDialog({
       <div
         role="dialog"
         aria-label="Start debug session"
-        className="max-h-[80vh] w-[460px] overflow-auto rounded-lg border border-glass-white-10 bg-prussian-deep p-4 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
+        className="max-h-[80vh] w-[460px] overflow-auto rounded-lg border border-glass-white-10 bg-void-plum p-4 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
       >
         <h2 className="mb-3 text-[calc(13px*var(--uv-ui-scale))] font-semibold">Debug — {projectName}</h2>
 
@@ -108,6 +112,23 @@ export function StartDebugDialog({
               Stdin
             </label>
             <textarea id="emu-stdin" aria-label="Stdin" className={`${FIELD} h-16`} value={stdin} onChange={(event) => setStdin(event.target.value)} />
+
+            <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-stdin-mode">
+              Stdin mode
+            </label>
+            <select
+              id="emu-stdin-mode"
+              aria-label="Stdin mode"
+              className={FIELD}
+              value={stdinMode}
+              onChange={(event) => setStdinMode(event.target.value as "tty" | "pipe")}
+            >
+              <option value="tty">Terminal (line by line)</option>
+              <option value="pipe">Pipe (all at once)</option>
+            </select>
+            <p className="mt-1 text-dim-fog">
+              Terminal feeds stdin one line per read, like a terminal; Pipe gives the whole buffer at once.
+            </p>
           </>
         ) : (
           <>
@@ -175,6 +196,7 @@ export function StartDebugDialog({
               onStart({
                 argv: argv.trim().length > 0 ? argv.trim().split(/\s+/) : [],
                 stdin,
+                stdinMode,
                 mode,
                 entry: mode === "function" && entry.trim().length > 0 ? entry.trim() : undefined,
                 convention: mode === "function" ? convention : undefined,

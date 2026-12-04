@@ -19,6 +19,28 @@ interface Props {
 
 const FLAGS = ["CF", "PF", "AF", "ZF", "SF", "TF", "IF", "DF", "OF"];
 
+/** Registres qui n'ont pas de colonne décimale (pointeur d'instruction, drapeaux). */
+const NO_DECIMAL = new Set(["rip", "eip", "ip", "eflags", "rflags", "flags"]);
+
+/**
+ * Valeur décimale **non signée** d'un registre, plus la valeur signée quand le
+ * bit de poids fort est à 1 (affichée en infobulle). Les registres 32 bits sont
+ * lus sur 32 bits, les autres sur 64.
+ */
+function decimalOf(value: string, name: string): { unsigned: string; signed: string | null } | null {
+  let raw: bigint;
+  try {
+    raw = BigInt(value);
+  } catch {
+    return null;
+  }
+  const bits = /^(e[a-z]{2}|eip|esp|ebp)$/i.test(name) ? 32n : 64n;
+  const mask = (1n << bits) - 1n;
+  const unsigned = raw & mask;
+  const signed = unsigned >= 1n << (bits - 1n) ? unsigned - (1n << bits) : null;
+  return { unsigned: unsigned.toString(10), signed: signed === null ? null : signed.toString(10) };
+}
+
 export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -53,14 +75,16 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
           </button>
         ))}
       </div>
-      <table className="w-full table-fixed text-left">
+      {/* la table prend la largeur de son contenu : sinon la colonne décimale est
+          rejetée au bord droit du tiroir, à 1 400 px de l'hexadécimal */}
+      <table className="w-auto text-left">
         <tbody>
           {Object.entries(state.regs).map(([name, value]) => (
             <tr key={name} data-register={name}>
               <th scope="row" className="w-16 shrink-0 text-dim-fog">
                 {name}
               </th>
-              <td className="uv-code min-w-0 truncate">
+              <td className="uv-code shrink-0 whitespace-nowrap text-left" style={{ minWidth: "18ch" }}>
                 {editing === name ? (
                   <input
                     aria-label={`Value of ${name}`}
@@ -88,6 +112,18 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
                     {value}
                   </button>
                 )}
+              </td>
+              <td
+                className="uv-code shrink-0 pl-4 text-right tabular-nums text-dim-fog"
+                data-register-decimal={name}
+                style={{ minWidth: "20ch" }}
+                title={
+                  decimalOf(value, name)?.signed ? `signed: ${decimalOf(value, name)!.signed}` : undefined
+                }
+              >
+                {NO_DECIMAL.has(name.toLowerCase()) || !decimalOf(value, name)
+                  ? ""
+                  : decimalOf(value, name)!.unsigned}
               </td>
             </tr>
           ))}
