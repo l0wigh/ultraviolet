@@ -24,6 +24,10 @@ if (typeof document !== "undefined") {
    * `<input>`, et les vues ignorent alors leurs raccourcis (`focusIsEditable`).
    * C'est ce qui rendait `g` inopérant un test sur dix.
    */
+  // `body` n'est pas focusable par défaut : on le rend focusable une fois pour
+  // pouvoir TOUJOURS y ramener le focus, même si le nœud focalisé a été démonté
+  // (cas où `blur()` sur un nœud détaché ne change pas `document.activeElement`).
+  document.body?.setAttribute?.("tabindex", "-1");
   afterEach(() => {
     const active = document.activeElement as HTMLElement | null;
     active?.blur?.();
