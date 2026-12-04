@@ -93,6 +93,8 @@ export interface RizinWorkspaceProps {
   emuPc?: string | null;
   /** Adresses portant un point d'arrêt. */
   emuBreakpoints?: string[];
+  /** Adresses couvertes (liseré --uv-emu-cov). */
+  emuCoverage?: string[];
   /** Clic droit sur une pastille : condition / action. */
   onEmuBreakpointMenu?: (address: string) => void;
   /** Adresse sélectionnée, remontée pour F2 / F4. */
@@ -189,6 +191,7 @@ export function RizinWorkspace({
   displayStore,
   emuPc = null,
   emuBreakpoints = [],
+  emuCoverage = [],
   onEmuBreakpointMenu,
   onEmuPcMissing,
   onEmuCursor,
@@ -1130,6 +1133,7 @@ export function RizinWorkspace({
         title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
         data-emu-pc={instruction.address === emuPc ? "true" : undefined}
         data-emu-bp={emuBreakpoints.includes(instruction.address) ? "true" : undefined}
+        data-emu-covered={emuCoverage.includes(instruction.address) ? "true" : undefined}
         onClick={() => {
           setSelected(instruction.address);
           onEmuCursor?.(instruction.address);
@@ -1143,6 +1147,9 @@ export function RizinWorkspace({
           .filter(Boolean)
           .join(" ")}
       >
+        {emuCoverage.includes(instruction.address) ? (
+          <span aria-hidden="true" data-emu-cov="" title="Covered (basic block executed)" className="mr-1 inline-block w-[3px] self-stretch bg-emu-cov" />
+        ) : null}
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
         {emuBreakpoints.includes(instruction.address) ? (
           <button

@@ -6,14 +6,13 @@
  * Les textes suivent `--uv-ui-scale` ; les valeurs hexadécimales portent
  * `.uv-code` (donc `--uv-code-size`).
  */
-import { useEffect, useState } from "react";
-import { emuApi, type EmuEvent, type EmuState } from "../lib/emu-api";
-import type { EmuBreakpoint } from "../lib/emu-api";
+import type { EmuBreakpoint, EmuState, EmuWatchpoint } from "../lib/emu-api";
 import { BreakpointsPanel } from "./BreakpointsPanel";
 import { EmuConsole } from "./EmuConsole";
 import { MemoryPanel } from "./MemoryPanel";
 import { RegistersPanel } from "./RegistersPanel";
 import { StackPanel } from "./StackPanel";
+import { TracePanel } from "./TracePanel";
 
 export type DebugTab = "registers" | "stack" | "memory" | "console" | "breakpoints" | "trace";
 
@@ -32,6 +31,7 @@ interface Props {
   state: EmuState | null;
   active: boolean;
   breakpoints: EmuBreakpoint[];
+  watchpoints?: EmuWatchpoint[];
   tab: DebugTab;
   onTab: (tab: DebugTab) => void;
   memoryAddress: string;
@@ -42,46 +42,20 @@ interface Props {
   onRemoveBreakpoint: (address: string) => void;
   onGoTo: (address: string) => void;
   onStdin: (text: string) => void;
+  onWatch?: (address: string, size: number, access: "r" | "w" | "rw") => void;
+  onMakePatch?: (address: string, size: number) => void;
+  onEditByte?: (address: string, hex: string) => void;
+  onRemoveWatch?: (address: string) => void;
+  notice?: string | null;
+  onNotice?: (message: string | null) => void;
   symbols?: (address: string) => string | null;
-}
-
-function TracePanel({ active, seq }: { active: boolean; seq?: number }) {
-  const [events, setEvents] = useState<EmuEvent[]>([]);
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    const controller = new AbortController();
-    void emuApi
-      .events(0, controller.signal)
-      .then((result) => {
-        if (!cancelled) setEvents(result.events ?? []);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [active, seq]);
-  if (events.length === 0) {
-    return <div className="p-2 text-dim-fog text-[calc(11px*var(--uv-ui-scale))]">No events yet.</div>;
-  }
-  return (
-    <div data-emu-trace className="h-full overflow-auto p-2 text-[calc(11px*var(--uv-ui-scale))]">
-      {events.map((event) => (
-        <div key={`${event.seq}-${event.pc}`} data-emu-event={event.kind} className="uv-code flex gap-2 whitespace-pre">
-          <span className="text-dim-fog">{event.pc}</span>
-          <span className="text-ash-lilac">{event.kind}</span>
-          <span className="truncate text-soft-quartz">{event.text}</span>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export function DebugDrawer({
   state,
   active,
   breakpoints,
+  watchpoints = [],
   tab,
   onTab,
   memoryAddress,
@@ -92,6 +66,12 @@ export function DebugDrawer({
   onRemoveBreakpoint,
   onGoTo,
   onStdin,
+  onWatch,
+  onMakePatch,
+  onEditByte,
+  onRemoveWatch,
+  notice = null,
+  onNotice,
   symbols,
 }: Props) {
   return (
@@ -124,14 +104,33 @@ export function DebugDrawer({
           <RegistersPanel state={state} onSetRegister={onSetRegister} onFollow={onFollow} />
         ) : null}
         {tab === "stack" ? <StackPanel active={active} seq={state?.seq} onFollow={onFollow} symbols={symbols} /> : null}
-        {tab === "memory" ? <MemoryPanel active={active} address={memoryAddress} seq={state?.seq} /> : null}
+        {tab === "memory" ? (
+          <MemoryPanel
+            active={active}
+            address={memoryAddress}
+            seq={state?.seq}
+            onWatch={onWatch ?? (() => undefined)}
+            onMakePatch={onMakePatch ?? (() => undefined)}
+            onEditByte={onEditByte ?? (() => undefined)}
+            notice={notice}
+            onNotice={onNotice ?? (() => undefined)}
+          />
+        ) : null}
         {tab === "console" ? (
           <EmuConsole active={active} finished={state?.status === "exited" || state?.status === "faulted"} onStdin={onStdin} />
         ) : null}
         {tab === "breakpoints" ? (
-          <BreakpointsPanel breakpoints={breakpoints} active={active} onEdit={onEditBreakpoint} onRemove={onRemoveBreakpoint} onGoTo={onGoTo} />
+          <BreakpointsPanel
+            breakpoints={breakpoints}
+            watchpoints={watchpoints}
+            active={active}
+            onEdit={onEditBreakpoint}
+            onRemove={onRemoveBreakpoint}
+            onGoTo={onGoTo}
+            onRemoveWatch={onRemoveWatch ?? (() => undefined)}
+          />
         ) : null}
-        {tab === "trace" ? <TracePanel active={active} seq={state?.seq} /> : null}
+        {tab === "trace" ? <TracePanel active={active} seq={state?.seq} onGoTo={onGoTo} /> : null}
         {tab === "registers" && !state ? (
           <div className="p-2 text-dim-fog text-[calc(11px*var(--uv-ui-scale))]">No state yet.</div>
         ) : null}

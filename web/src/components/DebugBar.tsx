@@ -3,11 +3,19 @@
  * Chaque bouton rappelle la touche du contrat (info-bulle) et porte un
  * `aria-label` stable pour la vérification Playwright.
  */
+import { useState } from "react";
 import type { EmuState } from "../lib/emu-api";
 
 interface Props {
   state: EmuState | null;
   canStepBack?: boolean;
+  coverageOn?: boolean;
+  snapshots?: string[];
+  /** Un PE n'a pas de Qiling derrière : pas d'instantané. */
+  snapshotsDisabled?: boolean;
+  onToggleCoverage: () => void;
+  onSnapshot: (name: string) => void;
+  onRestore: (name: string) => void;
   onContinue: () => void;
   onPause: () => void;
   onStep: () => void;
@@ -25,6 +33,12 @@ const BUTTON =
 export function DebugBar({
   state,
   canStepBack = false,
+  coverageOn = false,
+  snapshots = [],
+  snapshotsDisabled = false,
+  onToggleCoverage,
+  onSnapshot,
+  onRestore,
   onContinue,
   onPause,
   onStep,
@@ -38,6 +52,7 @@ export function DebugBar({
   const status = state?.status ?? "idle";
   /** Session terminée : on relance par la boîte de démarrage, pas par `cont`. */
   const finished = status === "exited" || status === "faulted";
+  const [name, setName] = useState("");
   const reason = state?.reason ? ` — ${state.reason}` : "";
   const where = state?.pc ? ` @ ${state.pc}` : "";
   return (
@@ -73,7 +88,7 @@ export function DebugBar({
       <button
         type="button"
         aria-label="Debug step back"
-        title="Step back (Shift+F7)"
+        title="Step back (Shift+F7) — after a Continue, the journal holds one entry per basic block"
         className={BUTTON}
         onClick={onStepBack}
         disabled={!canStepBack || finished}
@@ -81,6 +96,9 @@ export function DebugBar({
       >
         ↩
       </button>
+      <span data-history-depth title="Undo depth — one entry per basic block after a Continue" className="uv-code shrink-0 text-dim-fog">
+        ↩ {state?.historyDepth ?? 0}
+      </span>
       <button type="button" aria-label="Debug stop" title="Stop (Shift+F5)" className={BUTTON} onClick={onStop}>
         ⏹
       </button>
@@ -93,9 +111,65 @@ export function DebugBar({
       >
         {drawerOpen ? "Hide panels" : "Show panels"}
       </button>
-      <span className="ml-auto shrink-0 text-dim-fog">
-        {state ? `${state.steps} steps` : ""}
+      <button
+        type="button"
+        aria-label="Toggle coverage"
+        aria-pressed={coverageOn}
+        title="Execution coverage (one address per basic block)"
+        className={`${BUTTON} ${coverageOn ? "border-emu-cov/60 text-emu-cov" : ""}`}
+        onClick={onToggleCoverage}
+      >
+        Coverage
+      </button>
+
+      <span className="flex shrink-0 items-center gap-1">
+        <input
+          aria-label="Snapshot name"
+          placeholder="snapshot…"
+          className="w-24 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz"
+          value={name}
+          disabled={snapshotsDisabled}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <button
+          type="button"
+          aria-label="Snapshot"
+          title={snapshotsDisabled ? "Snapshots are not available for a PE image" : "Save a snapshot"}
+          className={BUTTON}
+          disabled={snapshotsDisabled || name.trim().length === 0}
+          onClick={() => {
+            onSnapshot(name.trim());
+            setName("");
+          }}
+        >
+          Snapshot
+        </button>
+        <select
+          aria-label="Restore snapshot"
+          title={snapshotsDisabled ? "Snapshots are not available for a PE image" : "Restore a snapshot"}
+          className="shrink-0 rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-40"
+          value=""
+          disabled={snapshotsDisabled || snapshots.length === 0}
+          onChange={(event) => {
+            if (event.target.value) onRestore(event.target.value);
+          }}
+        >
+          <option value="">restore…</option>
+          {snapshots.map((snapshot) => (
+            <option key={snapshot} value={snapshot}>
+              {snapshot}
+            </option>
+          ))}
+        </select>
       </span>
+
+      {state?.returnValue ? (
+        <span data-return-value className="uv-code shrink-0 rounded-full border border-emu-pc/60 px-2 py-[1px] text-emu-pc">
+          return {state.returnValue}
+        </span>
+      ) : null}
+
+      <span className="ml-auto shrink-0 text-dim-fog">{state ? `${state.steps} steps` : ""}</span>
     </div>
   );
 }
