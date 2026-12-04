@@ -279,7 +279,7 @@ export function SidePanel({
                 : "Filter segments";
 
   return (
-    <aside className="flex w-full min-w-0 shrink-0 flex-col border-r border-glass-white-10">
+    <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col border-r border-glass-white-10">
       <div className="side-tabs flex-wrap min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1">
         {(["functions", "imports", "strings", "names", "exports", "segments", "patches"] as SideTab[]).map((entry) => (
           <button
@@ -338,7 +338,7 @@ export function SidePanel({
         />
       </div>
 
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-visible">
         {tab === "functions" ? (
           loadingFunctions ? (
             <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
