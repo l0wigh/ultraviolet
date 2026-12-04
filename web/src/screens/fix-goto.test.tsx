@@ -60,6 +60,10 @@ async function openProject(
 
 /** Saisit `g <adresse>` dans le champ de saut de la vue courante. */
 async function goto(user: ReturnType<typeof userEvent.setup>, address: string) {
+  // la vue doit être montée, et aucun champ ne doit avoir le clavier : `g` est
+  // ignoré tant qu'un éditeur est actif (`focusIsEditable`)
+  await waitFor(() => expect(document.querySelector('[data-pane="asm"], [data-pane="c"]')).toBeTruthy());
+  (document.activeElement as HTMLElement | null)?.blur?.();
   fireEvent.keyDown(window, { key: "g" });
   const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
   await user.clear(field);

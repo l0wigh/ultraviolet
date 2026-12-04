@@ -18,6 +18,17 @@ if (!("ResizeObserver" in globalThis)) {
 if (typeof document !== "undefined") {
   const { cleanup } = await import("@testing-library/react");
   afterEach(cleanup);
+  /**
+   * Le focus est un état **global** du document : sans ce nettoyage, un champ
+   * démoli par `cleanup` pouvait laisser `document.activeElement` sur un
+   * `<input>`, et les vues ignorent alors leurs raccourcis (`focusIsEditable`).
+   * C'est ce qui rendait `g` inopérant un test sur dix.
+   */
+  afterEach(() => {
+    const active = document.activeElement as HTMLElement | null;
+    active?.blur?.();
+    document.body?.focus?.();
+  });
 }
 
 /**
