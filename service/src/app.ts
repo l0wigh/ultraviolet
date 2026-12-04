@@ -221,7 +221,9 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				path.startsWith("/api/uv/") &&
 				!GH_COVERED.has(path) &&
 				!path.startsWith("/api/uv/projects/") &&
-				!path.startsWith("/api/uv/patches")
+				!path.startsWith("/api/uv/patches") &&
+				// Émulation : agnostique du moteur (démon Qiling).
+				!path.startsWith("/api/uv/emu")
 			) {
 				return apiError(
 					"not-implemented-for-engine",
@@ -252,7 +254,9 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				path.startsWith("/api/uv/") &&
 				!RZ_COVERED.has(path) &&
 				!path.startsWith("/api/uv/projects/") &&
-				!path.startsWith("/api/uv/patches/")
+				!path.startsWith("/api/uv/patches/") &&
+				// Émulation : agnostique du moteur (démon Qiling).
+				!path.startsWith("/api/uv/emu")
 			) {
 				return apiError(
 					"not-implemented-for-engine",
