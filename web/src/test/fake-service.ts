@@ -557,21 +557,23 @@ export class FakeService {
       }
       if (rest === "/start" && method === "POST") {
         this.emuStarts.push(JSON.parse(String(init?.body ?? "{}")));
-        return bump({ status: "paused", reason: "user", pc: "0x10017c0" });
+        return bump({ status: "paused", reason: "user", pc: "0x1001846" });
       }
       if (rest === "/stop") {
         this.emu = null;
         return this.json({ ok: true });
       }
-      if (rest === "/step") return bump({ status: "paused", reason: "step", pc: "0x10017e8", steps: state.steps + 1, historyDepth: state.historyDepth + 1, changed: ["rip"] });
-      if (rest === "/step-over") return bump({ status: "paused", reason: "step", pc: "0x1001800", steps: state.steps + 1, changed: ["rip"] });
-      if (rest === "/step-out") return bump({ status: "paused", reason: "step", pc: "0x10019a0", steps: state.steps + 2 });
+      if (rest === "/step") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 1, historyDepth: state.historyDepth + 1, changed: ["rip"] });
+      if (rest === "/step-over") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 1, changed: ["rip"] });
+      if (rest === "/step-out") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 2 });
       if (rest === "/step-back") {
         if (state.historyDepth <= 0) return this.error("emu_no_history", "No history", 409);
         return bump({ status: "paused", reason: "step", pc: "0x10017c0", historyDepth: state.historyDepth - 1, changed: ["rip"] });
       }
       if (rest === "/continue") {
         if (this.emuExitOnContinue) {
+          // une sortie arrive **juste avant** `exited` : l'UI doit la relire
+          this.emuOutput.push({ fd: 1, b64: btoa("Correct! flag{jump_table_in_the_ghost}\n"), seq: 3 });
           return bump({ status: "exited", reason: "exit", exitCode: 0, steps: state.steps + 12 });
         }
         return bump({ status: "paused", reason: "breakpoint", pc: "0x1001846", steps: state.steps + 12, changed: ["rip", "rcx"] });

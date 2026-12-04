@@ -947,12 +947,37 @@ export function Workspace({
   const [emuMemory, setEmuMemory] = useState("0x0");
 
 
-  // suit `pc` dans la vue ASM courante
+  /**
+   * À chaque arrêt, la vue va sur `pc` :
+   * - Listing ouvert : il navigue jusqu'à `pc` (comme `g`) ;
+   * - onglet C : on bascule sur l'ASM (ou le volet ASM du split) pour montrer le
+   *   marqueur, le C suivant par la synchronisation existante ;
+   * - `pc` hors de toute fonction connue : le Listing prend le relais
+   *   (`onEmuPcMissing`, émis par les vues).
+   */
+  const lastPc = useRef<string | null>(null);
   useEffect(() => {
-    const pc = emu.state?.pc;
-    if (!pc) return;
+    const current = emu.state;
+    const pc = current?.pc;
+    if (!pc || current?.status !== "paused" || lastPc.current === pc) return;
+    lastPc.current = pc;
     setEmuCursor(pc);
-  }, [emu.state?.pc]);
+    if (tab === "listing") {
+      openListing(pc);
+      return;
+    }
+    if (tab === "c" || tab === "hex") setTab("disassembly");
+  }, [emu.state, tab, openListing]);
+
+  /** `pc` introuvable dans les vues ASM : aucune fonction connue ne le porte. */
+  const handleEmuPcMissing = useCallback(
+    (pc: string) => {
+      if (pc === emuMemory) return;
+      setEmuMemory(pc);
+      openListing(pc);
+    },
+    [emuMemory, openListing],
+  );
 
   /**
    * Plage du code : une valeur de registre qui tombe dedans ouvre `g`, sinon la
@@ -1420,6 +1445,7 @@ export function Workspace({
                 emuBreakpoints={emu.breakpointAddresses}
                 onEmuBreakpointMenu={(address) => emu.setBpMenu(address)}
                 onEmuCursor={setEmuCursor}
+                onEmuPcMissing={handleEmuPcMissing}
                 onBack={goBack}
                 previewName={(address) =>
                   functions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.name ?? null
@@ -1520,6 +1546,7 @@ export function Workspace({
                         emuBreakpoints={emu.breakpointAddresses}
                         onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                         onEmuCursor={setEmuCursor}
+                        onEmuPcMissing={handleEmuPcMissing}
                         projectId={projectId}
                         html={splitDocs.disassembly}
                         functionId={current.id}
@@ -1580,6 +1607,7 @@ export function Workspace({
                 emuBreakpoints={emu.breakpointAddresses}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                 onEmuCursor={setEmuCursor}
+                onEmuPcMissing={handleEmuPcMissing}
                 projectId={projectId}
                 html={content.value}
                 functionId={current.id}

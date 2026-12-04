@@ -97,6 +97,8 @@ export interface RizinWorkspaceProps {
   onEmuBreakpointMenu?: (address: string) => void;
   /** Adresse sélectionnée, remontée pour F2 / F4. */
   onEmuCursor?: (address: string | null) => void;
+  /** `pc` absent des instructions chargées : aucune fonction connue ne le porte. */
+  onEmuPcMissing?: (pc: string) => void;
   projectId: string;
   functionId: string;
   functionName?: string;
@@ -188,6 +190,7 @@ export function RizinWorkspace({
   emuPc = null,
   emuBreakpoints = [],
   onEmuBreakpointMenu,
+  onEmuPcMissing,
   onEmuCursor,
 }: RizinWorkspaceProps) {
   /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
@@ -526,7 +529,11 @@ export function RizinWorkspace({
   useEffect(() => {
     if (!emuPc) return;
     const visual = visualIndex.get(emuPc.toLowerCase());
-    if (visual === undefined) return;
+    if (visual === undefined) {
+      // pc hors de la fonction affichée : l'appelant bascule sur le Listing
+      if (instructions.length > 0) onEmuPcMissing?.(emuPc);
+      return;
+    }
     scrollVisualIntoView(visual);
     setSelected(emuPc);
     onEmuCursor?.(emuPc);

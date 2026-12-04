@@ -46,7 +46,8 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
                 ? "border-emu-bp text-emu-bp"
                 : "border-glass-white-10 text-dim-fog"
             }`}
-            onClick={() => onSetRegister(flag, state.flags[flag] === 1 ? "0x0" : "0x1")}
+            // le service n'accepte un drapeau que sous la forme "0"/"1"
+            onClick={() => onSetRegister(flag, state.flags[flag] === 1 ? "0" : "1")}
           >
             {flag}
           </button>

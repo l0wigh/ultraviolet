@@ -52,6 +52,8 @@ interface Props {
   /** Adresse sélectionnée, remontée pour F2 / F4. */
   onEmuCursor?: (address: string | null) => void;
   onEmuBreakpointMenu?: (address: string) => void;
+  /** `pc` absent des lignes chargées : aucune fonction connue ne le porte. */
+  onEmuPcMissing?: (pc: string) => void;
   projectId: string;
   /** PTML brut du désassemblage, déjà chargé par l'espace de travail. */
   html: string;
@@ -126,6 +128,7 @@ export function DisasmView({
   emuBreakpoints = [],
   onEmuBreakpointMenu,
   onEmuCursor,
+  onEmuPcMissing,
 
 }: Props) {
   const [lines, setLines] = useState<DisasmLine[] | null>(null);
@@ -144,6 +147,13 @@ export function DisasmView({
   useEffect(() => {
     onEmuCursor?.(selected);
   }, [onEmuCursor, selected]);
+
+  // rev.ng : `pc` hors des lignes de la fonction affichée
+  useEffect(() => {
+    if (!emuPc) return;
+    const rows = rowElements.current;
+    if (rows && rows.size > 0 && !rows.has(emuPc)) onEmuPcMissing?.(emuPc);
+  }, [emuPc, onEmuPcMissing]);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
   /** Menu de format d'un immédiat (clic droit), comme dans IDA. */

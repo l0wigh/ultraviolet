@@ -7,6 +7,8 @@ import { emuApi } from "../lib/emu-api";
 
 interface Props {
   active: boolean;
+  /** Session terminée : on relit `/output` une dernière fois. */
+  finished?: boolean;
   onStdin: (text: string) => void;
 }
 
@@ -23,7 +25,7 @@ const decode = (b64: string): string => {
   }
 };
 
-export function EmuConsole({ active, onStdin }: Props) {
+export function EmuConsole({ active, finished = false, onStdin }: Props) {
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState("");
   const after = useRef(0);
@@ -61,6 +63,25 @@ export function EmuConsole({ active, onStdin }: Props) {
       controller.abort();
     };
   }, [active]);
+
+  // la sortie peut arriver juste avant `exited` : dernière lecture à l'arrêt
+  useEffect(() => {
+    if (!finished) return;
+    let cancelled = false;
+    void emuApi
+      .output(after.current)
+      .then(({ chunks }) => {
+        if (cancelled) return;
+        for (const chunk of chunks) {
+          after.current = Math.max(after.current, chunk.seq);
+          setLines((current) => [...current, { fd: chunk.fd, text: decode(chunk.b64) }]);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [finished]);
 
   return (
     <div className="flex h-full flex-col text-[calc(11px*var(--uv-ui-scale))]">

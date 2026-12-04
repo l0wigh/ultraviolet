@@ -310,7 +310,53 @@ describe("registres (point 6)", () => {
       const call = fake!.calls.find((entry) => entry.url.endsWith("/emu/registers"));
       expect(call).toBeTruthy();
       expect(String(call!.body)).toContain('"ZF"');
+      // un drapeau s'écrit "0"/"1" : le service ignore "0x1" en silence
+      expect(String(call!.body)).toBe('{"name":"ZF","value":"1"}');
     });
+  });
+});
+
+describe("sortie de session (point 2)", () => {
+  it("relit /output à l'arrêt : la sortie arrivée avant exited s'affiche", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Console" }));
+    fake!.emuExitOnContinue = true;
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain("exited"));
+    await waitFor(() =>
+      expect(document.querySelector("[data-emu-console]")?.textContent ?? "").toContain("Correct!"),
+    );
+  });
+});
+
+describe("suivi de pc par onglet (point 3)", () => {
+  it("onglet Listing : il navigue jusqu'à pc à l'arrêt", async () => {
+    const { view, user } = await openWorkspace();
+    // un `g` hors fonction ouvre le Listing (l'onglet n'existe qu'à ce moment)
+    (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
+    fireEvent.keyDown(window, { key: "g" });
+    const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+    await user.type(field, "0x9900{Enter}");
+    const listing = await screen.findByRole("button", { name: "Listing" });
+    await user.click(listing);
+
+    await startSession(user);
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => {
+      // le listing a suivi pc
+      expect(view.container.querySelector('[data-linear-row="0x1001846"]')).toBeTruthy();
+    });
+  });
+
+  it("onglet C : on bascule sur l'ASM pour montrer le marqueur", async () => {
+    const { user } = await openWorkspace();
+    await user.click(screen.getByRole("button", { name: "C" }));
+    await startSession(user);
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true"),
+    );
   });
 });
 

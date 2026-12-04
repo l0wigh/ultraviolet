@@ -125,7 +125,9 @@ export function DebugDrawer({
         ) : null}
         {tab === "stack" ? <StackPanel active={active} seq={state?.seq} onFollow={onFollow} symbols={symbols} /> : null}
         {tab === "memory" ? <MemoryPanel active={active} address={memoryAddress} seq={state?.seq} /> : null}
-        {tab === "console" ? <EmuConsole active={active} onStdin={onStdin} /> : null}
+        {tab === "console" ? (
+          <EmuConsole active={active} finished={state?.status === "exited" || state?.status === "faulted"} onStdin={onStdin} />
+        ) : null}
         {tab === "breakpoints" ? (
           <BreakpointsPanel breakpoints={breakpoints} active={active} onEdit={onEditBreakpoint} onRemove={onRemoveBreakpoint} onGoTo={onGoTo} />
         ) : null}
