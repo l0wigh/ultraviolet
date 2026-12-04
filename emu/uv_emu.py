@@ -616,9 +616,83 @@ def cmd_coverage(session: Session, request: dict) -> dict:
     return {"addresses": sorted(hexa(address) for address in session.coverage)}
 
 
+def _caps(ql) -> "object | None":
+    """Capstone configuré pour l'architecture de la session (fourni avec Qiling)."""
+    try:
+        import capstone
+    except ImportError:  # pragma: no cover
+        return None
+    bits = 64 if ql.arch.bits == 64 else 32
+    machine = capstone.CS_ARCH_X86
+    return capstone.Cs(machine, capstone.CS_MODE_64 if bits == 64 else capstone.CS_MODE_32)
+
+
+def _instruction_at(session: Session, address: int):
+    """(mnémonique, taille) de l'instruction à `address`, ou (None, None)."""
+    assert session.ql is not None
+    caps = _caps(session.ql)
+    if caps is None:
+        return None, None
+    try:
+        code = bytes(session.ql.mem.read(address, 16))
+    except Exception:  # noqa: BLE001
+        return None, None
+    for instruction in caps.disasm(code, address):
+        return instruction.mnemonic, instruction.size
+    return None, None
+
+
+def cmd_run_to(session: Session, request: dict) -> dict:
+    session._require_session()
+    address = parse_hex(request.get("address"))
+    session.breakpoints.setdefault(address, {"temporary": True})
+    session._install_bp(address)
+    session._record()
+    session._run(STEP_LIMIT)
+    session._drain_output()
+    return {"state": session.state()}
+
+
+def cmd_step_over(session: Session, request: dict) -> dict:
+    session._require_session()
+    assert session.ql is not None
+    pc = session._reg_read("rip")
+    mnemonic, size = _instruction_at(session, pc)
+    if mnemonic == "call" and size:
+        target = pc + size
+        session.breakpoints.setdefault(target, {"temporary": True})
+        session._install_bp(target)
+        session._record()
+        session._run(STEP_LIMIT)
+        session._drain_output()
+        return {"state": session.state()}
+    return cmd_step(session, request)
+
+
+def cmd_step_out(session: Session, request: dict) -> dict:
+    session._require_session()
+    assert session.ql is not None
+    sp_register = "rsp" if session.regs is REGS_X8664 else "esp"
+    start_sp = session._reg_read(sp_register)
+    limit = int(request.get("limit", 500000))
+    for _ in range(limit):
+        session._record()
+        session._run(1, reason="step")
+        if session.status in ("exited", "faulted") or session.reason in ("breakpoint", "watch"):
+            break
+        if session._reg_read(sp_register) > start_sp:
+            session._touch("paused", "step")
+            break
+    session._drain_output()
+    return {"state": session.state()}
+
+
 COMMANDS = {
     "load": cmd_load,
     "step": cmd_step,
+    "stepOver": cmd_step_over,
+    "stepOut": cmd_step_out,
+    "runTo": cmd_run_to,
     "cont": cmd_cont,
     "pause": cmd_pause,
     "regSet": cmd_reg_set,
