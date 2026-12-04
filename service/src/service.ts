@@ -2520,6 +2520,12 @@ export class UltravioletService {
 		if (!existsSync(binaryPath)) {
 			return apiError("binary-missing", "The project binary is missing on disk.", 404);
 		}
+		// `stdinMode` : `tty` (défaut, une ligne par `read`) ou `pipe`.
+		const stdinMode = body.stdinMode === undefined ? "tty" : String(body.stdinMode).toLowerCase();
+		if (stdinMode !== "tty" && stdinMode !== "pipe") {
+			return apiError("emu_bad_value", 'stdinMode must be "tty" or "pipe".', 400);
+		}
+
 		const binary = readFileSync(binaryPath);
 		const patches = this.#patchesOf(activeId).patches;
 		try {
@@ -2529,6 +2535,7 @@ export class UltravioletService {
 				binary,
 				patches,
 				...(typeof body.stdin === "string" ? { stdin: body.stdin } : {}),
+				stdinMode,
 				...(Array.isArray(body.argv) ? { argv: body.argv.map(String) } : {}),
 				...(body.env && typeof body.env === "object" ? { env: body.env as Record<string, string> } : {}),
 				...(body.mode === "function" ? { mode: "function" as const } : { mode: "process" as const }),

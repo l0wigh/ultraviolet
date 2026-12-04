@@ -25,6 +25,7 @@ DAEMON = os.path.join(HERE, "uv_emu.py")
 REVCHALL = os.path.join(HERE, "test/fixtures/revchall")
 CHECK_ELF = os.path.join(HERE, "test/fixtures/check-elf")
 CHECK_PE = os.path.join(HERE, "test/fixtures/check-pe.exe")
+CRACKME = os.path.join(HERE, "test/fixtures/crackme-read")
 ROOTFS = os.environ.get("UV_EMU_ROOTFS", "/opt/uv-emu/rootfs") + "/x8664_linux"
 FLAG = b"Correct! flag{jump_table_in_the_ghost}"
 
@@ -352,3 +353,118 @@ def test_watchpoint_bad_access_and_size(daemon):
     assert not bad_access["ok"] and bad_access["error"] == "emu_bad_value", bad_access
     bad_size = daemon("watchSet", address="0x1001846", size=0, access="w")
     assert not bad_size["ok"] and bad_size["error"] == "emu_bad_address", bad_size
+
+
+# ------------------------------------------------------- stdin : tty ou pipe
+def test_stdin_tty_renders_one_line_per_read(daemon):
+    """Le binaire lit le nom par `read(0, buf, 15)` brut.
+
+    En `tty`, ce `read` ne doit rendre que `hello\n` : le `26556\n` reste pour
+    le `scanf` suivant, et le hachage du nom vaut 0x67bc.
+    """
+    answer = daemon(
+        "load",
+        binary=CRACKME,
+        rootfs=ROOTFS,
+        base="0x400000",
+        stdin_b64=base64.b64encode(b"hello\n26556\n").decode(),
+        stdinMode="tty",
+    )
+    assert answer["ok"], answer
+    stopped = daemon("runTo", address="0x4010e7")["state"]
+    assert stopped["pc"] == "0x4010e7", stopped
+    assert stopped["regs"]["rax"] == "0x67bc", stopped["regs"]
+    final = daemon("cont", limit=2_000_000)["state"]
+    assert final["status"] == "exited", final
+    assert b"Good Job !" in output(daemon)
+
+
+def test_stdin_pipe_keeps_the_old_behaviour(daemon):
+    """En `pipe`, le premier `read` avale les 12 octets : le nom est faux."""
+    daemon(
+        "load",
+        binary=CRACKME,
+        rootfs=ROOTFS,
+        base="0x400000",
+        stdin_b64=base64.b64encode(b"hello\n26556\n").decode(),
+        stdinMode="pipe",
+    )
+    stopped = daemon("runTo", address="0x4010e7")["state"]
+    assert stopped["regs"]["rax"] == "0xd06c", stopped["regs"]
+    final = daemon("cont", limit=2_000_000)["state"]
+    assert final["status"] == "exited", final
+    assert b"not the good password" in output(daemon)
+
+
+def test_stdin_tty_is_the_default(daemon):
+    """Sans `stdinMode`, c'est `tty` : le comportement du terminal."""
+    daemon(
+        "load",
+        binary=CRACKME,
+        rootfs=ROOTFS,
+        base="0x400000",
+        stdin_b64=base64.b64encode(b"hello\n26556\n").decode(),
+    )
+    stopped = daemon("runTo", address="0x4010e7")["state"]
+    assert stopped["regs"]["rax"] == "0x67bc", stopped["regs"]
+
+
+def test_stdin_mode_is_validated(daemon):
+    answer = daemon(
+        "load",
+        binary=REVCHALL,
+        rootfs=ROOTFS,
+        base="0x1000000",
+        stdin_b64="",
+        stdinMode="cooked",
+    )
+    assert not answer["ok"]
+    assert answer["error"] == "emu_bad_value", answer
+
+
+def test_revchall_still_works_in_tty(daemon):
+    """Le mode `tty` ne casse pas la recette : `fgets` lit sa ligne."""
+    load(daemon)  # stdin "AAAA\n", tty par défaut
+    daemon("bpSet", address="0x1001846")
+    assert daemon("cont", limit=5_000_000)["state"]["pc"] == "0x1001846"
+    daemon("regSet", name="ZF", value=1)
+    daemon("bpSet", address="0x1001922", action={"set": {"ZF": 1}}, autoContinue=True)
+    final = daemon("cont", limit=5_000_000)["state"]
+    assert final["status"] == "exited", final
+    assert FLAG in output(daemon)
+
+
+def test_check_elf_unchanged_in_tty(daemon):
+    answer = daemon(
+        "load",
+        binary=CHECK_ELF,
+        rootfs=ROOTFS,
+        base="0x400000",
+        mode="function",
+        entry="0x401146",
+        args=[{"type": "string", "value": "AAAA"}],
+        stdinMode="tty",
+    )
+    assert answer["state"]["returnValue"] == "0x0", answer["state"]
+
+
+def test_stdin_stream_units(monkeypatch):
+    """Le flux lui-même : une ligne en `tty`, tout en `pipe`, reste conservé."""
+    import uv_emu
+
+    tty = uv_emu.EmuInStream(0, "tty")
+    tty.write(b"hello\n26556\n")
+    assert tty.read(15) == b"hello\n"
+    assert tty.read(15) == b"26556\n"
+    assert tty.read(15) == b""
+
+    tty2 = uv_emu.EmuInStream(0, "tty")
+    tty2.write(b"hello\n26556\n")
+    # `count` plus court que la ligne : on rend au plus `count` octets.
+    assert tty2.read(3) == b"hel"
+    assert tty2.read(15) == b"lo\n"
+
+    pipe_stream = uv_emu.EmuInStream(0, "pipe")
+    pipe_stream.write(b"hello\n26556\n")
+    assert pipe_stream.read(15) == b"hello\n26556\n"
+    assert pipe_stream.read(15) == b""

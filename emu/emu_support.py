@@ -164,6 +164,72 @@ def stub_putchar(ql, args: list[int]) -> int:
     return args[0] if args else 0
 
 
+def _stdin_read(ql, size: int) -> bytes:
+    """Lit sur l'entrée émulée, en respectant son mode (`tty` ou `pipe`)."""
+    stream = getattr(getattr(ql, "os", None), "stdin", None)
+    if stream is None:
+        return b""
+    try:
+        return bytes(stream.read(size))
+    except Exception:  # noqa: BLE001
+        return b""
+
+
+def _stdin_line(ql, limit: int = 256) -> bytes:
+    """Une ligne (ou ce qui reste), sans le `\n` final, pour `scanf`."""
+    raw = _stdin_read(ql, limit)
+    return raw.split(b"\n", 1)[0]
+
+
+def stub_fgets(ql, args: list[int]) -> int:
+    """`fgets(buf, size, stream)` : une ligne au plus, `\n` inclus."""
+    buffer = args[0] if args else 0
+    size = args[1] if len(args) > 1 else 0
+    if not buffer or size <= 1:
+        return 0
+    data = _stdin_read(ql, size - 1)
+    if not data:
+        return 0
+    try:
+        ql.mem.write(buffer, data + b"\x00")
+    except Exception:  # noqa: BLE001
+        return 0
+    return buffer
+
+
+def stub_getchar(ql, args: list[int]) -> int:
+    data = _stdin_read(ql, 1)
+    return data[0] if data else 0xFFFFFFFFFFFFFFFF
+
+
+def stub_scanf(ql, args: list[int]) -> int:
+    """`scanf("%d"/"%s", ptr)` : un champ, puis rend 1 (ou 0 si rien à lire)."""
+    fmt = read_cstring(ql, args[0] if args else 0, limit=64) or ""
+    target = args[1] if len(args) > 1 else 0
+    if not target:
+        return 0
+    raw = _stdin_line(ql)
+    if not raw:
+        return 0
+    if "%d" in fmt or "%i" in fmt or "%u" in fmt:
+        try:
+            value = int(raw.decode("utf-8", "replace").strip(), 0)
+        except ValueError:
+            return 0
+        try:
+            ql.mem.write(target, struct.pack("<i", value & 0xFFFFFFFF))
+        except Exception:  # noqa: BLE001
+            return 0
+        return 1
+    # `%s` : le mot, terminé par NUL.
+    word = raw.split()[0] if raw.split() else b""
+    try:
+        ql.mem.write(target, word + b"\x00")
+    except Exception:  # noqa: BLE001
+        return 0
+    return 1
+
+
 def stub_printf(ql, args: list[int]) -> int:
     text = read_cstring(ql, args[0] if args else 0, limit=1 << 16) or ""
     return len(text.encode("utf-8"))
@@ -186,7 +252,10 @@ STUBS = {
     "lstrlenA": stub_strlen,
     "lstrcmpA": stub_strcmp,
     "lstrcmpiA": stub_strcmp,
-    "__isoc99_scanf": stub_printf,
+    "__isoc99_scanf": stub_scanf,
+    "__isoc99_sscanf": stub_scanf,
+    "fgets": stub_fgets,
+    "getchar": stub_getchar,
 }
 
 #: Imports dont le texte de sortie doit être **émis** (sortie seulement).

@@ -46,8 +46,8 @@ il répond `ok:false` et reste vivant (`quit` mis à part).
 ## Commandes démon
 
 ```
-load {binary, rootfs, base, argv[], env{}, stdin_b64, mode:"process"|"function", entry?, args?[],
-      convention:"sysv"|"ms"}
+load {binary, rootfs, base, argv[], env{}, stdin_b64, stdinMode:"tty"|"pipe",
+      mode:"process"|"function", entry?, args?[], convention:"sysv"|"ms"}
 loadFunction {entry, args:[{type:"int"|"string"|"ptr"|"bytes", value}], convention?}
 step {count=1}          stepOver {}         stepOut {}         runTo {address}
 cont {limit?}           pause {}            stepBack {count=1}
@@ -120,7 +120,7 @@ passée dans `load.base`), pour que toutes ses adresses soient celles de l'UI.
 `chunks`, …) sont **à côté** de `state`, jamais à sa place.
 
 ```
-POST /start      {argv?, env?, stdin?, mode?, entry?, args?}      -> {state}
+POST /start      {argv?, env?, stdin?, stdinMode?, mode?, entry?, args?}  -> {state}
 POST /stop                                                         -> {ok: true, stopped: bool}
 POST /step {count?} | /step-back {count?} | /step-over | /step-out | /pause
                                                                    -> {state}
@@ -182,6 +182,30 @@ mettent jamais `state` à la racine ; celles qui pourraient en renvoyer un l'imb
 
 `POST /to-patch` passe par la couche de patchs existante (`mergePatch`, `kind: "manual"`,
 `source: "emu"`) : le patch apparaît dans `/api/uv/patches` comme les autres.
+
+## Entrée standard : `tty` (défaut) ou `pipe` (E4/E5)
+
+`start` et `load` prennent `stdinMode`. Toute autre valeur est `emu_bad_value` (400).
+
+- **`tty`** (défaut) : l'entrée se comporte comme un **terminal**. Un `read` sur le fd 0 rend **au
+  plus une ligne**, `\n` **inclus**, et **au plus `count` octets** ; ce qui reste après le `\n` est
+  conservé pour la lecture suivante. Un `read` plus court que la ligne rend exactement `count`
+  octets, et le reliquat reste en attente.
+- **`pipe`** : comportement d'un tube — un `read` rend tout ce qui est disponible, jusqu'à `count`.
+  C'est l'ancien comportement ; il reste offert, mais ce n'est pas ce qu'un débogueur fait.
+
+Les **deux chemins de lecture** suivent le même mode : le syscall `read` brut (Qiling lit
+`ql.os.stdin`) et les fonctions libc émulées (`fgets`, `scanf`, `getchar`, …), qui finissent sur le
+même flux — et, en mode fonction, les **bouchons** `fgets`/`scanf`/`getchar` lisent le même flux.
+`stdinWrite` (console) écrit dans ce même flux et suit donc le mode de la session.
+
+Cas réel qui a motivé le réglage (`emu/test/fixtures/crackme-read`) : le binaire lit le nom par
+`read(0, buf, 15)` puis un `scanf("%d")`. Avec `hello\n26556\n` :
+
+| mode | `rax` à `0x4010e7` | sortie |
+|---|---|---|
+| `tty` | `0x67bc` (nom = `hello`) | `Good Job !` |
+| `pipe` | `0xd06c` (nom = `hello\n26556\n`) | `This is not the good password !` |
 
 ## Fonction isolée (`mode:"function"`, E4)
 

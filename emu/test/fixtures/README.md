@@ -9,7 +9,8 @@ exception explicite est posée (`!emu/test/fixtures/*.exe`, etc.).
 |---|---|---|
 | `revchall` | recette complète (ELF64 non-PIE, entrée `0x1001780`, `main` `0x10017c0`) | `163cfbad3f23385359bf69f6f657edd55a881c5eacc59d98097745d47f32cad9` |
 | `check-elf` | fonction isolée ELF (`strlen`, `strcmp`, `puts`) | voir `sha256sum` |
-| `check-pe.exe` | fonction isolée PE64 (IAT bouchonnée, convention Microsoft x64) | voir `sha256sum` |
+| `check-pe.exe` | fonction isolée PE64 (IAT bouchonnée, convention Microsoft x64) | `d9686a236270fc2c1700973e25dc728eb142ba6d4ea39f298fe0f2b9a05d2d05` |
+| `crackme-read` | lecture stdin par `read(0, buf, 15)` brut puis `scanf("%d")` (NASM) | `0f75a6b253b762b87e4210b518419e5481fceb68c7eb0a8eff6dd70f6918bfc1` |
 
 `revchall` vient des fixtures du plan d'émulation (`briefs/fixtures/revchall`) ; il est
 recopié ici pour que les tests ne dépendent pas d'un dossier hors dépôt, et son
@@ -52,6 +53,23 @@ $ docker run --rm -v "$PWD":/w -w /w debian:bookworm-slim sh -c '
   de coder l'adresse en dur ;
 - le PE n'est **pas** chargé par Qiling (il exigerait une ruche de registre et les DLL
   Windows) : `emu/pe_blob.py` mappe les sections dans un Unicorn nu et bouche l'IAT.
+
+## `crackme-read` — NASM x86-64, lecture stdin brute
+
+Binaire de 14 544 octets fourni par le superviseur (retour de Thomas sur un crackme NASM), recopié
+tel quel — **pas recompilé ici**, faute de source. Identité vérifiée par empreinte :
+
+```
+0f75a6b253b762b87e4210b518419e5481fceb68c7eb0a8eff6dd70f6918bfc1  crackme-read
+```
+
+Il sert à prouver les deux modes de stdin (`tty` / `pipe`) : il lit le nom par un `read(0, buf, 15)`
+direct, puis un `scanf("%d")`. Entrée `hello\n26556\n` :
+
+| mode | `rax` à `0x4010e7` | sortie |
+|---|---|---|
+| `tty` | `0x67bc` | `Good Job !` |
+| `pipe` | `0xd06c` | `This is not the good password !` |
 
 ## Vérifier les empreintes
 
