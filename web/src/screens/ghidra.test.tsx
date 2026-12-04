@@ -9,6 +9,7 @@ import { afterEach, expect, it } from "vitest";
 import App from "../App";
 import { FakeService } from "../test/fake-service";
 import { editorSeed } from "../lib/editor-seed";
+import { pressKey } from "../test/keys";
 
 let fake: FakeService | null = null;
 
@@ -190,13 +191,12 @@ it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/
 
 it("refuse l'édition d'un nom non éditable avec le message Ghidra", async () => {
   await openGhidraC();
-  const { fireEvent } = await import("@testing-library/react");
-
   // aucun nom sélectionné : le raccourci refuse et nomme le moteur courant
-  (document.activeElement as HTMLElement | null)?.blur?.();
-  fireEvent.keyDown(window, { key: "y" });
+  await pressKey("y");
   await waitFor(() =>
-    expect(screen.getByRole("status").textContent).toBe("This name can't be edited with the Ghidra engine"),
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      "This name can't be edited with the Ghidra engine",
+    ),
   );
 });
 
@@ -653,7 +653,7 @@ it("deux Entrée pendant l'attente → un seul POST, puis le champ se réactive"
     expect(service.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits")).toHaveLength(1),
   );
   expect((screen.getByLabelText("New name") as HTMLInputElement).disabled).toBe(true);
-  expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Saving…" })).toBeTruthy();
 
   service.releaseEdits();
 

@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../App";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
+import { pressKey } from "../test/keys";
 
 let fake: FakeService | null = null;
 
@@ -307,9 +308,11 @@ it("refuse l'édition d'un nom sans cible Rizin", async () => {
   await user.click(screen.getByRole("button", { name: "C" }));
   await waitFor(() => expect(view.container.querySelector("[data-c-line]")).toBeTruthy());
 
-  await user.keyboard("n");
+  await pressKey("n");
   await waitFor(() =>
-    expect(screen.getByRole("status").textContent).toBe("This name can't be edited with the Rizin engine"),
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      "This name can't be edited with the Rizin engine",
+    ),
   );
 });
 
