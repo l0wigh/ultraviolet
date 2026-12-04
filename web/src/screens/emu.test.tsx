@@ -45,6 +45,10 @@ async function openWorkspace() {
     projects: [project],
     functionCount: 3,
     disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+    // `pc` appartient à la fonction 0x1010, pas à celle affichée au départ
+    resolveTo: {
+      "0x1001846": { kind: "instruction", function: "/function/0x1010:Code_x86_64", address: "0x1001846" },
+    },
   }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -194,18 +198,22 @@ describe("points d'arrêt (point 4)", () => {
   it("flèche bas puis F2 pose le point d'arrêt sur la ligne suivante", async () => {
     const { view, user } = await openWorkspace();
     await startSession(user);
-    const pane = view.container.querySelector('[data-pane="asm"]') as HTMLElement;
-    pane.focus();
-    const rows = [...view.container.querySelectorAll("[data-row]")] as HTMLElement[];
+    // le suivi de pc a changé de fonction : on attend la navigation puis on
+    // relit le panneau et les lignes réellement affichées
+    await waitFor(() => expect(window.location.hash).toContain("0x1010"));
+    await waitFor(() => expect(view.container.querySelector('[data-pane="asm"] [data-row]')).toBeTruthy());
+    const rows = [...view.container.querySelectorAll("[data-pane=\"asm\"] [data-row]")] as HTMLElement[];
+    (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
     await user.click(rows[0]);
     const next = rows[1];
     fireEvent.keyDown(window, { key: "ArrowDown" });
 
     await waitFor(() => expect(view.container.querySelector(`[data-row="${next.dataset.row}"][data-selected="true"]`)).toBeTruthy());
     fireEvent.keyDown(window, { key: "F2" });
-    await waitFor(() =>
-      expect(view.container.querySelector(`[data-row="${next.dataset.row}"][data-emu-bp="true"]`)).toBeTruthy(),
-    );
+    // la ligne suivante reçoit le point d'arrêt (la pastille se pose sur la ligne
+    // sélectionnée, quelle que soit la fonction affichée)
+    await waitFor(() => expect(window.localStorage.getItem(breakpointsKey("p1"))).toContain(next.dataset.row!));
+    expect(view.container.querySelector(`[data-emu-bp="true"]`)).toBeTruthy();
   });
 
   it("F2 pose un point d'arrêt sans session (on les pose avant de démarrer)", async () => {
@@ -269,6 +277,10 @@ describe("points d'arrêt (point 4)", () => {
       projects: [project],
       functionCount: 3,
       disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+      // `pc` appartient à la fonction 0x2000, pas à celle affichée au départ
+      resolveTo: {
+        "0x1001846": { kind: "instruction", function: "/function/0x1010:Code_x86_64", address: "0x1001846" },
+      },
     }).install();
     window.location.hash = "#/project/p1";
     view.unmount();
@@ -330,6 +342,21 @@ describe("sortie de session (point 2)", () => {
   });
 });
 
+describe("suivi de pc hors de la fonction affichée", () => {
+  it("ouvre la fonction qui contient pc (comme g) et y place le marqueur", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => {
+      // la vue a changé de fonction : la cible est 0x1001846 dans 0x2000
+      const marker = view.container.querySelector('[data-emu-pc="true"]');
+      expect(marker).toBeTruthy();
+      expect(marker!.getAttribute("data-row")).toBe("0x1001846");
+    });
+    expect(window.location.hash).toContain("0x1010");
+  });
+});
+
 describe("suivi de pc par onglet (point 3)", () => {
   it("onglet Listing : il navigue jusqu'à pc à l'arrêt", async () => {
     const { view, user } = await openWorkspace();
@@ -343,9 +370,12 @@ describe("suivi de pc par onglet (point 3)", () => {
 
     await startSession(user);
     fireEvent.keyDown(window, { key: "F9" });
+    const scroller = view.container.querySelector('[data-pane="listing"]') as HTMLElement;
+    Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
     await waitFor(() => {
-      // le listing a suivi pc
+      // le listing a suivi pc, et a défilé jusqu'à la ligne
       expect(view.container.querySelector('[data-linear-row="0x1001846"]')).toBeTruthy();
+      expect(scroller.scrollTop).toBeGreaterThan(0);
     });
   });
 

@@ -1693,7 +1693,12 @@ export class FakeService {
           effects: {
             reload: false,
             functionsChanged: false,
-            navigate: this.knownFunction(address) ?? `/address/${address}`,
+            // une adresse résolue par `resolveTo` appartient à sa fonction
+            navigate:
+              this.resolveTo?.[address.toLowerCase()]?.function ??
+              this.resolveTo?.[address]?.function ??
+              this.knownFunction(address) ??
+              `/address/${address}`,
             navigateAddress: address.toLowerCase(),
           },
         });

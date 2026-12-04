@@ -966,8 +966,11 @@ export function Workspace({
       openListing(pc);
       return;
     }
-    if (tab === "c" || tab === "hex") setTab("disassembly");
-  }, [emu.state, tab, openListing]);
+    // Exactement comme `g <pc>` : la commande résout l'adresse et ouvre la
+    // fonction qui la contient (ou le Listing si aucune fonction ne la porte).
+    // Rester sur la fonction affichée laissait le marqueur hors sujet.
+    void runLine(`g ${pc}`).catch(() => undefined);
+  }, [emu.state, openListing, runLine, tab]);
 
   /** `pc` introuvable dans les vues ASM : aucune fonction connue ne le porte. */
   const handleEmuPcMissing = useCallback(
