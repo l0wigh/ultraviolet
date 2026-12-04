@@ -58,6 +58,7 @@
    ▸ IDA-style ASM: follow jumps, labels, xrefs, hover preview
    ▸ x64dbg-style mnemonic explanations (Shift+E)
    ▸ theme: system / light / dark
+   ▸ modular layout: sidebar, split, code and UI fonts, all remembered
 
                             ▄▄▄▓▒░ FEATURES ░▒▓▄▄▄
                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -72,6 +73,7 @@
    [x] Xrefs, Called by, Calls window (depth 1 to 3)
    [x] Code search (Ctrl+Shift+F), palette (Ctrl+P), split C/ASM
    [x] Export the patched binary, or an IDA .dif file
+   [x] Resizable sidebar and split, Settings: fonts and sizes
 
                             ▄▄▄▓▒░ INSTALL ░▒▓▄▄▄
                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -88,6 +90,7 @@
    GLOBAL   :            command bar       Ctrl+P    palette
             Ctrl+Shift+F code search       Ctrl+Shift+S  split C/ASM
             Ctrl+Z  undo   Ctrl+Shift+Z  redo
+            Ctrl+B   toggle the sidebar
             Alt+Left / Alt+Right   history back / forward
             Tab      switch C <-> ASM (outside split)
    ASM      Up Dn PgUp PgDn Home End   move
@@ -176,6 +179,7 @@ macOS and Windows: Docker Desktop.
 | `Ctrl+Shift+F` | everywhere | search the code |
 | `Ctrl+Shift+S` | everywhere | toggle split view, C and ASM in sync |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | everywhere | undo / redo analysis edits |
+| `Ctrl+B` | everywhere | toggle the sidebar |
 | `Alt+←` / `Alt+→` | everywhere | history back / forward |
 | `Tab` | outside split | switch between C and disassembly |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | ASM | move |
@@ -199,6 +203,19 @@ macOS and Windows: Docker Desktop.
 `u` on the first address of a function runs `delfunc`, not `undefine`.
 `Shift+J/N/A/R` are read before `p/u/c/a`, so `Shift+A` never runs
 `a` (define-string).
+
+## Layout and fonts
+
+- **Sidebar**: `Ctrl+B` or its button toggles it. Drag its edge to resize it
+  (180 px minimum, at most half the window).
+- **Split C/ASM**: `Ctrl+Shift+S`. Drag the handle, or move it with `←` `→`
+  (2 % steps). Double-click puts it back at 50/50. The split stays between
+  15 % and 85 %.
+- **Settings** (gear icon): code font (JetBrains Mono, Fira Code, Source Code
+  Pro, IBM Plex Mono, System monospace, or Custom), code size 10 to 20 px and
+  UI size 11 to 16 px, set independently. Reset restores the defaults.
+- Everything is remembered in the browser's local storage, and works offline:
+  the fonts are bundled with the interface.
 
 ## Command bar
 
