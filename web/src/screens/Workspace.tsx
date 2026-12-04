@@ -1772,8 +1772,13 @@ export function Workspace({
           onMakePatch={(address, size) => {
             void emuApi
               .toPatch(address, size)
-              .then(() => {
-                setEmuNotice(null);
+              .then((result) => {
+                // `patch: null` : les octets sont identiques au fichier
+                if (!result.patch) {
+                  setEmuNotice("Memory matches the file: nothing to patch.");
+                  return;
+                }
+                setEmuNotice(`Patch created at ${address} (${size} bytes).`);
                 setReloadTick((tick) => tick + 1);
               })
               .catch((cause: unknown) =>

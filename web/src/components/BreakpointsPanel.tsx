@@ -60,7 +60,7 @@ export function BreakpointsPanel({ breakpoints, watchpoints, active, onEdit, onR
               {watch.address}
             </button>
             <span className="min-w-0 flex-1 truncate text-dim-fog">
-              {watch.size} byte(s) · {watch.access}
+              {watch.size > 0 ? `${watch.size} byte(s) · ${watch.access}` : "address only"}
             </span>
             <button type="button" aria-label={`Remove watchpoint ${watch.address}`} className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px]" onClick={() => onRemoveWatch(watch.address)}>
               Remove

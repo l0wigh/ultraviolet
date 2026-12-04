@@ -54,6 +54,31 @@ export interface EmuOutputChunk {
   seq: number;
 }
 
+/**
+ * Le service a longtemps rendu des **chaînes** (`["0x1001846"]`) avant de passer
+ * aux objets `{address, size, access}`. On accepte les deux : une entrée
+ * incomplète ne doit jamais produire une ligne vide dans l'interface.
+ */
+export function normalizeWatchpoints(raw: unknown[]): EmuWatchpoint[] {
+  const out: EmuWatchpoint[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string") {
+      out.push({ address: entry.toLowerCase(), size: 0, access: "rw" });
+      continue;
+    }
+    if (entry && typeof entry === "object") {
+      const item = entry as { address?: unknown; size?: unknown; access?: unknown };
+      if (typeof item.address !== "string") continue;
+      out.push({
+        address: item.address.toLowerCase(),
+        size: typeof item.size === "number" ? item.size : 0,
+        access: item.access === "r" || item.access === "w" || item.access === "rw" ? item.access : "rw",
+      });
+    }
+  }
+  return out;
+}
+
 export interface EmuWatchpoint {
   address: string;
   size: number;
@@ -200,11 +225,15 @@ export const emuApi = {
   },
   /** Watchpoints : sélection d'octets dans la vue Mémoire. */
   async setWatchpoint(watch: EmuWatchpoint): Promise<EmuWatchpoint[]> {
-    const body = await call<{ watchpoints?: EmuWatchpoint[] } | EmuWatchpoint[]>("/watchpoints", {
+    const body = await call<{ watchpoints?: unknown[] } | unknown[]>("/watchpoints", {
       method: "POST",
       body: JSON.stringify(watch),
     });
-    return Array.isArray(body) ? body : (body.watchpoints ?? []);
+    return normalizeWatchpoints(Array.isArray(body) ? body : (body.watchpoints ?? []));
+  },
+  async listWatchpoints(signal?: AbortSignal): Promise<EmuWatchpoint[]> {
+    const body = await call<{ watchpoints?: unknown[] } | unknown[]>("/watchpoints", { signal });
+    return normalizeWatchpoints(Array.isArray(body) ? body : (body.watchpoints ?? []));
   },
   async deleteWatchpoint(address: string): Promise<void> {
     await call<void>(`/watchpoints/${encodeURIComponent(address)}`, { method: "DELETE" });

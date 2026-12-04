@@ -253,6 +253,47 @@ describe("6. mémoire vers patch", () => {
   });
 });
 
+describe("6b. messages de Make patch", () => {
+  it("des octets identiques au fichier donnent une notice explicite", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    fake!.emuPatchIsNoop = true;
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    await user.click(bytes[0] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Make patch" }));
+    const notice = await waitFor(() => {
+      const element = view.container.querySelector("[data-memory-notice]") as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(notice.textContent ?? "").toBe("Memory matches the file: nothing to patch.");
+  });
+
+  it("un patch créé est annoncé avec son adresse et sa taille", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(1);
+      return found;
+    });
+    await user.click(bytes[0] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Make patch" }));
+    const notice = await waitFor(() => {
+      const element = view.container.querySelector("[data-memory-notice]") as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(notice.textContent ?? "").toMatch(/^Patch created at 0x[0-9a-f]+ \(1 bytes\)\.$/);
+  });
+});
+
 describe("7. instantanés", () => {
   it("enregistre un instantané nommé et propose de le restaurer", async () => {
     const { user } = await openWorkspace();
@@ -269,6 +310,46 @@ describe("7. instantanés", () => {
     const button = screen.getByRole("button", { name: "Snapshot" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.getAttribute("title") ?? "").toMatch(/PE/);
+  });
+});
+
+describe("5b. watchpoints : formes du service", () => {
+  it("accepte une chaîne (adresse seule) sans ligne vide", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    await user.click(bytes[0] as HTMLElement);
+    fake!.emuWatchpointsAsStrings = true;
+    await user.click(screen.getByRole("button", { name: "Break on write" }));
+    await user.click(screen.getByRole("tab", { name: "Breakpoints" }));
+    const row = await waitFor(() => {
+      const element = view.container.querySelector("[data-watchpoint]") as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(row.textContent ?? "").toMatch(/0x[0-9a-f]+/);
+    expect(row.textContent ?? "").toContain("address only");
+  });
+
+  it("recharge la liste au démarrage via GET /watchpoints", async () => {
+    const { user } = await openWorkspace();
+    fake!.emuWatchpoints = [{ address: "0x1001846", size: 4, access: "rw" }];
+    await startSession(user);
+    await waitFor(() =>
+      expect(fake!.calls.some((call) => call.url.endsWith("/emu/watchpoints") && call.method === "GET")).toBe(true),
+    );
+    await user.click(screen.getByRole("tab", { name: "Breakpoints" }));
+    const row = await waitFor(() => {
+      const element = document.querySelector('[data-watchpoint="0x1001846"]') as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(row.textContent ?? "").toContain("4 byte(s) · rw");
   });
 });
 

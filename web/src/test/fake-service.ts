@@ -521,6 +521,10 @@ export class FakeService {
   emuCoverage: string[] = ["0x1001846", "0x10017e8"];
   emuTrace = false;
   emuToPatch: { address: string; size: number }[] = [];
+  /** `to-patch` sans effet : les octets sont identiques au fichier. */
+  emuPatchIsNoop = false;
+  /** Le service rend les watchpoints sous forme de chaînes (ancienne forme). */
+  emuWatchpointsAsStrings = false;
   emuSnapshots: string[] = [];
   emuMemoryWrites: { address: string; hex: string }[] = [];
 
@@ -656,7 +660,20 @@ export class FakeService {
       if (rest === "/watchpoints" && method === "POST") {
         const body = JSON.parse(String(init?.body ?? "{}")) as { address: string; size: number; access: "r" | "w" | "rw" };
         this.emuWatchpoints.push(body);
-        return this.json({ watchpoints: this.emuWatchpoints, state });
+        return this.json({
+          watchpoints: this.emuWatchpointsAsStrings
+            ? this.emuWatchpoints.map((watch) => watch.address)
+            : this.emuWatchpoints,
+          state,
+        });
+      }
+      if (rest === "/watchpoints" && method === "GET") {
+        // le service peut rendre des chaînes (ancienne forme) ou des objets
+        return this.json({
+          watchpoints: this.emuWatchpointsAsStrings
+            ? this.emuWatchpoints.map((watch) => watch.address)
+            : this.emuWatchpoints,
+        });
       }
       if (rest.startsWith("/watchpoints/") && method === "DELETE") {
         const address = decodeURIComponent(rest.replace("/watchpoints/", ""));
@@ -678,6 +695,8 @@ export class FakeService {
       if (rest === "/to-patch" && method === "POST") {
         const body = JSON.parse(String(init?.body ?? "{}")) as { address: string; size: number };
         this.emuToPatch.push(body);
+        // les octets modifiés donnent un patch ; identiques au fichier, aucun
+        if (this.emuPatchIsNoop) return this.json({ patch: null, patches: [] });
         return this.json({ patch: { id: "emu-1", address: body.address }, patches: [{ id: "emu-1" }] });
       }
       if (rest === "/snapshots" && method === "POST") {

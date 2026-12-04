@@ -174,6 +174,8 @@ export function useEmu(projectId: string) {
         setActive(true);
         setDrawerOpen(true);
         setStartOpen(false);
+        // la liste des watchpoints est rechargée au démarrage d'une session
+        setWatchpoints(await emuApi.listWatchpoints().catch(() => []));
       });
     },
     [breakpoints, run],
