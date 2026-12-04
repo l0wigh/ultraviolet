@@ -1,3 +1,4 @@
+import { useCodeMetrics } from "../lib/layout-prefs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisasmSource } from "../api/disasm";
 import type { AddressRef, DisasmLine, OperandFormat, ResolveResult } from "../api/types";
@@ -40,7 +41,7 @@ import {
   type NumericLiteral,
 } from "../lib/number";
 
-const ROW_HEIGHT = 20;
+
 /** Marge de lignes conservée autour de la sélection lors du défilement. */
 const SCROLL_MARGIN = 3;
 
@@ -121,6 +122,8 @@ export function DisasmView({
   const [display, setDisplay] = useState<Record<string, string>>({});
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut (préférence partagée avec les vues rizin/ghidra). */
+  /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
+  const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();
@@ -893,7 +896,7 @@ export function DisasmView({
           ref={scroller}
           onContextMenu={openNumberMenu}
           data-pane="asm"
-          className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[12px] leading-[20px]"
+          className="ptml uv-code min-h-0 flex-1 overflow-auto px-2 py-2"
           aria-label="Disassembly"
           tabIndex={0}
           onMouseOver={(event) => {
@@ -925,7 +928,7 @@ export function DisasmView({
                 onFollow={(target, from) => onNavigate(functionId, target, from)}
               />
             ) : null}
-            <div className="min-w-0 flex-1" data-asm-layout="column">
+            <div className="uv-code min-w-0 flex-1" data-asm-layout="column">
               {visual.map((line) => {
                 if (line.type === "blank") {
                   return (
@@ -958,7 +961,7 @@ export function DisasmView({
                       data-block-label={line.label}
                       data-block-xrefs={line.info.xrefs.length}
                       data-asm-layout="label"
-                      className="flex items-center gap-2 whitespace-pre"
+                      className="uv-code flex items-center gap-2 whitespace-pre"
                       style={{ height: ROW_HEIGHT }}
                     >
                       <span className="text-lilac-beam">{line.label}:</span>

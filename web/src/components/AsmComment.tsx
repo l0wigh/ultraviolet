@@ -40,7 +40,7 @@ export function AsmComment({ comment, ref, mnemonicText, explain, onOpenData }: 
   if (parts.length === 0) return null;
 
   return (
-    <span data-asm-comment className="ml-2 text-dim-fog">
+    <span data-asm-comment className="uv-code ml-2 text-dim-fog">
       <span aria-hidden="true">; </span>
       {parts.map((part, index) => (
         <span key={part.kind}>

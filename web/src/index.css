@@ -198,6 +198,25 @@ html[data-theme="light"] {
   --color-success-tint: oklch(93% 0.065 160);
 }
 
+/*
+ * Métriques du code et de l'interface (L3) : valeurs par défaut ici, réécrites
+ * sur `<html>` par `lib/layout-prefs.ts` et par le script d'`index.html`
+ * (appliquées avant le premier rendu, donc aucun saut de mise en page).
+ */
+:root {
+  --uv-code-font: "JetBrains Mono";
+  --uv-code-size: 12px;
+  --uv-code-row: 20px;
+  --uv-ui-size: 13px;
+}
+
+/* Tout ce qui est du code (C, ASM des 3 moteurs, Listing, Hex, commandes). */
+.uv-code {
+  font-family: var(--uv-code-font), ui-monospace, SFMono-Regular, monospace;
+  font-size: var(--uv-code-size);
+  line-height: var(--uv-code-row);
+}
+
 @layer base {
   html,
   body,
@@ -436,13 +455,13 @@ html[data-theme="light"] {
 
 .ptml [data-asm-layout="row"] {
   display: block;
-  height: 20px;
+  height: var(--uv-code-row);
 }
 
 .ptml [data-asm-layout="label"] {
   display: flex;
   align-items: center;
-  height: 20px;
+  height: var(--uv-code-row);
   white-space: pre;
 }
 
@@ -478,6 +497,12 @@ html[data-theme="light"] {
   flex-direction: row;
   gap: 0;
   min-height: 0;
+}
+
+/* Les deux volets partagent la largeur au ratio mémorisé (`uv.layout.split`). */
+.split-view > [data-split-pane] {
+  min-width: 0;
+  flex: 0 0 auto;
 }
 
 .ptml {

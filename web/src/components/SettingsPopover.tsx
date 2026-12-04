@@ -1,0 +1,195 @@
+/**
+ * Popover « Settings » (icône engrenage de l'en-tête) : police du code, taille
+ * du code et taille de l'interface, plus un bouton Reset.
+ *
+ * Tout est appliqué par variables CSS (`--uv-code-*`, `--uv-ui-size`) et
+ * mémorisé dans `localStorage` (voir `lib/layout-prefs.ts`). Les polices
+ * proposées sont **embarquées** (fontsource) : aucun chargement réseau, l'app
+ * tourne hors ligne dans Docker. `System monospace` et `Custom…` couvrent le
+ * reste.
+ */
+import { useEffect, useRef, useState } from "react";
+import {
+  CODE_SIZE_MAX,
+  CODE_SIZE_MIN,
+  DEFAULT_CODE_FONT,
+  DEFAULT_CODE_SIZE,
+  DEFAULT_UI_SIZE,
+  UI_SIZE_MAX,
+  UI_SIZE_MIN,
+  resetLayoutPrefs,
+  setLayoutPrefs,
+  useLayoutPrefs,
+} from "../lib/layout-prefs";
+
+/** Polices embarquées (importées dans `main.tsx`) + génériques. */
+export const CODE_FONTS = [
+  "JetBrains Mono",
+  "Fira Code",
+  "Source Code Pro",
+  "IBM Plex Mono",
+  "ui-monospace",
+] as const;
+
+export function SettingsPopover() {
+  const prefs = useLayoutPrefs();
+  const [open, setOpen] = useState(false);
+  const [customFont, setCustomFont] = useState("");
+  const [customActive, setCustomActive] = useState(!CODE_FONTS.includes(prefs.codeFont as never));
+  const root = useRef<HTMLDivElement | null>(null);
+
+  // fermeture au clic extérieur
+  /** Rend le focus à la vue (le popover ne doit pas garder le clavier). */
+  const releaseFocus = () => {
+    const pane = document.querySelector<HTMLElement>('[data-pane="asm"], [data-pane="c"], [data-pane="listing"]');
+    pane?.focus({ preventScroll: true });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      setOpen(false);
+      releaseFocus();
+    };
+    // clic extérieur (capture : aucune vue n'arrête l'événement) et Échap
+    const onPointerDown = (event: MouseEvent) => {
+      if (root.current && !root.current.contains(event.target as Node)) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Échap ferme le popover, pas la vue
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    window.addEventListener("mousedown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
+  const setFont = (font: string) => {
+    setCustomActive(false);
+    setLayoutPrefs({ codeFont: font });
+  };
+
+  return (
+    <div className="relative" ref={root}>
+      <button
+        type="button"
+        aria-label="Settings"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((value) => {
+            if (value) releaseFocus();
+            return !value;
+          });
+        }}
+        className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[var(--uv-ui-size)] text-ash-lilac transition hover:text-soft-quartz"
+        title="Settings"
+      >
+        ⚙
+      </button>
+
+      {open ? (
+        <div
+          data-settings-popover
+          role="dialog"
+          aria-label="Settings"
+          className="absolute right-0 top-[26px] z-40 flex w-[280px] flex-col gap-3 rounded-xl border border-glass-white-10 bg-void-plum p-3 text-[var(--uv-ui-size)] text-muted-steel shadow-lg"
+        >
+          <label className="flex flex-col gap-1">
+            <span className="text-dim-fog">Code font</span>
+            <select
+              aria-label="Code font"
+              value={customActive ? "custom" : prefs.codeFont}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "custom") {
+                  setCustomActive(true);
+                  return;
+                }
+                setFont(value);
+              }}
+              className="rounded border border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz"
+            >
+              {CODE_FONTS.map((font) => (
+                <option key={font} value={font}>
+                  {font === "ui-monospace" ? "System monospace" : font}
+                </option>
+              ))}
+              <option value="custom">Custom…</option>
+            </select>
+          </label>
+
+          {customActive ? (
+            <input
+              aria-label="Custom code font"
+              placeholder="Font name on this machine"
+              value={customFont || (CODE_FONTS.includes(prefs.codeFont as never) ? "" : prefs.codeFont)}
+              onChange={(event) => {
+                setCustomFont(event.target.value);
+                if (event.target.value.trim().length > 0) {
+                  setLayoutPrefs({ codeFont: event.target.value.trim() });
+                }
+              }}
+              className="rounded border border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz"
+            />
+          ) : null}
+
+          <label className="flex items-center justify-between gap-2">
+            <span className="text-dim-fog">Code size</span>
+            <span className="flex items-center gap-2">
+              <input
+                type="range"
+                aria-label="Code size"
+                min={CODE_SIZE_MIN}
+                max={CODE_SIZE_MAX}
+                step={1}
+                value={prefs.codeSize}
+                onChange={(event) => setLayoutPrefs({ codeSize: Number(event.target.value) })}
+                className="w-[120px]"
+              />
+              <span className="w-8 text-right font-mono text-soft-quartz">{prefs.codeSize}</span>
+            </span>
+          </label>
+
+          <label className="flex items-center justify-between gap-2">
+            <span className="text-dim-fog">UI size</span>
+            <span className="flex items-center gap-2">
+              <input
+                type="range"
+                aria-label="UI size"
+                min={UI_SIZE_MIN}
+                max={UI_SIZE_MAX}
+                step={1}
+                value={prefs.uiSize}
+                onChange={(event) => setLayoutPrefs({ uiSize: Number(event.target.value) })}
+                className="w-[120px]"
+              />
+              <span className="w-8 text-right font-mono text-soft-quartz">{prefs.uiSize}</span>
+            </span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              resetLayoutPrefs();
+              setCustomActive(false);
+              setCustomFont("");
+            }}
+            className="w-fit rounded-full border border-glass-white-10 px-3 py-[2px] text-ash-lilac hover:text-soft-quartz"
+          >
+            Reset
+          </button>
+
+          <p className="text-[11px] text-dim-fog">
+            {DEFAULT_CODE_FONT} {DEFAULT_CODE_SIZE} px · UI {DEFAULT_UI_SIZE} px by default.
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import { useCodeMetrics } from "../lib/layout-prefs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BinarySource } from "../api/binary";
 import type { IndexSource } from "../api/indexSource";
@@ -21,7 +22,7 @@ import { service } from "../api/service";
 import type { Patch } from "../api/types";
 import { patchAtOffset } from "../lib/patch-range";
 
-const ROW_HEIGHT = 18;
+
 const OVERSCAN = 12;
 /** Pages voisines chargées en plus de la page visible. */
 const NEIGHBOUR_PAGES = 1;
@@ -66,6 +67,8 @@ export function HexView({
   onPatched,
   patches = [],
 }: Props) {
+  /** Hauteur de ligne dérivée de la taille du code (L3). */
+  const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const [info, setInfo] = useState<BinaryInfo | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -718,4 +721,4 @@ function addressOfRow(info: BinaryInfo, offset: number): string | null {
 }
 
 /** Le binaire peut être affiché même sans octets (test de structure). */
-export const __test__ = { ROW_HEIGHT };
+export const __test__ = { ROW_HEIGHT: 18 };

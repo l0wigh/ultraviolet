@@ -15,6 +15,8 @@ import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
 import { AsmComment } from "./AsmComment";
+import { ResizeHandle } from "./ResizeHandle";
+import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { PREVIEW_LINES } from "../lib/preview";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
@@ -83,7 +85,7 @@ function editableActions(
   return none;
 }
 
-const ROW_HEIGHT = 20;
+
 const MARGIN = 3;
 
 export interface RizinWorkspaceProps {
@@ -184,6 +186,11 @@ export function RizinWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
+  /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
+  const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
+  const layout = useLayoutPrefs();
+  const [splitRatio, setSplitRatio] = useState(layout.split);
+  useEffect(() => setSplitRatio(layout.split), [layout.split]);
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
@@ -472,19 +479,37 @@ export function RizinWorkspace({
   /** Nom lisible d'une cible (fonction connue, sinon l'adresse). */
   const previewTitle = useCallback((address: string) => previewName?.(address) ?? address, [previewName]);
 
+  /**
+   * Amène une ligne visuelle dans la vue, sur **tous** les scrollers ASM montés.
+   * Il y en a deux selon le mode (onglet, et volet du split) et `scroller.current`
+   * ne pointe que sur le dernier monté : en split, le volet ASM ne défilait pas.
+   */
+  const scrollVisualIntoView = useCallback(
+    (visual: number, height?: number | null) => {
+      if (visual < 0) return;
+      const nodes = typeof document === "undefined"
+        ? []
+        : [...document.querySelectorAll<HTMLElement>("[data-asm-scroller]")];
+      const targets = nodes.length > 0 ? nodes : (scroller.current ? [scroller.current] : []);
+      const top = visual * ROW_HEIGHT;
+      const margin = MARGIN * ROW_HEIGHT;
+      for (const element of targets) {
+        const visible = height ?? element.clientHeight ?? 0;
+        const pixels = visible > 0 ? visible : 400;
+        if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
+        else if (top + ROW_HEIGHT + margin > element.scrollTop + pixels) {
+          element.scrollTop = top + ROW_HEIGHT + margin - pixels;
+        }
+      }
+    },
+    [ROW_HEIGHT],
+  );
+
   useEffect(() => {
     if (visualSelected < 0) return;
-    const element = scroller.current;
-    if (!element) return;
-    const top = visualSelected * ROW_HEIGHT;
-    const margin = MARGIN * ROW_HEIGHT;
-    const height = element.clientHeight || 400;
-    if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
-    else if (top + ROW_HEIGHT + margin > element.scrollTop + height) {
-      element.scrollTop = top + ROW_HEIGHT + margin - height;
-    }
-    element.focus({ preventScroll: true });
-  }, [visualSelected]);
+    scrollVisualIntoView(visualSelected);
+    scroller.current?.focus({ preventScroll: true });
+  }, [scrollVisualIntoView, visualSelected]);
 
   /** Ligne C correspondant à une adresse (donnée par le service, aucune analyse). */
   const cLineFor = useCallback(
@@ -745,8 +770,18 @@ export function RizinWorkspace({
       if (match.address.toLowerCase() !== instructions[0]?.address?.toLowerCase()) {
         onSwitchView?.("disassembly");
         window.setTimeout(() => {
-          const row = scroller.current?.querySelector<HTMLElement>(`[data-row="${match.address}"]`);
-          if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
+          // défilement **du scroller**, calculé avec la hauteur de ligne réelle :
+          // `scrollIntoView` déplaçait la page et laissait la ligne sous le
+          // panneau « Called by » quand la police du code grossit
+          const visual = visualIndex.get(match.address.toLowerCase());
+          if (visual !== undefined) {
+            // centrage sur la ligne visée, sur tous les scrollers montés
+            const nodes = [...document.querySelectorAll<HTMLElement>("[data-asm-scroller]")];
+            for (const element of nodes.length > 0 ? nodes : scroller.current ? [scroller.current] : []) {
+              const height = element.clientHeight || 400;
+              element.scrollTop = Math.max(0, visual * ROW_HEIGHT - Math.max(0, (height - ROW_HEIGHT) / 2));
+            }
+          }
           // le focus quitte le champ de saut : Shift+J doit agir tout de suite
           scroller.current?.focus({ preventScroll: true });
         }, 0);
@@ -1011,6 +1046,7 @@ export function RizinWorkspace({
             key={row.key}
             data-visual="blank"
             data-asm-layout="row"
+            className="uv-code"
             style={{ height: ROW_HEIGHT }}
             aria-hidden="true"
           />
@@ -1036,7 +1072,7 @@ export function RizinWorkspace({
             data-block-label={row.label}
             data-block-xrefs={row.info.xrefs.length}
             data-asm-layout="label"
-            className="flex items-center gap-2 whitespace-pre"
+            className="uv-code flex items-center gap-2 whitespace-pre"
             style={{ height: ROW_HEIGHT }}
           >
             <span className="text-lilac-beam">{row.label}:</span>
@@ -1061,7 +1097,7 @@ export function RizinWorkspace({
         onClick={() => setSelected(instruction.address)}
         onContextMenu={handleRowContextMenu}
         className={[
-          "flex w-max min-w-full items-baseline whitespace-pre font-mono text-[12px] leading-[20px]",
+          "flex w-max min-w-full items-baseline whitespace-pre uv-code",
           isSelected ? "bg-ultraviolet-core/30" : "",
           patched ? "uv-patched" : "",
         ]
@@ -1419,12 +1455,17 @@ export function RizinWorkspace({
 
       {split ? (
         <div className="split-view min-h-0 flex-1">
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-glass-white-10" aria-label="Rizin C">
+          <section
+            data-split-pane="c"
+            style={{ flexBasis: `${splitRatio * 100}%` }}
+            className="flex min-h-0 min-w-0 flex-col"
+            aria-label="Rizin C"
+          >
             <div
               ref={cScroller}
               data-pane="c"
               onContextMenu={openNumberMenu}
-              className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
+              className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
                 codeLines.map((text, line) => {
@@ -1451,15 +1492,35 @@ export function RizinWorkspace({
               )}
             </div>
           </section>
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Rizin disassembly">
+          <ResizeHandle
+            label="Resize split"
+            value={splitRatio}
+            min={SPLIT_MIN}
+            max={SPLIT_MAX}
+            onChange={(value) => {
+              setSplitRatio(value);
+              setLayoutPrefs({ split: value });
+            }}
+            onReset={() => {
+              setSplitRatio(0.5);
+              setLayoutPrefs({ split: 0.5 });
+            }}
+          />
+          <section
+            data-split-pane="asm"
+            style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}
+            className="flex min-h-0 min-w-0 flex-col"
+            aria-label="Rizin disassembly"
+          >
             <div
               ref={scroller}
               data-pane="asm"
+              data-asm-scroller
               tabIndex={0}
               aria-label="Disassembly"
               onMouseOver={onPreviewHover}
               onMouseOut={preview.close}
-              className="ptml min-h-0 flex-1 overflow-auto px-2 py-1"
+              className="ptml uv-code min-h-0 flex-1 overflow-auto px-2 py-1"
             >
               <div className="flex" data-asm-layout="flex">
                 {showArrows ? (
@@ -1472,7 +1533,7 @@ export function RizinWorkspace({
                     onFollow={(target, from) => onNavigate(functionId, target, from)}
                   />
                 ) : null}
-                <div className="min-w-0 flex-1" data-asm-layout="column">
+                <div className="uv-code min-w-0 flex-1" data-asm-layout="column">
                   {renderVisualRows()}
                 </div>
               </div>
@@ -1486,7 +1547,7 @@ export function RizinWorkspace({
               ref={cFullScroller}
               data-pane="c"
               onContextMenu={openNumberMenu}
-              className="ptml h-full overflow-auto whitespace-pre px-3 py-2 font-mono text-[12px] leading-[18px] text-muted-steel"
+              className="ptml h-full overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
                 codeLines.map((text, line) => {
@@ -1511,11 +1572,12 @@ export function RizinWorkspace({
             <div
               ref={scroller}
               data-pane="asm"
+              data-asm-scroller
               tabIndex={0}
               aria-label="Disassembly"
               onMouseOver={onPreviewHover}
               onMouseOut={preview.close}
-              className="ptml h-full overflow-auto px-2 py-1"
+              className="ptml uv-code h-full overflow-auto px-2 py-1"
             >
               <div className="flex" data-asm-layout="flex">
                 {showArrows ? (

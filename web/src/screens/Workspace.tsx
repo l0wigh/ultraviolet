@@ -9,6 +9,17 @@ import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
 import { ThemeSelect } from "../components/ThemeSelect";
+import { SettingsPopover } from "../components/SettingsPopover";
+import { ResizeHandle } from "../components/ResizeHandle";
+import {
+  SIDEBAR_MIN,
+  SPLIT_MAX,
+  SPLIT_MIN,
+  readLayout,
+  setLayoutPrefs,
+  sidebarMaxWidth,
+  useLayoutPrefs,
+} from "../lib/layout-prefs";
 import { normalizeEditState, redoLabel, undoLabel } from "../lib/edit-state";
 import type { Patch } from "../api/types";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -133,6 +144,13 @@ export function Workspace({
   rizin = serviceRizinSource,
   autoRetryDelayMs = AUTO_RETRY_DELAY_MS,
 }: Props) {
+  /** Mise en page (L1/L2/L3) : barre latérale, split, polices. */
+  const layout = useLayoutPrefs();
+  const [sidebarWidth, setSidebarWidth] = useState(layout.sidebarWidth);
+  const [splitRatio, setSplitRatio] = useState(layout.split);
+  useEffect(() => setSidebarWidth(layout.sidebarWidth), [layout.sidebarWidth]);
+  useEffect(() => setSplitRatio(layout.split), [layout.split]);
+
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   /** Appelants ou utilisations demandés depuis un onglet (« Called by » / « Used by »). */
@@ -296,6 +314,13 @@ export function Workspace({
       if (key === "f" && event.shiftKey) {
         event.preventDefault();
         setSearchOpen(true);
+        return;
+      }
+      // Ctrl+B : barre latérale (palette Ctrl+P, recherche Ctrl+Shift+F ; B est libre)
+      if (key === "b" && !event.shiftKey) {
+        event.preventDefault();
+        // lecture du magasin à l'instant de l'appui (pas de fermeture figée)
+        setLayoutPrefs({ sidebarOpen: !readLayout().sidebarOpen });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -968,7 +993,18 @@ export function Workspace({
         <span className="truncate text-[13px] text-soft-quartz">{current?.name ?? "no function"}</span>
         {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
         <div className="ml-auto flex items-center gap-2 text-[12px]">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            aria-pressed={layout.sidebarOpen}
+            title="Toggle sidebar (Ctrl+B)"
+            onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
+            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
+          >
+            ▤
+          </button>
           <ThemeSelect />
+          <SettingsPopover />
           <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
           {/* le moteur est déjà nommé dans le badge de gauche : pas de doublon */}
           <span
@@ -999,6 +1035,13 @@ export function Workspace({
       ) : null}
 
       <div className="flex min-h-0 flex-1">
+        {layout.sidebarOpen ? (
+          <>
+            <div
+              data-sidebar
+              style={{ width: sidebarWidth }}
+              className="flex min-h-0 shrink-0 flex-col overflow-hidden"
+            >
         <SidePanel
           engine={engine}
           functions={functions}
@@ -1051,6 +1094,32 @@ export function Workspace({
           loadingFunctions={loading}
           errorFunctions={error}
         />
+            </div>
+            <ResizeHandle
+              label="Resize sidebar"
+              unit="px"
+              value={sidebarWidth}
+              min={SIDEBAR_MIN}
+              max={sidebarMaxWidth()}
+              onChange={(value) => {
+                setSidebarWidth(Math.round(value));
+                setLayoutPrefs({ sidebarWidth: Math.round(value) });
+              }}
+              onReset={() => {
+                setSidebarWidth(280);
+                setLayoutPrefs({ sidebarWidth: 280 });
+              }}
+            />
+          </>
+        ) : (
+          <button
+            type="button"
+            aria-label="Show sidebar"
+            title="Show sidebar (Ctrl+B)"
+            onClick={() => setLayoutPrefs({ sidebarOpen: true })}
+            className="w-[6px] shrink-0 cursor-pointer border-r border-glass-white-10 hover:bg-horizon-glow/30"
+          />
+        )}
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex h-9 shrink-0 items-center gap-1 border-b border-glass-white-10 px-2">
@@ -1242,7 +1311,11 @@ export function Workspace({
               />
             ) : split ? (
               <div className="split-view h-full min-h-0" aria-label="Split view">
-                <section className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-glass-white-10">
+                <section
+                  data-split-pane="c"
+                  style={{ flexBasis: `${splitRatio * 100}%` }}
+                  className="flex min-h-0 min-w-0 flex-col"
+                >
                   <p className="px-2 py-[2px] text-[10px] uppercase tracking-[1px] text-dim-fog">C</p>
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.c && current ? (
@@ -1264,7 +1337,25 @@ export function Workspace({
                     )}
                   </div>
                 </section>
-                <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <ResizeHandle
+                  label="Resize split"
+                  value={splitRatio}
+                  min={SPLIT_MIN}
+                  max={SPLIT_MAX}
+                  onChange={(value) => {
+                    setSplitRatio(value);
+                    setLayoutPrefs({ split: value });
+                  }}
+                  onReset={() => {
+                    setSplitRatio(0.5);
+                    setLayoutPrefs({ split: 0.5 });
+                  }}
+                />
+                <section
+                  data-split-pane="asm"
+                  style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}
+                  className="flex min-h-0 min-w-0 flex-col"
+                >
                   <p className="px-2 py-[2px] text-[10px] uppercase tracking-[1px] text-dim-fog">Disassembly</p>
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
