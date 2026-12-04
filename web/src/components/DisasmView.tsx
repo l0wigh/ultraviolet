@@ -155,7 +155,24 @@ export function DisasmView({
   useEffect(() => {
     if (!emuPc) return;
     const rows = rowElements.current;
-    if (rows && rows.size > 0 && !rows.has(emuPc)) onEmuPcMissing?.(emuPc);
+    if (!rows || rows.size === 0 || rows.has(emuPc)) return;
+    // hors de la plage affichée seulement : un `pc` d'entrée de fonction peut ne
+    // pas être une ligne (label de bloc)
+    const numeric = (value: string) => {
+      try {
+        return BigInt(value);
+      } catch {
+        return null;
+      }
+    };
+    const wanted = numeric(emuPc);
+    const values = [...rows.keys()].map(numeric).filter((value) => value !== null) as bigint[];
+    if (wanted !== null && values.length > 0) {
+      const low = values.reduce((a, b) => (b < a ? b : a));
+      const high = values.reduce((a, b) => (b > a ? b : a));
+      if (wanted >= low && wanted <= high) return;
+    }
+    onEmuPcMissing?.(emuPc);
   }, [emuPc, onEmuPcMissing]);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);

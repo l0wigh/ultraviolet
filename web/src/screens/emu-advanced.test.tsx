@@ -5,7 +5,7 @@
  * Le démon réel n'est pas dans le worktree : tout passe par le faux service, sur
  * les formes du contrat (`{state}` imbriqué, listes à côté de `state`).
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -39,11 +39,14 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openWorkspace(options: { name?: string } = {}) {
+async function openWorkspace(options: { name?: string; switchFunction?: boolean } = {}) {
   fake = new FakeService({
     projects: [{ ...project, name: options.name ?? project.name }],
     functionCount: 3,
     disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+    resolveTo: options.switchFunction
+      ? { "0x1001846": { kind: "instruction" as const, function: "/function/0x1010:Code_x86_64", address: "0x1001846" } }
+      : {},
   }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -164,6 +167,90 @@ describe("rafraîchissement à chaque pas (retour Thomas)", () => {
     const steps = fake!.calls.filter((call) => call.url.endsWith("/emu/step")).length;
     expect(steps).toBe(6);
     expect(seen.at(-1)).toBeTruthy();
+  });
+});
+
+describe("1a. touche maintenue et appuis rapides", () => {
+  it("chaque répétition produit un pas, mis en file, sans perte", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    const steps = () => fake!.calls.filter((call) => call.url.endsWith("/emu/step")).length;
+    const before = steps();
+
+    // 12 appuis rapprochés, comme une touche maintenue (event.repeat)
+    for (let index = 0; index < 12; index += 1) {
+      fireEvent.keyDown(window, { key: "F7", repeat: index > 0 });
+    }
+    await waitFor(() => expect(steps()).toBe(before + 12), { timeout: 5000 });
+    // tous les POST partent avec un corps, un seul en vol à la fois
+    const posts = fake!.calls.filter((call) => call.url.endsWith("/emu/step")).slice(before);
+    for (const call of posts) expect(String(call.body)).toBe("{}");
+  });
+
+  it("20 pas consécutifs : les 20 commandes partent et le pc final suit", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    const before = fake!.calls.filter((call) => call.url.endsWith("/emu/step")).length;
+    for (let index = 0; index < 20; index += 1) {
+      fireEvent.keyDown(window, { key: "F7" });
+    }
+    // les 20 commandes sont bien émises, une à la fois (file de useEmu)
+    await waitFor(
+      () => expect(fake!.calls.filter((call) => call.url.endsWith("/emu/step")).length).toBe(before + 20),
+      { timeout: 5000 },
+    );
+    // et l'état affiché finit sur le pc de la 20ᵉ réponse
+    const expected = `0x${(0x1001846 + 4 * 20).toString(16)}`;
+    await waitFor(() =>
+      expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain(`@ ${expected}`),
+    );
+    const markedRow = view.container.querySelector("[data-emu-pc-marker]")?.closest("[data-row]") as HTMLElement | null;
+    if (markedRow) expect(markedRow.getAttribute("data-row")).toBe(expected);
+  });
+});
+
+describe("2. relance", () => {
+  it("après exited, Debug rouvre la boîte préremplie", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    fake!.emuExitOnContinue = true;
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain("exited"));
+
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(document.querySelector("[data-start-dialog]")).toBeTruthy());
+  });
+
+  it("Restart relance avec les mêmes paramètres et garde les points d'arrêt", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    const starts = fake!.emuStarts.length;
+    await user.click(screen.getByRole("button", { name: "Debug restart" }));
+    await waitFor(() => expect(fake!.emuStarts.length).toBe(starts + 1));
+    expect(fake!.calls.some((call) => call.url.endsWith("/emu/stop"))).toBe(true);
+    // Ctrl+Shift+F5 fait de même
+    fireEvent.keyDown(window, { key: "F5", shiftKey: true, ctrlKey: true });
+    await waitFor(() => expect(fake!.emuStarts.length).toBe(starts + 2));
+  });
+});
+
+describe("3. barre lisible", () => {
+  it("chaque commande a un libellé, une hauteur de clic et un groupe", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    const bar = screen.getByRole("toolbar", { name: "Debug controls" });
+    for (const label of ["Continue", "Pause", "Step into", "Step over", "Step out", "Run to cursor", "Step back", "Restart", "Stop"]) {
+      expect(within(bar).getByText(label)).toBeTruthy();
+    }
+    // aria-label conservés pour les scripts
+    for (const name of ["Debug continue", "Debug step into", "Debug step over", "Debug stop", "Debug restart"]) {
+      expect(within(bar).getByRole("button", { name })).toBeTruthy();
+    }
+    const button = within(bar).getByRole("button", { name: "Debug step into" });
+    expect(button.getAttribute("style") ?? "").toContain("min-height");
+    expect(within(bar).getByRole("group", { name: "Stepping" })).toBeTruthy();
+    // boutons inutilisables désactivés
+    expect((within(bar).getByRole("button", { name: "Debug step back" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

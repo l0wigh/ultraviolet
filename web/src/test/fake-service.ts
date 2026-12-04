@@ -601,7 +601,19 @@ export class FakeService {
         this.emu = null;
         return this.json({ ok: true });
       }
-      if (rest === "/step") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 1, historyDepth: state.historyDepth + 1, changed: ["rip"] });
+      if (rest === "/step") {
+        // chaque pas avance de 4 octets : le `pc` change réellement, comme sur le
+        // démon (0x1001846, 0x100184a, …)
+        const next = 0x1001846 + 4 * (state.steps + 1);
+        return bump({
+          status: "paused",
+          reason: "step",
+          pc: `0x${next.toString(16)}`,
+          steps: state.steps + 1,
+          historyDepth: state.historyDepth + 1,
+          changed: ["rip"],
+        });
+      }
       if (rest === "/step-over") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 1, changed: ["rip"] });
       if (rest === "/step-out") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 2 });
       if (rest === "/step-back") {

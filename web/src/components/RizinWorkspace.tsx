@@ -533,7 +533,28 @@ export function RizinWorkspace({
     if (!emuPc) return;
     const visual = visualIndex.get(emuPc.toLowerCase());
     if (visual === undefined) {
-      // pc hors de la fonction affichée : l'appelant bascule sur le Listing
+      // `pc` peut désigner un **label de bloc** (première instruction d'une
+      // fonction appelée) : on ne conclut « hors fonction » que si l'adresse
+      // sort de la plage réellement affichée, sinon on sélectionne l'instruction
+      // précédente la plus proche.
+      const numeric = (value: string) => {
+        try {
+          return BigInt(value);
+        } catch {
+          return null;
+        }
+      };
+      const wanted = numeric(emuPc);
+      const values = instructions.map((instruction) => numeric(instruction.address)).filter((value) => value !== null) as bigint[];
+      if (wanted !== null && values.length > 0) {
+        const low = values.reduce((a, b) => (b < a ? b : a));
+        const high = values.reduce((a, b) => (b > a ? b : a));
+        if (wanted >= low && wanted <= high) {
+          setSelected(emuPc);
+          onEmuCursor?.(emuPc);
+          return;
+        }
+      }
       if (instructions.length > 0) onEmuPcMissing?.(emuPc);
       return;
     }
@@ -1107,6 +1128,7 @@ export function RizinWorkspace({
           <div
             key={row.key}
             data-block-label={row.label}
+            data-emu-pc={emuPc !== null && row.address.toLowerCase() === emuPc ? "true" : undefined}
             data-block-xrefs={row.info.xrefs.length}
             data-asm-layout="label"
             className="uv-code flex items-center gap-2 whitespace-pre"
