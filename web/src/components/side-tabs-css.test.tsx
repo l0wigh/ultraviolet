@@ -73,6 +73,16 @@ describe("barre d'onglets de la barre latérale", () => {
     }
     expect(screen.getByRole("button", { name: /^functions/ }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: /^functions/ }).className).toContain("rounded-full");
+
+    // à grande taille d'interface, rien ne doit être coupé : la barre porte le
+    // repli explicitement (utilitaire) et chaque onglet refuse d'être compressé
+    expect(bar.className).toContain("flex-wrap");
+    expect(bar.className).toContain("max-w-full");
+    for (const name of ["functions", "imports", "strings", "names", "exports", "segments", "patches"]) {
+      const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });
+      expect(button.className).toContain("shrink-0");
+      expect(button.className).toContain("whitespace-nowrap");
+    }
   });
 
   it("ne mesure pas la mise en page en jsdom : limite connue", () => {

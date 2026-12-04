@@ -280,7 +280,7 @@ export function SidePanel({
 
   return (
     <aside className="flex w-[320px] shrink-0 flex-col border-r border-glass-white-10">
-      <div className="side-tabs shrink-0 border-b border-glass-white-10 px-2 py-1">
+      <div className="side-tabs flex-wrap min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1">
         {(["functions", "imports", "strings", "names", "exports", "segments", "patches"] as SideTab[]).map((entry) => (
           <button
             key={entry}
@@ -292,7 +292,7 @@ export function SidePanel({
             aria-pressed={tab === entry}
 
             className={[
-              "rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize transition",
+              "shrink-0 whitespace-nowrap rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize transition",
               tab === entry
                 ? "bg-glass-white-04 text-soft-quartz halo-active"
                 : "text-ash-lilac hover:text-soft-quartz",
@@ -308,7 +308,7 @@ export function SidePanel({
 
       {tab === "functions" || tab === "names" ? (
         engine !== "rizin" ? (
-  <label className="flex items-center gap-1 border-b border-glass-white-10 px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
+  <label className="flex min-w-0 items-center gap-1 border-b border-glass-white-10 px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
             <input
               type="checkbox"
               aria-label="Show PLT stubs"
@@ -334,7 +334,7 @@ export function SidePanel({
           onChange={(event) => setQuery(event.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="w-full rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+          className="min-w-0 w-full rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
         />
       </div>
 
@@ -556,11 +556,11 @@ export function SidePanel({
         ) : null}
 
         {tab === "patches" ? (
-          <div className="h-full overflow-auto p-2" data-patch-tab="">
+          <div className="h-full min-w-0 overflow-auto p-2" data-patch-tab="">
             {patches.length === 0 ? (
               <p className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">No patched bytes.</p>
             ) : (
-              <table className="w-full text-left text-[calc(11px*var(--uv-ui-scale))]">
+              <table className="w-full max-w-full table-fixed text-left text-[calc(11px*var(--uv-ui-scale))]">
                 <thead className="text-dim-fog">
                   <tr>
                     <th className="pr-2">address</th>
@@ -601,7 +601,7 @@ export function SidePanel({
                 type="button"
                 onClick={() => onRevertAllPatches?.()}
                 disabled={patches.length === 0}
-                className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz disabled:opacity-40"
+                className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz disabled:opacity-40"
               >
                 Revert all
               </button>
