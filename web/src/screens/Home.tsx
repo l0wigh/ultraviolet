@@ -169,7 +169,7 @@ export function Home({ onOpen, demo = false }: Props) {
           </span>
           <ThemeSelect />
           </div>
-          <h1 className="max-w-[900px] font-sora text-[48px] leading-[60px] font-bold tracking-[-1.12px] text-soft-quartz md:text-[64px] md:leading-[72px]">
+          <h1 className="max-w-[900px] font-sora text-[calc(48px*var(--uv-ui-scale))] leading-[60px] font-bold tracking-[-1.12px] text-soft-quartz md:text-[calc(64px*var(--uv-ui-scale))] md:leading-[72px]">
             Decompile a binary without leaving the browser.
           </h1>
           <p className="max-w-[640px] text-subheading text-ash-lilac">
@@ -287,7 +287,7 @@ export function Home({ onOpen, demo = false }: Props) {
         {demo ? null : (
           <section className="flex flex-col gap-4">
             <div className="flex items-baseline justify-between gap-4">
-              <h2 className="font-sora text-[24px] leading-[36px] font-bold tracking-[-0.48px] text-soft-quartz">
+              <h2 className="font-sora text-[calc(24px*var(--uv-ui-scale))] leading-[36px] font-bold tracking-[-0.48px] text-soft-quartz">
                 Projects
               </h2>
               {active ? (
@@ -314,12 +314,12 @@ export function Home({ onOpen, demo = false }: Props) {
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-sora text-[18px] font-bold text-soft-quartz">
+                          <span className="truncate font-sora text-[calc(18px*var(--uv-ui-scale))] font-bold text-soft-quartz">
                             {project.name}
                           </span>
                           <span
                             className={[
-                              "rounded-full border px-2 py-[1px] text-[11px] uppercase tracking-[1px]",
+                              "rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px]",
                               STATUS_CLASS[project.status],
                             ].join(" ")}
                           >
@@ -327,7 +327,7 @@ export function Home({ onOpen, demo = false }: Props) {
                           </span>
                           <span
                             className={[
-                              "rounded-full border px-2 py-[1px] text-[11px] tracking-[1px]",
+                              "rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] tracking-[1px]",
                               project.engine === "revng" || !project.engine
                                 ? "border-glass-white-10 text-dim-fog"
                                 : "border-lilac-beam/60 text-lilac-beam",
@@ -336,7 +336,7 @@ export function Home({ onOpen, demo = false }: Props) {
                             {ENGINE_LABEL[project.engine ?? "revng"]}
                           </span>
                         </div>
-                        <p className="mt-1 font-mono text-[12px] text-dim-fog">
+                        <p className="mt-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">
                           {formatBytes(project.size)} · {formatDate(project.createdAt)} ·{" "}
                           {formatDuration(project.elapsedMs)} of {formatLimit(project.timeoutMs)}
                         </p>
@@ -356,7 +356,7 @@ export function Home({ onOpen, demo = false }: Props) {
                             type="button"
                             onClick={() => void act(project, "cancel")}
                             disabled={busyRow}
-                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:border-danger-line/60 hover:text-danger-soft disabled:opacity-50"
+                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:border-danger-line/60 hover:text-danger-soft disabled:opacity-50"
                           >
                             Cancel
                           </button>
@@ -367,7 +367,7 @@ export function Home({ onOpen, demo = false }: Props) {
                             type="button"
                             onClick={() => void act(project, "open")}
                             disabled={busyRow}
-                            className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[4px] text-[12px] font-medium text-soft-quartz transition hover:bg-horizon-glow/25 disabled:opacity-50"
+                            className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[4px] text-[calc(12px*var(--uv-ui-scale))] font-medium text-soft-quartz transition hover:bg-horizon-glow/25 disabled:opacity-50"
                           >
                             Open
                           </button>
@@ -379,14 +379,14 @@ export function Home({ onOpen, demo = false }: Props) {
                               type="button"
                               onClick={() => void act(project, "delete")}
                               disabled={busyRow}
-                              className="rounded-full border border-danger-line/60 bg-danger-tint/15 px-3 py-[3px] text-[12px] text-danger-strong disabled:opacity-50"
+                              className="rounded-full border border-danger-line/60 bg-danger-tint/15 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-danger-strong disabled:opacity-50"
                             >
                               Confirm delete
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirming(null)}
-                              className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac"
+                              className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
                             >
                               Keep
                             </button>
@@ -396,7 +396,7 @@ export function Home({ onOpen, demo = false }: Props) {
                             type="button"
                             onClick={() => setConfirming(project.id)}
                             disabled={busyRow}
-                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-50"
+                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-50"
                           >
                             Delete
                           </button>

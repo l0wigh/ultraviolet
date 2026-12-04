@@ -42,6 +42,7 @@
           root.style.setProperty("--uv-code-size", codeSize + "px");
           root.style.setProperty("--uv-code-row", Math.round((codeSize * 5) / 3) + "px");
           root.style.setProperty("--uv-ui-size", uiSize + "px");
+          root.style.setProperty("--uv-ui-scale", String(Math.round((uiSize / 13) * 10000) / 10000));
         } catch (error) {
           document.documentElement.setAttribute("data-theme", "dark");
         }

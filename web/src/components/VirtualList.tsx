@@ -48,7 +48,7 @@ export function VirtualList<T>({
   }, [items]);
 
   if (items.length === 0 && empty !== undefined) {
-    return <div className="p-3 text-[12px] text-dim-fog">{empty}</div>;
+    return <div className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">{empty}</div>;
   }
 
   const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);

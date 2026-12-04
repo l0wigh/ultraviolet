@@ -69,11 +69,11 @@ export function CommandPalette({ functions, onOpen, onClose }: Props) {
               open(results[active].id);
             }
           }}
-          className="border-b border-glass-white-10 bg-transparent px-4 py-3 font-mono text-[13px] text-soft-quartz placeholder:text-dim-fog focus:outline-none"
+          className="border-b border-glass-white-10 bg-transparent px-4 py-3 font-mono text-[calc(13px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:outline-none"
         />
         <ul className="max-h-[320px] overflow-y-auto py-1" role="listbox" aria-label="Palette results">
           {results.length === 0 ? (
-            <li className="px-4 py-2 text-[12px] text-dim-fog">No function matches</li>
+            <li className="px-4 py-2 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">No function matches</li>
           ) : (
             results.map((item, index) => (
               <li key={item.id}>
@@ -84,7 +84,7 @@ export function CommandPalette({ functions, onOpen, onClose }: Props) {
                   onMouseEnter={() => setActive(index)}
                   onClick={() => open(item.id)}
                   className={[
-                    "flex w-full items-center gap-3 px-4 py-[6px] text-left font-mono text-[12px]",
+                    "flex w-full items-center gap-3 px-4 py-[6px] text-left font-mono text-[calc(12px*var(--uv-ui-scale))]",
                     index === active ? "bg-glass-white-04 text-soft-quartz" : "text-ash-lilac",
                   ].join(" ")}
                 >
@@ -95,7 +95,7 @@ export function CommandPalette({ functions, onOpen, onClose }: Props) {
             ))
           )}
         </ul>
-        <p className="border-t border-glass-white-10 px-4 py-2 text-[11px] text-dim-fog">
+        <p className="border-t border-glass-white-10 px-4 py-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
           ↑↓ to move · Enter to open · Esc to close
         </p>
       </div>

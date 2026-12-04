@@ -42,13 +42,13 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
     return (
       <div role="alert" data-error-boundary="" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-[13px] text-soft-quartz">{this.props.title ?? "Something went wrong"}</p>
-        <p className="max-w-[520px] font-mono text-[12px] text-danger-soft">{error.message}</p>
+        <p className="text-[calc(13px*var(--uv-ui-scale))] text-soft-quartz">{this.props.title ?? "Something went wrong"}</p>
+        <p className="max-w-[520px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-danger-soft">{error.message}</p>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={this.retry}
-            className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-[12px] text-soft-quartz"
+            className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
           >
             Retry
           </button>
@@ -57,7 +57,7 @@ export class ErrorBoundary extends Component<Props, State> {
             onClick={() => {
               window.location.hash = "#/";
             }}
-            className="rounded-full border border-glass-white-10 px-4 py-[5px] text-[12px] text-ash-lilac"
+            className="rounded-full border border-glass-white-10 px-4 py-[5px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
           >
             ← Projects
           </button>

@@ -96,11 +96,11 @@ export function NumberFormatMenu({ literal, current, x, y, onPick, onClose }: Nu
       role="menu"
       aria-label="Number format"
       data-number-menu="1"
-      className="fixed z-50 min-w-[240px] rounded-md border border-glass-white-10 bg-night-violet/95 py-1 font-mono text-[12px] text-soft-quartz shadow-xl backdrop-blur"
+      className="fixed z-50 min-w-[240px] rounded-md border border-glass-white-10 bg-night-violet/95 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz shadow-xl backdrop-blur"
       style={{ left: x, top: y }}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-ash-lilac">Number format</div>
+      <div className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-wide text-ash-lilac">Number format</div>
       {items.map((item, index) => {
         const label = item.kind === "default" ? "Default" : FORMAT_LABELS[item.format];
         const example = item.kind === "default" ? literal.text : formatExample(literal, item.format);
@@ -126,7 +126,7 @@ export function NumberFormatMenu({ literal, current, x, y, onPick, onClose }: Nu
       })}
       <div
         data-number-info="1"
-        className="mt-1 border-t border-glass-white-10 px-3 py-1 text-[11px] text-dim-steel"
+        className="mt-1 border-t border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-steel"
         title={literal.text}
       >
         {otherBases(literal)}

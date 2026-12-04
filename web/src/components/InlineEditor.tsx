@@ -33,7 +33,7 @@ export interface InlineEditorProps {
 }
 
 const FIELD_CLASS =
-  "rounded-lg border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none";
+  "rounded-lg border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none";
 
 export function InlineEditor({
   action,
@@ -75,7 +75,7 @@ export function InlineEditor({
           : "absolute z-20 flex w-[340px] flex-col gap-2 rounded-xl border border-horizon-glow/50 bg-night-violet p-3 shadow-lg"
       }
     >
-      <label className="text-[11px] uppercase tracking-[1px] text-dim-fog" htmlFor="editable-value">
+      <label className="text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog" htmlFor="editable-value">
         {label}
       </label>
       {action === "comment" ? (
@@ -134,17 +134,17 @@ export function InlineEditor({
               <button
                 type="button"
                 onClick={() => onChange(completeType(value, type.name))}
-                className="flex w-full items-center gap-2 px-1 py-[2px] text-left font-mono text-[12px] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
+                className="flex w-full items-center gap-2 px-1 py-[2px] text-left font-mono text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
               >
                 <span className="truncate">{type.name}</span>
-                <span className="ml-auto text-[10px] text-dim-fog">{type.kind}</span>
+                <span className="ml-auto text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{type.kind}</span>
               </button>
             </li>
           ))}
         </ul>
       ) : null}
       {error ? (
-        <p role="alert" className="text-[12px] text-danger">
+        <p role="alert" className="text-[calc(12px*var(--uv-ui-scale))] text-danger">
           {error}
         </p>
       ) : null}
@@ -152,18 +152,18 @@ export function InlineEditor({
         <button
           type="submit"
           disabled={disabled}
-          className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[3px] text-[12px] text-soft-quartz disabled:opacity-50"
+          className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac"
+          className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
         >
           Cancel
         </button>
-        <span className="ml-auto text-[11px] text-dim-fog">
+        <span className="ml-auto text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
           {action === "comment" ? "Ctrl+Enter to save" : "Enter to save"}
         </span>
       </div>

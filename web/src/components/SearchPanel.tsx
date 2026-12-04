@@ -74,36 +74,36 @@ export function SearchPanel({ index, epochToken, onOpenHit, onClose }: Props) {
               onClose();
             }
           }}
-          className="border-b border-glass-white-10 bg-transparent px-4 py-3 font-mono text-[13px] text-soft-quartz placeholder:text-dim-fog focus:outline-none"
+          className="border-b border-glass-white-10 bg-transparent px-4 py-3 font-mono text-[calc(13px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:outline-none"
         />
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {search.status && !search.value ? (
-            <p className="px-4 py-3 text-[12px] text-lilac-beam" role="status">
+            <p className="px-4 py-3 text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam" role="status">
               Indexing… {search.status.done} / {search.status.total} functions
             </p>
           ) : null}
           {search.error ? (
-            <p role="alert" className="px-4 py-3 text-[12px] text-danger">
+            <p role="alert" className="px-4 py-3 text-[calc(12px*var(--uv-ui-scale))] text-danger">
               {search.error}
             </p>
           ) : null}
           {term.length > 0 && term.length < 2 ? (
-            <p className="px-4 py-3 text-[12px] text-dim-fog">Type at least 2 characters.</p>
+            <p className="px-4 py-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Type at least 2 characters.</p>
           ) : null}
           {search.value && hits.length === 0 ? (
-            <p className="px-4 py-3 text-[12px] text-dim-fog">No match.</p>
+            <p className="px-4 py-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">No match.</p>
           ) : null}
 
           {search.value?.truncated ? (
-            <p className="px-4 py-2 text-[11px] text-dim-fog" role="note">
+            <p className="px-4 py-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog" role="note">
               Showing first {hits.length} results
             </p>
           ) : null}
 
           {[...groups.entries()].map(([id, group]) => (
             <section key={id} className="border-b border-glass-white-10/60 pb-1">
-              <h3 className="px-4 pt-2 font-mono text-[11px] uppercase tracking-[1px] text-lilac-beam">
+              <h3 className="px-4 pt-2 font-mono text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px] text-lilac-beam">
                 {group.name}
               </h3>
               <ul>
@@ -112,9 +112,9 @@ export function SearchPanel({ index, epochToken, onOpenHit, onClose }: Props) {
                     <button
                       type="button"
                       onClick={() => onOpenHit(hit)}
-                      className="flex w-full items-start gap-2 px-4 py-1 text-left font-mono text-[12px] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
+                      className="flex w-full items-start gap-2 px-4 py-1 text-left font-mono text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
                     >
-                      <span className="w-[42px] shrink-0 text-right text-[11px] text-dim-fog">{hit.line}</span>
+                      <span className="w-[42px] shrink-0 text-right text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">{hit.line}</span>
                       <span className="truncate">
                         {highlightParts(hit.text, term).map((part, index) =>
                           part.match ? (

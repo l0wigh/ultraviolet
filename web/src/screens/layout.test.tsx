@@ -12,7 +12,7 @@ import {
   CODE_SIZE_KEY,
   CODE_FONT_KEY,
   SIDEBAR_KEY,
-  SIDEBAR_WIDTH_KEY,
+  SIDEBAR_WIDTH,
   SPLIT_KEY,
   UI_SIZE_KEY,
   codeRowHeight,
@@ -69,21 +69,19 @@ async function openWorkspace(options: { split?: boolean } = {}) {
 describe("préférences", () => {
   it("a des valeurs par défaut et les borne", () => {
     expect(readLayoutPrefs()).toMatchObject({ sidebarOpen: true, split: 0.5, codeSize: 12, uiSize: 13 });
-    setLayoutPrefs({ split: 3, codeSize: 99, uiSize: 1, sidebarWidth: 10 });
-    expect(readLayoutPrefs()).toMatchObject({ split: 0.85, codeSize: 20, uiSize: 11, sidebarWidth: 180 });
+    setLayoutPrefs({ split: 3, codeSize: 99, uiSize: 1 });
+    expect(readLayoutPrefs()).toMatchObject({ split: 0.85, codeSize: 20, uiSize: 11 });
   });
 
   it("mémorise chaque clé au format attendu", () => {
     setLayoutPrefs({
       sidebarOpen: false,
-      sidebarWidth: 320,
       split: 0.25,
       codeFont: "Fira Code",
       codeSize: 16,
       uiSize: 14,
     });
     expect(window.localStorage.getItem(SIDEBAR_KEY)).toBe("0");
-    expect(window.localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("320");
     expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0.25");
     expect(window.localStorage.getItem(CODE_FONT_KEY)).toBe("Fira Code");
     expect(window.localStorage.getItem(CODE_SIZE_KEY)).toBe("16");
@@ -139,7 +137,7 @@ describe("ResizeHandle", () => {
     expect(reset).toBe(1);
   });
 
-  it("suit le pointeur : +150 px de souris = +150 px de largeur (sidebar)", () => {
+  it("suit le pointeur au pixel (unité px d'une poignée générique)", () => {
     let width = 280;
     const view = render(
       <ResizeHandle
@@ -239,16 +237,13 @@ describe("barre latérale", () => {
     await waitFor(() => expect(view.container.querySelector("[data-sidebar]")).toBeTruthy());
   });
 
-  it("se redimensionne par sa poignée et mémorise la largeur", async () => {
+  it("a une largeur fixe, sans poignée de redimensionnement", async () => {
     const { view } = await openWorkspace();
-    const handle = screen.getByRole("separator", { name: "Resize sidebar" });
-    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 280 });
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 380 });
-    fireEvent.pointerUp(handle, { pointerId: 1 });
-    const width = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY));
-    expect(width).toBeGreaterThan(280);
     const sidebar = view.container.querySelector("[data-sidebar]") as HTMLElement;
-    expect(sidebar.style.width).toBe(`${width}px`);
+    expect(sidebar.style.width).toBe(`${SIDEBAR_WIDTH}px`);
+    // la poignée a été retirée (retour de Thomas)
+    expect(screen.queryByRole("separator", { name: "Resize sidebar" })).toBeNull();
+    expect(window.localStorage.getItem("uv.layout.sidebarWidth")).toBeNull();
   });
 });
 
@@ -343,6 +338,43 @@ describe("défilement à grande taille (L3)", () => {
       expect(scroller.scrollTop).toBeLessThanOrEqual(top);
       expect(top + 27).toBeLessThanOrEqual(scroller.scrollTop + 400);
     });
+  });
+});
+
+describe("taille de l'interface", () => {
+  it("pose l'échelle et agrandit les textes de l'UI sans toucher au code", async () => {
+    const { view, user } = await openWorkspace();
+    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
+
+    const tab = () => view.container.querySelector("[data-sidebar] button");
+    const toolbarButton = () => view.container.querySelector("[data-pane=\"asm\"]")?.closest("section") as HTMLElement;
+    expect(document.documentElement.style.getPropertyValue("--uv-ui-scale")).toBe("1");
+    expect(tab()?.className).toContain("var(--uv-ui-scale)");
+
+    setLayoutPrefs({ uiSize: 16 });
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue("--uv-ui-scale")).toBe("1.2308"),
+    );
+    // les tailles de l'UI sont écrites en calc(... × --uv-ui-scale) : le rendu suit
+    expect(tab()?.className).toContain("calc(");
+    expect(toolbarButton()).toBeTruthy();
+
+    // le code, lui, ne dépend que de --uv-code-size
+    const codeRow = view.container.querySelector("[data-row]") as HTMLElement;
+    expect(codeRow.className).not.toContain("uv-ui-scale");
+    expect(codeRow.closest(".uv-code")).toBeTruthy();
+    expect(document.documentElement.style.getPropertyValue("--uv-code-size")).toBe("12px");
+  });
+
+  it("une ligne .uv-code garde sa taille quand l'UI grandit", async () => {
+    const { view, user } = await openWorkspace();
+    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
+    const before = document.documentElement.style.getPropertyValue("--uv-code-size");
+    setLayoutPrefs({ uiSize: 16 });
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue("--uv-ui-scale")).toBe("1.2308"));
+    expect(document.documentElement.style.getPropertyValue("--uv-code-size")).toBe(before);
   });
 });
 

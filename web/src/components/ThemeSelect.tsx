@@ -34,7 +34,7 @@ export function ThemeSelect({ className = "" }: { className?: string }) {
           setChoice(next);
           setThemeChoice(next);
         }}
-        className="cursor-pointer rounded-full border border-glass-white-10 bg-night-violet px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz focus-visible:text-soft-quartz"
+        className="cursor-pointer rounded-full border border-glass-white-10 bg-night-violet px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz focus-visible:text-soft-quartz"
       >
         <option value="system">System</option>
         <option value="light">Light</option>

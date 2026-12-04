@@ -208,12 +208,23 @@ html[data-theme="light"] {
   --uv-code-size: 12px;
   --uv-code-row: 20px;
   --uv-ui-size: 13px;
+  /* échelle de l'interface : 1 à 13 px (la taille de référence) */
+  --uv-ui-scale: 1;
 }
 
 /* Tout ce qui est du code (C, ASM des 3 moteurs, Listing, Hex, commandes). */
 .uv-code {
   font-family: var(--uv-code-font), ui-monospace, SFMono-Regular, monospace;
   font-size: var(--uv-code-size);
+  line-height: var(--uv-code-row);
+}
+
+/* Le code ne suit **pas** l'échelle de l'interface : quelles que soient les
+   classes de taille héritées des éléments, tout ce qui est sous `.uv-code`
+   garde --uv-code-size / --uv-code-row. */
+.uv-code,
+.uv-code * {
+  font-size: var(--uv-code-size) !important;
   line-height: var(--uv-code-row);
 }
 

@@ -119,7 +119,7 @@ export function DisasmLineRow({
               onCommentCancel?.();
             }
           }}
-          className="ml-2 w-[220px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+          className="ml-2 w-[220px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
         />
       ) : (
         <AsmComment
@@ -131,7 +131,7 @@ export function DisasmLineRow({
         />
       )}
       {commentError && editingComment ? (
-        <span role="alert" className="ml-2 text-[11px] text-danger">
+        <span role="alert" className="ml-2 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {commentError}
         </span>
       ) : null}

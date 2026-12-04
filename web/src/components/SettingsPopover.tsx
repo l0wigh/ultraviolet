@@ -185,7 +185,7 @@ export function SettingsPopover() {
             Reset
           </button>
 
-          <p className="text-[11px] text-dim-fog">
+          <p className="text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {DEFAULT_CODE_FONT} {DEFAULT_CODE_SIZE} px · UI {DEFAULT_UI_SIZE} px by default.
           </p>
         </div>

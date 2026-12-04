@@ -51,7 +51,7 @@ export function CalledBy({ index, epochToken, target, label, title = "Called by"
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2 px-3 py-[5px] text-left text-[11px] uppercase tracking-[1px] text-ash-lilac hover:text-soft-quartz"
+        className="flex w-full items-center gap-2 px-3 py-[5px] text-left text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px] text-ash-lilac hover:text-soft-quartz"
       >
         <span aria-hidden="true">{open ? "▾" : "▸"}</span>
         {title}
@@ -64,15 +64,15 @@ export function CalledBy({ index, epochToken, target, label, title = "Called by"
       {open ? (
         <div className="max-h-[140px] overflow-y-auto pb-1">
           {callers.status && !callers.value ? (
-            <p className="px-3 py-1 text-[11px] text-dim-fog" role="status">
+            <p className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog" role="status">
               Indexing… {callers.status.done} / {callers.status.total} functions
             </p>
           ) : callers.error ? (
-            <p role="alert" className="px-3 py-1 text-[11px] text-danger">
+            <p role="alert" className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
               {callers.error}
             </p>
           ) : list.length === 0 ? (
-            <p className="px-3 py-1 text-[11px] text-dim-fog">{empty}</p>
+            <p className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">{empty}</p>
           ) : (
             <ul>
               {list.map((entry) => {
@@ -83,14 +83,14 @@ export function CalledBy({ index, epochToken, target, label, title = "Called by"
                     <button
                       type="button"
                       onClick={() => openAt(entry.function, entry.lines, position)}
-                      className="flex min-w-0 flex-1 items-center gap-2 px-3 py-[3px] text-left font-mono text-[12px] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
+                      className="flex min-w-0 flex-1 items-center gap-2 px-3 py-[3px] text-left font-mono text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
                     >
                       <span className="truncate">{entry.name}</span>
-                      <span className="ml-auto shrink-0 text-[11px] text-dim-fog">{entry.count}×</span>
+                      <span className="ml-auto shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">{entry.count}×</span>
                     </button>
 
                     {lines.length > 1 ? (
-                      <span className="flex shrink-0 items-center gap-1 pr-2 text-[11px] text-dim-fog">
+                      <span className="flex shrink-0 items-center gap-1 pr-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
                         <button
                           type="button"
                           aria-label={`Previous line in ${entry.name}`}
