@@ -152,3 +152,104 @@ def test_instruction_limit(daemon):
     answer = daemon("cont", limit=10)
     assert answer["state"]["status"] == "paused"
     assert answer["state"]["reason"] == "limit"
+
+
+# --------------------------------------------------------------------- E1.5
+def test_run_to_stops_at_address(daemon):
+    load(daemon)
+    state = daemon("runTo", address="0x1001846")["state"]
+    assert state["pc"] == "0x1001846", state
+    assert state["status"] == "paused"
+
+
+def test_step_over_skips_the_call(daemon):
+    load(daemon)
+    assert daemon("runTo", address="0x100183d")["state"]["pc"] == "0x100183d"
+    state = daemon("stepOver")["state"]
+    # `call strlen` est enjambé : on retombe juste après l'instruction.
+    assert state["pc"] == "0x1001842", state
+
+
+def test_step_out_returns_to_caller(daemon):
+    load(daemon)
+    assert daemon("runTo", address="0x100183d")["state"]["pc"] == "0x100183d"
+    before = daemon("state")["state"]
+    state = daemon("stepOut")["state"]
+    assert state["pc"] != before["pc"], state
+    assert state["status"] in ("paused", "exited", "faulted"), state
+
+
+def test_mem_write_then_read(daemon):
+    load(daemon)
+    assert daemon("memWrite", address="0x1000636", hex="41")["ok"]
+    answer = daemon("memRead", address="0x1000636", size=1)
+    assert base64.b64decode(answer["bytes"]) == b"A"
+
+
+def test_watchpoint_on_write_pauses(daemon):
+    load(daemon)
+    assert daemon("watchSet", address="0x1002c18", size=8, access="w")["ok"]
+    state = daemon("cont", limit=200000)["state"]
+    assert state["status"] == "paused", state
+    assert state["reason"] == "watch", state
+
+
+def test_stack_returns_entries(daemon):
+    load(daemon)
+    answer = daemon("stack", count=4)
+    assert answer["sp"].startswith("0x")
+    assert len(answer["entries"]) == 4
+
+
+def test_maps_returns_regions(daemon):
+    load(daemon)
+    regions = daemon("maps")["regions"]
+    assert any(region["start"] == "0x1000000" for region in regions), regions[:3]
+
+
+def test_stdin_write_feeds_the_program(daemon):
+    load(daemon, stdin=b"")
+    assert daemon("stdinWrite", b64=base64.b64encode(b"AAAA\n").decode())["ok"]
+    assert daemon("runTo", address="0x1001846")["state"]["pc"] == "0x1001846"
+
+
+def test_snapshot_then_restore(daemon):
+    load(daemon)
+    daemon("step", count=4)
+    daemon("snapshot", name="s1")
+    daemon("step", count=4)
+    state = daemon("restore", name="s1")["state"]
+    assert state["pc"] != "0x1001846"
+    assert state["status"] == "paused"
+
+
+def test_breakpoint_condition_is_honoured(daemon):
+    load(daemon)
+    assert daemon("bpSet", address="0x1001846", condition="ZF==1")["ok"]
+    state = daemon("cont", limit=2000)["state"]
+    # La condition est fausse au premier passage : on ne s'arrête pas là.
+    assert state["pc"] != "0x1001846", state
+
+
+def test_breakpoint_list_and_delete(daemon):
+    load(daemon)
+    daemon("bpSet", address="0x1001846")
+    listed = daemon("bpList")["breakpoints"]
+    assert any(item["address"] == "0x1001846" for item in listed), listed
+    daemon("bpDel", address="0x1001846")
+    assert daemon("bpList")["breakpoints"] == []
+
+
+def test_events_records_breakpoint(daemon):
+    load(daemon)
+    daemon("bpSet", address="0x1001846")
+    daemon("cont")
+    events = daemon("events", after=0)["events"]
+    assert any(event["kind"] == "bp" for event in events), events
+
+
+def test_pause_reports_user_reason(daemon):
+    load(daemon)
+    state = daemon("pause")["state"]
+    assert state["status"] == "paused"
+    assert state["reason"] == "user"
