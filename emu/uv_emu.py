@@ -26,8 +26,10 @@ import sys
 import tempfile
 import traceback
 
+import emu_support as support
+import pe_blob
 from qiling import Qiling
-from qiling.const import QL_VERBOSE
+from qiling.const import QL_INTERCEPT, QL_VERBOSE
 from qiling.extensions import pipe
 
 # --------------------------------------------------------------------------
@@ -48,6 +50,36 @@ MEMORY_LIMIT = int(os.environ.get("UV_EMU_MEMORY_LIMIT", "1073741824"))
 MAX_MEM_READ = 65536
 
 
+_DISASSEMBLER = {}
+
+
+def disassemble(ql, address: int) -> str:
+    """Texte de l'instruction à `address`, lu dans la mémoire émulée (capstone)."""
+    bits = int(getattr(getattr(ql, "arch", None), "bits", 64) or 64)
+    engine = _DISASSEMBLER.get(bits)
+    if engine is None and bits not in _DISASSEMBLER:
+        try:
+            import capstone
+        except ImportError:  # pragma: no cover
+            _DISASSEMBLER[bits] = None
+            return ""
+        mode = capstone.CS_MODE_64 if bits == 64 else capstone.CS_MODE_32
+        _DISASSEMBLER[bits] = capstone.Cs(capstone.CS_ARCH_X86, mode)
+        engine = _DISASSEMBLER[bits]
+    if engine is None:
+        return ""
+    try:
+        code = bytes(ql.mem.read(address, 16))
+    except Exception:  # noqa: BLE001 — page non mappée
+        return ""
+    for instruction in engine.disasm(code, address):
+        text = instruction.mnemonic
+        if instruction.op_str:
+            text += " " + instruction.op_str
+        return text
+    return ""
+
+
 class EmuError(Exception):
     """Erreur du contrat : un code stable et un message lisible."""
 
@@ -59,6 +91,41 @@ class EmuError(Exception):
 
 def hexa(value: int) -> str:
     return f"0x{value:x}"
+
+
+TRUE_WORDS = ("true", "on", "yes")
+FALSE_WORDS = ("false", "off", "no")
+
+
+def parse_value(name: str, value) -> int:
+    """Valeur d'un registre ou d'un drapeau, ou `emu_bad_value`.
+
+    Un drapeau n'accepte que 0 ou 1, sous toutes ses écritures (`0`, `1`, `0x0`,
+    `0x1`, `true`, `false`) ; un registre accepte un entier, décimal ou
+    hexadécimal. Toute autre valeur est une **erreur du contrat**, jamais un
+    échec silencieux.
+    """
+    is_flag = isinstance(name, str) and name.upper() in FLAG_BITS
+    if isinstance(value, bool):
+        number = 1 if value else 0
+    elif isinstance(value, int):
+        number = value
+    elif isinstance(value, str):
+        text = value.strip().lower()
+        if text in TRUE_WORDS:
+            number = 1
+        elif text in FALSE_WORDS:
+            number = 0
+        else:
+            try:
+                number = int(text, 16) if text.startswith("0x") else int(text, 10)
+            except ValueError as error:
+                raise EmuError("emu_bad_value", f"{value!r} is not a value for {name}.") from error
+    else:
+        raise EmuError("emu_bad_value", f"{value!r} is not a value for {name}.")
+    if is_flag and number not in (0, 1):
+        raise EmuError("emu_bad_value", f"A flag takes 0 or 1, not {value!r}.")
+    return number
 
 
 def parse_hex(value) -> int:
@@ -98,6 +165,27 @@ class Session:
         self.previous: dict[str, str] = {}
         self.skip_once = False
         self._writes: list[tuple[int, bytes, bytes]] = []
+        self.mode = "process"
+        self.function_mode = False
+        self.return_value: int | None = None
+        self.args_info: list[dict] = []
+        self.history_on = os.environ.get("UV_EMU_HISTORY_ON", "1") != "0"
+        # `instruction` (pas à pas) ou `block` (cont) : le coût d'un instantané
+        # par instruction est mesuré ; en `cont` on recule donc par bloc.
+        self.history_mode = "instruction"
+        self.coverage_limit = 200000
+        self.coverage_truncated = False
+        self.trace_on = False
+        self.trace_limit = 1_000_000
+        self.trace_lines: list[dict] = []
+        self.trace_truncated = False
+        self.previous_regs: dict | None = None
+        self.stub_names: dict[int, str] = {}
+        self.stream_names: dict[str, int] = {}
+        self.pending_events: list[dict] = []
+        self.event_seq = 0
+        self.output_seq = 0
+        self.convention = "sysv"
 
     def stop(self) -> None:
         """Ferme la session : rootfs temporaire supprimé, état remis à `idle`."""
@@ -145,6 +233,9 @@ class Session:
             "fault": self.fault,
             "steps": self.steps,
             "historyDepth": len(self.history),
+            "mode": self.mode,
+            "returnValue": hexa(self.return_value) if self.return_value is not None else None,
+            "args": self.args_info,
         }
 
     def _require_session(self) -> None:
@@ -232,18 +323,18 @@ class Session:
 
     def _set_reg(self, name: str, value) -> None:
         assert self.ql is not None
+        number = parse_value(name, value)
         upper = name.upper()
         if upper in FLAG_BITS:
-            assert self.ql is not None
             flags = self._eflags()
             bit = 1 << FLAG_BITS[upper]
-            flags = (flags | bit) if int(value) else (flags & ~bit)
+            flags = (flags | bit) if number else (flags & ~bit)
             self.ql.arch.regs.eflags = flags
             return
         lower = name.lower()
         if lower not in self.regs:
             raise EmuError("emu_bad_address", f"registre inconnu : {name}")
-        setattr(self.ql.arch.regs, lower, int(value))
+        setattr(self.ql.arch.regs, lower, number)
 
     def _watch_hook(self, access: str) -> None:
         assert self.ql is not None
@@ -268,17 +359,153 @@ class Session:
             return self.ql.hook_mem_read(callback)
         return self.ql.hook_mem_write(callback)
 
-    # -- exécution ---------------------------------------------------------
-    def _record(self) -> None:
-        """Enregistre l'état **avant** l'instruction : base de `stepBack`."""
+    # -- événements --------------------------------------------------------
+    def _add_event(self, kind: str, name: str | None, args: list, result, pc: int) -> dict:
+        """Ajoute un événement décodé (`text` lisible), et le rend."""
+        rendered = ", ".join(args) if args else ""
+        suffix = ""
+        if result is not None:
+            suffix = f" = {result}"
+        text = f"{name}({rendered}){suffix}" if name else rendered
+        self.event_seq += 1
+        event = {
+            "seq": self.event_seq,
+            "kind": kind,
+            "pc": hexa(pc),
+            "name": name,
+            "args": args,
+            "result": result,
+            "text": text,
+        }
+        self.events.append(event)
+        if len(self.events) > 50000:
+            del self.events[:10000]
+        return event
+
+    def _string_operand(self, value: int) -> str | None:
+        return support.read_cstring(self.ql, value)
+
+    def _format_args(self, name: str, raw: list[int]) -> list[str]:
+        """Rend les arguments lisibles, selon la signature connue de `name`."""
+        formats = {
+            "printf": ["str"], "puts": ["str"], "fputs": ["str", "stream"],
+            "strlen": ["str"], "strcmp": ["str", "str"], "strncmp": ["str", "str", "int"],
+            "memcmp": ["addr", "addr", "int"], "memcpy": ["addr", "addr", "int"],
+            "memmove": ["addr", "addr", "int"], "memset": ["addr", "int", "int"],
+            "fgets": ["buf", "int", "stream"], "gets": ["buf"],
+            "scanf": ["str"], "__isoc99_scanf": ["str"],
+            "read": ["fd", "buf", "int"], "write": ["fd", "buf", "int"],
+            "fopen": ["str", "str"], "open": ["str", "int"],
+            "malloc": ["int"], "calloc": ["int", "int"], "free": ["addr"],
+            "atoi": ["str"], "strcpy": ["buf", "str"], "strncpy": ["buf", "str", "int"],
+            "putchar": ["int"], "getchar": [],
+        }
+        plan = formats.get(name, [])
+        rendered: list[str] = []
+        arity = len(plan) if plan else 3
+        for index, value in enumerate(raw[:arity]):
+            kind = plan[index] if index < len(plan) else "addr"
+            if kind == "str":
+                rendered.append(support.quote(self._string_operand(value)))
+            elif kind == "buf":
+                rendered.append(hexa(value))
+            elif kind == "stream":
+                rendered.append(self._stream_name(value))
+            elif kind == "fd":
+                rendered.append({0: "stdin", 1: "stdout", 2: "stderr"}.get(value, str(value)))
+            elif kind == "int":
+                rendered.append(str(value))
+            elif kind == "addr":
+                rendered.append(hexa(value))
+            else:
+                rendered.append(hexa(value))
+        return rendered
+
+    def _stream_name(self, value: int) -> str:
+        for name, address in self.stream_names.items():
+            if address and address == value:
+                return name
+        return hexa(value)
+
+    def _read_call_args(self, count: int = 6) -> list[int]:
         assert self.ql is not None
-        self.history.append({
-            "pc": self._reg_read("rip"),
-            "regs": {name: self._reg_read(name) for name in self.regs},
-            "eflags": self._eflags(),
-            "writes": list(self._writes),
-        })
-        self._writes.clear()
+        registers = support.MS_INT_REGS if self.convention == "ms" else support.SYSV_INT_REGS
+        values: list[int] = []
+        for name in registers[:count]:
+            try:
+                values.append(self._reg_read(name))
+            except Exception:  # noqa: BLE001
+                values.append(0)
+        return values
+
+    def _trace_api_call(self, name: str) -> None:
+        """Trace un appel d'import en mode `process` (hook `ENTER` de Qiling)."""
+        assert self.ql is not None
+        pc = self._reg_read("rip")
+        raw = self._read_call_args()
+        event = self._add_event("import", name, self._format_args(name, raw), None, pc)
+        self.pending_events.append(event)
+
+    def _trace_api_return(self, ql_, *args) -> bool:
+        assert self.ql is not None
+        result = self._reg_read("rax")
+        if self.pending_events:
+            event = self.pending_events.pop(0)
+            event["result"] = hexa(result)
+            rendered = ", ".join(event["args"]) if event["args"] else ""
+            event["text"] = f"{event['name']}({rendered}) = {hexa(result)}"
+        return True
+
+    # -- exécution ---------------------------------------------------------
+    def _on_instruction(self, ql_, address: int, size: int) -> None:
+        """Hook de code unique : compteur, couverture, trace et journal.
+
+        Appelé **avant** l'exécution de l'instruction : l'entrée de journal
+        décrit donc bien l'état qu'il faudra restaurer pour reculer d'un pas.
+        """
+        assert self.ql is not None
+        self.steps += 1
+        if self.trace_on and len(self.trace_lines) < self.trace_limit:
+            changed = []
+            if self.previous_regs is not None:
+                for name in self.regs:
+                    if self.previous_regs.get(name) != self._reg_read(name):
+                        changed.append(name)
+            self.previous_regs = {name: self._reg_read(name) for name in self.regs}
+            if len(self.trace_lines) >= self.trace_limit:
+                self.trace_truncated = True
+            else:
+                self.trace_lines.append({
+                "address": address,
+                "instruction": disassemble(self.ql, address),
+                "changed": changed,
+            })
+        if not self.history_on or self.history_mode != "instruction":
+            return
+        # `regs.save()` de Qiling relit **tous** les registres du mapping (dont
+        # des pseudo-registres) : mesuré, il casse la reprise de l'émulation.
+        # On ne garde donc que le jeu du contrat, plus `eflags`.
+        context = {name: self._reg_read(name) for name in self.regs}
+        context["eflags"] = self._eflags()
+        self.history.append({"pc": address, "regs": context, "writes": []})
+
+    def _on_block(self, ql_, address: int, size: int) -> None:
+        """Hook de bloc : couverture (adresses de blocs, borne du contrat)."""
+        if address not in self.coverage:
+            if len(self.coverage) >= self.coverage_limit:
+                self.coverage_truncated = True
+            else:
+                self.coverage.add(address)
+        # Journal par bloc pendant `cont` : un instantané par bloc de base, au
+        # lieu d'un par instruction (mesure : ×12,5 sinon, cf. PR).
+        if not self.history_on or self.history_mode != "block":
+            return
+        context = {name: self._reg_read(name) for name in self.regs}
+        context["eflags"] = self._eflags()
+        self.history.append({"pc": address, "regs": context, "writes": []})
+
+    def _set_history_mode(self, mode: str) -> None:
+        self.history_mode = mode
 
     def _trace_write(self, ql, kind, address, size, value) -> bool:
         assert self.ql is not None
@@ -288,6 +515,9 @@ class Session:
             before = b""
         mask = (1 << (8 * size)) - 1
         after = (int(value) & mask).to_bytes(size, "little")
+        # Attribuée à l'instruction en cours : c'est ce que `stepBack` rejouera.
+        if self.history:
+            self.history[-1]["writes"].append((address, before, after))
         self._writes.append((address, before, after))
         return True
 
@@ -324,17 +554,50 @@ class Session:
 
     def _drain_output(self) -> None:
         assert self.ql is not None
+        if getattr(self.ql, "os", None) is None:
+            return
         try:
             data = self.ql.os.stdout.read()
         except Exception:  # noqa: BLE001
             return
         if data:
-            self.out_chunks.append({"fd": 1, "b64": base64.b64encode(bytes(data)).decode(), "seq": self.seq})
+            self.output_seq += 1
+            self.out_chunks.append({"fd": 1, "b64": base64.b64encode(bytes(data)).decode(), "seq": self.output_seq})
 
 
 # --------------------------------------------------------------------------
 # Commandes
 # --------------------------------------------------------------------------
+def _binary_kind(path: str) -> str:
+    """`elf`, `pe` ou `other`, par les octets de tête."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(0x40)
+    except OSError:
+        return "other"
+    if head[:4] == b"\x7fELF":
+        return "elf"
+    if head[:2] == b"MZ":
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(0x3C)
+                offset = int.from_bytes(handle.read(4), "little")
+                handle.seek(offset)
+                if handle.read(4) == b"PE\x00\x00":
+                    return "pe"
+        except OSError:
+            return "other"
+    return "other"
+
+
+#: APIs tracées en mode `process` (hook `ENTER`/`EXIT` de Qiling).
+TRACE_APIS = (
+    "fgets", "gets", "scanf", "__isoc99_scanf", "printf", "puts", "putchar", "fputs",
+    "strlen", "strcmp", "strncmp", "strcpy", "strncpy", "memcmp", "memcpy", "memmove",
+    "memset", "malloc", "calloc", "free", "atoi", "read", "write", "open", "fopen", "system",
+)
+
+
 def cmd_load(session: Session, request: dict) -> dict:
     binary = request.get("binary")
     rootfs = request.get("rootfs")
@@ -342,6 +605,20 @@ def cmd_load(session: Session, request: dict) -> dict:
         raise EmuError("emu_unsupported_format", f"binaire introuvable : {binary!r}")
     if not rootfs or not os.path.isdir(rootfs):
         raise EmuError("emu_unsupported_format", f"rootfs introuvable : {rootfs!r}")
+
+    mode = "function" if request.get("mode") == "function" else "process"
+    kind = _binary_kind(binary)
+    if kind == "other":
+        raise EmuError("emu_unsupported_format", "Only ELF and PE images are supported.")
+    if kind == "pe" and mode == "process":
+        raise EmuError(
+            "emu_unsupported_format",
+            'A PE image needs its Windows DLLs; use mode "function" to emulate a single function.',
+        )
+
+
+    if kind == "pe":
+        return _load_pe_function(session, request)
 
     # Rootfs jetable : copie par session, supprimée à la fin.
     session.tempdir = tempfile.mkdtemp(prefix="uv-emu-")
@@ -351,7 +628,13 @@ def cmd_load(session: Session, request: dict) -> dict:
     shutil.copyfile(binary, target)
     os.chmod(target, 0o755)
 
-    ql = Qiling([target], copied_rootfs, verbose=QL_VERBOSE.DISABLED)
+    try:
+        ql = Qiling([target], copied_rootfs, verbose=QL_VERBOSE.DISABLED)
+    except Exception as error:  # noqa: BLE001 — PE sans DLL, binaire illisible…
+        raise EmuError(
+            "emu_unsupported_format",
+            f"The image could not be loaded: {type(error).__name__}: {error}",
+        ) from error
     # `exit_code` vaut 0 par défaut : on le met à `None` pour distinguer
     # « pas encore sorti » de « sorti avec 0 » (mesuré en E1).
     ql.os.exit_code = None
@@ -361,7 +644,18 @@ def cmd_load(session: Session, request: dict) -> dict:
     session.history.clear()
     session.out_chunks.clear()
     session.events.clear()
-
+    session.trace_lines.clear()
+    session.coverage.clear()
+    session.coverage_truncated = False
+    session.return_value = None
+    session.args_info = []
+    session.mode = mode
+    session.function_mode = mode == "function"
+    # Au chargement, le journal par bloc suffit (on n'y recule pas).
+    session._set_history_mode("block")
+    session.pending_events.clear()
+    session.previous_regs = None
+    session.convention = request.get("convention") or ("ms" if kind == "pe" else "sysv")
     session.regs = REGS_X8664 if int(ql.arch.bits) == 64 else REGS_X86
 
     ql.os.stdin = pipe.SimpleInStream(0)
@@ -371,19 +665,31 @@ def cmd_load(session: Session, request: dict) -> dict:
     ql.os.stdout = pipe.SimpleOutStream(1)
 
     ql.hook_mem_write(session._trace_write)
-
-    def count_instruction(ql_, address, size) -> None:
-        session.steps += 1
-        if len(session.coverage) < 200000:
-            session.coverage.add(address)
-
-    ql.hook_code(count_instruction)
+    ql.hook_code(session._on_instruction)
+    ql.hook_block(session._on_block)
     # D5 : réseau hors service.
     for name in ("socket", "connect"):
         try:
             ql.os.set_syscall(name, lambda *args, **kwargs: -101)
         except Exception:  # noqa: BLE001 — selon la version, l'appel n'existe pas
             pass
+
+    # Journaux d'imports : en `process`, les fonctions sont celles de libc
+    # (Qiling les émule) ; on les observe par `set_api`, sans les remplacer.
+    if mode == "process":
+        for name in TRACE_APIS:
+            try:
+                ql.os.set_api(name, lambda ql_, name=name: session._trace_api_call(name), QL_INTERCEPT.ENTER)
+                ql.os.set_api(name, session._trace_api_return, QL_INTERCEPT.EXIT)
+            except Exception:  # noqa: BLE001 — API absente de l'OS émulé
+                continue
+        # Noms des flux standard, pour rendre `stdin`/`stdout` dans le journal.
+        for name, slot in support.elf_import_slots(target, 0).items():
+            if name in ("stdin", "stdout", "stderr"):
+                session.stream_names[name] = support.read_int(ql, slot, 8)
+
+    if mode == "function":
+        return _load_function(session, ql, request, kind, target)
 
     entry = int(ql.loader.elf_entry)
     handle = {}
@@ -395,23 +701,218 @@ def cmd_load(session: Session, request: dict) -> dict:
         return True
 
     handle["h"] = ql.hook_address(at_entry, entry)
+    # Le démarrage du *loader* n'est pas une exécution du programme : on ne
+    # l'enregistre pas (98 000 instructions de bruit, et le coût est mesuré).
+    recording = session.history_on
+    session.history_on = False
     try:
         ql.run(timeout=COMMAND_TIMEOUT_US)
     except Exception as error:  # noqa: BLE001
         session.fault = {"kind": "other", "address": "0x0", "pc": hexa(entry), "text": f"{type(error).__name__}: {error}"}
         session._touch("faulted", "fault")
         return {"state": session.state()}
+    finally:
+        session.history_on = recording
     session._drain_output()
     if session.status == "idle":
         session._touch("paused", "step")
     return {"state": session.state()}
 
 
+def _reset_session(session: Session, mode: str, convention: str) -> None:
+    session.steps = 0
+    session.seq = 0
+    session.history.clear()
+    session.out_chunks.clear()
+    session.events.clear()
+    session.trace_lines.clear()
+    session.coverage.clear()
+    session.coverage_truncated = False
+    session.return_value = None
+    session.args_info = []
+    session.mode = mode
+    session.function_mode = mode == "function"
+    session.pending_events.clear()
+    session.previous_regs = None
+    session.convention = convention
+    session._set_history_mode("block")
+
+
+def _attach_hooks(session: Session, ql) -> None:
+    ql.hook_mem_write(session._trace_write)
+    ql.hook_code(session._on_instruction)
+    ql.hook_block(session._on_block)
+
+
+def _install_import_stubs(session: Session, ql, slots: dict[str, int]) -> None:
+    """Bouchons d'imports : `rax` posé par le stub, `ret` rendu à l'appelant."""
+
+    def on_stub_call(ql_, name: str) -> bool:
+        raw = session._read_call_args()
+        result = support.stub_result(ql_, name, raw)
+        try:
+            setattr(ql_.arch.regs, "rax", result)
+        except Exception:  # noqa: BLE001
+            pass
+        text = support.stub_output_text(ql_, name, raw)
+        if text:
+            session.output_seq += 1
+            session.out_chunks.append({
+                "fd": 1,
+                "b64": base64.b64encode(text.encode("utf-8")).decode(),
+                "seq": session.output_seq,
+            })
+        caller = support.read_int(ql_, session._reg_read("rsp"), 8)
+        session._add_event("import", name, session._format_args(name, raw), hexa(result), caller)
+        return True
+
+    session.stub_names = support.install_stubs(ql, slots, on_stub_call)
+
+
+def _load_pe_function(session: Session, request: dict) -> dict:
+    """PE en fonction isolée **sans** environnement Windows (D2a).
+
+    Le chargeur PE de Qiling exige ruche de registre et DLL : on ne l'utilise
+    pas. `pe_blob` mappe le PE dans un Unicorn nu, remplit l'IAT de bouchons et
+    fournit la même surface que `Qiling` au reste du démon.
+    """
+    binary = request["binary"]
+    rootfs = request["rootfs"]
+    if not os.path.exists(binary):
+        raise EmuError("emu_unsupported_format", f"binaire introuvable : {binary!r}")
+    if not rootfs or not os.path.isdir(rootfs):
+        raise EmuError("emu_unsupported_format", f"rootfs introuvable : {rootfs!r}")
+    entry_param = request.get("entry")
+    if entry_param is None:
+        raise EmuError("emu_bad_address", 'mode "function" needs an entry address.')
+
+    session.tempdir = tempfile.mkdtemp(prefix="uv-emu-")
+    target = os.path.join(session.tempdir, os.path.basename(binary))
+    shutil.copyfile(binary, target)
+
+    try:
+        ql = pe_blob.BlobQl(64)
+        metadata = pe_blob.load_pe(ql, target)
+    except Exception as error:  # noqa: BLE001 — PE illisible : cause exacte
+        raise EmuError(
+            "emu_unsupported_format",
+            f"The PE image could not be mapped: {type(error).__name__}: {error}",
+        ) from error
+
+    session.ql = ql
+    session.regs = REGS_X8664
+    _reset_session(session, "function", request.get("convention") or "ms")
+    _attach_hooks(session, ql)
+    _install_import_stubs(session, ql, metadata["imports"])
+    support.sentinel_page(ql)
+
+    def at_sentinel(ql_) -> bool:
+        session.return_value = session._reg_read("rax")
+        session.exit_code = 0
+        session._touch("exited", "exit")
+        ql_.emu_stop()
+        return True
+
+    ql.hook_address(at_sentinel, support.SENTINEL)
+
+    entry_address = parse_hex(entry_param)
+    info = support.setup_function_call(ql, entry_address, list(request.get("args") or []), session.convention, 0x80000000E000)
+    session.args_info = info["addresses"]
+    session.status = "running"
+    session.reason = None
+    try:
+        ql.emu_start(begin=entry_address, end=0, timeout=COMMAND_TIMEOUT_US, count=STEP_LIMIT)
+    except Exception as error:  # noqa: BLE001
+        session.fault = {
+            "kind": "other",
+            "address": "0x0",
+            "pc": hexa(session._reg_read("rip")),
+            "text": f"{type(error).__name__}: {error}",
+        }
+        session._touch("faulted", "fault")
+        return {"state": session.state()}
+    if session.status == "running":
+        session._touch("paused", "limit")
+    session._drain_output()
+    return {"state": session.state()}
+
+
+def _load_function(session: Session, ql, request: dict, kind: str, target: str) -> dict:
+    """Mode fonction : bouchons d'imports, tas, arguments, sentinelle."""
+    entry = request.get("entry")
+    if entry is None:
+        raise EmuError("emu_bad_address", "mode \"function\" needs an entry address.")
+    entry_address = parse_hex(entry)
+
+    # Bouchons : chaque import est redirigé vers un `ret` dédié.
+    slots = support.pe_import_slots(ql) if kind == "pe" else support.elf_import_slots(target, 0)
+
+    def on_stub_call(ql_, name: str) -> bool:
+        raw = session._read_call_args()
+        result = support.stub_result(ql_, name, raw)
+        try:
+            setattr(ql_.arch.regs, "rax", result)
+        except Exception:  # noqa: BLE001
+            pass
+        text = support.stub_output_text(ql_, name, raw)
+        if text:
+            session.output_seq += 1
+            session.out_chunks.append({
+                "fd": 1,
+                "b64": base64.b64encode(text.encode("utf-8")).decode(),
+                "seq": session.output_seq,
+            })
+        caller = support.read_int(ql_, session._reg_read("rsp"), 8)
+        session._add_event("import", name, session._format_args(name, raw), hexa(result), caller)
+        return True
+
+    session.stub_names = support.install_stubs(ql, slots, on_stub_call)
+
+    support.sentinel_page(ql)
+
+    def at_sentinel(ql_) -> bool:
+        session.return_value = session._reg_read("rax")
+        session.exit_code = 0
+        session._touch("exited", "exit")
+        ql_.emu_stop()
+        return True
+
+    ql.hook_address(at_sentinel, support.SENTINEL)
+
+    stack_top = 0x80000000E000
+    info = support.setup_function_call(
+        ql,
+        entry_address,
+        list(request.get("args") or []),
+        session.convention,
+        stack_top,
+    )
+    session.args_info = info["addresses"]
+
+    session.status = "running"
+    session.reason = None
+    try:
+        ql.emu_start(begin=entry_address, end=0, timeout=COMMAND_TIMEOUT_US, count=STEP_LIMIT)
+    except Exception as error:  # noqa: BLE001
+        session.fault = {
+            "kind": "other",
+            "address": "0x0",
+            "pc": hexa(session._reg_read("rip")),
+            "text": f"{type(error).__name__}: {error}",
+        }
+        session._touch("faulted", "fault")
+        return {"state": session.state()}
+    if session.status == "running":
+        session._touch("paused", "limit")
+    session._drain_output()
+    return {"state": session.state()}
+
+
 def cmd_step(session: Session, request: dict) -> dict:
     session._require_session()
+    session._set_history_mode("instruction")
     count = int(request.get("count", 1))
     for _ in range(max(1, count)):
-        session._record()
         session._run(1, reason="step")
         if session.status in ("exited", "faulted") or session.reason in ("breakpoint", "watch"):
             break
@@ -421,8 +922,8 @@ def cmd_step(session: Session, request: dict) -> dict:
 
 def cmd_cont(session: Session, request: dict) -> dict:
     session._require_session()
+    session._set_history_mode("block")
     limit = int(request.get("limit", STEP_LIMIT))
-    session._record()
     session._run(limit, reason="limit")
     session._drain_output()
     return {"state": session.state()}
@@ -440,7 +941,7 @@ def cmd_reg_set(session: Session, request: dict) -> dict:
     value = request.get("value")
     if not isinstance(name, str):
         raise EmuError("emu_bad_address", "nom de registre manquant")
-    session._set_reg(name, int(value))
+    session._set_reg(name, value)
     session._touch("paused", session.reason)
     return {"state": session.state()}
 
@@ -457,8 +958,10 @@ def cmd_step_back(session: Session, request: dict) -> dict:
             if before:
                 session.ql.mem.write(address, bytes(before))
         for name, value in entry["regs"].items():
-            setattr(session.ql.arch.regs, name, value)
-        session.ql.arch.regs.eflags = entry["eflags"]
+            if name == "eflags":
+                session.ql.arch.regs.eflags = value
+            else:
+                setattr(session.ql.arch.regs, name, value)
         session.steps = max(0, session.steps - 1)
     session._touch("paused", "user")
     return {"state": session.state()}
@@ -492,6 +995,12 @@ def cmd_mem_write(session: Session, request: dict) -> dict:
         session.ql.mem.write(address, data)
     except Exception as error:  # noqa: BLE001
         raise EmuError("emu_bad_address", f"écriture impossible à {hexa(address)}") from error
+    # Le cache de traduction d'unicorn doit être purgé : sans cela, un bloc déjà
+    # traduit continuerait d'exécuter l'ancien code (contrat § « Écriture »).
+    try:
+        session.ql.uc.ctl_flush_tb()
+    except Exception:  # noqa: BLE001 — version d'unicorn sans ce contrôle
+        pass
     return {"state": session.state()}
 
 
@@ -587,6 +1096,8 @@ def cmd_maps(session: Session, request: dict) -> dict:
 def cmd_snapshot(session: Session, request: dict) -> dict:
     session._require_session()
     assert session.ql is not None
+    if not hasattr(session.ql, "save"):
+        raise EmuError("emu_unsupported_format", "Snapshots are not available for a PE session.")
     name = request.get("name") or "default"
     session.snapshots[name] = session.ql.save(reg=True, mem=True, cpu_context=True)
     return {"snapshot": name}
@@ -613,7 +1124,40 @@ def cmd_stdin_write(session: Session, request: dict) -> dict:
 
 
 def cmd_coverage(session: Session, request: dict) -> dict:
-    return {"addresses": sorted(hexa(address) for address in session.coverage)}
+    return {
+        "addresses": sorted(hexa(address) for address in session.coverage),
+        "limit": session.coverage_limit,
+        "truncated": session.coverage_truncated,
+    }
+
+
+def cmd_trace(session: Session, request: dict) -> dict:
+    """Active/désactive la trace (hook de code) ; désactiver purge le tampon."""
+    on = bool(request.get("on"))
+    session.trace_on = on
+    session.previous_regs = None
+    if not on:
+        session.trace_lines.clear()
+        session.trace_truncated = False
+    return {"on": on, "lines": len(session.trace_lines), "limit": session.trace_limit}
+
+
+def cmd_trace_lines(session: Session, request: dict) -> dict:
+    after = int(request.get("after", 0))
+    rows = [
+        {
+            "address": hexa(line["address"]),
+            "instruction": line.get("instruction", ""),
+            "changed": line["changed"],
+        }
+        for line in session.trace_lines[after:]
+    ]
+    return {
+        "rows": rows,
+        "total": len(session.trace_lines),
+        "limit": session.trace_limit,
+        "truncated": session.trace_truncated,
+    }
 
 
 def _caps(ql) -> "object | None":
@@ -644,10 +1188,10 @@ def _instruction_at(session: Session, address: int):
 
 def cmd_run_to(session: Session, request: dict) -> dict:
     session._require_session()
+    session._set_history_mode("block")
     address = parse_hex(request.get("address"))
     session.breakpoints.setdefault(address, {"temporary": True})
     session._install_bp(address)
-    session._record()
     session._run(STEP_LIMIT)
     session._drain_output()
     return {"state": session.state()}
@@ -655,6 +1199,7 @@ def cmd_run_to(session: Session, request: dict) -> dict:
 
 def cmd_step_over(session: Session, request: dict) -> dict:
     session._require_session()
+    session._set_history_mode("instruction")
     assert session.ql is not None
     pc = session._reg_read("rip")
     mnemonic, size = _instruction_at(session, pc)
@@ -662,7 +1207,6 @@ def cmd_step_over(session: Session, request: dict) -> dict:
         target = pc + size
         session.breakpoints.setdefault(target, {"temporary": True})
         session._install_bp(target)
-        session._record()
         session._run(STEP_LIMIT)
         session._drain_output()
         return {"state": session.state()}
@@ -671,12 +1215,12 @@ def cmd_step_over(session: Session, request: dict) -> dict:
 
 def cmd_step_out(session: Session, request: dict) -> dict:
     session._require_session()
+    session._set_history_mode("instruction")
     assert session.ql is not None
     sp_register = "rsp" if session.regs is REGS_X8664 else "esp"
     start_sp = session._reg_read(sp_register)
     limit = int(request.get("limit", 500000))
     for _ in range(limit):
-        session._record()
         session._run(1, reason="step")
         if session.status in ("exited", "faulted") or session.reason in ("breakpoint", "watch"):
             break
@@ -712,6 +1256,8 @@ COMMANDS = {
     "restore": cmd_restore,
     "stdinWrite": cmd_stdin_write,
     "coverage": cmd_coverage,
+    "trace": cmd_trace,
+    "traceLines": cmd_trace_lines,
     "quit": cmd_quit,
 }
 

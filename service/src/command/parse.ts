@@ -26,6 +26,16 @@ export type Command =
 	| { kind: "reload" }
 	| { kind: "undo" }
 	| { kind: "redo" }
+	| {
+			kind: "emu";
+			action: "start" | "step" | "cont" | "stop" | "regs" | "bp" | "bc" | "set" | "x";
+			stdin?: string;
+			count?: number;
+			target?: string;
+			condition?: string;
+			register?: string;
+			value?: string;
+	  }
 	| { kind: "native"; engine: "rizin"; line: string };
 
 export type ParseResult = { ok: true; command: Command } | { ok: false; message: string };
@@ -72,6 +82,17 @@ export const SPECS: Spec[] = [
 		validate: (a) => (a[0] === undefined || a[0] === "dif" ? null : "Usage: export [dif]"),
 		build: (a) => ({ kind: "export", format: a[0] === "dif" ? "dif" : "bin" }),
 	},
+	// Émulation : `emu <verbe> …`. Le verbe et ses arguments sont analysés par
+	// `parseEmu` (une seule entrée dans l'aide, une ligne par verbe dedans).
+	{
+		name: "emu",
+		aliases: [],
+		usage: "emu start [stdin] | step [n] | cont | bp <addr> [condition] | bc <addr> | regs | set <reg> <value> | x <addr> [count] | stop",
+		min: 1,
+		rest: true,
+		validate: (a) => (parseEmu(a[0] ?? "") === null ? "Usage: emu start|step|cont|bp|bc|regs|set|x|stop" : null),
+		build: (a) => parseEmu(a[0] ?? "")!,
+	},
 	{ name: "reload", aliases: [], usage: "reload", min: 0, rest: false, build: () => ({ kind: "reload" }) },
 	{ name: "undo", aliases: [], usage: "undo", min: 0, rest: false, build: () => ({ kind: "undo" }) },
 	{ name: "redo", aliases: [], usage: "redo", min: 0, rest: false, build: () => ({ kind: "redo" }) },
@@ -82,6 +103,57 @@ export function normalizeTarget(token: string): string {
 	if (/^0x[0-9a-f]+$/i.test(token)) return `0x${token.slice(2).toLowerCase()}`;
 	if (/^[0-9a-f]+$/i.test(token) && /\d/.test(token)) return `0x${token.toLowerCase()}`;
 	return token;
+}
+
+/**
+ * `emu <verbe> [args]` → commande typée. `null` si le verbe est inconnu ou les
+ * arguments manquants : le parseur rend alors un message d'usage.
+ */
+export function parseEmu(text: string): Extract<Command, { kind: "emu" }> | null {
+	const parts = text.trim().split(/\s+/).filter((part) => part !== "");
+	const verb = (parts.shift() ?? "").toLowerCase();
+	const fail = (): null => null;
+	const number = (token: string | undefined, fallback: number): number => {
+		if (token === undefined) return fallback;
+		const parsed = Number.parseInt(token, 10);
+		return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+	};
+	switch (verb) {
+		case "start":
+			return { kind: "emu", action: "start", ...(parts.length > 0 ? { stdin: parts.join(" ") } : {}) };
+		case "step":
+			return { kind: "emu", action: "step", count: number(parts[0], 1) };
+		case "cont":
+			return parts.length === 0 ? { kind: "emu", action: "cont" } : fail();
+		case "stop":
+			return parts.length === 0 ? { kind: "emu", action: "stop" } : fail();
+		case "regs":
+			return parts.length === 0 ? { kind: "emu", action: "regs" } : fail();
+		case "bp":
+			if (parts.length === 0) return fail();
+			return {
+				kind: "emu",
+				action: "bp",
+				target: normalizeTarget(parts[0]!),
+				...(parts.length > 1 ? { condition: parts.slice(1).join(" ") } : {}),
+			};
+		case "bc":
+			return parts.length === 1 ? { kind: "emu", action: "bc", target: normalizeTarget(parts[0]!) } : fail();
+		case "set":
+			return parts.length === 2
+				? { kind: "emu", action: "set", register: parts[0]!, value: parts[1]! }
+				: fail();
+		case "x":
+			if (parts.length === 0) return fail();
+			return {
+				kind: "emu",
+				action: "x",
+				target: normalizeTarget(parts[0]!),
+				count: number(parts[1], 8),
+			};
+		default:
+			return fail();
+	}
 }
 
 export function parseCommand(line: string, mode: "uv" | "rizin"): ParseResult {
@@ -140,7 +212,10 @@ export const COMMAND_DOCS: Record<string, { description: string; example: string
 	invert: { description: "Invert a conditional jump at an address", example: "invert 0x1001846" },
 	unpatch: { description: "Remove the patch that covers an address, or all of them", example: "unpatch 0x1001846" },
 	patches: { description: "List the patches of the project", example: "patches" },
-	export: { description: "URL of the patched binary (or of its .dif)", example: "export dif" },
+	export: { description: "URL of the patched binary (or of its .dif)", example: "export dif" },	emu: {
+		description: "Emulation: start|step [n]|cont|bp <addr> [cond]|bc <addr>|regs|set <reg> <val>|x <addr> [n]|stop",
+		example: "emu start AAAA",
+	},
 };
 
 export function commandHelp(): Array<{ name: string; aliases: string[]; usage: string; engines: string[]; description: string; example: string }> {

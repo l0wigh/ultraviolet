@@ -52,6 +52,8 @@ const watchpoints = new Map<string, { size: number; access: string }>();
 const output: string[] = [];
 let stdin = "";
 let contCount = 0;
+let traceOn = false;
+const traceRows: Array<{ address: string; changed: string[] }> = [];
 
 const regs = (): Record<string, string> => {
 	const values: Record<string, string> = {};
@@ -104,6 +106,9 @@ const commands: Record<string, (request: Record<string, unknown>) => Record<stri
 	step: (request) => {
 		const count = Number(request.count ?? 1);
 		for (let index = 0; index < count; index += 1) {
+			// Le démon réel rend le texte de l'instruction (capstone) : le faux
+			// démon fait de même, pour que le CSV soit éprouvé bout en bout.
+			if (traceOn) traceRows.push({ address: `0x${pc.toString(16)}`, instruction: "nop", changed: ["rip"] });
 			pc += 2;
 			steps += 1;
 		}
@@ -213,7 +218,13 @@ const commands: Record<string, (request: Record<string, unknown>) => Record<stri
 	},
 	snapshot: (request) => ({ snapshot: String(request.name ?? "default") }),
 	restore: () => ({ state: state() }),
-	coverage: () => ({ addresses: [] }),
+	coverage: () => ({ addresses: ["0x1001780", "0x10017c0"], limit: 200000, truncated: false }),
+	trace: (request) => {
+		traceOn = Boolean(request.on);
+		if (!traceOn) traceRows.length = 0;
+		return { on: traceOn, lines: traceRows.length, limit: 1_000_000 };
+	},
+	traceLines: () => ({ rows: traceRows, total: traceRows.length, limit: 1_000_000, truncated: false }),
 	quit: () => "exit",
 };
 

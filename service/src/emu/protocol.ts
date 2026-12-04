@@ -71,6 +71,7 @@ export const EMU_ERROR_CODES = [
 	"emu_unsupported_format",
 	"emu_unsupported_arch",
 	"emu_bad_address",
+	"emu_bad_value",
 	"emu_bad_condition",
 	"emu_limit",
 	"emu_fault",

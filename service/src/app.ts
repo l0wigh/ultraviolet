@@ -170,7 +170,7 @@ async function emuRoute(service: UltravioletService, request: Request, url: URL)
 	if (path === "/pause") return allow("POST") ?? service.emuCommand(request, "pause");
 	if (path === "/continue") return allow("POST") ?? service.emuContinue(request);
 	if (path === "/run-to") return allow("POST") ?? service.emuRunTo(request);
-	if (path === "/registers") return allow("POST") ?? service.emuCommand(request, "regSet");
+	if (path === "/registers") return allow("POST") ?? service.emuRegister(request);
 	if (path === "/breakpoints") {
 		if (method === "GET") return service.emuBreakpoints();
 		if (method === "POST") return service.emuCommand(request, "bpSet");
@@ -199,6 +199,8 @@ async function emuRoute(service: UltravioletService, request: Request, url: URL)
 	if (path === "/stack") return allow("GET") ?? service.emuStack(url);
 	if (path === "/maps") return allow("GET") ?? service.emuSimple("maps");
 	if (path === "/coverage") return allow("GET") ?? service.emuSimple("coverage");
+	if (path === "/trace") return allow("POST") ?? service.emuTrace(request);
+	if (path === "/trace.csv") return allow("GET") ?? service.emuTraceCsv();
 	if (path === "/snapshots") return allow("POST") ?? service.emuSnapshot(request);
 	if (path.startsWith("/snapshots/") && path.endsWith("/restore")) {
 		const name = decodeURIComponent(path.slice("/snapshots/".length, -"/restore".length));

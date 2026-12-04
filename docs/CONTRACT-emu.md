@@ -46,7 +46,9 @@ il répond `ok:false` et reste vivant (`quit` mis à part).
 ## Commandes démon
 
 ```
-load {binary, rootfs, base, argv[], env{}, stdin_b64, mode:"process"|"function", entry?, args?[]}
+load {binary, rootfs, base, argv[], env{}, stdin_b64, mode:"process"|"function", entry?, args?[],
+      convention:"sysv"|"ms"}
+loadFunction {entry, args:[{type:"int"|"string"|"ptr"|"bytes", value}], convention?}
 step {count=1}          stepOver {}         stepOut {}         runTo {address}
 cont {limit?}           pause {}            stepBack {count=1}
 bpSet {address, condition?, action?, autoContinue?}   bpDel {address}   bpList {}
@@ -56,7 +58,9 @@ stdinWrite {b64}        output {after}  -> {chunks:[{fd, b64, seq}]}
 events {after}          -> {events:[{seq, kind:"syscall"|"import"|"bp"|"fault", pc, text}]}
 stack {count=32}        -> {sp, entries:[{address, value}]}
 maps {}                 -> {regions:[{start, end, perms, label}]}
-snapshot {name}  restore {name}   coverage {} -> {addresses:[...]}   quit {}
+snapshot {name}  restore {name}   coverage {} -> {addresses:[...], limit: 200000}
+trace {on:true|false} -> {lines, limit: 1000000}
+quit {}
 ```
 
 ### Points d'arrêt : `condition`, `action`, `autoContinue`
@@ -110,23 +114,227 @@ passée dans `load.base`), pour que toutes ses adresses soient celles de l'UI.
 
 ## Routes HTTP (service, préfixe `/api/uv/emu`, projet courant)
 
+**Convention de forme, sans exception** : l'état est **toujours imbriqué** sous la clé `state`,
+**jamais** à la racine de la réponse. `-> {state: EmuState}` se lit donc `{"state": {...}}`, et
+`{"status": "paused", ...}` à la racine n'existe nulle part. Les autres clés (`ok`, `breakpoints`,
+`chunks`, …) sont **à côté** de `state`, jamais à sa place.
+
 ```
-POST /start      {argv?, env?, stdin?, mode?, entry?, args?}  -> EmuState
-POST /stop                                                     -> {ok:true}
-POST /step | /step-over | /step-out | /step-back | /continue | /pause | /run-to {address}
-GET  /state?after=<seq>      (long-poll 25 s)                  -> EmuState
-POST /breakpoints {address, condition?, action?, autoContinue?}  DELETE /breakpoints/<address>
-GET  /breakpoints
-POST /watchpoints {...}  DELETE /watchpoints/<address>
-POST /registers {name, value}
-GET  /memory?address=&size=   POST /memory {address, hex}
-     → GET répond {address, bytes: <base64>, hex: <hexadécimal>}
-POST /stdin {text}           GET /output?after=   GET /events?after=
-GET  /stack   GET  /maps   GET  /coverage
-POST /snapshots {name}  POST /snapshots/<name>/restore
-POST /to-patch {address, size}   // copie la mémoire émulée en patch (contrat patch,
-                                 // kind "manual", source "emu", via mergePatch)
+POST /start      {argv?, env?, stdin?, mode?, entry?, args?}      -> {state}
+POST /stop                                                         -> {ok: true, stopped: bool}
+POST /step {count?} | /step-back {count?} | /step-over | /step-out | /pause
+                                                                   -> {state}
+POST /continue {limit?}                                            -> {state}   (status "running")
+POST /run-to {address}                                             -> {state}
+GET  /state?after=<seq>      (long-poll 25 s)                      -> {state}
+POST /registers {name, value}                                      -> {state}
+GET  /breakpoints  -> {breakpoints: ["0x…"]}
+POST /breakpoints {address, condition?, action?, autoContinue?}    -> {breakpoints, state}
+DELETE /breakpoints/<address>                                      -> {breakpoints, state?}
+POST /watchpoints {address, size, access}                          -> {watchpoints, state}
+DELETE /watchpoints/<address>                                      -> {watchpoints, state?}
+GET  /memory?address=&size=                                        -> {address, bytes: <base64>, hex}
+POST /memory {address, hex}                                        -> {state}
+POST /stdin {text}                                                 -> {written, state}
+GET  /output?after=   -> {chunks: [{fd, b64, seq}]}
+GET  /events?after=   -> {events: [EmuEvent]}
+GET  /stack?count=    -> {sp, entries: [{address, value, symbol}]}
+GET  /maps            -> {regions: [{start, end, perms, label}]}
+GET  /coverage        -> {addresses: ["0x…"], limit, truncated}
+POST /snapshots {name}                                             -> {ok: true, snapshot}
+POST /snapshots/<name>/restore                                     -> {ok: true, state}
+POST /to-patch {address, size}                                     -> {patch, patches}
+POST /trace {on}      -> {on, lines, limit}                        (E5)
+GET  /trace.csv       -> text/csv  address,instruction,changed     (E5)
 ```
+
+**Valeurs de `regSet` / `POST /registers`** — un drapeau (`CF PF AF ZF SF TF IF DF OF`)
+n'accepte que **0 ou 1**, sous toutes ses écritures : `0`, `1`, `0x0`, `0x1`, `true`, `false`
+(chaînes ou booléens JSON). Un registre accepte un entier, **décimal ou hexadécimal** (`16`,
+`"0x10"`). Toute autre valeur — `"0x2"` sur un drapeau, `"abc"` sur un registre, un objet — renvoie
+`emu_bad_value` (**400**) et **ne change rien** : le service valide avant d'appeler le démon, qui
+valide à nouveau. Un échec silencieux est un bug : c'est ce qui se passait avec `"0x1"` sur `ZF`
+(valeur ignorée, aucune erreur).
+
+Routes renvoyant **`{ok: true}`** seul (plus un champ propre) : `POST /stop` (`+ stopped`),
+`POST /snapshots` (`+ snapshot`). `POST /snapshots/<name>/restore` renvoie `{ok: true, state}`.
+Toutes les routes marquées `-> {state}` renvoient **exactement une clé `state`** et rien d'autre
+(`/breakpoints` et `/watchpoints` ajoutent leur liste quand il y en a une).
+
+**Les routes E4/E5 suivent la même convention** : `coverage`, `trace`, `trace.csv`, `to-patch` ne
+mettent jamais `state` à la racine ; celles qui pourraient en renvoyer un l'imbriquent.
+
+`POST /to-patch` passe par la couche de patchs existante (`mergePatch`, `kind: "manual"`,
+`source: "emu"`) : le patch apparaît dans `/api/uv/patches` comme les autres.
+
+## Fonction isolée (`mode:"function"`, E4)
+
+`load` avec `mode:"function"` **n'exécute pas** le processus : le démon prépare un bac à sable, saute à
+`entry` et rend la main quand la fonction revient.
+
+```json
+{"cmd":"load","mode":"function","binary":"…","rootfs":"…","base":"0x1000000",
+ "entry":"0x10017c0","convention":"sysv",
+ "args":[{"type":"string","value":"AAAA"},{"type":"int","value":42}]}
+```
+
+- **Conventions** (`convention`, défaut : `sysv` pour ELF, `ms` pour PE) :
+  - **SysV x86-64** : `rdi, rsi, rdx, rcx, r8, r9` (6 entiers), le reste sur la pile ;
+  - **Microsoft x64** : `rcx, rdx, r8, r9`, les 4 suivants sur la pile, avec **32 octets d'espace
+    fantôme** réservés par l'appelant.
+- **Types d'argument** : `int` (entier 64 bits), `ptr` (adresse brute, hexadécimale),
+  `string` (chaîne UTF-8 terminée par NUL, allouée dans le **tas émulé**), `bytes` (hexadécimal,
+  alloué de la même façon). Le `load` rend, pour chaque argument, l'adresse allouée dans
+  `state.args[i].address`, pour que l'UI montre les tampons dans la vue Mémoire.
+- **Tas émulé** : région `0x70000000`–`0x70010000` (64 Kio), un par session de fonction ; les chaînes
+  y sont écrites à la suite. La **pile** est `0x80000000d000`–`0x800000010000`, `rsp` aligné sur 16.
+- **Adresse de retour sentinelle** : `0xdead0000`, mappée et **piégée**. Quand `rip` y arrive, la
+  fonction est considérée revenue : `status: "exited"`, `reason: "exit"`, `exitCode: 0`,
+  **`returnValue`: `rax`** (hexadécimal).
+- **Bouchons d'imports** : chaque import a une entrée de PLT/GOT (ELF) ou d'IAT (PE) ; le démon
+  remplace la cible par une adresse de **bouchon** dans la région `0x50000000`, et pose un hook
+  dessus. Chaque appel produit un `event` (`kind: "import"`) avec ses arguments décodés.
+
+| import | comportement du bouchon |
+|---|---|
+| `strlen` | `rax` = longueur de la chaîne argument |
+| `strcmp`, `strncmp` | `rax` = comparaison lexicographique (-1/0/1) |
+| `memcmp` | `rax` = comparaison sur `n` octets |
+| `memcpy`, `memmove` | copie, `rax` = destination |
+| `memset` | remplissage, `rax` = destination |
+| `puts`, `printf`, `putchar`, `fputs` | **sortie seulement** (écrite dans `output`), `rax` = nombre d'octets ou 0 |
+| tout autre import | `rax = 0` |
+
+- Si le démon ne sait pas énumérer les imports d'un binaire (format non géré), il le dit :
+  `emu_unsupported_format` avec un message explicite, jamais un succès silencieux.
+
+## PE (E4, D2a)
+
+**Un PE s'utilise en mode `function` seulement**, et **sans environnement Windows** : le chargeur PE
+de Qiling 1.4.6 est contourné volontairement, parce qu'il exige une ruche de registre et les DLL de
+l'image —
+
+```console
+$ Qiling(["check-pe.exe"], "<rootfs Linux>")
+QlErrorFileNotFound: Windows registry directory not found: "<rootfs>/Windows/registry"!
+$ # avec un dossier `Windows/registry` vide :
+QlErrorFileNotFound: Windows registry hive not found
+```
+
+Le démon fait donc lui-même ce que le chargeur aurait fait :
+
+1. `pefile` lit le PE, ses sections et sa table d'imports ;
+2. les sections sont écrites à **`ImageBase + VirtualAddress`** dans un **Unicorn nu** (`QL`-less),
+   avec les droits `r/w/x` de l'image ; la pile, le tas (`0x70000000`), les bouchons (`0x50000000`)
+   et la sentinelle (`0xdead0000`) sont mappés de la même façon ;
+3. chaque entrée d'**IAT** est remplacée par l'adresse d'un bouchon Python : mêmes bouchons que pour
+   un ELF (`strlen`, `strcmp`, `strncmp`, `memcmp`, `memcpy`, `memmove`, `memset`, `puts`, `printf`,
+   `putchar`, `fputs`, plus les alias Windows `lstrlenA`, `lstrcmpA`) ; **tout autre import renvoie
+   `rax = 0`** et chaque appel est tracé dans `events` ;
+4. convention **Microsoft x64** par défaut : `rcx, rdx, r8, r9`, puis la pile, avec **32 octets
+   d'espace fantôme** réservés par l'appelant (`[rsp]` = adresse de retour, `[rsp+8 … +40]` = fantôme,
+   arguments de pile à partir de `[rsp+0x28]`) ;
+5. à la sentinelle : `status: "exited"`, `returnValue` = `rax`, `pc` = `0xdead0000`.
+
+Fixture committée : `emu/test/fixtures/check-pe.exe` (PE64 x64, `x86_64-w64-mingw32-gcc` dans un
+conteneur jetable, `check(char*)` exportée à `0x140001530`). Mesure : `check("AAAA")` → `exited`,
+`returnValue 0x0`, `events` = `strlen("AAAA") = 0x4`, `strcmp("AAAA", "AAAA") = 0x0`,
+`puts("ok") = 0x3`, sortie `ok\n`.
+
+- `mode: "process"` sur un PE reste **refusé** : `emu_unsupported_format` (409), message
+  « A PE image needs its Windows DLLs; use mode "function" ». Aucune DLL n'est fournie.
+- Pas de bouchon Windows au-delà de ceux listés : un import inconnu renvoie 0 **et le dit** dans
+  `events` ; ce n'est pas une émulation de l'API Windows.
+- `snapshot`/`restore` ne sont pas disponibles pour un PE (pas de `Qiling` derrière) :
+  `emu_unsupported_format` explicite.
+- Un PE 32 bits (PE32) n'est pas géré (aucune fixture, `emu_unsupported_arch`).
+
+## Écriture dans le code (`memWrite`, E4)
+
+`memWrite` est autorisé **partout**, `.text` compris. Mesure : l'écriture est prise en compte
+**immédiatement** (`90 90` sur le `jnz` de `0x1001846` → le pas suivant donne `0x1001847`, puis
+`0x1001848`), y compris dans un bloc déjà exécuté. Le `faulted` observé en E2 venait d'ailleurs : les
+**quatre autres octets** de l'instruction écrasée (`23 01 00 00`, un `and`) s'exécutaient ensuite et
+faisaient dériver le flot. Écrire dans le code est donc permis, mais **une instruction patchée doit
+être écrasée en entier** (ou complétée par des `nop`), sinon l'exécution casse — c'est la sémantique,
+pas un bug.
+Par sécurité, le démon appelle `uc.ctl_flush_tb()` après chaque écriture (aucun coût mesurable).
+
+## `events` décodés (E4)
+
+Chaque entrée porte `name`, `args` (liste de valeurs lisibles) et `result` :
+
+```json
+{"seq":12,"kind":"import","pc":"0x100183d","name":"fgets",
+ "args":["0x80000000dd00","64","stdin"],"result":"0x80000000dd00",
+ "text":"fgets(0x80000000dd00, 64, stdin) = 0x80000000dd00"}
+{"seq":13,"kind":"import","pc":"0x10017df","name":"puts",
+ "args":["\"password: \""],"result":"0xa","text":"puts(\"password: \") = 0xa"}
+```
+
+- les **chaînes** sont lues en mémoire et **bornées à 64 octets**, affichées entre guillemets ;
+- les **entiers** sont en hexadécimal `0x…` ;
+- les descripteurs connus sont nommés (`stdin`, `stdout`, `stderr`) ;
+- `GET /api/uv/emu/events?after=` expose exactement ces entrées.
+
+## Retour arrière pendant `cont` (E4)
+
+Le journal de deltas est **actif pendant `cont`**, en **fenêtre glissante de 10 000 entrées** (les
+plus anciennes sont oubliées : `historyDepth` plafonne à 10 000).
+
+**Granularité** (mesurée, c'est le point qui compte) :
+
+| commande | granularité du journal | coût sur la recette `revchall` |
+|---|---|---|
+| `step`, `stepOver`, `stepOut` | **une entrée par instruction** | négligeable (quelques pas) |
+| `cont`, `runTo` | **une entrée par bloc de base** | **×1,03** (0,755 s contre 0,736 s sans journal) |
+
+Le journal par instruction pendant `cont` a été implémenté puis **rejeté** : **×12,5** sur la phase
+de `cont` (0,213 s contre 0,017 s) et **×3,04** sur la recette complète — au-delà de la limite de ×2.
+Un `stepBack` après un `cont` recule donc **jusqu'au début du dernier bloc de base**, pas d'une
+instruction : c'est le compromis retenu, et `historyDepth` le dit (une entrée = un bloc pour un
+`cont`). Le démarrage du *loader* n'est jamais enregistré (98 000 instructions de bruit).
+
+## Couverture (E5)
+
+- hook de **bloc** (`hook_block`), pas d'instruction : une adresse par **bloc de base** exécuté ;
+- `GET /api/uv/emu/coverage` → `{addresses: ["0x…"], limit: 200000}` ;
+- adresses dans l'**espace du service** ; au-delà de la borne, les nouvelles adresses sont ignorées
+  (le drapeau `truncated: true` le signale).
+
+## Trace (E5)
+
+- `POST /api/uv/emu/trace {on: true|false}` active un **hook de code** (coût mesuré ×4,3 en E0.5) ;
+- `GET /api/uv/emu/trace.csv` → `text/csv` (guillemets, virgules échappées), en-tête
+  `address,instruction,changed`, une ligne par instruction exécutée depuis l'activation, bornée à
+  **1 000 000 de lignes** ;
+- la colonne `instruction` est remplie par **capstone**, sur les octets lus dans la mémoire émulée
+  (`Cs(CS_ARCH_X86, CS_MODE_64|32)` selon le binaire) : `jne 0x1001895`, `push rbp`, … — jamais
+  laissée vide quand la page est lisible ;
+- `changed` = registres modifiés par l'instruction, séparés par `;` (drapeaux repliés sur `eflags`) ;
+- `POST /api/uv/emu/trace {on:false}` désactive et **purge** le tampon ; la trace survit à un `cont`.
+
+## Commandes `uv emu` (E5)
+
+Dans la barre, mode `uv` :
+
+```
+emu start [stdin]        emu step [n]        emu cont        emu bp <addr> [cond]
+emu bc <addr>            emu regs            emu set <reg> <val>            emu x <addr> [n]
+emu stop
+```
+
+- `emu start [stdin]` démarre (ou redémarre) la session ; `stdin` est envoyé au programme ;
+- `emu bp` accepte une condition du contrat (`rcx==0`, `ZF==1`, `[rsp]==0x10`) ;
+- `emu x <addr> [n]` affiche `n` qwords (8 par défaut) sous la forme `adresse  valeur` ;
+- `emu regs` affiche `nom  valeur` pour tous les registres et les drapeaux ;
+- ces commandes passent par les routes `/api/uv/emu/*` : rien n'est exécuté en dehors du démon.
+
+## `pcSymbol` de repli (E5)
+
+Quand **aucune** fonction de l'index ne contient `pc` (cas de rizin sans `main`), le service renvoie
+le symbole connu **le plus proche en dessous**, sous la forme `entry0+0x146`, **seulement s'il est à
+moins de 4 Kio** (`pc - start <= 0x1000`) ; sinon `null`. Le champ reste `null` si l'index est vide.
 
 ## Erreurs (codes)
 
@@ -136,6 +344,7 @@ emu_busy              une commande est déjà en vol
 emu_unsupported_format  format non géré (ni ELF x86-64, ni ELF x86, ni PE)
 emu_unsupported_arch  architecture non gérée
 emu_bad_address       adresse invalide, non mappée, ou taille hors bornes
+emu_bad_value         valeur de registre/drapeau illisible, ou hors 0/1 pour un drapeau
 emu_bad_condition     condition de point d'arrêt illisible
 emu_limit             limite d'instructions ou de temps atteinte
 emu_fault             faute d'émulation (mémoire, appel système) ou exception interne

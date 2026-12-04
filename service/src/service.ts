@@ -149,6 +149,7 @@ import {
 	type EmuSymbol,
 } from "./emu/names";
 import type { EmuState } from "./emu/protocol";
+import { parseValue } from "./emu/values";
 import { commandHelp, parseCommand, rewriteRizinWrite, type Command } from "./command/parse";
 import {
 	MAX_PATCH_BYTES,
@@ -2333,6 +2334,94 @@ export class UltravioletService {
 
 	// ------------------------------------------------------------- émulation
 
+	/**
+	 * `uv emu …` : chaque verbe passe par **les mêmes** méthodes que les routes
+	 * (`/api/uv/emu/*`), donc par le démon — rien n'est exécuté à côté.
+	 */
+	async #emuCommandBar(
+		activeId: string,
+		line: string,
+		command: Extract<Command, { kind: "emu" }>,
+	): Promise<Response> {
+		const effects = { reload: false, functionsChanged: false, navigate: null, navigateAddress: null };
+		const done = (output: string, extra: Record<string, unknown> = {}): Response =>
+			json({ ok: true, command: line, output, effects, ...extra });
+
+		if (command.action === "start") {
+			const response = await this.emuStartBody(command.stdin === undefined ? {} : { stdin: command.stdin });
+			const payload = (await response.json()) as { state?: { pc: string; pcSymbol?: string | null } };
+			if (!response.ok || !payload.state) return response;
+			const symbol = payload.state.pcSymbol ? ` (${payload.state.pcSymbol})` : "";
+			return done(`paused at ${payload.state.pc}${symbol}`);
+		}
+
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const session = active.session;
+		try {
+			switch (command.action) {
+				case "step": {
+					const reply = await session.command({ cmd: "step", count: command.count ?? 1 });
+					const state = (await this.#emuEnrich(activeId, reply.state as EmuState)) as EmuState;
+					const symbol = state.pcSymbol ? ` (${state.pcSymbol})` : "";
+					return done(`${state.pc}${symbol}`);
+				}
+				case "cont": {
+					const state = await session.continueAsync();
+					return done(`running from ${state.pc}`);
+				}
+				case "bp": {
+					const reply = await session.command({
+						cmd: "bpSet",
+						address: command.target,
+						...(command.condition ? { condition: command.condition } : {}),
+					});
+					return done(`breakpoint ${command.target}${command.condition ? ` if ${command.condition}` : ""}`, {
+						breakpoints: reply.breakpoints ?? [],
+					});
+				}
+				case "bc": {
+					const reply = await session.command({ cmd: "bpDel", address: command.target });
+					return done(`breakpoint ${command.target} removed`, { breakpoints: reply.breakpoints ?? [] });
+				}
+				case "regs": {
+					const state = session.state;
+					const lines = Object.entries(state.regs).map(([name, value]) => `${name.padEnd(5)} ${value}`);
+					lines.push(`flags ${Object.entries(state.flags).map(([name, value]) => `${name}=${value}`).join(" ")}`);
+					return done(lines.join("\n"));
+				}
+				case "set": {
+					const raw = command.value ?? "0";
+					const parsedValue = parseValue(command.register ?? "", raw);
+					if (!parsedValue.ok) return apiError("emu_bad_value", parsedValue.message, 400);
+					await session.command({ cmd: "regSet", name: command.register, value: parsedValue.value });
+					return done(`${command.register} = ${raw}`);
+				}
+				case "x": {
+					const count = command.count ?? 8;
+					const address = Number.parseInt((command.target ?? "0x0").replace(/^0x/i, ""), 16);
+					if (!Number.isFinite(address)) return apiError("invalid-command", "An address is required.", 400);
+					const reply = await session.command({ cmd: "memRead", address: command.target, size: count * 8 });
+					const bytes = Buffer.from(String(reply.bytes ?? ""), "base64");
+					const lines: string[] = [];
+					for (let index = 0; index + 8 <= bytes.length; index += 8) {
+						const value = bytes.readBigUInt64LE(index);
+						lines.push(`0x${(address + index).toString(16)}  0x${value.toString(16)}`);
+					}
+					return done(lines.join("\n"));
+				}
+				case "stop": {
+					const stopped = await this.emu().stop(activeId);
+					return done(stopped ? "session stopped" : "no session");
+				}
+				default:
+					return apiError("invalid-command", "Unknown emulation verb.", 400);
+			}
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
 	/** Gestionnaire de sessions, créé à la première utilisation. */
 	emu(): EmuManager {
 		if (!this.#emu) {
@@ -2416,6 +2505,13 @@ export class UltravioletService {
 
 	/** `POST /api/uv/emu/start` — charge le binaire **patché** et s'arrête à l'entrée. */
 	async emuStart(request: Request): Promise<Response> {
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		return this.emuStartBody(body);
+	}
+
+	/** Démarrage, sans `Request` : partagé par la route et par `uv emu start`. */
+	async emuStartBody(body: Record<string, unknown>): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		const project = this.#store.get(activeId);
@@ -2424,9 +2520,6 @@ export class UltravioletService {
 		if (!existsSync(binaryPath)) {
 			return apiError("binary-missing", "The project binary is missing on disk.", 404);
 		}
-		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
-		if (body instanceof Response) return body;
-
 		const binary = readFileSync(binaryPath);
 		const patches = this.#patchesOf(activeId).patches;
 		try {
@@ -2440,7 +2533,9 @@ export class UltravioletService {
 				...(body.env && typeof body.env === "object" ? { env: body.env as Record<string, string> } : {}),
 				...(body.mode === "function" ? { mode: "function" as const } : { mode: "process" as const }),
 				...(typeof body.entry === "string" ? { entry: body.entry } : {}),
-				...(Array.isArray(body.args) ? { args: body.args.map(String) } : {}),
+				// Les arguments sont **des objets** `{type, value}` : surtout pas
+				// `map(String)`, qui en ferait « [object Object] ».
+				...(Array.isArray(body.args) ? { args: body.args } : {}),
 			});
 			return json({ state: await this.#emuEnrich(activeId, session.state) });
 		} catch (error) {
@@ -2478,6 +2573,8 @@ export class UltravioletService {
 			const state = reply.state as EmuState | undefined;
 			return json({
 				...(reply.breakpoints ? { breakpoints: reply.breakpoints } : {}),
+				...(reply.watchpoints ? { watchpoints: reply.watchpoints } : {}),
+				...(typeof reply.written === "number" ? { written: reply.written } : {}),
 				...(reply.bytes ? { address: reply.address, bytes: reply.bytes } : {}),
 				...(state ? { state: await this.#emuEnrich(active.id, state) } : { ok: true }),
 			});
@@ -2498,6 +2595,30 @@ export class UltravioletService {
 				typeof body.limit === "number" ? { limit: body.limit } : {},
 			);
 			return json({ state: await this.#emuEnrich(active.id, state) });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/**
+	 * `POST /api/uv/emu/registers {name, value}` — un drapeau n'accepte que
+	 * 0/1 (`0`, `1`, `0x0`, `0x1`, `true`, `false`) ; toute autre valeur est
+	 * `emu_bad_value` (400), jamais un échec silencieux.
+	 */
+	async emuRegister(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		if (typeof body.name !== "string" || body.name === "") {
+			return apiError("emu_bad_value", "A register name is required.", 400);
+		}
+		const parsed = parseValue(body.name, body.value);
+		if (!parsed.ok) return apiError("emu_bad_value", parsed.message, 400);
+		try {
+			const reply = await active.session.command({ cmd: "regSet", name: body.name, value: parsed.value });
+			const state = reply.state as EmuState | undefined;
+			return json({ ...(state ? { state: await this.#emuEnrich(active.id, state) } : { ok: true }) });
 		} catch (error) {
 			return this.#emuError(error);
 		}
@@ -2606,7 +2727,49 @@ export class UltravioletService {
 		try {
 			const reply = await active.session.command({ cmd: command });
 			if (command === "maps") return json({ regions: reply.regions ?? [] });
-			return json({ addresses: reply.addresses ?? [] });
+			return json({
+				addresses: reply.addresses ?? [],
+				limit: reply.limit ?? 200000,
+				truncated: reply.truncated === true,
+			});
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `POST /api/uv/emu/trace {on}` — active/désactive la trace. */
+	async emuTrace(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		try {
+			const reply = await active.session.command({ cmd: "trace", on: body.on === true });
+			return json({ on: reply.on, lines: reply.lines ?? 0, limit: reply.limit ?? 1_000_000 });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `GET /api/uv/emu/trace.csv` — `address,instruction,changed` (E5). */
+	async emuTraceCsv(): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		try {
+			const reply = await active.session.command({ cmd: "traceLines", after: 0 });
+			const rows = (reply.rows ?? []) as Array<{ address: string; instruction?: string; changed: string[] }>;
+			const lines = ["address,instruction,changed"];
+			for (const row of rows) {
+				// L'instruction vient du démon (capstone sur la mémoire émulée) ;
+				// on l'échappe pour ne pas casser le CSV.
+				const instruction = (row.instruction ?? "").replace(/"/g, '""').replace(/,/g, "\u002c");
+				const changed = row.changed.join(";");
+				lines.push(`"${row.address}","${instruction}","${changed}"`);
+			}
+			return new Response(lines.join("\n") + "\n", {
+				status: 200,
+				headers: { "content-type": "text/csv; charset=utf-8" },
+			});
 		} catch (error) {
 			return this.#emuError(error);
 		}
@@ -3818,6 +3981,10 @@ export class UltravioletService {
 		if (!parsed.ok) return apiError("invalid-command", parsed.message, 400);
 		const command = parsed.command;
 		const engine = this.#engineOf(activeId);
+
+		if (command.kind === "emu") {
+			return this.#emuCommandBar(activeId, line, command);
+		}
 
 		if (command.kind === "native") {
 			if (engine !== "rizin") {
