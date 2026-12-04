@@ -237,6 +237,20 @@ describe("barre latérale", () => {
     await waitFor(() => expect(view.container.querySelector("[data-sidebar]")).toBeTruthy());
   });
 
+  it("n'a qu'une seule largeur déclarée : celle du wrapper, sans rognage", async () => {
+    const { view } = await openWorkspace();
+    const wrapper = view.container.querySelector("[data-sidebar]") as HTMLElement;
+    const aside = wrapper.querySelector("aside") as HTMLElement;
+    // le wrapper donne la largeur, l'aside se contente de la remplir
+    expect(wrapper.style.width).toBe(`${SIDEBAR_WIDTH}px`);
+    expect(SIDEBAR_WIDTH).toBe(320);
+    expect(aside.className).toContain("w-full");
+    expect(aside.className).not.toMatch(/w-\[\d+px\]/);
+    expect(wrapper.className).not.toMatch(/w-\[\d+px\]/);
+    // aucun rognage : le contenu de la barre ne doit pas être coupé par le bord
+    expect(wrapper.className).not.toContain("overflow-hidden");
+  });
+
   it("a une largeur fixe, sans poignée de redimensionnement", async () => {
     const { view } = await openWorkspace();
     const sidebar = view.container.querySelector("[data-sidebar]") as HTMLElement;

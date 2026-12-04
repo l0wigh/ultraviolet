@@ -23,8 +23,12 @@ export const CODE_SIZE_KEY = "uv.layout.codeSize";
 export const UI_SIZE_KEY = "uv.layout.uiSize";
 
 /** Bornes, exportées pour les tests et les poignées. */
-/** Largeur fixe de la barre latérale (celle d'avant la PR #48). */
-export const SIDEBAR_WIDTH = 280;
+/**
+ * Largeur fixe de la barre latérale : la largeur d'origine de `SidePanel`
+ * (`w-[320px]` avant la PR #48). C'est la **seule** source : l'`<aside>` est en
+ * `w-full` et se contente de remplir ce wrapper.
+ */
+export const SIDEBAR_WIDTH = 320;
 export const SPLIT_MIN = 0.15;
 export const SPLIT_MAX = 0.85;
 export const CODE_SIZE_MIN = 10;

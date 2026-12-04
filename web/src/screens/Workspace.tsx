@@ -1037,7 +1037,9 @@ export function Workspace({
             <div
               data-sidebar
               style={{ width: SIDEBAR_WIDTH }}
-              className="flex min-h-0 shrink-0 flex-col overflow-hidden"
+              // aucune largeur concurrente et aucun `overflow-hidden` : le
+              // rognage à 280 px coupait 40 px de la barre (onglets, tableau)
+              className="flex min-h-0 shrink-0 flex-col"
             >
         <SidePanel
           engine={engine}
