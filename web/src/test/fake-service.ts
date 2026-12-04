@@ -501,14 +501,26 @@ export class FakeService {
     fault: unknown;
     steps: number;
     historyDepth: number;
+    returnValue?: string | null;
+    args?: { address: string }[];
   } = null;
   emuStarts: unknown[] = [];
   /** Le prochain `/continue` termine la session (`exited`). */
   emuExitOnContinue = false;
+  /** Mode `function` : la fonction revient à la sentinelle. */
+  emuFunctionMode = false;
+  /** PE : le mode `process` est refusé. */
+  emuRefuseProcess = false;
   emuRegisters: { name: string; value: string }[] = [];
   emuBreakpoints: { address: string }[] = [];
   emuStdin: string[] = [];
   emuOutput: { fd: 1 | 2; b64: string; seq: number }[] = [];
+  emuWatchpoints: { address: string; size: number; access: "r" | "w" | "rw" }[] = [];
+  emuCoverage: string[] = ["0x1001846", "0x10017e8"];
+  emuTrace = false;
+  emuToPatch: { address: string; size: number }[] = [];
+  emuSnapshots: string[] = [];
+  emuMemoryWrites: { address: string; hex: string }[] = [];
 
   private json(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -556,7 +568,11 @@ export class FakeService {
         return this.json({ state });
       }
       if (rest === "/start" && method === "POST") {
-        this.emuStarts.push(JSON.parse(String(init?.body ?? "{}")));
+        const input = JSON.parse(String(init?.body ?? "{}")) as { mode?: string };
+        if (this.emuRefuseProcess && input.mode !== "function") {
+          return this.error("emu_unsupported_format", 'A PE image needs its Windows DLLs; use mode "function"', 409);
+        }
+        this.emuStarts.push(input);
         return bump({ status: "paused", reason: "user", pc: "0x1001846" });
       }
       if (rest === "/stop") {
@@ -571,6 +587,9 @@ export class FakeService {
         return bump({ status: "paused", reason: "step", pc: "0x10017c0", historyDepth: state.historyDepth - 1, changed: ["rip"] });
       }
       if (rest === "/continue") {
+        if (this.emuFunctionMode) {
+          return bump({ status: "exited", reason: "exit", exitCode: 0, pc: "0xdead0000", steps: state.steps + 3, returnValue: "0x0" });
+        }
         if (this.emuExitOnContinue) {
           // une sortie arrive **juste avant** `exited` : l'UI doit la relire
           this.emuOutput.push({ fd: 1, b64: btoa("Correct! flag{jump_table_in_the_ghost}\n"), seq: 3 });
@@ -616,7 +635,48 @@ export class FakeService {
           ],
         });
       }
-      if (rest.startsWith("/memory")) return this.json({ address: "0x10017c0", hex: "4889e5e8f0ffffff" });
+      if (rest.startsWith("/memory")) {
+        if (method === "POST") {
+          this.emuMemoryWrites.push(JSON.parse(String(init?.body ?? "{}")));
+          return this.json({ state });
+        }
+        return this.json({ address: "0x10017c0", hex: "4889e5e8f0ffffff", bytes: "" });
+      }
+      if (rest === "/watchpoints" && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { address: string; size: number; access: "r" | "w" | "rw" };
+        this.emuWatchpoints.push(body);
+        return this.json({ watchpoints: this.emuWatchpoints, state });
+      }
+      if (rest.startsWith("/watchpoints/") && method === "DELETE") {
+        const address = decodeURIComponent(rest.replace("/watchpoints/", ""));
+        this.emuWatchpoints = this.emuWatchpoints.filter((watch) => watch.address !== address);
+        return this.json({ watchpoints: this.emuWatchpoints, state });
+      }
+      if (rest === "/coverage") {
+        return this.json({ addresses: this.emuCoverage, limit: 200000, truncated: false });
+      }
+      if (rest === "/trace" && method === "POST") {
+        this.emuTrace = Boolean(JSON.parse(String(init?.body ?? "{}")).on);
+        return this.json({ on: this.emuTrace, lines: this.emuTrace ? 2 : 0, limit: 1000000 });
+      }
+      if (rest === "/trace.csv") {
+        return new Response("address,instruction,changed\n0x1001846,jne 0x1001895,eflags\n", {
+          headers: { "content-type": "text/csv" },
+        });
+      }
+      if (rest === "/to-patch" && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { address: string; size: number };
+        this.emuToPatch.push(body);
+        return this.json({ patch: { id: "emu-1", address: body.address }, patches: [{ id: "emu-1" }] });
+      }
+      if (rest === "/snapshots" && method === "POST") {
+        const name = String(JSON.parse(String(init?.body ?? "{}")).name ?? "");
+        this.emuSnapshots.push(name);
+        return this.json({ ok: true, snapshot: name });
+      }
+      if (/^\/snapshots\/.+\/restore$/.test(rest) && method === "POST") {
+        return this.json({ ok: true, state });
+      }
       if (rest.startsWith("/output")) {
         return this.json({ chunks: this.emuOutput.slice(0) });
       }

@@ -7,7 +7,14 @@
  * zéro à chaque `load`, il ne connaît donc aucun point d'arrêt.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { emuApi, useEmuState, type EmuBreakpoint, type EmuState } from "./emu-api";
+import {
+  emuApi,
+  useEmuState,
+  type EmuArg,
+  type EmuBreakpoint,
+  type EmuState,
+  type EmuWatchpoint,
+} from "./emu-api";
 
 export const breakpointsKey = (projectId: string): string => `uv.emu.bp.${projectId}`;
 
@@ -40,6 +47,8 @@ export interface StartInput {
   stdin: string;
   mode: "process" | "function";
   entry?: string;
+  args?: EmuArg[];
+  convention?: "sysv" | "ms";
 }
 
 /** Tout ce que l'interface d'émulation doit savoir pour un projet. */
@@ -49,6 +58,11 @@ export function useEmu(projectId: string) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [breakpoints, setBreakpoints] = useState<EmuBreakpoint[]>(() => readBreakpoints(projectId));
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [watchpoints, setWatchpoints] = useState<EmuWatchpoint[]>([]);
+  const [snapshots, setSnapshots] = useState<string[]>([]);
+  const [coverageOn, setCoverageOn] = useState(false);
+  const [coverage, setCoverage] = useState<string[]>([]);
   const [bpMenu, setBpMenu] = useState<string | null>(null);
   /** Dernier démarrage : la boîte se réouvre préremplie (F9 après `exited`). */
   const [lastStart, setLastStart] = useState<StartInput | null>(null);
@@ -75,11 +89,71 @@ export function useEmu(projectId: string) {
   const run = useCallback(async (action: () => Promise<EmuState | void>) => {
     try {
       setError(null);
+      setErrorCode(null);
       await action();
     } catch (cause) {
+      const code =
+        cause && typeof cause === "object" && "code" in cause ? String((cause as { code: unknown }).code) : null;
+      setErrorCode(code);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, []);
+
+  /** Couverture : relue à chaque `paused` / `exited` quand elle est active. */
+  useEffect(() => {
+    if (!coverageOn || !active) return;
+    if (state?.status !== "paused" && state?.status !== "exited") return;
+    let cancelled = false;
+    void emuApi
+      .coverage()
+      .then((result) => {
+        if (!cancelled) setCoverage(result.addresses ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, coverageOn, state?.status, state?.seq]);
+
+  const addWatchpoint = useCallback(
+    async (address: string, size: number, access: "r" | "w" | "rw") => {
+      await run(async () => {
+        const list = await emuApi.setWatchpoint({ address, size, access });
+        setWatchpoints(list);
+      });
+    },
+    [run],
+  );
+
+  const removeWatchpoint = useCallback(
+    async (address: string) => {
+      setWatchpoints((current) => current.filter((watch) => watch.address !== address));
+      if (!active) return;
+      await run(async () => {
+        await emuApi.deleteWatchpoint(address);
+      });
+    },
+    [active, run],
+  );
+
+  const takeSnapshot = useCallback(
+    async (name: string) => {
+      await run(async () => {
+        await emuApi.snapshot(name);
+        setSnapshots((current) => [...current.filter((item) => item !== name), name]);
+      });
+    },
+    [run],
+  );
+
+  const restoreSnapshot = useCallback(
+    async (name: string) => {
+      await run(async () => {
+        await emuApi.restore(name);
+      });
+    },
+    [run],
+  );
 
   const start = useCallback(
     async (input: StartInput) => {
@@ -90,6 +164,8 @@ export function useEmu(projectId: string) {
           stdin: input.stdin,
           mode: input.mode,
           entry: input.entry,
+          args: input.args,
+          convention: input.convention,
         });
         // les points d'arrêt du projet sont reposés à chaque démarrage
         for (const bp of breakpoints) {
@@ -162,6 +238,20 @@ export function useEmu(projectId: string) {
     active,
     state,
     error,
+    errorCode,
+    watchpoints,
+    addWatchpoint,
+    removeWatchpoint,
+    snapshots,
+    takeSnapshot,
+    restoreSnapshot,
+    coverageOn,
+    coverage,
+    toggleCoverage: () => setCoverageOn((value) => !value),
+    clearError: () => {
+      setError(null);
+      setErrorCode(null);
+    },
     breakpoints,
     breakpointAddresses: addresses,
     startOpen,
