@@ -27,6 +27,7 @@ import tempfile
 import traceback
 
 import emu_support as support
+import pe_blob
 from qiling import Qiling
 from qiling.const import QL_INTERCEPT, QL_VERBOSE
 from qiling.extensions import pipe
@@ -47,6 +48,36 @@ STEP_LIMIT = int(os.environ.get("UV_EMU_STEP_LIMIT", "50000000"))
 COMMAND_TIMEOUT_US = int(os.environ.get("UV_EMU_COMMAND_TIMEOUT_MS", "30000")) * 1000
 MEMORY_LIMIT = int(os.environ.get("UV_EMU_MEMORY_LIMIT", "1073741824"))
 MAX_MEM_READ = 65536
+
+
+_DISASSEMBLER = {}
+
+
+def disassemble(ql, address: int) -> str:
+    """Texte de l'instruction à `address`, lu dans la mémoire émulée (capstone)."""
+    bits = int(getattr(getattr(ql, "arch", None), "bits", 64) or 64)
+    engine = _DISASSEMBLER.get(bits)
+    if engine is None and bits not in _DISASSEMBLER:
+        try:
+            import capstone
+        except ImportError:  # pragma: no cover
+            _DISASSEMBLER[bits] = None
+            return ""
+        mode = capstone.CS_MODE_64 if bits == 64 else capstone.CS_MODE_32
+        _DISASSEMBLER[bits] = capstone.Cs(capstone.CS_ARCH_X86, mode)
+        engine = _DISASSEMBLER[bits]
+    if engine is None:
+        return ""
+    try:
+        code = bytes(ql.mem.read(address, 16))
+    except Exception:  # noqa: BLE001 — page non mappée
+        return ""
+    for instruction in engine.disasm(code, address):
+        text = instruction.mnemonic
+        if instruction.op_str:
+            text += " " + instruction.op_str
+        return text
+    return ""
 
 
 class EmuError(Exception):
@@ -444,7 +475,11 @@ class Session:
             if len(self.trace_lines) >= self.trace_limit:
                 self.trace_truncated = True
             else:
-                self.trace_lines.append({"address": address, "changed": changed})
+                self.trace_lines.append({
+                "address": address,
+                "instruction": disassemble(self.ql, address),
+                "changed": changed,
+            })
         if not self.history_on or self.history_mode != "instruction":
             return
         # `regs.save()` de Qiling relit **tous** les registres du mapping (dont
@@ -519,6 +554,8 @@ class Session:
 
     def _drain_output(self) -> None:
         assert self.ql is not None
+        if getattr(self.ql, "os", None) is None:
+            return
         try:
             data = self.ql.os.stdout.read()
         except Exception:  # noqa: BLE001
@@ -578,6 +615,10 @@ def cmd_load(session: Session, request: dict) -> dict:
             "emu_unsupported_format",
             'A PE image needs its Windows DLLs; use mode "function" to emulate a single function.',
         )
+
+
+    if kind == "pe":
+        return _load_pe_function(session, request)
 
     # Rootfs jetable : copie par session, supprimée à la fin.
     session.tempdir = tempfile.mkdtemp(prefix="uv-emu-")
@@ -675,6 +716,124 @@ def cmd_load(session: Session, request: dict) -> dict:
     session._drain_output()
     if session.status == "idle":
         session._touch("paused", "step")
+    return {"state": session.state()}
+
+
+def _reset_session(session: Session, mode: str, convention: str) -> None:
+    session.steps = 0
+    session.seq = 0
+    session.history.clear()
+    session.out_chunks.clear()
+    session.events.clear()
+    session.trace_lines.clear()
+    session.coverage.clear()
+    session.coverage_truncated = False
+    session.return_value = None
+    session.args_info = []
+    session.mode = mode
+    session.function_mode = mode == "function"
+    session.pending_events.clear()
+    session.previous_regs = None
+    session.convention = convention
+    session._set_history_mode("block")
+
+
+def _attach_hooks(session: Session, ql) -> None:
+    ql.hook_mem_write(session._trace_write)
+    ql.hook_code(session._on_instruction)
+    ql.hook_block(session._on_block)
+
+
+def _install_import_stubs(session: Session, ql, slots: dict[str, int]) -> None:
+    """Bouchons d'imports : `rax` posé par le stub, `ret` rendu à l'appelant."""
+
+    def on_stub_call(ql_, name: str) -> bool:
+        raw = session._read_call_args()
+        result = support.stub_result(ql_, name, raw)
+        try:
+            setattr(ql_.arch.regs, "rax", result)
+        except Exception:  # noqa: BLE001
+            pass
+        text = support.stub_output_text(ql_, name, raw)
+        if text:
+            session.output_seq += 1
+            session.out_chunks.append({
+                "fd": 1,
+                "b64": base64.b64encode(text.encode("utf-8")).decode(),
+                "seq": session.output_seq,
+            })
+        caller = support.read_int(ql_, session._reg_read("rsp"), 8)
+        session._add_event("import", name, session._format_args(name, raw), hexa(result), caller)
+        return True
+
+    session.stub_names = support.install_stubs(ql, slots, on_stub_call)
+
+
+def _load_pe_function(session: Session, request: dict) -> dict:
+    """PE en fonction isolée **sans** environnement Windows (D2a).
+
+    Le chargeur PE de Qiling exige ruche de registre et DLL : on ne l'utilise
+    pas. `pe_blob` mappe le PE dans un Unicorn nu, remplit l'IAT de bouchons et
+    fournit la même surface que `Qiling` au reste du démon.
+    """
+    binary = request["binary"]
+    rootfs = request["rootfs"]
+    if not os.path.exists(binary):
+        raise EmuError("emu_unsupported_format", f"binaire introuvable : {binary!r}")
+    if not rootfs or not os.path.isdir(rootfs):
+        raise EmuError("emu_unsupported_format", f"rootfs introuvable : {rootfs!r}")
+    entry_param = request.get("entry")
+    if entry_param is None:
+        raise EmuError("emu_bad_address", 'mode "function" needs an entry address.')
+
+    session.tempdir = tempfile.mkdtemp(prefix="uv-emu-")
+    target = os.path.join(session.tempdir, os.path.basename(binary))
+    shutil.copyfile(binary, target)
+
+    try:
+        ql = pe_blob.BlobQl(64)
+        metadata = pe_blob.load_pe(ql, target)
+    except Exception as error:  # noqa: BLE001 — PE illisible : cause exacte
+        raise EmuError(
+            "emu_unsupported_format",
+            f"The PE image could not be mapped: {type(error).__name__}: {error}",
+        ) from error
+
+    session.ql = ql
+    session.regs = REGS_X8664
+    _reset_session(session, "function", request.get("convention") or "ms")
+    _attach_hooks(session, ql)
+    _install_import_stubs(session, ql, metadata["imports"])
+    support.sentinel_page(ql)
+
+    def at_sentinel(ql_) -> bool:
+        session.return_value = session._reg_read("rax")
+        session.exit_code = 0
+        session._touch("exited", "exit")
+        ql_.emu_stop()
+        return True
+
+    ql.hook_address(at_sentinel, support.SENTINEL)
+
+    entry_address = parse_hex(entry_param)
+    info = support.setup_function_call(ql, entry_address, list(request.get("args") or []), session.convention, 0x80000000E000)
+    session.args_info = info["addresses"]
+    session.status = "running"
+    session.reason = None
+    try:
+        ql.emu_start(begin=entry_address, end=0, timeout=COMMAND_TIMEOUT_US, count=STEP_LIMIT)
+    except Exception as error:  # noqa: BLE001
+        session.fault = {
+            "kind": "other",
+            "address": "0x0",
+            "pc": hexa(session._reg_read("rip")),
+            "text": f"{type(error).__name__}: {error}",
+        }
+        session._touch("faulted", "fault")
+        return {"state": session.state()}
+    if session.status == "running":
+        session._touch("paused", "limit")
+    session._drain_output()
     return {"state": session.state()}
 
 
@@ -937,6 +1096,8 @@ def cmd_maps(session: Session, request: dict) -> dict:
 def cmd_snapshot(session: Session, request: dict) -> dict:
     session._require_session()
     assert session.ql is not None
+    if not hasattr(session.ql, "save"):
+        raise EmuError("emu_unsupported_format", "Snapshots are not available for a PE session.")
     name = request.get("name") or "default"
     session.snapshots[name] = session.ql.save(reg=True, mem=True, cpu_context=True)
     return {"snapshot": name}
@@ -984,7 +1145,11 @@ def cmd_trace(session: Session, request: dict) -> dict:
 def cmd_trace_lines(session: Session, request: dict) -> dict:
     after = int(request.get("after", 0))
     rows = [
-        {"address": hexa(line["address"]), "changed": line["changed"]}
+        {
+            "address": hexa(line["address"]),
+            "instruction": line.get("instruction", ""),
+            "changed": line["changed"],
+        }
         for line in session.trace_lines[after:]
     ]
     return {

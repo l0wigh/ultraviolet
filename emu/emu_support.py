@@ -182,6 +182,10 @@ STUBS = {
     "fputs": stub_puts,
     "printf": stub_printf,
     "__printf_chk": stub_printf,
+    # Alias Windows (`lstrlenA`/`lstrcmpA` de kernel32).
+    "lstrlenA": stub_strlen,
+    "lstrcmpA": stub_strcmp,
+    "lstrcmpiA": stub_strcmp,
     "__isoc99_scanf": stub_printf,
 }
 
@@ -364,22 +368,19 @@ def setup_function_call(
 
     registers = MS_INT_REGS if convention == "ms" else SYSV_INT_REGS
     on_stack = resolved[len(registers) :]
-    # Pile neuve, alignée, avec la sentinelle en guise d'adresse de retour.
-    rsp = (stack_top - 0x1000) & ~0xF
     shadow = MS_SHADOW if convention == "ms" else 0
-    total = shadow + 8 * len(on_stack) + 8
-    rsp -= total
-    rsp = (rsp - 8) & ~0xF  # rsp % 16 == 8 à l'entrée, comme après un `call`
+    # Disposition **à l'entrée de la fonction** :
+    #   [rsp]            adresse de retour (la sentinelle)
+    #   [rsp+8 .. +40]   espace fantôme (Microsoft x64 seulement)
+    #   [rsp+8+fantôme]  arguments de pile, dans l'ordre
+    size = 8 + shadow + 8 * len(on_stack)
+    rsp = (stack_top - 0x1000 - size) & ~0xF  # aligné sur 16…
+    rsp -= 8  # … puis décalé de 8 : `rsp % 16 == 8` à l'entrée, comme après un `call`
+    ql.mem.write(rsp, p64(SENTINEL))
+    for index, value in enumerate(on_stack):
+        ql.mem.write(rsp + 8 + shadow + 8 * index, p64(value))
     ql.arch.regs.rsp = rsp
     ql.arch.regs.rip = entry
-
-    offset = rsp
-    if convention == "ms":
-        offset += shadow
-    for value in on_stack:
-        ql.mem.write(offset, p64(value))
-        offset += 8
-    ql.mem.write(offset, p64(SENTINEL))
     # Les 8 premiers arguments vont dans les registres.
     for index, value in enumerate(resolved[: len(registers)]):
         setattr(ql.arch.regs, registers[index], value)

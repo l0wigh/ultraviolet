@@ -208,29 +208,46 @@ mettent jamais `state` à la racine ; celles qui pourraient en renvoyer un l'imb
 - Si le démon ne sait pas énumérer les imports d'un binaire (format non géré), il le dit :
   `emu_unsupported_format` avec un message explicite, jamais un succès silencieux.
 
-## PE (E4)
+## PE (E4, D2a)
 
-- **État : bloqué par Qiling 1.4.6, et le blocage est dit, pas contourné.** Qiling ne charge un PE que
-  dans son environnement Windows complet : il exige une ruche de registre
-  (`Windows/registry`) puis les DLL que l'image importe (`msvcrt.dll`, `kernel32.dll`).
-  Mesures :
+**Un PE s'utilise en mode `function` seulement**, et **sans environnement Windows** : le chargeur PE
+de Qiling 1.4.6 est contourné volontairement, parce qu'il exige une ruche de registre et les DLL de
+l'image —
 
-  ```console
-  $ Qiling(["check-pe.exe"], "<rootfs Linux>")
-  QlErrorFileNotFound: Windows registry directory not found: "<rootfs>/Windows/registry"!
-  $ # avec un dossier `Windows/registry` vide :
-  QlErrorFileNotFound: Windows registry hive not found
-  ```
+```console
+$ Qiling(["check-pe.exe"], "<rootfs Linux>")
+QlErrorFileNotFound: Windows registry directory not found: "<rootfs>/Windows/registry"!
+$ # avec un dossier `Windows/registry` vide :
+QlErrorFileNotFound: Windows registry hive not found
+```
 
-  Aucune ruche ni DLL Windows n'est présente dans l'image, et la mission interdit tout
-  téléchargement. Le démon répond donc `emu_unsupported_format` avec le message de Qiling.
-- Ce qui est en place : détection du format (`MZ` + en-tête `PE\0\0`), **refus explicite** de
-  `mode:"process"` sur un PE (`emu_unsupported_format`, 409, message orientant vers le mode
-  fonction), et convention `ms` par défaut en mode fonction.
-- Ce qui lèverait le blocage : fournir un rootfs Windows minimal dans l'image (ruche de registre +
-  DLL bouchons compilées par nous), ou passer à un émulateur PE dédié. Les deux sont des blocs à
-  part entière ; rien n'est promis ici.
-- Un PE 32 bits (PE32) répond `emu_unsupported_arch` (non testé : aucune fixture PE32).
+Le démon fait donc lui-même ce que le chargeur aurait fait :
+
+1. `pefile` lit le PE, ses sections et sa table d'imports ;
+2. les sections sont écrites à **`ImageBase + VirtualAddress`** dans un **Unicorn nu** (`QL`-less),
+   avec les droits `r/w/x` de l'image ; la pile, le tas (`0x70000000`), les bouchons (`0x50000000`)
+   et la sentinelle (`0xdead0000`) sont mappés de la même façon ;
+3. chaque entrée d'**IAT** est remplacée par l'adresse d'un bouchon Python : mêmes bouchons que pour
+   un ELF (`strlen`, `strcmp`, `strncmp`, `memcmp`, `memcpy`, `memmove`, `memset`, `puts`, `printf`,
+   `putchar`, `fputs`, plus les alias Windows `lstrlenA`, `lstrcmpA`) ; **tout autre import renvoie
+   `rax = 0`** et chaque appel est tracé dans `events` ;
+4. convention **Microsoft x64** par défaut : `rcx, rdx, r8, r9`, puis la pile, avec **32 octets
+   d'espace fantôme** réservés par l'appelant (`[rsp]` = adresse de retour, `[rsp+8 … +40]` = fantôme,
+   arguments de pile à partir de `[rsp+0x28]`) ;
+5. à la sentinelle : `status: "exited"`, `returnValue` = `rax`, `pc` = `0xdead0000`.
+
+Fixture committée : `emu/test/fixtures/check-pe.exe` (PE64 x64, `x86_64-w64-mingw32-gcc` dans un
+conteneur jetable, `check(char*)` exportée à `0x140001530`). Mesure : `check("AAAA")` → `exited`,
+`returnValue 0x0`, `events` = `strlen("AAAA") = 0x4`, `strcmp("AAAA", "AAAA") = 0x0`,
+`puts("ok") = 0x3`, sortie `ok\n`.
+
+- `mode: "process"` sur un PE reste **refusé** : `emu_unsupported_format` (409), message
+  « A PE image needs its Windows DLLs; use mode "function" ». Aucune DLL n'est fournie.
+- Pas de bouchon Windows au-delà de ceux listés : un import inconnu renvoie 0 **et le dit** dans
+  `events` ; ce n'est pas une émulation de l'API Windows.
+- `snapshot`/`restore` ne sont pas disponibles pour un PE (pas de `Qiling` derrière) :
+  `emu_unsupported_format` explicite.
+- Un PE 32 bits (PE32) n'est pas géré (aucune fixture, `emu_unsupported_arch`).
 
 ## Écriture dans le code (`memWrite`, E4)
 
@@ -288,8 +305,12 @@ instruction : c'est le compromis retenu, et `historyDepth` le dit (une entrée =
 ## Trace (E5)
 
 - `POST /api/uv/emu/trace {on: true|false}` active un **hook de code** (coût mesuré ×4,3 en E0.5) ;
-- `GET /api/uv/emu/trace.csv` → `text/csv`, en-tête `address,instruction,changed`, une ligne par
-  instruction exécutée depuis l'activation, bornée à **1 000 000 de lignes** ;
+- `GET /api/uv/emu/trace.csv` → `text/csv` (guillemets, virgules échappées), en-tête
+  `address,instruction,changed`, une ligne par instruction exécutée depuis l'activation, bornée à
+  **1 000 000 de lignes** ;
+- la colonne `instruction` est remplie par **capstone**, sur les octets lus dans la mémoire émulée
+  (`Cs(CS_ARCH_X86, CS_MODE_64|32)` selon le binaire) : `jne 0x1001895`, `push rbp`, … — jamais
+  laissée vide quand la page est lisible ;
 - `changed` = registres modifiés par l'instruction, séparés par `;` (drapeaux repliés sur `eflags`) ;
 - `POST /api/uv/emu/trace {on:false}` désactive et **purge** le tampon ; la trace survit à un `cont`.
 

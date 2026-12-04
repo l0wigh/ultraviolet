@@ -297,7 +297,11 @@ describe("trace et couverture", () => {
 		expect(csv.status).toBe(200);
 		const text = await csv.text();
 		expect(text.split("\n")[0]).toBe("address,instruction,changed");
-		expect(text.trim().split("\n").length).toBeGreaterThan(1);
+		const rows = text.trim().split("\n").slice(1);
+		expect(rows.length).toBeGreaterThan(1);
+		// La colonne `instruction` n'est pas vide : elle vient du démon.
+		expect(rows[0]).toContain('"nop"');
+		expect(rows[0]!.split(",")[1]).not.toBe('""');
 	});
 
 	test("couverture expose addresses, limit et truncated", async () => {

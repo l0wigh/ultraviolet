@@ -2757,12 +2757,14 @@ export class UltravioletService {
 		if (active instanceof Response) return active;
 		try {
 			const reply = await active.session.command({ cmd: "traceLines", after: 0 });
-			const rows = (reply.rows ?? []) as Array<{ address: string; changed: string[] }>;
+			const rows = (reply.rows ?? []) as Array<{ address: string; instruction?: string; changed: string[] }>;
 			const lines = ["address,instruction,changed"];
 			for (const row of rows) {
-				// L'instruction n'est pas dans le démon (il ne désassemble pas) :
-				// la colonne est laissée vide plutôt que fabriquée.
-				lines.push(`${row.address},,${row.changed.join(";")}`);
+				// L'instruction vient du démon (capstone sur la mémoire émulée) ;
+				// on l'échappe pour ne pas casser le CSV.
+				const instruction = (row.instruction ?? "").replace(/"/g, '""').replace(/,/g, "\u002c");
+				const changed = row.changed.join(";");
+				lines.push(`"${row.address}","${instruction}","${changed}"`);
 			}
 			return new Response(lines.join("\n") + "\n", {
 				status: 200,

@@ -18,6 +18,8 @@ import sys
 
 import pytest
 
+import pe_blob
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DAEMON = os.path.join(HERE, "uv_emu.py")
 REVCHALL = os.path.join(HERE, "test/fixtures/revchall")
@@ -141,21 +143,46 @@ def test_pe_in_process_mode_is_refused_with_a_clear_error(daemon):
     assert "function" in answer["message"]
 
 
-def test_pe_function_mode_reports_the_exact_blocker(daemon):
+def test_pe_function_mode_runs_without_windows_environment(daemon):
+    """D2a : PE en fonction isolée — sections mappées à la main, imports bouchonnés."""
+    entry = pe_blob.export_address(CHECK_PE, "check")
+    assert entry is not None
     answer = daemon(
         "load",
         binary=CHECK_PE,
         rootfs=ROOTFS,
         base="0x140000000",
         mode="function",
-        entry="0x140001530",
+        entry=hex(entry),
         args=[{"type": "string", "value": "AAAA"}],
     )
-    assert not answer["ok"]
-    assert answer["error"] == "emu_unsupported_format"
-    # Qiling réclame l'environnement Windows : c'est la cause exacte, pas un
-    # message générique.
-    assert "registry" in answer["message"].lower() or "dll" in answer["message"].lower()
+    assert answer["ok"], answer
+    state = answer["state"]
+    assert state["status"] == "exited", state
+    assert state["returnValue"] == "0x0", state
+    # La sentinelle a bien été atteinte : la fonction est revenue.
+    assert state["pc"] == "0xdead0000", state
+    # Les bouchons ont remplacé la vraie DLL : aucun code Windows n'a tourné.
+    texts = [event["text"] for event in daemon("events", after=0)["events"]]
+    assert 'strlen("AAAA") = 0x4' in texts, texts
+    assert 'strcmp("AAAA", "AAAA") = 0x0' in texts, texts
+    assert 'puts("ok") = 0x3' in texts, texts
+    assert output(daemon) == b"ok\n"
+
+
+def test_pe_function_mode_reports_a_different_string(daemon):
+    entry = pe_blob.export_address(CHECK_PE, "check")
+    answer = daemon(
+        "load",
+        binary=CHECK_PE,
+        rootfs=ROOTFS,
+        base="0x140000000",
+        mode="function",
+        entry=hex(entry),
+        args=[{"type": "string", "value": "BBBB"}],
+    )
+    # `strlen` = 4 mais `strcmp` != 0 → `check` renvoie 2.
+    assert answer["state"]["returnValue"] == "0x2", answer["state"]
 
 
 # ------------------------------------------------------------ écriture dans .text
@@ -265,3 +292,32 @@ def test_register_rejects_non_numeric(daemon):
         answer = daemon("regSet", name="rcx", value=value)
         assert not answer["ok"], (value, answer)
         assert answer["error"] == "emu_bad_value", (value, answer)
+
+
+def test_trace_contains_the_instruction_text(daemon):
+    """La colonne `instruction` est remplie par capstone, pas laissée vide."""
+    load(daemon)
+    daemon("trace", on=True)
+    assert daemon("runTo", address="0x1001846")["state"]["pc"] == "0x1001846"
+    rows = daemon("traceLines", after=0)["rows"]
+    at_jump = [row for row in rows if row["address"] == "0x1001846"]
+    if not at_jump:
+        # `runTo` s'arrête sur un point d'arrêt temporaire : la ligne peut être
+        # la dernière enregistrée juste avant. On regarde le voisinage.
+        at_jump = [row for row in rows if row["address"].startswith("0x100184")]
+    assert at_jump, rows[:5]
+    text = at_jump[-1]["instruction"]
+    assert text, at_jump[-1]
+    assert text.split(" ")[0] in ("jne", "jnz", "nop"), at_jump[-1]
+
+
+def test_trace_instruction_for_a_known_instruction(daemon):
+    """Sur un pas isolé : `push rbp` à l'entrée de `main` (0x10017c0)."""
+    load(daemon)
+    daemon("trace", on=True)
+    assert daemon("runTo", address="0x10017c0")["state"]["pc"] == "0x10017c0"
+    assert daemon("step")["state"]["pc"] == "0x10017c1"
+    rows = daemon("traceLines", after=0)["rows"]
+    first = next((row for row in rows if row["address"] == "0x10017c0"), None)
+    assert first is not None, rows[:5]
+    assert first["instruction"] == "push rbp", first

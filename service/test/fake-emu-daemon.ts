@@ -106,7 +106,9 @@ const commands: Record<string, (request: Record<string, unknown>) => Record<stri
 	step: (request) => {
 		const count = Number(request.count ?? 1);
 		for (let index = 0; index < count; index += 1) {
-			if (traceOn) traceRows.push({ address: `0x${pc.toString(16)}`, changed: ["rip"] });
+			// Le démon réel rend le texte de l'instruction (capstone) : le faux
+			// démon fait de même, pour que le CSV soit éprouvé bout en bout.
+			if (traceOn) traceRows.push({ address: `0x${pc.toString(16)}`, instruction: "nop", changed: ["rip"] });
 			pc += 2;
 			steps += 1;
 		}
