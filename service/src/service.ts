@@ -2532,7 +2532,9 @@ export class UltravioletService {
 				...(body.env && typeof body.env === "object" ? { env: body.env as Record<string, string> } : {}),
 				...(body.mode === "function" ? { mode: "function" as const } : { mode: "process" as const }),
 				...(typeof body.entry === "string" ? { entry: body.entry } : {}),
-				...(Array.isArray(body.args) ? { args: body.args.map(String) } : {}),
+				// Les arguments sont **des objets** `{type, value}` : surtout pas
+				// `map(String)`, qui en ferait « [object Object] ».
+				...(Array.isArray(body.args) ? { args: body.args } : {}),
 			});
 			return json({ state: await this.#emuEnrich(activeId, session.state) });
 		} catch (error) {
