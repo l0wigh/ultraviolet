@@ -46,6 +46,8 @@ export interface DisasmLineRowProps {
   emuBp?: boolean;
   /** Clic droit sur la pastille : édition condition / action. */
   onBreakpointMenu?: (address: string) => void;
+  /** Bloc déjà exécuté (couverture) : liseré `--uv-emu-cov` dans la gouttière. */
+  emuCovered?: boolean;
 }
 
 export function DisasmLineRow({
@@ -69,6 +71,7 @@ export function DisasmLineRow({
   emuPc = false,
   emuBp = false,
   onBreakpointMenu,
+  emuCovered = false,
 }: DisasmLineRowProps) {
   return (
     <div
@@ -79,6 +82,7 @@ export function DisasmLineRow({
       data-uv-patched={patched ? "true" : undefined}
       data-emu-pc={emuPc ? "true" : undefined}
       data-emu-bp={emuBp ? "true" : undefined}
+      data-emu-covered={emuCovered ? "true" : undefined}
       title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
       ref={onElement}
       onClick={onClick}
@@ -90,6 +94,9 @@ export function DisasmLineRow({
         .filter(Boolean)
         .join(" ")}
     >
+      {emuCovered ? (
+        <span aria-hidden="true" data-emu-cov="" title="Covered (basic block executed)" className="mr-1 inline-block w-[3px] self-stretch bg-emu-cov" />
+      ) : null}
       <span
         aria-hidden="true"
         data-selection-bar={selected ? "true" : "false"}

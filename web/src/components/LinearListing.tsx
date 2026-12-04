@@ -28,6 +28,8 @@ export interface LinearListingProps {
   emuPc?: string | null;
   /** Adresses portant un point d'arrêt. */
   emuBreakpoints?: string[];
+  /** Adresses couvertes (liseré --uv-emu-cov). */
+  emuCoverage?: string[];
   /** Clic droit sur une pastille : condition / action. */
   onEmuBreakpointMenu?: (address: string) => void;
   /** Adresse sélectionnée, remontée (F2 / F4 suivent la sélection). */
@@ -70,6 +72,7 @@ const addressValue = (address: string): number => Number.parseInt(address, 16);
 export function LinearListing({
   emuPc = null,
   emuBreakpoints = [],
+  emuCoverage = [],
   onEmuBreakpointMenu,
   onEmuCursor,
   address,
@@ -338,6 +341,7 @@ export function LinearListing({
                 <DisasmLineRow
                   emuPc={emuPc !== null && line.address === emuPc}
                   emuBp={emuBreakpoints.includes(line.address)}
+                  emuCovered={emuCoverage.includes(line.address)}
                   onBreakpointMenu={onEmuBreakpointMenu}
                   row={{
                     location: "",

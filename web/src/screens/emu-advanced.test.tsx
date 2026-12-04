@@ -1,0 +1,372 @@
+/**
+ * E4/E5 : retour arrière, fonction isolée, trace, couverture, watchpoints,
+ * mémoire → patch, instantanés et édition mémoire.
+ *
+ * Le démon réel n'est pas dans le worktree : tout passe par le faux service, sur
+ * les formes du contrat (`{state}` imbriqué, listes à côté de `state`).
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { FakeService } from "../test/fake-service";
+import { resetLayoutPrefs } from "../lib/layout-prefs";
+
+let fake: FakeService | null = null;
+
+const project = {
+  id: "p1",
+  name: "revchall",
+  size: 4096,
+  sha256: "a".repeat(64),
+  status: "ready" as const,
+  engine: "rizin" as const,
+  createdAt: "2026-01-01T10:00:00.000Z",
+  timeoutMs: 30 * 60 * 1000,
+  elapsedMs: 10,
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  resetLayoutPrefs();
+});
+
+afterEach(() => {
+  fake?.uninstall();
+  fake = null;
+  window.localStorage.clear();
+  resetLayoutPrefs();
+  window.location.hash = "#/";
+});
+
+async function openWorkspace(options: { name?: string } = {}) {
+  fake = new FakeService({
+    projects: [{ ...project, name: options.name ?? project.name }],
+    functionCount: 3,
+    disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+  }).install();
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
+  return { view, user };
+}
+
+async function startSession(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Debug" }));
+  await screen.findByRole("dialog", { name: "Start debug session" });
+  await user.click(screen.getByRole("button", { name: "Start emulation" }));
+  await screen.findByRole("toolbar", { name: "Debug controls" });
+}
+
+describe("1. retour arrière", () => {
+  it("affiche la profondeur et n'active ↩ qu'avec de l'historique", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    const back = screen.getByRole("button", { name: "Debug step back" });
+    expect(screen.getByText(/↩ 0/)).toBeTruthy();
+    expect((back as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.keyDown(window, { key: "F7" });
+    await waitFor(() => expect(screen.getByText(/↩ 1/)).toBeTruthy());
+    await waitFor(() => expect((screen.getByRole("button", { name: "Debug step back" }) as HTMLButtonElement).disabled).toBe(false));
+
+    // l'infobulle rappelle la granularité par bloc de base après un continuer
+    expect(back.getAttribute("title") ?? "").toMatch(/basic block/i);
+    fireEvent.keyDown(window, { key: "F7", shiftKey: true });
+    await waitFor(() => expect(screen.getByText(/↩ 0/)).toBeTruthy());
+  });
+});
+
+describe("pas à pas réel (corps JSON obligatoire)", () => {
+  it("F7 et les autres POST partent avec un corps, et le pas avance", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    fireEvent.keyDown(window, { key: "F7" });
+    await waitFor(() => expect(fake!.calls.some((call) => call.url.endsWith("/emu/step"))).toBe(true));
+    const step = fake!.calls.filter((call) => call.url.endsWith("/emu/step")).at(-1);
+    // sans corps, le service réel répond 400 invalid-request
+    expect(String(step!.body)).toBe("{}");
+    expect(document.querySelector('[data-emu-bar-error="invalid-request"]')).toBeNull();
+    await waitFor(() => expect(screen.getByText(/↩ 1/)).toBeTruthy());
+
+    for (const key of [{ key: "F8" }, { key: "F8", shiftKey: true }, { key: "F7", shiftKey: true }]) {
+      fireEvent.keyDown(window, key);
+    }
+    await waitFor(() => {
+      const posts = fake!.calls.filter(
+        (call) => call.url.endsWith("/emu/step-over") || call.url.endsWith("/emu/step-out") || call.url.endsWith("/emu/step-back"),
+      );
+      expect(posts.length).toBe(3);
+      for (const call of posts) expect(String(call.body)).toBe("{}");
+    });
+  });
+
+  it("affiche une erreur du service dans la barre (jamais silencieuse)", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    fake!.nextEmuError = { code: "emu_bad_value", message: "Flag ZF accepts 0 or 1", status: 400 };
+    fireEvent.keyDown(window, { key: "F7" });
+    const banner = await waitFor(() => {
+      const element = document.querySelector('[data-emu-bar-error="emu_bad_value"]') as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(banner.textContent ?? "").toContain("Flag ZF accepts 0 or 1");
+  });
+
+  it("à exited, la vue ne suit plus pc (sentinelle hors segment)", async () => {
+    const { view, user } = await openWorkspace();
+    fake!.emuFunctionMode = true;
+    await user.click(screen.getByRole("button", { name: "Debug" }));
+    await screen.findByRole("dialog", { name: "Start debug session" });
+    await user.selectOptions(screen.getByLabelText("Mode"), "function");
+    await user.click(screen.getByRole("button", { name: "Start emulation" }));
+    await screen.findByRole("toolbar", { name: "Debug controls" });
+
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain("exited"));
+    // aucun marqueur pc, et pas de navigation vers 0xdead0000
+    expect(view.container.querySelector("[data-emu-pc]")).toBeNull();
+    expect(window.location.hash).not.toContain("dead0000");
+    expect(fake!.calls.some((call) => call.url.includes("/command") && String(call.body).includes("dead0000"))).toBe(false);
+  });
+});
+
+describe("2. fonction isolée", () => {
+  it("propose entrée, convention et arguments, et affiche returnValue", async () => {
+    const { user } = await openWorkspace();
+    fake!.emuFunctionMode = true;
+    await user.click(screen.getByRole("button", { name: "Debug" }));
+    await screen.findByRole("dialog", { name: "Start debug session" });
+    await user.selectOptions(screen.getByLabelText("Mode"), "function");
+    // entrée préremplie avec la fonction affichée
+    expect((screen.getByLabelText("Function entry") as HTMLInputElement).value).toMatch(/^0x/);
+    expect((screen.getByLabelText("Calling convention") as HTMLSelectElement).value).toBe("sysv");
+
+    await user.click(screen.getByRole("button", { name: "Add argument" }));
+    await user.selectOptions(screen.getByLabelText("Argument 0 type"), "int");
+    fireEvent.change(screen.getByLabelText("Argument 0 value"), { target: { value: "42" } });
+    await user.click(screen.getByRole("button", { name: "Start emulation" }));
+
+    await screen.findByRole("toolbar", { name: "Debug controls" });
+    const payload = JSON.stringify(fake!.emuStarts.at(-1));
+    expect(payload).toContain('"mode":"function"');
+    expect(payload).toContain('"convention":"sysv"');
+    expect(payload).toContain('"args":[{"type":"int","value":42}]');
+
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(screen.getByText(/return 0x0/)).toBeTruthy());
+  });
+
+  it("un PE en mode processus affiche emu_unsupported_format et propose le mode fonction", async () => {
+    const { user } = await openWorkspace({ name: "check.exe" });
+    fake!.emuRefuseProcess = true;
+    await user.click(screen.getByRole("button", { name: "Debug" }));
+    await screen.findByRole("dialog", { name: "Start debug session" });
+    await user.click(screen.getByRole("button", { name: "Start emulation" }));
+    await waitFor(() => expect(document.querySelector('[data-emu-error="emu_unsupported_format"]')).toBeTruthy());
+    await user.click(screen.getByRole("button", { name: "Use function mode" }));
+    expect((screen.getByLabelText("Mode") as HTMLSelectElement).value).toBe("function");
+    expect((screen.getByLabelText("Calling convention") as HTMLSelectElement).value).toBe("ms");
+  });
+});
+
+describe("3. trace", () => {
+  it("décode les événements, navigue au clic, enregistre et exporte", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Trace" }));
+    const line = await waitFor(() => {
+      const element = view.container.querySelector('[data-emu-event="syscall"]') as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(line.textContent ?? "").toContain("write(");
+
+    const before = fake!.calls.filter((call) => call.url.includes("/command")).length;
+    await user.click(line);
+    await waitFor(() => expect(fake!.calls.filter((call) => call.url.includes("/command")).length).toBeGreaterThan(before));
+
+    await user.click(screen.getByRole("button", { name: "Record trace" }));
+    await waitFor(() => expect(fake!.calls.some((call) => call.url.endsWith("/emu/trace"))).toBe(true));
+
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() => expect(fake!.calls.some((call) => call.url.endsWith("/emu/trace.csv"))).toBe(true));
+  });
+});
+
+describe("4. couverture", () => {
+  it("active le liseré des adresses couvertes", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    expect(view.container.querySelector("[data-emu-cov]")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Toggle coverage" }));
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => {
+      const row = view.container.querySelector('[data-row="0x1001846"][data-emu-covered="true"]');
+      expect(row).toBeTruthy();
+      expect(row!.querySelector("[data-emu-cov]")).toBeTruthy();
+    });
+  });
+});
+
+describe("5. watchpoints", () => {
+  it("pose un watchpoint sur une sélection et le liste", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(2);
+      return found;
+    });
+    await user.click(bytes[0] as HTMLElement);
+    await user.click(bytes[1] as HTMLElement);
+    fireEvent.keyDown(bytes[1] as HTMLElement, { key: "Shift" });
+    await user.click(screen.getByRole("button", { name: "Break on write" }));
+    await waitFor(() => expect(fake!.emuWatchpoints.length).toBe(1));
+    expect(fake!.emuWatchpoints[0].access).toBe("w");
+
+    await user.click(screen.getByRole("tab", { name: "Breakpoints" }));
+    expect(await screen.findByText("Watchpoints")).toBeTruthy();
+    expect(view.container.querySelector("[data-watchpoint]")).toBeTruthy();
+  });
+});
+
+describe("6. mémoire vers patch", () => {
+  it("envoie POST /to-patch sur la sélection", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(1);
+      return found;
+    });
+    await user.click(bytes[3] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Make patch" }));
+    await waitFor(() => expect(fake!.emuToPatch.length).toBe(1));
+    expect(fake!.emuToPatch[0].size).toBe(1);
+  });
+});
+
+describe("6b. messages de Make patch", () => {
+  it("des octets identiques au fichier donnent une notice explicite", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    fake!.emuPatchIsNoop = true;
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    await user.click(bytes[0] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Make patch" }));
+    const notice = await waitFor(() => {
+      const element = view.container.querySelector("[data-memory-notice]") as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(notice.textContent ?? "").toBe("Memory matches the file: nothing to patch.");
+  });
+
+  it("un patch créé est annoncé avec son adresse et sa taille", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(1);
+      return found;
+    });
+    await user.click(bytes[0] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Make patch" }));
+    const notice = await waitFor(() => {
+      const element = view.container.querySelector("[data-memory-notice]") as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(notice.textContent ?? "").toMatch(/^Patch created at 0x[0-9a-f]+ \(1 bytes\)\.$/);
+  });
+});
+
+describe("7. instantanés", () => {
+  it("enregistre un instantané nommé et propose de le restaurer", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    fireEvent.change(screen.getByLabelText("Snapshot name"), { target: { value: "before" } });
+    await user.click(screen.getByRole("button", { name: "Snapshot" }));
+    await waitFor(() => expect(fake!.emuSnapshots).toContain("before"));
+    expect((screen.getByLabelText("Restore snapshot") as HTMLSelectElement).disabled).toBe(false);
+  });
+
+  it("est indisponible pour un PE (bouton grisé avec infobulle)", async () => {
+    const { user } = await openWorkspace({ name: "check.exe" });
+    await startSession(user);
+    const button = screen.getByRole("button", { name: "Snapshot" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("title") ?? "").toMatch(/PE/);
+  });
+});
+
+describe("5b. watchpoints : formes du service", () => {
+  it("accepte une chaîne (adresse seule) sans ligne vide", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    await user.click(bytes[0] as HTMLElement);
+    fake!.emuWatchpointsAsStrings = true;
+    await user.click(screen.getByRole("button", { name: "Break on write" }));
+    await user.click(screen.getByRole("tab", { name: "Breakpoints" }));
+    const row = await waitFor(() => {
+      const element = view.container.querySelector("[data-watchpoint]") as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(row.textContent ?? "").toMatch(/0x[0-9a-f]+/);
+    expect(row.textContent ?? "").toContain("address only");
+  });
+
+  it("recharge la liste au démarrage via GET /watchpoints", async () => {
+    const { user } = await openWorkspace();
+    fake!.emuWatchpoints = [{ address: "0x1001846", size: 4, access: "rw" }];
+    await startSession(user);
+    await waitFor(() =>
+      expect(fake!.calls.some((call) => call.url.endsWith("/emu/watchpoints") && call.method === "GET")).toBe(true),
+    );
+    await user.click(screen.getByRole("tab", { name: "Breakpoints" }));
+    const row = await waitFor(() => {
+      const element = document.querySelector('[data-watchpoint="0x1001846"]') as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(row.textContent ?? "").toContain("4 byte(s) · rw");
+  });
+});
+
+describe("8. édition mémoire", () => {
+  it("double-clic sur un octet envoie POST /memory", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    const bytes = await waitFor(() => {
+      const found = view.container.querySelectorAll("[data-memory-byte]");
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue("90");
+    fireEvent.doubleClick(bytes[0] as HTMLElement);
+    await waitFor(() => expect(fake!.emuMemoryWrites.length).toBe(1));
+    expect(fake!.emuMemoryWrites[0].hex).toBe("90");
+    prompt.mockRestore();
+  });
+});

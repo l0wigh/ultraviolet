@@ -49,6 +49,8 @@ interface Props {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
   emuBreakpoints?: string[];
+  /** Adresses couvertes (liseré --uv-emu-cov). */
+  emuCoverage?: string[];
   /** Adresse sélectionnée, remontée pour F2 / F4. */
   onEmuCursor?: (address: string | null) => void;
   onEmuBreakpointMenu?: (address: string) => void;
@@ -126,6 +128,7 @@ export function DisasmView({
   onSelectedAddress,
   emuPc = null,
   emuBreakpoints = [],
+  emuCoverage = [],
   onEmuBreakpointMenu,
   onEmuCursor,
   onEmuPcMissing,
@@ -1006,6 +1009,7 @@ export function DisasmView({
                 row={row}
                 emuPc={emuPc !== null && row.address === emuPc}
                 emuBp={emuBreakpoints.includes(row.address)}
+                emuCovered={emuCoverage.includes(row.address)}
                 onBreakpointMenu={onEmuBreakpointMenu}
                 selected={isSelected}
                 highlighted={Boolean(syncAddresses?.includes(row.address))}

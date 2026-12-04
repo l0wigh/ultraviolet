@@ -939,12 +939,14 @@ export function Workspace({
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
+  const emuFormat = /\.(exe|dll)$/i.test(projectName ?? "") ? "pe" : "elf";
   emuRef.current = emu;
   const [emuCursor, setEmuCursor] = useState<string | null>(null);
   const emuCursorRef = useRef<string | null>(null);
   emuCursorRef.current = emuCursor;
   const [emuTab, setEmuTab] = useState<DebugTab>("registers");
   const [emuMemory, setEmuMemory] = useState("0x0");
+  const [emuNotice, setEmuNotice] = useState<string | null>(null);
 
 
   /**
@@ -1204,6 +1206,15 @@ export function Workspace({
           onStop={emu.stop}
           onOpenDrawer={() => emu.setDrawerOpen(!emu.drawerOpen)}
           drawerOpen={emu.drawerOpen}
+          coverageOn={emu.coverageOn}
+          snapshots={emu.snapshots}
+          snapshotsDisabled={emuFormat === "pe"}
+          onToggleCoverage={emu.toggleCoverage}
+          onSnapshot={(name) => void emu.takeSnapshot(name)}
+          onRestore={(name) => void emu.restoreSnapshot(name)}
+          error={emu.error}
+          errorCode={emu.errorCode}
+          onDismissError={emu.clearError}
         />
       ) : null}
 
@@ -1414,8 +1425,9 @@ export function Workspace({
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
             {tab === "listing" && listingAddress ? (
               <LinearListing
-                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
+                emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                 onEmuCursor={setEmuCursor}
                 address={listingAddress}
@@ -1441,8 +1453,9 @@ export function Workspace({
               />
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
-                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
+                emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address) => emu.setBpMenu(address)}
                 onEmuCursor={setEmuCursor}
                 onEmuPcMissing={handleEmuPcMissing}
@@ -1542,8 +1555,9 @@ export function Workspace({
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
                       <DisasmView
-                        emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                        emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                         emuBreakpoints={emu.breakpointAddresses}
+                emuCoverage={emu.coverageOn ? emu.coverage : []}
                         onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                         onEmuCursor={setEmuCursor}
                         onEmuPcMissing={handleEmuPcMissing}
@@ -1603,8 +1617,9 @@ export function Workspace({
               </div>
             ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
               <DisasmView
-                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
+                emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                 onEmuCursor={setEmuCursor}
                 onEmuPcMissing={handleEmuPcMissing}
@@ -1748,8 +1763,31 @@ export function Workspace({
           onOpenData={openListing}
           onEditBreakpoint={(address) => emu.setBpMenu(address)}
           onRemoveBreakpoint={emu.removeBreakpoint}
-          onGoTo={(address) => openListing(address)}
+          // un clic sur une ligne (trace, point d'arrêt, watchpoint) fait `g <pc>`
+          onGoTo={(address) => void runLine(`g ${address}`).catch(() => undefined)}
           onStdin={(text) => void emuApi.stdin(text)}
+          watchpoints={emu.watchpoints}
+          onRemoveWatch={(address) => void emu.removeWatchpoint(address)}
+          onWatch={(address, size, access) => void emu.addWatchpoint(address, size, access)}
+          onMakePatch={(address, size) => {
+            void emuApi
+              .toPatch(address, size)
+              .then((result) => {
+                // `patch: null` : les octets sont identiques au fichier
+                if (!result.patch) {
+                  setEmuNotice("Memory matches the file: nothing to patch.");
+                  return;
+                }
+                setEmuNotice(`Patch created at ${address} (${size} bytes).`);
+                setReloadTick((tick) => tick + 1);
+              })
+              .catch((cause: unknown) =>
+                setEmuNotice(cause instanceof Error ? cause.message : "patch error"),
+              );
+          }}
+          onEditByte={(address, hex) => void emuApi.writeMemory(address, hex).catch(() => undefined)}
+          notice={emuNotice}
+          onNotice={setEmuNotice}
           symbols={(address) =>
             functions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.name ?? null
           }
@@ -1760,6 +1798,10 @@ export function Workspace({
         <StartDebugDialog
           projectName={projectName ?? "project"}
           initial={emu.lastStart}
+          defaultEntry={current?.address ?? null}
+          format={emuFormat}
+          error={emu.error}
+          errorCode={emu.errorCode}
           onCancel={emu.closeStart}
           onStart={(input) => void emu.start(input)}
         />

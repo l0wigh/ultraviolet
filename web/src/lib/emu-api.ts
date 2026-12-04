@@ -22,6 +22,10 @@ export interface EmuState {
   fault: { kind: string; address: string; pc: string } | null;
   steps: number;
   historyDepth: number;
+  /** Mode `function` : valeur de retour (`rax`) à la sentinelle. */
+  returnValue?: string | null;
+  /** Mode `function` : adresse de chaque tampon d'argument alloué. */
+  args?: { address: string; type?: string }[];
 }
 
 /** Point d'arrêt, tel que `bpSet` l'accepte et `bpList` le rend. */
@@ -50,6 +54,47 @@ export interface EmuOutputChunk {
   seq: number;
 }
 
+/**
+ * Le service a longtemps rendu des **chaînes** (`["0x1001846"]`) avant de passer
+ * aux objets `{address, size, access}`. On accepte les deux : une entrée
+ * incomplète ne doit jamais produire une ligne vide dans l'interface.
+ */
+export function normalizeWatchpoints(raw: unknown[]): EmuWatchpoint[] {
+  const out: EmuWatchpoint[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string") {
+      out.push({ address: entry.toLowerCase(), size: 0, access: "rw" });
+      continue;
+    }
+    if (entry && typeof entry === "object") {
+      const item = entry as { address?: unknown; size?: unknown; access?: unknown };
+      if (typeof item.address !== "string") continue;
+      out.push({
+        address: item.address.toLowerCase(),
+        size: typeof item.size === "number" ? item.size : 0,
+        access: item.access === "r" || item.access === "w" || item.access === "rw" ? item.access : "rw",
+      });
+    }
+  }
+  return out;
+}
+
+export interface EmuWatchpoint {
+  address: string;
+  size: number;
+  access: "r" | "w" | "rw";
+}
+
+/** Argument d'un appel en mode `function` (forme du contrat). */
+export interface EmuArg {
+  type: "int" | "string" | "ptr" | "bytes";
+  value: number | string;
+}
+
+export interface EmuSnapshot {
+  name: string;
+}
+
 export interface EmuMemory {
   address: string;
   hex: string;
@@ -67,8 +112,12 @@ export class EmuError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
   const response = await fetch(`${EMU_BASE}${path}`, {
     ...init,
+    // le service refuse un POST sans objet JSON (`invalid-request`) : tout POST
+    // part donc avec un corps, `{}` à défaut — ici, pas route par route
+    body: method === "POST" ? (init?.body ?? "{}") : init?.body,
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!response.ok) {
@@ -114,7 +163,8 @@ export const emuApi = {
     stdin?: string;
     mode?: "process" | "function";
     entry?: string;
-    args?: string[];
+    args?: EmuArg[];
+    convention?: "sysv" | "ms";
   }): Promise<EmuState> {
     return callState("/start", { method: "POST", body: JSON.stringify(input) });
   },
@@ -172,6 +222,49 @@ export const emuApi = {
   },
   stdin(text: string): Promise<void> {
     return post<void>("/stdin", { text });
+  },
+  /** Watchpoints : sélection d'octets dans la vue Mémoire. */
+  async setWatchpoint(watch: EmuWatchpoint): Promise<EmuWatchpoint[]> {
+    const body = await call<{ watchpoints?: unknown[] } | unknown[]>("/watchpoints", {
+      method: "POST",
+      body: JSON.stringify(watch),
+    });
+    return normalizeWatchpoints(Array.isArray(body) ? body : (body.watchpoints ?? []));
+  },
+  async listWatchpoints(signal?: AbortSignal): Promise<EmuWatchpoint[]> {
+    const body = await call<{ watchpoints?: unknown[] } | unknown[]>("/watchpoints", { signal });
+    return normalizeWatchpoints(Array.isArray(body) ? body : (body.watchpoints ?? []));
+  },
+  async deleteWatchpoint(address: string): Promise<void> {
+    await call<void>(`/watchpoints/${encodeURIComponent(address)}`, { method: "DELETE" });
+  },
+  /** Couverture : une adresse par bloc de base exécuté. */
+  coverage(signal?: AbortSignal): Promise<{ addresses: string[]; limit: number; truncated?: boolean }> {
+    return call<{ addresses: string[]; limit: number; truncated?: boolean }>("/coverage", { signal });
+  },
+  /** Trace : hook de code, activé ou purgé. */
+  trace(on: boolean): Promise<{ on: boolean; lines: number; limit: number }> {
+    return post<{ on: boolean; lines: number; limit: number }>("/trace", { on });
+  },
+  /** `text/csv` brut : adresse,instruction,changed. */
+  async traceCsv(): Promise<string> {
+    const response = await fetch(`${EMU_BASE}/trace.csv`);
+    if (!response.ok) throw new EmuError(`http-${response.status}`, `HTTP ${response.status}`);
+    return response.text();
+  },
+  /** Copie la mémoire émulée en patch (couche de patchs existante). */
+  toPatch(address: string, size: number): Promise<{ patch: unknown; patches: unknown[] }> {
+    return post<{ patch: unknown; patches: unknown[] }>("/to-patch", { address, size });
+  },
+  snapshot(name: string): Promise<{ snapshot: string }> {
+    return post<{ snapshot: string }>("/snapshots", { name });
+  },
+  restore(name: string): Promise<EmuState> {
+    return callState(`/snapshots/${encodeURIComponent(name)}/restore`, { method: "POST" });
+  },
+  /** Édition d'octets : `POST /memory {address, hex}`. */
+  writeMemory(address: string, hex: string): Promise<EmuState> {
+    return callState("/memory", { method: "POST", body: JSON.stringify({ address, hex }) });
   },
 };
 

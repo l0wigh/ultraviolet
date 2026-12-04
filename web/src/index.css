@@ -66,11 +66,14 @@
   --color-emu-pc: oklch(52% 0.15 145);
   --color-emu-bp: oklch(52% 0.2 25);
   --color-emu-changed: oklch(48% 0.14 85);
+  --color-emu-cov: oklch(46% 0.16 265);
 
   /* Émulation (mode Debug) : ligne courante, points d'arrêt, registres changés. */
   --color-emu-pc: oklch(72% 0.15 145);
   --color-emu-bp: oklch(70% 0.19 25);
   --color-emu-changed: oklch(78% 0.14 85);
+  /* Couverture : liseré des blocs déjà exécutés. */
+  --color-emu-cov: oklch(70% 0.13 265);
 
 
   /* Typographie */
