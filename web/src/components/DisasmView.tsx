@@ -125,6 +125,7 @@ export function DisasmView({
   emuPc = null,
   emuBreakpoints = [],
   onEmuBreakpointMenu,
+  onEmuCursor,
 
 }: Props) {
   const [lines, setLines] = useState<DisasmLine[] | null>(null);
@@ -138,6 +139,11 @@ export function DisasmView({
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();
   const [selected, setSelected] = useState<string | null>(null);
+
+  /** La sélection remonte au parent, quelle qu'en soit l'origine (g, flèches, clic). */
+  useEffect(() => {
+    onEmuCursor?.(selected);
+  }, [onEmuCursor, selected]);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
   /** Menu de format d'un immédiat (clic droit), comme dans IDA. */

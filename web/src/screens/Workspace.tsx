@@ -1386,6 +1386,7 @@ export function Workspace({
                 emuPc={emu.active ? (emu.state?.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
+                onEmuCursor={setEmuCursor}
                 address={listingAddress}
                 onOpenFunction={(id) => {
                   onSelect(id);
@@ -1512,6 +1513,7 @@ export function Workspace({
                         emuPc={emu.active ? (emu.state?.pc ?? null) : null}
                         emuBreakpoints={emu.breakpointAddresses}
                         onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
+                        onEmuCursor={setEmuCursor}
                         projectId={projectId}
                         html={splitDocs.disassembly}
                         functionId={current.id}
@@ -1571,6 +1573,7 @@ export function Workspace({
                 emuPc={emu.active ? (emu.state?.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
+                onEmuCursor={setEmuCursor}
                 projectId={projectId}
                 html={content.value}
                 functionId={current.id}

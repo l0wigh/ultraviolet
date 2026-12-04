@@ -542,15 +542,16 @@ export class FakeService {
         historyDepth: 0,
       };
       const state = this.emu;
+      // le service réel enveloppe l'état : {"state": {...}} (constaté en recette)
       const bump = (patch: Partial<typeof state>) => {
         Object.assign(state, patch);
         state.seq += 1;
-        return this.json(state);
+        return this.json({ state });
       };
       const rest = path.replace("/api/uv/emu", "");
       if (rest.startsWith("/state")) {
         // long-poll immédiat dans le faux service : rend l'état courant
-        return this.json(state);
+        return this.json({ state });
       }
       if (rest === "/start" && method === "POST") {
         this.emuStarts.push(JSON.parse(String(init?.body ?? "{}")));

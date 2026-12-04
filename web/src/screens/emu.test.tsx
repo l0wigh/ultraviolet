@@ -175,6 +175,39 @@ describe("points d'arrêt (point 4)", () => {
     await waitFor(() => expect(window.localStorage.getItem(breakpointsKey("p1"))).toBe("[]"));
   });
 
+  it("g puis F2 pose le point d'arrêt sur la ligne atteinte", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
+    fireEvent.keyDown(window, { key: "g" });
+    const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+    await user.type(field, "0x1001846{Enter}");
+    await waitFor(() => expect(view.container.querySelector('[data-row="0x1001846"][data-selected="true"]')).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: "F2" });
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-row="0x1001846"][data-emu-bp="true"]')).toBeTruthy(),
+    );
+    expect(window.localStorage.getItem(breakpointsKey("p1"))).toContain("0x1001846");
+  });
+
+  it("flèche bas puis F2 pose le point d'arrêt sur la ligne suivante", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    const pane = view.container.querySelector('[data-pane="asm"]') as HTMLElement;
+    pane.focus();
+    const rows = [...view.container.querySelectorAll("[data-row]")] as HTMLElement[];
+    await user.click(rows[0]);
+    const next = rows[1];
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+
+    await waitFor(() => expect(view.container.querySelector(`[data-row="${next.dataset.row}"][data-selected="true"]`)).toBeTruthy());
+    fireEvent.keyDown(window, { key: "F2" });
+    await waitFor(() =>
+      expect(view.container.querySelector(`[data-row="${next.dataset.row}"][data-emu-bp="true"]`)).toBeTruthy(),
+    );
+  });
+
   it("le clic droit sur la pastille ouvre Condition / Action", async () => {
     const { view, user } = await openWorkspace();
     window.localStorage.setItem(breakpointsKey("p1"), JSON.stringify([{ address: "0x1001846" }]));

@@ -87,6 +87,23 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/**
+ * Le service réel enveloppe les états dans `{state: EmuState}` (constaté en
+ * recette sur `POST /start`), là où le contrat les annonçait nus. On accepte
+ * les deux formes : c'est le service qui fait foi, le contrat sera corrigé.
+ */
+function unwrapState<T>(body: unknown): T {
+  if (body && typeof body === "object" && "state" in (body as Record<string, unknown>)) {
+    return (body as { state: T }).state;
+  }
+  return body as T;
+}
+
+/** Appel dont la réponse porte un `EmuState` (nu ou sous `state`). */
+async function callState(path: string, init?: RequestInit): Promise<EmuState> {
+  return unwrapState<EmuState>(await call<unknown>(path, init));
+}
+
 const post = <T,>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> =>
   call<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), signal });
 
@@ -99,35 +116,35 @@ export const emuApi = {
     entry?: string;
     args?: string[];
   }): Promise<EmuState> {
-    return post<EmuState>("/start", input);
+    return callState("/start", { method: "POST", body: JSON.stringify(input) });
   },
   stop(): Promise<void> {
     return post<void>("/stop");
   },
   step(): Promise<EmuState> {
-    return post<EmuState>("/step");
+    return callState("/step", { method: "POST" });
   },
   stepOver(): Promise<EmuState> {
-    return post<EmuState>("/step-over");
+    return callState("/step-over", { method: "POST" });
   },
   stepOut(): Promise<EmuState> {
-    return post<EmuState>("/step-out");
+    return callState("/step-out", { method: "POST" });
   },
   stepBack(): Promise<EmuState> {
-    return post<EmuState>("/step-back");
+    return callState("/step-back", { method: "POST" });
   },
   cont(): Promise<EmuState> {
-    return post<EmuState>("/continue");
+    return callState("/continue", { method: "POST" });
   },
   pause(): Promise<EmuState> {
-    return post<EmuState>("/pause");
+    return callState("/pause", { method: "POST" });
   },
   runTo(address: string): Promise<EmuState> {
-    return post<EmuState>("/run-to", { address });
+    return callState("/run-to", { method: "POST", body: JSON.stringify({ address }) });
   },
   /** Long-poll : rend la main dès que `seq` dépasse `after` (blocage 25 s). */
   state(after: number, signal?: AbortSignal): Promise<EmuState> {
-    return call<EmuState>(`/state?after=${after}`, { signal });
+    return callState(`/state?after=${after}`, { signal });
   },
   listBreakpoints(signal?: AbortSignal): Promise<EmuBreakpoint[]> {
     return call<EmuBreakpoint[]>("/breakpoints", { signal });
@@ -139,7 +156,7 @@ export const emuApi = {
     return call<void>(`/breakpoints/${encodeURIComponent(address)}`, { method: "DELETE" });
   },
   setRegister(name: string, value: string): Promise<EmuState> {
-    return post<EmuState>("/registers", { name, value });
+    return callState("/registers", { method: "POST", body: JSON.stringify({ name, value }) });
   },
   memory(address: string, size: number, signal?: AbortSignal): Promise<EmuMemory> {
     return call<EmuMemory>(`/memory?address=${encodeURIComponent(address)}&size=${size}`, { signal });

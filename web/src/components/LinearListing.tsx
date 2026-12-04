@@ -29,6 +29,8 @@ export interface LinearListingProps {
   emuBreakpoints?: string[];
   /** Clic droit sur une pastille : condition / action. */
   onEmuBreakpointMenu?: (address: string) => void;
+  /** Adresse sélectionnée, remontée (F2 / F4 suivent la sélection). */
+  onEmuCursor?: (address: string | null) => void;
   /** Adresse d'ouverture (celle du champ « G » ou de `navigate`). */
   address: string;
   /** Ouvre la fonction qui contient la ligne (double-clic, en-tête). */
@@ -68,6 +70,7 @@ export function LinearListing({
   emuPc = null,
   emuBreakpoints = [],
   onEmuBreakpointMenu,
+  onEmuCursor,
   address,
   onOpenFunction,
   onCommand,
@@ -85,6 +88,11 @@ export function LinearListing({
   const [error, setError] = useState<string | null>(null);
   /** Adresse sélectionnée (celle que les touches corrigent). */
   const [selected, setSelected] = useState(start);
+
+  /** La sélection remonte au parent, quelle qu'en soit l'origine (g, flèches, clic). */
+  useEffect(() => {
+    onEmuCursor?.(selected ?? null);
+  }, [onEmuCursor, selected]);
   /** Explication des mnémoniques (préférence partagée avec les vues ASM). */
   const explain = useExplainPreference();
   /** Éditeur d'assembleur ouvert (Shift+A). */

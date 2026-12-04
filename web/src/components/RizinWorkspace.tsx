@@ -517,6 +517,11 @@ export function RizinWorkspace({
     [ROW_HEIGHT],
   );
 
+  // la sélection remonte, quelle qu'en soit l'origine (g, flèches, clic)
+  useEffect(() => {
+    onEmuCursor?.(selected ?? null);
+  }, [onEmuCursor, selected]);
+
   // la vue suit `pc` : même défilement que `g`
   useEffect(() => {
     if (!emuPc) return;
