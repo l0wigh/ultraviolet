@@ -23,6 +23,12 @@ export const PAGE_AFTER = 500;
 export const PAGE_BEFORE = 200;
 
 export interface LinearListingProps {
+  /** Ligne courante de l'émulation (mode Debug). */
+  emuPc?: string | null;
+  /** Adresses portant un point d'arrêt. */
+  emuBreakpoints?: string[];
+  /** Clic droit sur une pastille : condition / action. */
+  onEmuBreakpointMenu?: (address: string) => void;
   /** Adresse d'ouverture (celle du champ « G » ou de `navigate`). */
   address: string;
   /** Ouvre la fonction qui contient la ligne (double-clic, en-tête). */
@@ -59,6 +65,9 @@ export function normalizeListingAddress(value: string): string {
 const addressValue = (address: string): number => Number.parseInt(address, 16);
 
 export function LinearListing({
+  emuPc = null,
+  emuBreakpoints = [],
+  onEmuBreakpointMenu,
   address,
   onOpenFunction,
   onCommand,
@@ -300,6 +309,9 @@ export function LinearListing({
                 onDoubleClick={() => (line.function ? onOpenFunction(line.function, line.address) : undefined)}
               >
                 <DisasmLineRow
+                  emuPc={emuPc !== null && line.address === emuPc}
+                  emuBp={emuBreakpoints.includes(line.address)}
+                  onBreakpointMenu={onEmuBreakpointMenu}
                   row={{
                     location: "",
                     address: line.address,

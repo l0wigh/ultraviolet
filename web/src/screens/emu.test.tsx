@@ -1,0 +1,269 @@
+/**
+ * Mode Debug de l'émulation (bloc E3) : boîte de démarrage, barre de commandes,
+ * ligne courante, points d'arrêt, registres, console et long-poll.
+ *
+ * Le démon n'est pas mergé : tout passe par le faux service, sur les routes du
+ * contrat (`docs/CONTRACT-emu.md`).
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import App from "../App";
+import { FakeService } from "../test/fake-service";
+import { resetLayoutPrefs } from "../lib/layout-prefs";
+import { breakpointsKey } from "../lib/use-emu";
+
+let fake: FakeService | null = null;
+
+const project = {
+  id: "p1",
+  name: "revchall",
+  size: 4096,
+  sha256: "a".repeat(64),
+  status: "ready" as const,
+  engine: "rizin" as const,
+  createdAt: "2026-01-01T10:00:00.000Z",
+  timeoutMs: 30 * 60 * 1000,
+  elapsedMs: 10,
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  resetLayoutPrefs();
+});
+
+afterEach(() => {
+  fake?.uninstall();
+  fake = null;
+  window.localStorage.clear();
+  resetLayoutPrefs();
+  window.location.hash = "#/";
+});
+
+async function openWorkspace() {
+  fake = new FakeService({
+    projects: [project],
+    functionCount: 3,
+    disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+  }).install();
+  window.location.hash = "#/project/p1";
+  const view = render(<App />);
+  const user = userEvent.setup();
+  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
+  // les lignes ASM (marqueur pc, pastilles) vivent dans l'onglet Disassembly
+  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
+  return { view, user };
+}
+
+/** Ouvre la boîte de démarrage et lance la session. */
+async function startSession(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Debug" }));
+  await screen.findByRole("dialog", { name: "Start debug session" });
+  await user.click(screen.getByRole("button", { name: "Start emulation" }));
+  await screen.findByRole("toolbar", { name: "Debug controls" });
+}
+
+describe("démarrage (point 1)", () => {
+  it("le bouton Debug ouvre la boîte et démarre une session", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    expect(screen.getByRole("toolbar", { name: "Debug controls" })).toBeTruthy();
+    // le tiroir s'ouvre et montre les registres
+    expect(await screen.findByRole("tab", { name: "Registers" })).toBeTruthy();
+    expect(fake?.emuStarts.length).toBe(1);
+  });
+
+  it("F9 sans session ouvre la même boîte", async () => {
+    await openWorkspace();
+    fireEvent.keyDown(window, { key: "F9" });
+    expect(await screen.findByRole("dialog", { name: "Start debug session" })).toBeTruthy();
+  });
+
+  it("F9 en session continue", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    const before = fake!.calls.filter((call) => call.url.includes("/emu/continue")).length;
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() =>
+      expect(fake!.calls.filter((call) => call.url.includes("/emu/continue")).length).toBe(before + 1),
+    );
+  });
+});
+
+describe("exécution (points 2 et 5)", () => {
+  it("F7 fait un pas, F8 un pas par-dessus, Shift+F8 sort de la fonction", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    const count = (suffix: string) => fake!.calls.filter((call) => call.url.endsWith(`/emu${suffix}`)).length;
+
+    fireEvent.keyDown(window, { key: "F7" });
+    await waitFor(() => expect(count("/step")).toBe(1));
+
+    fireEvent.keyDown(window, { key: "F8" });
+    await waitFor(() => expect(count("/step-over")).toBe(1));
+
+    fireEvent.keyDown(window, { key: "F8", shiftKey: true });
+    await waitFor(() => expect(count("/step-out")).toBe(1));
+  });
+
+  it("Shift+F7 remonte d'un pas et Shift+F5 arrête", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    // un pas d'abord : sans historique, stepBack est refusé
+    fireEvent.keyDown(window, { key: "F7" });
+    await waitFor(() => expect(fake!.calls.some((call) => call.url.endsWith("/emu/step"))).toBe(true));
+
+    fireEvent.keyDown(window, { key: "F7", shiftKey: true });
+    await waitFor(() => expect(fake!.calls.some((call) => call.url.endsWith("/emu/step-back"))).toBe(true));
+
+    fireEvent.keyDown(window, { key: "F5", shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Debug controls" })).toBeNull());
+  });
+
+  it("F4 exécute jusqu'à l'instruction sélectionnée", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    const row = view.container.querySelector('[data-row="0x1001846"]') as HTMLElement;
+    expect(row).toBeTruthy();
+    await user.click(row);
+
+    fireEvent.keyDown(window, { key: "F4" });
+    await waitFor(() => {
+      const call = fake!.calls.find((entry) => entry.url.endsWith("/emu/run-to"));
+      expect(call).toBeTruthy();
+      expect(String(call!.body)).toContain("0x1001846");
+    });
+  });
+});
+
+describe("ligne courante (point 3)", () => {
+  it("marque la ligne du pc avec ▶ et le fond dédié", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    // continuer place le pc sur une instruction du listing (0x1001846)
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => {
+      const line = view.container.querySelector('[data-emu-pc="true"]');
+      expect(line).toBeTruthy();
+      expect(line!.querySelector("[data-emu-pc-marker]")).toBeTruthy();
+    });
+  });
+
+  it("hors session, aucune ligne n'est marquée", async () => {
+    const { view } = await openWorkspace();
+    expect(view.container.querySelector("[data-emu-pc]")).toBeNull();
+    expect(view.container.querySelector("[data-debug-bar]")).toBeNull();
+  });
+});
+
+describe("points d'arrêt (point 4)", () => {
+  it("F2 pose puis retire un point d'arrêt et le mémorise par projet", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    const row = view.container.querySelector('[data-row="0x1001846"]') as HTMLElement;
+    await user.click(row);
+
+    fireEvent.keyDown(window, { key: "F2" });
+    await waitFor(() => {
+      const stored = window.localStorage.getItem(breakpointsKey("p1"));
+      expect(stored).toContain("0x1001846");
+    });
+    await waitFor(() => expect(view.container.querySelector('[data-emu-bp="true"]')).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: "F2" });
+    await waitFor(() => expect(window.localStorage.getItem(breakpointsKey("p1"))).toBe("[]"));
+  });
+
+  it("le clic droit sur la pastille ouvre Condition / Action", async () => {
+    const { view, user } = await openWorkspace();
+    window.localStorage.setItem(breakpointsKey("p1"), JSON.stringify([{ address: "0x1001846" }]));
+    fake!.uninstall();
+    fake = new FakeService({
+      projects: [project],
+      functionCount: 3,
+      disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+    }).install();
+    window.location.hash = "#/project/p1";
+    view.unmount();
+    const again = render(<App />);
+    await waitFor(() => expect(again.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
+    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await waitFor(() => expect(again.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
+    await startSession(user);
+
+    const pip = again.container.querySelector("[data-emu-bp-pip]") as HTMLElement;
+    expect(pip).toBeTruthy();
+    fireEvent.contextMenu(pip);
+    const dialog = await screen.findByRole("dialog", { name: "Breakpoint 0x1001846" });
+    expect(dialog).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Breakpoint condition"), { target: { value: "rcx==0" } });
+    fireEvent.change(screen.getByLabelText("Breakpoint action register"), { target: { value: "ZF" } });
+    fireEvent.change(screen.getByLabelText("Breakpoint action value"), { target: { value: "1" } });
+    fireEvent.click(screen.getByLabelText("Breakpoint auto continue"));
+    fireEvent.click(screen.getByRole("button", { name: "Save breakpoint" }));
+
+    await waitFor(() => {
+      const stored = window.localStorage.getItem(breakpointsKey("p1")) ?? "";
+      expect(stored).toContain("rcx==0");
+      expect(stored).toContain("ZF");
+      expect(stored).toContain("autoContinue");
+    });
+  });
+});
+
+describe("registres (point 6)", () => {
+  it("un clic sur un drapeau envoie POST /registers avec ZF", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Registers" }));
+    const flag = await screen.findByRole("button", { name: "Toggle flag ZF" });
+    await user.click(flag);
+    await waitFor(() => {
+      const call = fake!.calls.find((entry) => entry.url.endsWith("/emu/registers"));
+      expect(call).toBeTruthy();
+      expect(String(call!.body)).toContain('"ZF"');
+    });
+  });
+});
+
+describe("console (point 8)", () => {
+  it("Entrée envoie la ligne suivie de \\n à /stdin", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    await user.click(await screen.findByRole("tab", { name: "Console" }));
+    const field = await screen.findByLabelText("Emulation stdin");
+    await user.type(field, "hello{Enter}");
+    await waitFor(() => expect(fake!.emuStdin).toContain("hello\n"));
+  });
+});
+
+describe("long-poll et disposition (points 9 et 10)", () => {
+  it("le tiroir est fermable et de hauteur fixe", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    const drawer = await waitFor(() => {
+      const element = view.container.querySelector("[data-debug-drawer]") as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    // hauteur fixe : posée en style, pas de poignée de redimensionnement
+    expect(drawer.style.height).toBe("260px");
+    expect(drawer.querySelector('[role="separator"]')).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Close debug drawer" }));
+    await waitFor(() => expect(view.container.querySelector("[data-debug-drawer]")).toBeNull());
+  });
+
+  it("arrête le long-poll au démontage", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    await waitFor(() => expect(fake!.calls.some((call) => call.url.includes("/emu/state?after="))).toBe(true));
+    const before = fake!.calls.filter((call) => call.url.includes("/emu/state")).length;
+    view.unmount();
+    await new Promise((resolve) => window.setTimeout(resolve, 60));
+    const after = fake!.calls.filter((call) => call.url.includes("/emu/state")).length;
+    expect(after).toBe(before);
+  });
+});

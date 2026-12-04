@@ -46,6 +46,12 @@ import {
 const SCROLL_MARGIN = 3;
 
 interface Props {
+  /** Ligne courante de l'émulation (mode Debug). */
+  emuPc?: string | null;
+  emuBreakpoints?: string[];
+  /** Adresse sélectionnée, remontée pour F2 / F4. */
+  onEmuCursor?: (address: string | null) => void;
+  onEmuBreakpointMenu?: (address: string) => void;
   projectId: string;
   /** PTML brut du désassemblage, déjà chargé par l'espace de travail. */
   html: string;
@@ -116,6 +122,10 @@ export function DisasmView({
   index,
   syncAddresses,
   onSelectedAddress,
+  emuPc = null,
+  emuBreakpoints = [],
+  onEmuBreakpointMenu,
+
 }: Props) {
   const [lines, setLines] = useState<DisasmLine[] | null>(null);
   const [linesError, setLinesError] = useState<string | null>(null);
@@ -978,6 +988,9 @@ export function DisasmView({
               <DisasmLineRow
                 key={row.location}
                 row={row}
+                emuPc={emuPc !== null && row.address === emuPc}
+                emuBp={emuBreakpoints.includes(row.address)}
+                onBreakpointMenu={onEmuBreakpointMenu}
                 selected={isSelected}
                 highlighted={Boolean(syncAddresses?.includes(row.address))}
                 striped={index % 2 !== 0}

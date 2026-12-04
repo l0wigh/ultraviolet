@@ -488,6 +488,26 @@ export class FakeService {
     };
   }
 
+  /** État d'émulation factice, créé au premier appel `/emu/*`. */
+  emu: null | {
+    seq: number;
+    status: string;
+    reason: string | null;
+    pc: string;
+    regs: Record<string, string>;
+    flags: Record<string, number>;
+    changed: string[];
+    exitCode: number | null;
+    fault: unknown;
+    steps: number;
+    historyDepth: number;
+  } = null;
+  emuStarts: unknown[] = [];
+  emuRegisters: { name: string; value: string }[] = [];
+  emuBreakpoints: { address: string }[] = [];
+  emuStdin: string[] = [];
+  emuOutput: { fd: 1 | 2; b64: string; seq: number }[] = [];
+
   private json(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }
@@ -505,6 +525,100 @@ export class FakeService {
     const path = url.replace(/^https?:\/\/[^/]+/, "");
 
     if (path === "/api/uv/health") return this.json({ ok: true, version: "0.1.0", engine: "aaafb2bc" });
+
+    // ---- émulation (mode Debug) : contrat docs/CONTRACT-emu.md ----
+    if (path.startsWith("/api/uv/emu")) {
+      this.emu ||= {
+        seq: 0,
+        status: "idle",
+        reason: null,
+        pc: "0x10017c0",
+        regs: { rax: "0x0", rbx: "0x0", rcx: "0xd", rdx: "0x0", rip: "0x10017c0", rsp: "0x7ffffff0" },
+        flags: { CF: 0, PF: 1, AF: 0, ZF: 0, SF: 0, TF: 0, IF: 1, DF: 0, OF: 0 },
+        changed: [],
+        exitCode: null,
+        fault: null,
+        steps: 0,
+        historyDepth: 0,
+      };
+      const state = this.emu;
+      const bump = (patch: Partial<typeof state>) => {
+        Object.assign(state, patch);
+        state.seq += 1;
+        return this.json(state);
+      };
+      const rest = path.replace("/api/uv/emu", "");
+      if (rest.startsWith("/state")) {
+        // long-poll immédiat dans le faux service : rend l'état courant
+        return this.json(state);
+      }
+      if (rest === "/start" && method === "POST") {
+        this.emuStarts.push(JSON.parse(String(init?.body ?? "{}")));
+        return bump({ status: "paused", reason: "user", pc: "0x10017c0" });
+      }
+      if (rest === "/stop") {
+        this.emu = null;
+        return this.json({ ok: true });
+      }
+      if (rest === "/step") return bump({ status: "paused", reason: "step", pc: "0x10017e8", steps: state.steps + 1, historyDepth: state.historyDepth + 1, changed: ["rip"] });
+      if (rest === "/step-over") return bump({ status: "paused", reason: "step", pc: "0x1001800", steps: state.steps + 1, changed: ["rip"] });
+      if (rest === "/step-out") return bump({ status: "paused", reason: "step", pc: "0x10019a0", steps: state.steps + 2 });
+      if (rest === "/step-back") {
+        if (state.historyDepth <= 0) return this.error("emu_no_history", "No history", 409);
+        return bump({ status: "paused", reason: "step", pc: "0x10017c0", historyDepth: state.historyDepth - 1, changed: ["rip"] });
+      }
+      if (rest === "/continue") return bump({ status: "paused", reason: "breakpoint", pc: "0x1001846", steps: state.steps + 12, changed: ["rip", "rcx"] });
+      if (rest === "/pause") return bump({ status: "paused", reason: "user" });
+      if (rest === "/run-to") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { address?: string };
+        return bump({ status: "paused", reason: "breakpoint", pc: body.address ?? state.pc, changed: ["rip"] });
+      }
+      if (rest === "/registers" && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { name: string; value: string };
+        this.emuRegisters.push(body);
+        if (body.name in state.flags) {
+          state.flags[body.name] = Number(BigInt(body.value)) as 0 | 1;
+        } else {
+          state.regs[body.name] = `0x${BigInt(body.value).toString(16)}`;
+        }
+        state.changed = [body.name];
+        return bump({});
+      }
+      if (rest === "/breakpoints") {
+        if (method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { address: string };
+          this.emuBreakpoints.push({ address: body.address.toLowerCase() });
+          return this.json(this.emuBreakpoints.at(-1), 201);
+        }
+        return this.json(this.emuBreakpoints);
+      }
+      if (rest.startsWith("/breakpoints/") && method === "DELETE") {
+        const address = decodeURIComponent(rest.replace("/breakpoints/", ""));
+        this.emuBreakpoints = this.emuBreakpoints.filter((bp) => bp.address !== address);
+        return new Response(null, { status: 204 });
+      }
+      if (rest.startsWith("/stack")) {
+        return this.json({
+          sp: state.regs.rsp,
+          entries: [
+            { address: state.regs.rsp, value: "0x1001846" },
+            { address: "0x7ffffff8", value: "0x0" },
+          ],
+        });
+      }
+      if (rest.startsWith("/memory")) return this.json({ address: "0x10017c0", hex: "4889e5e8f0ffffff" });
+      if (rest.startsWith("/output")) {
+        return this.json({ chunks: this.emuOutput.slice(0) });
+      }
+      if (rest.startsWith("/events")) {
+        return this.json({ events: [{ seq: 1, kind: "syscall", pc: state.pc, text: "write(1, ...)" }] });
+      }
+      if (rest === "/stdin") {
+        this.emuStdin.push(JSON.parse(String(init?.body ?? "{}")).text ?? "");
+        return this.json({ ok: true });
+      }
+      return this.error("emu_not_running", "No session", 409);
+    }
 
     if (path === "/api/uv/projects" && method === "GET") {
       return this.json([...this.projects].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));

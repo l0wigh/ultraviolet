@@ -10,6 +10,12 @@ import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
 import { ThemeSelect } from "../components/ThemeSelect";
 import { SettingsPopover } from "../components/SettingsPopover";
+import { DebugBar } from "../components/DebugBar";
+import { DebugDrawer, type DebugTab } from "../components/DebugDrawer";
+import { StartDebugDialog } from "../components/StartDebugDialog";
+import { BreakpointDialog } from "../components/BreakpointDialog";
+import { useEmu } from "../lib/use-emu";
+import { emuApi } from "../lib/emu-api";
 import { ResizeHandle } from "../components/ResizeHandle";
 import {
   SIDEBAR_WIDTH,
@@ -931,6 +937,130 @@ export function Workspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [asmSelected, cLine, ensureSyncMap, split, syncMap, tab]);
 
+  const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
+  const emu = useEmu(projectId);
+  emuRef.current = emu;
+  const [emuCursor, setEmuCursor] = useState<string | null>(null);
+  const emuCursorRef = useRef<string | null>(null);
+  emuCursorRef.current = emuCursor;
+  const [emuTab, setEmuTab] = useState<DebugTab>("registers");
+  const [emuMemory, setEmuMemory] = useState("0x0");
+
+
+  // suit `pc` dans la vue ASM courante
+  useEffect(() => {
+    const pc = emu.state?.pc;
+    if (!pc) return;
+    setEmuCursor(pc);
+  }, [emu.state?.pc]);
+
+  /**
+   * Plage du code : une valeur de registre qui tombe dedans ouvre `g`, sinon la
+   * vue Mémoire. Calculée (jamais posée en état) pour ne pas boucler quand le
+   * parent rend une nouvelle liste de fonctions.
+   */
+  const emuCodeRange = useMemo(() => {
+    if (functions.length === 0) return null;
+    const addresses = functions.map((entry) => {
+      try {
+        return BigInt(entry.address);
+      } catch {
+        return 0n;
+      }
+    });
+    const low = addresses.reduce((a, b) => (b < a ? b : a));
+    const high = addresses.reduce((a, b) => (b > a ? b : a));
+    return { low, high: high + 0x4000n };
+  }, [functions]);
+
+  const followEmuAddress = useCallback(
+    (value: string) => {
+      let address: bigint;
+      try {
+        address = BigInt(value);
+      } catch {
+        return;
+      }
+      if (emuCodeRange && address >= emuCodeRange.low && address <= emuCodeRange.high) {
+        const target = `0x${address.toString(16)}`;
+        const owner = functions.find((entry) => entry.address.toLowerCase() === target);
+        if (owner) openFunctionAt(owner.id, target);
+        else openListing(target);
+        return;
+      }
+      // mémoire : la vue Mémoire s'y place
+      setEmuMemory(`0x${address.toString(16)}`);
+      setEmuTab("memory");
+      emu.setDrawerOpen(true);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [emuCodeRange, functions, openFunctionAt, openListing],
+  );
+
+  /**
+   * Touches du mode Debug. Aucune n'était prise : les raccourcis existants sont
+   * Ctrl+P (palette), Ctrl+Shift+F (recherche), Ctrl+B, Entrée/Échap/Alt+←
+   * dans les vues, N/Y/`;` pour l'édition et Shift+E pour les explications.
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const session = emuRef.current;
+      if (!session) return;
+      const alias: Record<string, string> = {
+        f9: "F9",
+        f7: "F7",
+        f8: "F8",
+        f4: "F4",
+        f2: "F2",
+        f5: "F5",
+        f3: "F3",
+      };
+      const key = alias[event.key.toLowerCase()] ?? event.key;
+      if (!["F9", "F7", "F8", "F4", "F2", "F5"].includes(key)) return;
+      // les champs de saisie gardent leurs touches
+      if (focusIsEditable()) return;
+      if (!session.active && key !== "F9") return;
+
+      // F9 : démarre (boîte) ou continue
+      if (key === "F9" && !event.shiftKey) {
+        event.preventDefault();
+        if (!session.active) session.openStart();
+        else void session.cont();
+        return;
+      }
+      if (key === "F5" && event.shiftKey) {
+        event.preventDefault();
+        void session.stop();
+        return;
+      }
+      if (key === "F7") {
+        event.preventDefault();
+        if (event.shiftKey) void session.stepBack();
+        else void session.step();
+        return;
+      }
+      if (key === "F8") {
+        event.preventDefault();
+        if (event.shiftKey) void session.stepOut();
+        else void session.stepOver();
+        return;
+      }
+      if (key === "F2") {
+        event.preventDefault();
+        const target = emuCursorRef.current ?? session.state?.pc;
+        if (target) void session.toggleBreakpoint(target);
+        return;
+      }
+      if (key === "F4") {
+        event.preventDefault();
+        const target = emuCursorRef.current;
+        if (target) void session.runTo(target);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-night-violet text-[calc(13px*var(--uv-ui-scale))] leading-[18px]">
       <header className="flex h-11 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3">
@@ -1000,6 +1130,19 @@ export function Workspace({
           >
             ▤
           </button>
+          <button
+            type="button"
+            aria-label="Debug"
+            aria-pressed={emu.active}
+            title="Debug (F9)"
+            onClick={() => (emu.active ? emu.setDrawerOpen(!emu.drawerOpen) : emu.openStart())}
+            className={[
+              "rounded-full border px-2 py-[2px] transition",
+              emu.active ? "border-emu-pc/60 text-emu-pc" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
+            ].join(" ")}
+          >
+            Debug
+          </button>
           <ThemeSelect />
           <SettingsPopover />
           <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
@@ -1017,6 +1160,21 @@ export function Workspace({
           </span>
         </div>
       </header>
+      {emu.active ? (
+        <DebugBar
+          state={emu.state}
+          canStepBack={(emu.state?.historyDepth ?? 0) > 0}
+          onContinue={emu.cont}
+          onPause={emu.pause}
+          onStep={emu.step}
+          onStepOver={emu.stepOver}
+          onStepOut={emu.stepOut}
+          onStepBack={emu.stepBack}
+          onStop={emu.stop}
+          onOpenDrawer={() => emu.setDrawerOpen(!emu.drawerOpen)}
+          drawerOpen={emu.drawerOpen}
+        />
+      ) : null}
 
       {engineSync === "stale" && patches.length > 0 ? (
         <div role="status" data-patch-banner="" className="flex shrink-0 items-center gap-3 border-b border-warning-line/40 bg-warning-tint/10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-warning-soft">
@@ -1225,6 +1383,9 @@ export function Workspace({
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
             {tab === "listing" && listingAddress ? (
               <LinearListing
+                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuBreakpoints={emu.breakpointAddresses}
+                onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                 address={listingAddress}
                 onOpenFunction={(id) => {
                   onSelect(id);
@@ -1248,6 +1409,10 @@ export function Workspace({
               />
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
+                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuBreakpoints={emu.breakpointAddresses}
+                onEmuBreakpointMenu={(address) => emu.setBpMenu(address)}
+                onEmuCursor={setEmuCursor}
                 onBack={goBack}
                 previewName={(address) =>
                   functions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.name ?? null
@@ -1344,6 +1509,9 @@ export function Workspace({
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
                       <DisasmView
+                        emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                        emuBreakpoints={emu.breakpointAddresses}
+                        onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                         projectId={projectId}
                         html={splitDocs.disassembly}
                         functionId={current.id}
@@ -1400,6 +1568,9 @@ export function Workspace({
               </div>
             ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
               <DisasmView
+                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuBreakpoints={emu.breakpointAddresses}
+                onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
                 projectId={projectId}
                 html={content.value}
                 functionId={current.id}
@@ -1524,6 +1695,47 @@ export function Workspace({
             onSelect(hit.function);
           }}
           onClose={() => setSearchOpen(false)}
+        />
+      ) : null}
+
+      {emu.active && emu.drawerOpen ? (
+        <DebugDrawer
+          state={emu.state}
+          active={emu.active}
+          breakpoints={emu.breakpoints}
+          tab={emuTab}
+          onTab={setEmuTab}
+          memoryAddress={emuMemory}
+          onSetRegister={(name, value) => void emu.setRegister(name, value)}
+          onFollow={followEmuAddress}
+          onOpenData={openListing}
+          onEditBreakpoint={(address) => emu.setBpMenu(address)}
+          onRemoveBreakpoint={emu.removeBreakpoint}
+          onGoTo={(address) => openListing(address)}
+          onStdin={(text) => void emuApi.stdin(text)}
+          symbols={(address) =>
+            functions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.name ?? null
+          }
+        />
+      ) : null}
+
+      {emu.startOpen ? (
+        <StartDebugDialog
+          projectName={projectName ?? "project"}
+          onCancel={emu.closeStart}
+          onStart={(input) => void emu.start(input)}
+        />
+      ) : null}
+
+      {emu.bpMenu && emu.breakpoints.some((bp) => bp.address === emu.bpMenu) ? (
+        <BreakpointDialog
+          breakpoint={emu.breakpoints.find((bp) => bp.address === emu.bpMenu)!}
+          onCancel={() => emu.setBpMenu(null)}
+          onSave={(patch) => {
+            const address = emu.bpMenu!;
+            emu.setBpMenu(null);
+            void emu.updateBreakpoint(address, patch);
+          }}
         />
       ) : null}
     </div>
