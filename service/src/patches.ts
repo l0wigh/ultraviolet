@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
-export type PatchKind = "bytes" | "asm" | "nop" | "invert" | "merged";
+export type PatchKind = "bytes" | "asm" | "nop" | "invert" | "merged" | "manual";
 export interface Patch {
 	id: string;
 	address: string;

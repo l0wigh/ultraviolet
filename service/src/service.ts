@@ -139,6 +139,16 @@ import {
 } from "./engines/rizin-journal";
 import type { RzStructureAction } from "./engines/rizin-journal";
 import { guardRizin } from "./command/rizin-guard";
+import { EmuError, EmuManager, type EmuSession } from "./emu/session";
+import {
+	pcSymbolFor,
+	pointerSymbol,
+	symbolsFromGhidra,
+	symbolsFromRevng,
+	symbolsFromRizin,
+	type EmuSymbol,
+} from "./emu/names";
+import type { EmuState } from "./emu/protocol";
 import { commandHelp, parseCommand, rewriteRizinWrite, type Command } from "./command/parse";
 import {
 	MAX_PATCH_BYTES,
@@ -268,6 +278,22 @@ export function translateQuestionMath(line: string): string {
 const COMMAND_OUTPUT_LIMIT = 256 * 1024;
 
 export interface ServiceOptions {
+	/** Racine des sessions d'émulation (`/data/emu`). */
+	emuDir?: string;
+	/** Réglages du démon d'émulation (tests : `bun` + faux démon). */
+	emu?: {
+		python?: string;
+		daemon?: string;
+		rootfs?: string;
+		commandTimeoutMs?: number;
+		stateTimeoutMs?: number;
+		maxSessions?: number;
+	};
+	/**
+	 * Index de noms injectable pour les tests (`pcSymbol`, `symbol` de pile) :
+	 * permet d'éprouver chaque moteur avec un index factice, sans son démon.
+	 */
+	emuSymbols?: (projectId: string) => Promise<EmuSymbol[]>;
 	dataDir?: string;
 	projectsDir?: string;
 	cacheDir?: string;
@@ -365,8 +391,18 @@ export class UltravioletService {
 	/** Index de lecture (docs/CONTRACT-read.md). */
 	readonly #indexer: Indexer;
 
+	#emu: EmuManager | null = null;
+	readonly #emuDir: string;
+	readonly #emuOptions: ServiceOptions["emu"];
+	readonly #emuSymbolsOverride: ServiceOptions["emuSymbols"];
+
 	constructor(options: ServiceOptions = {}) {
 		const projectsDir = options.projectsDir ?? PROJECTS_DIR;
+		// Les sessions d'émulation vivent à côté des projets (…/emu), donc un
+		// `projectsDir` surchargé les déplace aussi (tests, autre volume).
+		this.#emuDir = options.emuDir ?? (options.projectsDir ? join(dirname(options.projectsDir), "emu") : "/data/emu");
+		this.#emuOptions = options.emu;
+		this.#emuSymbolsOverride = options.emuSymbols;
 		this.#projectsDir = projectsDir;
 		this.#cacheDir = options.cacheDir ?? CACHE_DIR;
 		this.#store = new ProjectStore(options.stateFile ?? STATE_FILE);
@@ -2293,6 +2329,373 @@ export class UltravioletService {
 		const path = join(this.#projectsDir, activeId, project.name);
 		if (!existsSync(path)) return apiError("binary-missing", "The project binary is missing on disk.", 404);
 		return { id: activeId, project, path };
+	}
+
+	// ------------------------------------------------------------- émulation
+
+	/** Gestionnaire de sessions, créé à la première utilisation. */
+	emu(): EmuManager {
+		if (!this.#emu) {
+			this.#emu = new EmuManager({
+				emuDir: this.#emuDir,
+				...(this.#emuOptions?.python ? { python: this.#emuOptions.python } : {}),
+				...(this.#emuOptions?.daemon ? { daemon: this.#emuOptions.daemon } : {}),
+				...(this.#emuOptions?.rootfs ? { rootfs: this.#emuOptions.rootfs } : {}),
+				...(this.#emuOptions?.commandTimeoutMs ? { commandTimeoutMs: this.#emuOptions.commandTimeoutMs } : {}),
+				...(this.#emuOptions?.stateTimeoutMs ? { stateTimeoutMs: this.#emuOptions.stateTimeoutMs } : {}),
+				...(this.#emuOptions?.maxSessions ? { maxSessions: this.#emuOptions.maxSessions } : {}),
+			});
+		}
+		return this.#emu;
+	}
+
+	/** Arrête toutes les sessions (arrêt du service, changement de projet). */
+	async stopEmulation(): Promise<void> {
+		await this.#emu?.stopAll();
+	}
+
+	/** Index de noms de l'émulation, dans la forme uniforme `EmuSymbol[]`. */
+	async #emuSymbolTable(projectId: string): Promise<EmuSymbol[]> {
+		if (this.#emuSymbolsOverride) return this.#emuSymbolsOverride(projectId);
+		const engine = this.#engineOf(projectId);
+		if (engine === "rizin") {
+			const active = this.#rzActive();
+			if (active instanceof Response) return [];
+			const model = await this.#rzModel(active);
+			return symbolsFromRizin(model.functions);
+		}
+		if (engine === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (context instanceof Response) return [];
+			return symbolsFromGhidra(context.model.functions, (address) => context.map.toRevng(address));
+		}
+		const epoch = await this.#currentEpoch(projectId);
+		if (epoch instanceof Response) return [];
+		const functions = this.#indexer.read<FunctionEntry[]>(projectId, "functions.json", epoch);
+		return functions ? symbolsFromRevng(functions) : [];
+	}
+
+	/** Ajoute `pcSymbol` à un état et `symbol` aux entrées de pile. */
+	async #emuEnrich(projectId: string, state: EmuState): Promise<EmuState> {
+		const symbols = await this.#emuSymbolTable(projectId);
+		const parsed = Number.parseInt(state.pc.replace(/^0x/i, ""), 16);
+		return {
+			...state,
+			pcSymbol: Number.isFinite(parsed) ? pcSymbolFor(symbols, parsed) : null,
+		};
+	}
+
+	#emuError(error: unknown): Response {
+		if (error instanceof EmuError) {
+			const status = error.status >= 400 && error.status <= 599 ? error.status : 409;
+			return apiError(error.code, error.message, status);
+		}
+		return apiError("emu_fault", error instanceof Error ? error.message : String(error), 500);
+	}
+
+	/** Session active du projet courant, ou la réponse d'erreur du contrat. */
+	#emuSession(): { id: string; session: EmuSession } | Response {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const session = this.emu().session(activeId);
+		if (!session) return apiError("emu_not_running", "No emulation session is running for this project.", 409);
+		return { id: activeId, session };
+	}
+
+	async #emuBody(request: Request): Promise<Record<string, unknown> | Response> {
+		try {
+			const body = (await request.json()) as unknown;
+			if (typeof body !== "object" || body === null) {
+				return apiError("invalid-request", "The body must be a JSON object.", 400);
+			}
+			return body as Record<string, unknown>;
+		} catch {
+			return apiError("invalid-request", "The body must be a JSON object.", 400);
+		}
+	}
+
+	/** `POST /api/uv/emu/start` — charge le binaire **patché** et s'arrête à l'entrée. */
+	async emuStart(request: Request): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const binaryPath = join(this.#projectsDir, activeId, basename(project.name));
+		if (!existsSync(binaryPath)) {
+			return apiError("binary-missing", "The project binary is missing on disk.", 404);
+		}
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+
+		const binary = readFileSync(binaryPath);
+		const patches = this.#patchesOf(activeId).patches;
+		try {
+			const session = await this.emu().start({
+				projectId: activeId,
+				projectName: basename(project.name),
+				binary,
+				patches,
+				...(typeof body.stdin === "string" ? { stdin: body.stdin } : {}),
+				...(Array.isArray(body.argv) ? { argv: body.argv.map(String) } : {}),
+				...(body.env && typeof body.env === "object" ? { env: body.env as Record<string, string> } : {}),
+				...(body.mode === "function" ? { mode: "function" as const } : { mode: "process" as const }),
+				...(typeof body.entry === "string" ? { entry: body.entry } : {}),
+				...(Array.isArray(body.args) ? { args: body.args.map(String) } : {}),
+			});
+			return json({ state: await this.#emuEnrich(activeId, session.state) });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `POST /api/uv/emu/stop` — `quit`, kill du groupe, dossier supprimé. */
+	async emuStop(): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const stopped = await this.emu().stop(activeId);
+		return json({ ok: true, stopped });
+	}
+
+	/** `GET /api/uv/emu/state?after=` — long-poll (25 s, réglable). */
+	async emuState(url: URL): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const raw = url.searchParams.get("after");
+		const after = raw === null ? -1 : Number.parseInt(raw, 10);
+		if (Number.isNaN(after)) return apiError("invalid-request", "\"after\" must be an integer.", 400);
+		const state = await active.session.waitForState(after);
+		return json({ state: await this.#emuEnrich(active.id, state) });
+	}
+
+	/** Commande synchrone du contrat (`step`, `regSet`, `bpSet`, …). */
+	async emuCommand(request: Request, command: string): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		try {
+			const reply = await active.session.command({ cmd: command, ...body });
+			const state = reply.state as EmuState | undefined;
+			return json({
+				...(reply.breakpoints ? { breakpoints: reply.breakpoints } : {}),
+				...(reply.bytes ? { address: reply.address, bytes: reply.bytes } : {}),
+				...(state ? { state: await this.#emuEnrich(active.id, state) } : { ok: true }),
+			});
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `POST /api/uv/emu/continue` — asynchrone : la réponse dit `running`. */
+	async emuContinue(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		let body: Record<string, unknown> = {};
+		const parsed = await this.#emuBody(request);
+		if (!(parsed instanceof Response)) body = parsed;
+		try {
+			const state = await active.session.continueAsync(
+				typeof body.limit === "number" ? { limit: body.limit } : {},
+			);
+			return json({ state: await this.#emuEnrich(active.id, state) });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `POST /api/uv/emu/run-to` : `address` en corps. */
+	async emuRunTo(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		if (typeof body.address !== "string") return apiError("emu_bad_address", "An address is required.", 400);
+		try {
+			const reply = await active.session.command({ cmd: "runTo", address: body.address });
+			const state = reply.state as EmuState;
+			return json({ state: await this.#emuEnrich(active.id, state) });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `GET /api/uv/emu/breakpoints` et `DELETE …/breakpoints/<address>`. */
+	async emuBreakpoints(): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		try {
+			const reply = await active.session.command({ cmd: "bpList" });
+			return json({ breakpoints: reply.breakpoints ?? [] });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	async emuBreakpointDelete(address: string): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		try {
+			const reply = await active.session.command({ cmd: "bpDel", address });
+			return json({ breakpoints: reply.breakpoints ?? [] });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	async emuWatchpointDelete(address: string): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		try {
+			const reply = await active.session.command({ cmd: "watchDel", address });
+			return json({ watchpoints: reply.watchpoints ?? [] });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `GET /api/uv/emu/memory?address=&size=` — lecture bornée. */
+	async emuMemoryRead(url: URL): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const address = url.searchParams.get("address");
+		const size = Number.parseInt(url.searchParams.get("size") ?? "16", 10);
+		if (!address) return apiError("emu_bad_address", "An address is required.", 400);
+		if (!Number.isFinite(size) || size <= 0 || size > 65536) {
+			return apiError("emu_bad_address", "Size must be between 1 and 65536.", 400);
+		}
+		try {
+			const reply = await active.session.command({ cmd: "memRead", address, size });
+			const bytes = String(reply.bytes ?? "");
+			// `bytes` reste en base64 (forme du démon), `hex` est ajouté pour les
+			// clients qui n'ont pas à décoder — même convention que les patchs.
+			return json({
+				address: reply.address ?? address,
+				bytes,
+				hex: Buffer.from(bytes, "base64").toString("hex"),
+			});
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `GET /api/uv/emu/stack?count=` — entrées enrichies de `symbol`. */
+	async emuStack(url: URL): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const count = Number.parseInt(url.searchParams.get("count") ?? "32", 10);
+		try {
+			const reply = await active.session.command({ cmd: "stack", count: Number.isFinite(count) ? count : 32 });
+			const symbols = await this.#emuSymbolTable(active.id);
+			const entries = ((reply.entries ?? []) as Array<{ address: string; value: string }>).map((entry) => {
+				const value = Number.parseInt(entry.value.replace(/^0x/i, ""), 16);
+				return {
+					...entry,
+					symbol: Number.isFinite(value) ? pointerSymbol(symbols, value) : null,
+				};
+			});
+			return json({ sp: reply.sp, entries });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `GET /api/uv/emu/maps`, `/output`, `/events`, `/coverage`. */
+	async emuSimple(command: "maps" | "coverage", argument?: string): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		try {
+			const reply = await active.session.command({ cmd: command });
+			if (command === "maps") return json({ regions: reply.regions ?? [] });
+			return json({ addresses: reply.addresses ?? [] });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	async emuChunks(kind: "output" | "events", url: URL): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const after = Number.parseInt(url.searchParams.get("after") ?? "0", 10);
+		try {
+			const reply = await active.session.command({ cmd: kind, after: Number.isFinite(after) ? after : 0 });
+			return kind === "output" ? json({ chunks: reply.chunks ?? [] }) : json({ events: reply.events ?? [] });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `POST /api/uv/emu/snapshots` et `POST /api/uv/emu/snapshots/<nom>/restore`. */
+	async emuSnapshot(request: Request, name?: string): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		let snapshot = name;
+		if (!snapshot) {
+			const body = await this.#emuBody(request);
+			if (!(body instanceof Response) && typeof body.name === "string") snapshot = body.name;
+		}
+		try {
+			const reply = await active.session.command({ cmd: "snapshot", ...(snapshot ? { name: snapshot } : {}) });
+			return json({ ok: true, snapshot: reply.snapshot ?? snapshot ?? "default" });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	async emuRestore(name: string): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		try {
+			const reply = await active.session.command({ cmd: "restore", name });
+			const state = reply.state as EmuState | undefined;
+			return json({ ...(state ? { state: await this.#emuEnrich(active.id, state) } : {}), ok: true });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/**
+	 * `POST /api/uv/emu/to-patch {address, size}` : la mémoire émulée devient un
+	 * patch du projet, par la **couche de patchs existante** (`mergePatch`).
+	 */
+	async emuToPatch(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		if (typeof body.address !== "string") return apiError("emu_bad_address", "An address is required.", 400);
+		const size = typeof body.size === "number" ? body.size : Number.parseInt(String(body.size ?? "1"), 10);
+		if (!Number.isFinite(size) || size <= 0 || size > MAX_PATCH_BYTES) {
+			return apiError("emu_bad_address", `Size must be between 1 and ${MAX_PATCH_BYTES}.`, 400);
+		}
+		try {
+			const reply = await active.session.command({ cmd: "memRead", address: body.address, size });
+			const bytes = Uint8Array.from(Buffer.from(String(reply.bytes ?? ""), "base64"));
+			const project = this.#store.get(active.id);
+			if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+			const binaryPath = join(this.#projectsDir, active.id, basename(project.name));
+			if (!existsSync(binaryPath)) {
+				return apiError("binary-missing", "The project binary is missing on disk.", 404);
+			}
+			const file = new Uint8Array(readFileSync(binaryPath));
+			const address = Number.parseInt(body.address.replace(/^0x/i, ""), 16);
+			const map = buildAddressMap(file);
+			const offset = map.toFileOffset(address);
+			if (offset === null || offset < 0 || offset + size > file.length) {
+				return apiError("unmapped-address", `Address ${body.address} is not mapped in the file.`, 404);
+			}
+			const existing = this.#patchesOf(active.id);
+			const merged = mergePatch(file, existing.patches, {
+				offset,
+				bytes,
+				address,
+				kind: "manual",
+				source: "emu",
+			});
+			if (merged.patch) writePatchFile(this.#patchPath(active.id), { format: 1, patches: merged.patches });
+			return json({ patch: merged.patch, patches: merged.patches });
+		} catch (error) {
+			return this.#emuError(error);
+		}
 	}
 
 	// ---------------------------------------------------------------- patchs

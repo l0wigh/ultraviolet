@@ -62,6 +62,8 @@ const GH_COVERED = new Set([
 	"/api/uv/patches",
 	"/api/uv/patches/export",
 	"/api/uv/patches/fork",
+	// Émulation : routes agnostiques du moteur (voir le bloc `/api/uv/emu/` plus bas).
+	"/api/uv/emu",
 ]);
 
 const RZ_COVERED = new Set([
@@ -148,6 +150,64 @@ async function serveStatic(webRoot: string, pathname: string): Promise<Response>
 	);
 }
 
+/**
+ * Routes d'émulation : table dédiée, pour que `app.ts` ne grossisse pas d'une
+ * trentaine de `if`. Toutes répondent `405` sur une méthode inattendue.
+ */
+async function emuRoute(service: UltravioletService, request: Request, url: URL): Promise<Response> {
+	const path = url.pathname.slice("/api/uv/emu".length) || "/";
+	const method = request.method;
+	const allow = (expected: string): Response | null =>
+		method === expected ? null : apiError("method-not-allowed", "Method not allowed", 405);
+
+	if (path === "/start") return allow("POST") ?? service.emuStart(request);
+	if (path === "/stop") return allow("POST") ?? service.emuStop();
+	if (path === "/state") return allow("GET") ?? service.emuState(url);
+	if (path === "/step") return allow("POST") ?? service.emuCommand(request, "step");
+	if (path === "/step-back") return allow("POST") ?? service.emuCommand(request, "stepBack");
+	if (path === "/step-over") return allow("POST") ?? service.emuCommand(request, "stepOver");
+	if (path === "/step-out") return allow("POST") ?? service.emuCommand(request, "stepOut");
+	if (path === "/pause") return allow("POST") ?? service.emuCommand(request, "pause");
+	if (path === "/continue") return allow("POST") ?? service.emuContinue(request);
+	if (path === "/run-to") return allow("POST") ?? service.emuRunTo(request);
+	if (path === "/registers") return allow("POST") ?? service.emuCommand(request, "regSet");
+	if (path === "/breakpoints") {
+		if (method === "GET") return service.emuBreakpoints();
+		if (method === "POST") return service.emuCommand(request, "bpSet");
+		return apiError("method-not-allowed", "Method not allowed", 405);
+	}
+	if (path.startsWith("/breakpoints/")) {
+		const address = decodeURIComponent(path.slice("/breakpoints/".length));
+		return allow("DELETE") ?? service.emuBreakpointDelete(address);
+	}
+	if (path === "/watchpoints") {
+		if (method === "POST") return service.emuCommand(request, "watchSet");
+		return apiError("method-not-allowed", "Method not allowed", 405);
+	}
+	if (path.startsWith("/watchpoints/")) {
+		const address = decodeURIComponent(path.slice("/watchpoints/".length));
+		return allow("DELETE") ?? service.emuWatchpointDelete(address);
+	}
+	if (path === "/memory") {
+		if (method === "GET") return service.emuMemoryRead(url);
+		if (method === "POST") return service.emuCommand(request, "memWrite");
+		return apiError("method-not-allowed", "Method not allowed", 405);
+	}
+	if (path === "/stdin") return allow("POST") ?? service.emuCommand(request, "stdinWrite");
+	if (path === "/output") return allow("GET") ?? service.emuChunks("output", url);
+	if (path === "/events") return allow("GET") ?? service.emuChunks("events", url);
+	if (path === "/stack") return allow("GET") ?? service.emuStack(url);
+	if (path === "/maps") return allow("GET") ?? service.emuSimple("maps");
+	if (path === "/coverage") return allow("GET") ?? service.emuSimple("coverage");
+	if (path === "/snapshots") return allow("POST") ?? service.emuSnapshot(request);
+	if (path.startsWith("/snapshots/") && path.endsWith("/restore")) {
+		const name = decodeURIComponent(path.slice("/snapshots/".length, -"/restore".length));
+		return allow("POST") ?? service.emuRestore(name);
+	}
+	if (path === "/to-patch") return allow("POST") ?? service.emuToPatch(request);
+	return apiError("not-found", "Unknown emulation route", 404);
+}
+
 export function createApp(service: UltravioletService, webRoot: string) {
 	return {
 		async fetch(request: Request): Promise<Response> {
@@ -161,7 +221,9 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				path.startsWith("/api/uv/") &&
 				!GH_COVERED.has(path) &&
 				!path.startsWith("/api/uv/projects/") &&
-				!path.startsWith("/api/uv/patches")
+				!path.startsWith("/api/uv/patches") &&
+				// Émulation : agnostique du moteur (démon Qiling).
+				!path.startsWith("/api/uv/emu")
 			) {
 				return apiError(
 					"not-implemented-for-engine",
@@ -177,6 +239,10 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			}
 
 			// --- API du service
+			// --- émulation (contrat `docs/CONTRACT-emu.md`)
+			if (path === "/api/uv/emu" || path.startsWith("/api/uv/emu/")) {
+				return emuRoute(service, request, url);
+			}
 			if (path === "/api/uv/health") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.health();
@@ -188,7 +254,9 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				path.startsWith("/api/uv/") &&
 				!RZ_COVERED.has(path) &&
 				!path.startsWith("/api/uv/projects/") &&
-				!path.startsWith("/api/uv/patches/")
+				!path.startsWith("/api/uv/patches/") &&
+				// Émulation : agnostique du moteur (démon Qiling).
+				!path.startsWith("/api/uv/emu")
 			) {
 				return apiError(
 					"not-implemented-for-engine",

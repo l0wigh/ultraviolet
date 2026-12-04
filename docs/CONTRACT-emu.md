@@ -120,10 +120,12 @@ GET  /breakpoints
 POST /watchpoints {...}  DELETE /watchpoints/<address>
 POST /registers {name, value}
 GET  /memory?address=&size=   POST /memory {address, hex}
+     → GET répond {address, bytes: <base64>, hex: <hexadécimal>}
 POST /stdin {text}           GET /output?after=   GET /events?after=
 GET  /stack   GET  /maps   GET  /coverage
 POST /snapshots {name}  POST /snapshots/<name>/restore
-POST /to-patch {address, size}   // copie la mémoire émulée en patch (contrat patch)
+POST /to-patch {address, size}   // copie la mémoire émulée en patch (contrat patch,
+                                 // kind "manual", source "emu", via mergePatch)
 ```
 
 ## Erreurs (codes)

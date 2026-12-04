@@ -86,9 +86,10 @@ RUN cd /app/service && (bun install --frozen-lockfile --production || bun instal
 # 2 bis. Scripts Ghidra : exécutés par `analyzeHeadless` depuis /app/ghidra-scripts.
 COPY service/ghidra-scripts/ /app/ghidra-scripts/
 
-# 2 ter. Démon d'émulation : lancé par le service, un processus par session.
-#        Copié avant le pip -r ci-dessous, qui lit emu/requirements.txt.
-COPY emu/ /app/emu/
+# 2 ter. Démon d'émulation (bloc E) : lancé par le service, un processus par
+#        session. Seul `requirements.txt` est copié **avant** les `pip install` :
+#        modifier `uv_emu.py` ne réinstalle alors plus l'environnement Python.
+COPY emu/requirements.txt /app/emu/requirements.txt
 
 # Émulation (Qiling/Unicorn) : venv isolé, jamais le Python de rev.ng.
 # `--no-deps` d'abord : `python-fx` (dépendance transitive déclarée par qiling)
@@ -118,6 +119,10 @@ ENV UV_EMU_PYTHON=/opt/uv-emu/bin/python \
     UV_EMU_STEP_LIMIT=50000000 \
     UV_EMU_COMMAND_TIMEOUT_MS=30000 \
     UV_EMU_MEMORY_LIMIT=3221225472
+
+# Démon d'émulation : le reste du dossier arrive après les `pip install`, pour
+# que la couche d'installation reste dans le cache quand seul le code change.
+COPY emu/ /app/emu/
 
 # 3. Métadonnées utiles au service (/api/uv/health) et au script hôte.
 COPY docker/ /app/docker/

@@ -11,7 +11,7 @@ type Patch = {
   offset: number;        // offset de fichier correspondant
   original: string;      // hex des octets d'origine du FICHIER (jamais d'un patch antérieur)
   patched: string;       // hex des octets écrits, même longueur que original
-  kind: "bytes" | "asm" | "nop" | "invert" | "merged";
+  kind: "bytes" | "asm" | "nop" | "invert" | "merged" | "manual";
   source: string;        // texte saisi : hex, assembleur, "nop", "invert"
   at: string;            // ISO 8601
 };
@@ -27,6 +27,10 @@ type PatchList = { patches: Patch[]; engineSync: "live" | "stale" };   // stale 
 | GET | /api/uv/patches/export | `application/octet-stream`, `content-disposition: attachment; filename="<nom>.patched"` |
 | GET | /api/uv/patches/export?format=dif | `text/plain`, format `.dif` d'IDA (ci-dessous) |
 | POST | /api/uv/patches/fork | `{ name? }` → `201 { id, name, engine }` : nouveau projet, même moteur, octets patchés |
+
+`kind: "manual"` (bloc E) est réservé aux patchs créés depuis la **mémoire
+émulée** (`POST /api/uv/emu/to-patch`) : ils portent `source: "emu"` et passent
+par `mergePatch` comme tous les autres.
 
 POST, corps (un seul `kind`) :
 { "kind": "bytes",  "address": "0x…", "bytes": "90 90" }        // espaces tolérés
