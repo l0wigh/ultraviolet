@@ -337,10 +337,37 @@ describe("3b. registres décimaux (retour Thomas)", () => {
       return cell;
     });
     expect(rax.textContent ?? "").toMatch(/^\d+$/);
+    // ordre : nom | hexa | décimal (la décimale vient APRÈS l'hexadécimal)
+    const row = rax.closest("tr") as HTMLElement;
+    const cells = [...row.children] as HTMLElement[];
+    const hexCell = row.querySelector('[data-register-value="rax"]')!.closest("td") as HTMLElement;
+    expect(cells.indexOf(hexCell)).toBeLessThan(cells.indexOf(rax));
+    // largeur pour 20 chiffres, pas de troncature, espacement visible
+    expect(rax.className).toContain("pl-4");
+    expect(rax.className).toContain("tabular-nums");
+    expect(rax.className).not.toContain("truncate");
+    expect(rax.style.minWidth).toBe("20ch");
     // pas de colonne décimale pour rip ni pour les drapeaux
     expect((view.container.querySelector('[data-register-decimal="rip"]') as HTMLElement).textContent).toBe("");
     expect(view.container.querySelector('[data-register-decimal="ZF"]')).toBeNull();
     expect(rax.className).toContain("text-right");
+  });
+
+  it("affiche la valeur décimale complète de 2⁶⁴−1 sans ellipse", async () => {
+    const { view, user } = await openWorkspace();
+    await startSession(user);
+    // le registre vaut 0xffffffffffffffff : 20 chiffres, la largeur doit suffire
+    fake!.emu!.regs.rax = "0xffffffffffffffff";
+    fireEvent.keyDown(window, { key: "F7" });
+    await user.click(await screen.findByRole("tab", { name: "Registers" }));
+    const cell = await waitFor(() => {
+      const element = view.container.querySelector('[data-register-decimal="rax"]') as HTMLElement;
+      expect(element.textContent).toBe("18446744073709551615");
+      return element;
+    });
+    expect(cell.textContent).not.toContain("…");
+    // bit de poids fort à 1 : la valeur signée est en infobulle
+    expect(cell.getAttribute("title")).toBe("signed: -1");
   });
 });
 

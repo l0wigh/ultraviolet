@@ -82,19 +82,6 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
               <th scope="row" className="w-16 shrink-0 text-dim-fog">
                 {name}
               </th>
-              <td
-                className="uv-code w-24 shrink-0 text-right text-dim-fog"
-                data-register-decimal={name}
-                title={
-                  decimalOf(value, name)?.signed === null || decimalOf(value, name) === null
-                    ? undefined
-                    : `signed: ${decimalOf(value, name)!.signed}`
-                }
-              >
-                {NO_DECIMAL.has(name.toLowerCase()) || !decimalOf(value, name)
-                  ? ""
-                  : decimalOf(value, name)!.unsigned}
-              </td>
               <td className="uv-code min-w-0 truncate">
                 {editing === name ? (
                   <input
@@ -123,6 +110,18 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
                     {value}
                   </button>
                 )}
+              </td>
+              <td
+                className="uv-code shrink-0 pl-4 text-right tabular-nums text-dim-fog"
+                data-register-decimal={name}
+                style={{ minWidth: "20ch" }}
+                title={
+                  decimalOf(value, name)?.signed ? `signed: ${decimalOf(value, name)!.signed}` : undefined
+                }
+              >
+                {NO_DECIMAL.has(name.toLowerCase()) || !decimalOf(value, name)
+                  ? ""
+                  : decimalOf(value, name)!.unsigned}
               </td>
             </tr>
           ))}
