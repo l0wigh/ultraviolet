@@ -347,6 +347,14 @@ describe("3b. registres décimaux (retour Thomas)", () => {
     expect(rax.className).toContain("tabular-nums");
     expect(rax.className).not.toContain("truncate");
     expect(rax.style.minWidth).toBe("20ch");
+    // la table prend la largeur de son contenu : la décimale suit l'hexadécimal
+    // de près, au lieu d'être rejetée au bord droit du tiroir
+    const table = row.closest("table") as HTMLElement;
+    expect(table.className).toContain("w-auto");
+    expect(table.className).not.toContain("w-full");
+    expect(table.className).not.toContain("table-fixed");
+    expect(hexCell.style.minWidth).toBe("18ch");
+    expect(cells.indexOf(rax) - cells.indexOf(hexCell)).toBe(1);
     // pas de colonne décimale pour rip ni pour les drapeaux
     expect((view.container.querySelector('[data-register-decimal="rip"]') as HTMLElement).textContent).toBe("");
     expect(view.container.querySelector('[data-register-decimal="ZF"]')).toBeNull();

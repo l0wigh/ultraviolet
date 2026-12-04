@@ -75,14 +75,16 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
           </button>
         ))}
       </div>
-      <table className="w-full table-fixed text-left">
+      {/* la table prend la largeur de son contenu : sinon la colonne décimale est
+          rejetée au bord droit du tiroir, à 1 400 px de l'hexadécimal */}
+      <table className="w-auto text-left">
         <tbody>
           {Object.entries(state.regs).map(([name, value]) => (
             <tr key={name} data-register={name}>
               <th scope="row" className="w-16 shrink-0 text-dim-fog">
                 {name}
               </th>
-              <td className="uv-code min-w-0 truncate">
+              <td className="uv-code shrink-0 whitespace-nowrap text-left" style={{ minWidth: "18ch" }}>
                 {editing === name ? (
                   <input
                     aria-label={`Value of ${name}`}
