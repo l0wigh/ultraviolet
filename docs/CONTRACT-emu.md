@@ -46,7 +46,9 @@ il répond `ok:false` et reste vivant (`quit` mis à part).
 ## Commandes démon
 
 ```
-load {binary, rootfs, base, argv[], env{}, stdin_b64, mode:"process"|"function", entry?, args?[]}
+load {binary, rootfs, base, argv[], env{}, stdin_b64, mode:"process"|"function", entry?, args?[],
+      convention:"sysv"|"ms"}
+loadFunction {entry, args:[{type:"int"|"string"|"ptr"|"bytes", value}], convention?}
 step {count=1}          stepOver {}         stepOut {}         runTo {address}
 cont {limit?}           pause {}            stepBack {count=1}
 bpSet {address, condition?, action?, autoContinue?}   bpDel {address}   bpList {}
@@ -56,7 +58,9 @@ stdinWrite {b64}        output {after}  -> {chunks:[{fd, b64, seq}]}
 events {after}          -> {events:[{seq, kind:"syscall"|"import"|"bp"|"fault", pc, text}]}
 stack {count=32}        -> {sp, entries:[{address, value}]}
 maps {}                 -> {regions:[{start, end, perms, label}]}
-snapshot {name}  restore {name}   coverage {} -> {addresses:[...]}   quit {}
+snapshot {name}  restore {name}   coverage {} -> {addresses:[...], limit: 200000}
+trace {on:true|false} -> {lines, limit: 1000000}
+quit {}
 ```
 
 ### Points d'arrêt : `condition`, `action`, `autoContinue`
@@ -127,6 +131,124 @@ POST /snapshots {name}  POST /snapshots/<name>/restore
 POST /to-patch {address, size}   // copie la mémoire émulée en patch (contrat patch,
                                  // kind "manual", source "emu", via mergePatch)
 ```
+
+## Fonction isolée (`mode:"function"`, E4)
+
+`load` avec `mode:"function"` **n'exécute pas** le processus : le démon prépare un bac à sable, saute à
+`entry` et rend la main quand la fonction revient.
+
+```json
+{"cmd":"load","mode":"function","binary":"…","rootfs":"…","base":"0x1000000",
+ "entry":"0x10017c0","convention":"sysv",
+ "args":[{"type":"string","value":"AAAA"},{"type":"int","value":42}]}
+```
+
+- **Conventions** (`convention`, défaut : `sysv` pour ELF, `ms` pour PE) :
+  - **SysV x86-64** : `rdi, rsi, rdx, rcx, r8, r9` (6 entiers), le reste sur la pile ;
+  - **Microsoft x64** : `rcx, rdx, r8, r9`, les 4 suivants sur la pile, avec **32 octets d'espace
+    fantôme** réservés par l'appelant.
+- **Types d'argument** : `int` (entier 64 bits), `ptr` (adresse brute, hexadécimale),
+  `string` (chaîne UTF-8 terminée par NUL, allouée dans le **tas émulé**), `bytes` (hexadécimal,
+  alloué de la même façon). Le `load` rend, pour chaque argument, l'adresse allouée dans
+  `state.args[i].address`, pour que l'UI montre les tampons dans la vue Mémoire.
+- **Tas émulé** : région `0x70000000`–`0x70010000` (64 Kio), un par session de fonction ; les chaînes
+  y sont écrites à la suite. La **pile** est `0x80000000d000`–`0x800000010000`, `rsp` aligné sur 16.
+- **Adresse de retour sentinelle** : `0xdead0000`, mappée et **piégée**. Quand `rip` y arrive, la
+  fonction est considérée revenue : `status: "exited"`, `reason: "exit"`, `exitCode: 0`,
+  **`returnValue`: `rax`** (hexadécimal).
+- **Bouchons d'imports** : chaque import a une entrée de PLT/GOT (ELF) ou d'IAT (PE) ; le démon
+  remplace la cible par une adresse de **bouchon** dans la région `0x50000000`, et pose un hook
+  dessus. Chaque appel produit un `event` (`kind: "import"`) avec ses arguments décodés.
+
+| import | comportement du bouchon |
+|---|---|
+| `strlen` | `rax` = longueur de la chaîne argument |
+| `strcmp`, `strncmp` | `rax` = comparaison lexicographique (-1/0/1) |
+| `memcmp` | `rax` = comparaison sur `n` octets |
+| `memcpy`, `memmove` | copie, `rax` = destination |
+| `memset` | remplissage, `rax` = destination |
+| `puts`, `printf`, `putchar`, `fputs` | **sortie seulement** (écrite dans `output`), `rax` = nombre d'octets ou 0 |
+| tout autre import | `rax = 0` |
+
+- Si le démon ne sait pas énumérer les imports d'un binaire (format non géré), il le dit :
+  `emu_unsupported_format` avec un message explicite, jamais un succès silencieux.
+
+## PE (E4)
+
+- Un PE x86-64 est accepté **en mode `function`** seulement (D2a) : le binaire est chargé par le
+  chargeur PE de Qiling, les imports sont bouchonnés comme ci-dessus (IAT), la convention par défaut
+  est **Microsoft x64**.
+- `mode: "process"` sur un PE est **refusé** : `emu_unsupported_format` (409), message
+  « PE would need its Windows DLLs; use mode "function" ». Aucune DLL n'est fournie ni téléchargée.
+- Un PE 32 bits (PE32) répond `emu_unsupported_arch`.
+
+## Écriture dans le code (`memWrite`, E4)
+
+`memWrite` est autorisé **partout**, `.text` compris. La cause du `faulted` observé en E2 était le
+**cache de traduction d'unicorn** : le bloc déjà traduit continuait de s'exécuter. Le démon appelle
+`ctl_remove_cache(début, fin)` après chaque écriture, donc l'instruction suivante est **relue**.
+Test : écrire `90 90` sur un `jnz`, faire un pas, le pas suivant avance de 2 octets sans saut.
+
+## `events` décodés (E4)
+
+Chaque entrée porte `name`, `args` (liste de valeurs lisibles) et `result` :
+
+```json
+{"seq":12,"kind":"import","pc":"0x100183d","name":"fgets",
+ "args":["0x80000000dd00","64","stdin"],"result":"0x80000000dd00",
+ "text":"fgets(0x80000000dd00, 64, stdin) = 0x80000000dd00"}
+{"seq":13,"kind":"import","pc":"0x10017df","name":"puts",
+ "args":["\"password: \""],"result":"0xa","text":"puts(\"password: \") = 0xa"}
+```
+
+- les **chaînes** sont lues en mémoire et **bornées à 64 octets**, affichées entre guillemets ;
+- les **entiers** sont en hexadécimal `0x…` ;
+- les descripteurs connus sont nommés (`stdin`, `stdout`, `stderr`) ;
+- `GET /api/uv/emu/events?after=` expose exactement ces entrées.
+
+## Retour arrière pendant `cont` (E4)
+
+Le journal de deltas est **actif pendant `cont`**, en **fenêtre glissante de 10 000 pas** (les plus
+anciens sont oubliés : `historyDepth` plafonne à 10 000). `stepBack` remonte donc aussi les
+instructions d'un `cont`. Le surcoût doit rester **< ×2** sur la recette (mesuré et publié dans la
+PR) ; au-delà, la profondeur est réduite et le chiffre est dit.
+
+## Couverture (E5)
+
+- hook de **bloc** (`hook_block`), pas d'instruction : une adresse par **bloc de base** exécuté ;
+- `GET /api/uv/emu/coverage` → `{addresses: ["0x…"], limit: 200000}` ;
+- adresses dans l'**espace du service** ; au-delà de la borne, les nouvelles adresses sont ignorées
+  (le drapeau `truncated: true` le signale).
+
+## Trace (E5)
+
+- `POST /api/uv/emu/trace {on: true|false}` active un **hook de code** (coût mesuré ×4,3 en E0.5) ;
+- `GET /api/uv/emu/trace.csv` → `text/csv`, en-tête `address,instruction,changed`, une ligne par
+  instruction exécutée depuis l'activation, bornée à **1 000 000 de lignes** ;
+- `changed` = registres modifiés par l'instruction, séparés par `;` (drapeaux repliés sur `eflags`) ;
+- `POST /api/uv/emu/trace {on:false}` désactive et **purge** le tampon ; la trace survit à un `cont`.
+
+## Commandes `uv emu` (E5)
+
+Dans la barre, mode `uv` :
+
+```
+emu start [stdin]        emu step [n]        emu cont        emu bp <addr> [cond]
+emu bc <addr>            emu regs            emu set <reg> <val>            emu x <addr> [n]
+emu stop
+```
+
+- `emu start [stdin]` démarre (ou redémarre) la session ; `stdin` est envoyé au programme ;
+- `emu bp` accepte une condition du contrat (`rcx==0`, `ZF==1`, `[rsp]==0x10`) ;
+- `emu x <addr> [n]` affiche `n` qwords (8 par défaut) sous la forme `adresse  valeur` ;
+- `emu regs` affiche `nom  valeur` pour tous les registres et les drapeaux ;
+- ces commandes passent par les routes `/api/uv/emu/*` : rien n'est exécuté en dehors du démon.
+
+## `pcSymbol` de repli (E5)
+
+Quand **aucune** fonction de l'index ne contient `pc` (cas de rizin sans `main`), le service renvoie
+le symbole connu **le plus proche en dessous**, sous la forme `entry0+0x146`, **seulement s'il est à
+moins de 4 Kio** (`pc - start <= 0x1000`) ; sinon `null`. Le champ reste `null` si l'index est vide.
 
 ## Erreurs (codes)
 
