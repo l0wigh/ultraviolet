@@ -752,8 +752,15 @@ export function RizinWorkspace({
       if (match.address.toLowerCase() !== instructions[0]?.address?.toLowerCase()) {
         onSwitchView?.("disassembly");
         window.setTimeout(() => {
-          const row = scroller.current?.querySelector<HTMLElement>(`[data-row="${match.address}"]`);
-          if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
+          // défilement **du scroller**, calculé avec la hauteur de ligne réelle :
+          // `scrollIntoView` déplaçait la page et laissait la ligne sous le
+          // panneau « Called by » quand la police du code grossit
+          const element = scroller.current;
+          const visual = visualIndex.get(match.address.toLowerCase());
+          if (element && visual !== undefined) {
+            const height = element.clientHeight || 400;
+            element.scrollTop = Math.max(0, visual * ROW_HEIGHT - Math.max(0, (height - ROW_HEIGHT) / 2));
+          }
           // le focus quitte le champ de saut : Shift+J doit agir tout de suite
           scroller.current?.focus({ preventScroll: true });
         }, 0);
@@ -1018,6 +1025,7 @@ export function RizinWorkspace({
             key={row.key}
             data-visual="blank"
             data-asm-layout="row"
+            className="uv-code"
             style={{ height: ROW_HEIGHT }}
             aria-hidden="true"
           />
@@ -1043,7 +1051,7 @@ export function RizinWorkspace({
             data-block-label={row.label}
             data-block-xrefs={row.info.xrefs.length}
             data-asm-layout="label"
-            className="flex items-center gap-2 whitespace-pre"
+            className="uv-code flex items-center gap-2 whitespace-pre"
             style={{ height: ROW_HEIGHT }}
           >
             <span className="text-lilac-beam">{row.label}:</span>
@@ -1490,7 +1498,7 @@ export function RizinWorkspace({
               aria-label="Disassembly"
               onMouseOver={onPreviewHover}
               onMouseOut={preview.close}
-              className="ptml min-h-0 flex-1 overflow-auto px-2 py-1"
+              className="ptml uv-code min-h-0 flex-1 overflow-auto px-2 py-1"
             >
               <div className="flex" data-asm-layout="flex">
                 {showArrows ? (
@@ -1503,7 +1511,7 @@ export function RizinWorkspace({
                     onFollow={(target, from) => onNavigate(functionId, target, from)}
                   />
                 ) : null}
-                <div className="min-w-0 flex-1" data-asm-layout="column">
+                <div className="uv-code min-w-0 flex-1" data-asm-layout="column">
                   {renderVisualRows()}
                 </div>
               </div>
@@ -1546,7 +1554,7 @@ export function RizinWorkspace({
               aria-label="Disassembly"
               onMouseOver={onPreviewHover}
               onMouseOut={preview.close}
-              className="ptml h-full overflow-auto px-2 py-1"
+              className="ptml uv-code h-full overflow-auto px-2 py-1"
             >
               <div className="flex" data-asm-layout="flex">
                 {showArrows ? (

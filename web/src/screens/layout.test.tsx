@@ -52,7 +52,11 @@ async function openWorkspace() {
   fake = new FakeService({
     projects: [project],
     functionCount: 3,
-    disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+    disasmExtra: [
+      { address: "0x1001846", mnemonic: "nop" },
+      // un saut vers 0x1001846 : c'est ce qui crée le label de bloc
+      { address: "0x1008", mnemonic: "jne", kind: "cjump" as const, target: "0x1001846" },
+    ],
   }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -132,6 +136,60 @@ describe("ResizeHandle", () => {
     expect(seen.at(-1)).toBeCloseTo(0.5 - 0.02 * 0.7, 5);
     fireEvent.doubleClick(handle);
     expect(reset).toBe(1);
+  });
+
+  it("suit le pointeur : +150 px de souris = +150 px de largeur (sidebar)", () => {
+    let width = 280;
+    const view = render(
+      <ResizeHandle
+        label="Resize sidebar"
+        unit="px"
+        value={width}
+        min={180}
+        max={900}
+        onChange={(value) => {
+          width = value;
+          view.rerender(
+            <ResizeHandle label="Resize sidebar" unit="px" value={width} min={180} max={900} onChange={(v) => (width = v)} />,
+          );
+        }}
+      />,
+    );
+    const handle = screen.getByRole("separator", { name: "Resize sidebar" });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 300 });
+    // plusieurs pas, comme un vrai glisser
+    for (const x of [330, 360, 400, 450]) fireEvent.pointerMove(handle, { pointerId: 1, clientX: x });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(width).toBe(430);
+  });
+
+  it("suit le pointeur pour un ratio, sur la largeur du conteneur", () => {
+    let ratio = 0.5;
+    const view = render(
+      <div style={{ width: 800 }}>
+        <ResizeHandle
+          label="Resize split"
+          value={ratio}
+          min={0.15}
+          max={0.85}
+          onChange={(value) => {
+            ratio = value;
+            view.rerender(
+              <div style={{ width: 800 }}>
+                <ResizeHandle label="Resize split" value={ratio} min={0.15} max={0.85} onChange={(v) => (ratio = v)} />
+              </div>,
+            );
+          }}
+        />
+      </div>,
+    );
+    const handle = screen.getByRole("separator", { name: "Resize split" });
+    // conteneur de 800 px (jsdom ne calcule pas la largeur : on la force)
+    Object.defineProperty(handle.parentElement!, "clientWidth", { value: 800, configurable: true });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 400 });
+    for (const x of [350, 300, 250, 200]) fireEvent.pointerMove(handle, { pointerId: 1, clientX: x });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(ratio).toBeCloseTo(0.5 - 200 / 800, 5);
   });
 
   it("glisse avec les pointer events et capture le pointeur", () => {
@@ -225,6 +283,79 @@ describe("Settings", () => {
     const field = await screen.findByLabelText("Custom code font");
     await user.type(field, "Iosevka");
     expect(window.localStorage.getItem(CODE_FONT_KEY)).toBe("Iosevka");
+  });
+});
+
+describe("défilement à grande taille (L3)", () => {
+  it("g amène la ligne ciblée dans le viewport du scroller à 16 px", async () => {
+    const { view, user } = await openWorkspace();
+    setLayoutPrefs({ codeSize: 16 });
+    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await waitFor(() => expect(view.container.querySelector('[data-row="0x1001846"]')).toBeTruthy());
+
+    const scroller = view.container.querySelector('[data-pane="asm"]') as HTMLElement;
+    Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
+
+    fireEvent.keyDown(window, { key: "g" });
+    const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+    await user.type(field, "0x1001846{Enter}");
+
+    await waitFor(() => {
+      const row = view.container.querySelector('[data-row="0x1001846"]') as HTMLElement;
+      expect(row.getAttribute("data-selected")).toBe("true");
+      const rows = [...view.container.querySelectorAll('[data-pane="asm"] [data-row]')];
+      const index = rows.indexOf(row);
+      const top = index * 27;
+      // entièrement dans [scrollTop, scrollTop + clientHeight]
+      expect(scroller.scrollTop).toBeLessThanOrEqual(top);
+      expect(top + 27).toBeLessThanOrEqual(scroller.scrollTop + 400);
+    });
+  });
+});
+
+describe("popover Settings", () => {
+  it("se ferme sur Échap, au clic extérieur et sur l'engrenage", async () => {
+    const { view, user } = await openWorkspace();
+    const gear = screen.getByLabelText("Settings");
+
+    await user.click(gear);
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+
+    await user.click(gear);
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    fireEvent.mouseDown(view.container.querySelector(".ptml") as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+
+    await user.click(gear);
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await user.click(gear);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+  });
+
+  it("les lignes de code suivent la taille du code (labels, xrefs, commentaires)", async () => {
+    const { view, user } = await openWorkspace();
+    setLayoutPrefs({ codeSize: 16, split: 0.5 });
+    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByLabelText("Show mnemonic explanations"));
+    (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
+    fireEvent.keyDown(window, { key: "g" });
+    const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+    await user.type(field, "0x1001846{Enter}");
+
+    const label = await waitFor(() => {
+      const element = view.container.querySelector('[data-block-label="loc_1001846"]') as HTMLElement | null;
+      expect(element).toBeTruthy();
+      return element!;
+    });
+    // les conteneurs portent la classe du code : la taille vient des variables
+    expect(label.className).toContain("uv-code");
+    // le panneau entier porte la classe du code : labels, xrefs et commentaires
+    // héritent de --uv-code-size
+    expect(label.closest('[data-pane="asm"]')?.className).toContain("uv-code");
+    const comment = view.container.querySelector("[data-asm-comment]") as HTMLElement;
+    expect(comment.className).toContain("uv-code");
   });
 });
 

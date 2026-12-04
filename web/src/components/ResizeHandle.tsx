@@ -24,11 +24,27 @@ interface Props {
   step?: number;
   /** Position de la poignée (bord droit de la barre latérale). */
   side?: "left" | "right";
+  /**
+   * Unité de la valeur : `px` (barre latérale) ou `ratio` (split). Le geste est
+   * toujours mesuré en pixels écran, puis converti : 1 px de souris = 1 px de
+   * largeur, ou 1 px de souris / largeur du conteneur = variation de ratio.
+   */
+  unit?: "px" | "ratio";
 }
 
-export function ResizeHandle({ value, min, max, onChange, onReset, label, step = 0.02, side = "right" }: Props) {
+export function ResizeHandle({
+  value,
+  min,
+  max,
+  onChange,
+  onReset,
+  label,
+  step = 0.02,
+  side = "right",
+  unit = "ratio",
+}: Props) {
   const [dragging, setDragging] = useState(false);
-  const start = useRef<{ pointer: number; value: number } | null>(null);
+  const start = useRef<{ pointer: number; value: number; span: number } | null>(null);
 
   const clamp = useCallback((next: number) => Math.min(max, Math.max(min, next)), [min, max]);
 
@@ -39,7 +55,10 @@ export function ResizeHandle({ value, min, max, onChange, onReset, label, step =
     if (typeof event.currentTarget.setPointerCapture === "function") {
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    start.current = { pointer: event.clientX, value };
+    // largeur de référence mesurée **au pointerdown** : celle du conteneur
+    // redimensionné, pas celle de la fenêtre
+    const span = event.currentTarget.parentElement?.clientWidth || window.innerWidth || 1;
+    start.current = { pointer: event.clientX, value, span };
     setDragging(true);
     // pas de sélection de texte pendant le glisser
     document.body.style.userSelect = "none";
@@ -48,8 +67,9 @@ export function ResizeHandle({ value, min, max, onChange, onReset, label, step =
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!start.current) return;
-    const reference = typeof window === "undefined" ? 1000 : window.innerWidth;
-    const delta = ((event.clientX - start.current.pointer) / reference) * (max - min) * (side === "left" ? -1 : 1);
+    const sign = side === "left" ? -1 : 1;
+    const pixels = (event.clientX - start.current.pointer) * sign;
+    const delta = unit === "px" ? pixels : (pixels / start.current.span) * 1;
     onChange(clamp(start.current.value + delta));
   };
 

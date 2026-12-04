@@ -39,13 +39,35 @@ export function SettingsPopover() {
   const root = useRef<HTMLDivElement | null>(null);
 
   // fermeture au clic extérieur
+  /** Rend le focus à la vue (le popover ne doit pas garder le clavier). */
+  const releaseFocus = () => {
+    const pane = document.querySelector<HTMLElement>('[data-pane="asm"], [data-pane="c"], [data-pane="listing"]');
+    pane?.focus({ preventScroll: true });
+  };
+
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (root.current && !root.current.contains(event.target as Node)) setOpen(false);
+    const close = () => {
+      setOpen(false);
+      releaseFocus();
     };
-    window.addEventListener("mousedown", onPointerDown);
-    return () => window.removeEventListener("mousedown", onPointerDown);
+    // clic extérieur (capture : aucune vue n'arrête l'événement) et Échap
+    const onPointerDown = (event: MouseEvent) => {
+      if (root.current && !root.current.contains(event.target as Node)) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Échap ferme le popover, pas la vue
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    window.addEventListener("mousedown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
   }, [open]);
 
   const setFont = (font: string) => {
@@ -59,7 +81,12 @@ export function SettingsPopover() {
         type="button"
         aria-label="Settings"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setOpen((value) => {
+            if (value) releaseFocus();
+            return !value;
+          });
+        }}
         className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[var(--uv-ui-size)] text-ash-lilac transition hover:text-soft-quartz"
         title="Settings"
       >

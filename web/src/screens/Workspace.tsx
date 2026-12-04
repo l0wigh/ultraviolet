@@ -1097,6 +1097,7 @@ export function Workspace({
             </div>
             <ResizeHandle
               label="Resize sidebar"
+              unit="px"
               value={sidebarWidth}
               min={SIDEBAR_MIN}
               max={sidebarMaxWidth()}
