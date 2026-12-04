@@ -1047,6 +1047,9 @@ export function Workspace({
       // les champs de saisie gardent leurs touches
       if (focusIsEditable()) return;
 
+      // les répétitions de touche (F7/F8 maintenues) doivent produire un pas
+      // chacune : on ne filtre pas `event.repeat`, la file de useEmu sérialise
+      // les commandes et aucune n'est perdue
       // F2 pose un point d'arrêt **même sans session** : on les pose avant de
       // démarrer, ils sont mémorisés par projet puis reposés au démarrage.
       if (key === "F2") {
@@ -1067,6 +1070,11 @@ export function Workspace({
 
       // tout le reste demande une session en cours
       if (!session.active) return;
+      if (key === "F5" && event.shiftKey && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        void session.restart();
+        return;
+      }
       if (key === "F5" && event.shiftKey) {
         event.preventDefault();
         void session.stop();
@@ -1168,7 +1176,12 @@ export function Workspace({
             aria-label="Debug"
             aria-pressed={emu.active}
             title="Debug (F9)"
-            onClick={() => (emu.active ? emu.setDrawerOpen(!emu.drawerOpen) : emu.openStart())}
+            onClick={() => {
+              // après `exited` / `faulted`, Debug relance : la boîte se rouvre
+              const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
+              if (!emu.active || finished) emu.openStart();
+              else emu.setDrawerOpen(!emu.drawerOpen);
+            }}
             className={[
               "rounded-full border px-2 py-[2px] transition",
               emu.active ? "border-emu-pc/60 text-emu-pc" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
@@ -1215,6 +1228,12 @@ export function Workspace({
           error={emu.error}
           errorCode={emu.errorCode}
           onDismissError={emu.clearError}
+          onRestart={() => void emu.restart()}
+          queued={emu.queued}
+          onRunTo={() => {
+            const target = emuCursorRef.current;
+            if (target) void emu.runTo(target);
+          }}
         />
       ) : null}
 
