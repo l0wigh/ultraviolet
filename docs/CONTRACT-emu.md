@@ -39,7 +39,8 @@ il répond `ok:false` et reste vivant (`quit` mis à part).
 - `flags` : vue décomposée de `eflags`, toujours les neuf mêmes clés.
 - `changed` : registres modifiés par la **dernière** commande (drapeaux repliés sur `eflags`).
 - `fault` : `{"kind": "unmapped_read"|"unmapped_write"|"unmapped_fetch"|"syscall"|"other", "address": "0x…", "pc": "0x…"}`.
-- `steps` : instructions exécutées depuis le `load`.
+- `steps` : instructions exécutées depuis le `load`, **comptées par un hook de code** (donc exact
+  pour `step` comme pour `cont` ; coût mesuré ×4,3 en E0.5 — c'est le prix de la couverture).
 - `historyDepth` : nombre de pas disponibles pour `stepBack` (profondeur du journal de deltas).
 
 ## Commandes démon
@@ -146,10 +147,20 @@ emu_no_history        plus assez d'historique pour `stepBack`
 - L'émulateur charge le binaire **avec la surcouche `patches.json`** au moment du `start`.
 - Le binaire d'origine n'est **jamais** modifié ; `memWrite` ne touche que la mémoire émulée.
 - **Bac à sable (D5)** : réseau désactivé (`socket`/`connect` renvoient `-ENETUNREACH`), rootfs copié
-  dans un dossier temporaire **par session** et supprimé à la fin, `RLIMIT_AS` à **1 Gio**, limite
-  d'instructions par commande (défaut 50 000 000), timeout de commande à **30 s**.
+  dans un dossier temporaire **par session** et supprimé à la fin, limite d'instructions par commande
+  (défaut 50 000 000), timeout de commande à **30 s**.
+- **`RLIMIT_AS` = 3 Gio, et non 1 Gio comme prévu par D5.** Mesure : à 1 Gio, la première émulation
+  échoue sur `Could not allocate dynamic translator buffer` (unicorn réserve un large espace virtuel
+  pour son traducteur) ; 2 Gio passe parfois puis échoue ; **3, 4 et 6 Gio sont stables** (20/20
+  tests). La limite qui borne réellement la mémoire **résidente** reste celle du conteneur
+  (`docker run --memory`), `RLIMIT_AS` bornant l'espace virtuel.
+- `exit_code` de Qiling vaut **0 par défaut** : le démon le met à `None` après le chargement, sinon
+  « pas encore sorti » et « sorti avec 0 » seraient indistinguables.
 - **Pas à pas** : `step` vaut `emu_start(begin=pc, end=0, count=1)` ; `cont` vaut `count=0` ; un pas
   coûte 0,008 ms (E0.5), un `cont` avec hook de code ~424 000 instructions/s.
 - **Retour arrière** : journal de **deltas** (registres modifiés + écritures mémoire attrapées avant
   écriture), profondeur **10 000 pas**. `ql.save` n'est pas utilisé (9,4 Mo par état, E0.6) ; il ne
   sert qu'à `snapshot`/`restore` nommés, à la demande explicite.
+- Le journal est alimenté **par instruction** pendant `step`, `stepOver`, `stepOut` et au point
+  d'arrêt d'un `cont` : `stepBack` remonte donc les pas d'une commande `step` et les arrêts, pas
+  chaque instruction d'un `cont` long (ce serait 100 % de surcoût pour un usage marginal).

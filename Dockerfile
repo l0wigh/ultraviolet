@@ -98,7 +98,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-venv \
  && python3 -m venv /opt/uv-emu \
  && /opt/uv-emu/bin/pip install --no-cache-dir --no-deps 'qiling==1.4.6' \
- && /opt/uv-emu/bin/pip install --no-cache-dir -r /app/emu/requirements.txt \
+ && /opt/uv-emu/bin/pip install --no-cache-dir --no-deps -r /app/emu/requirements.txt \
+ && /opt/uv-emu/bin/pip install --no-cache-dir 'pytest==9.2.0' \
  && rm -rf /var/lib/apt/lists/*
 
 # Rootfs minimal x86-64 Linux : ld.so + libc + libm de l'image (LGPL), copié en
@@ -116,7 +117,7 @@ ENV UV_EMU_PYTHON=/opt/uv-emu/bin/python \
     UV_EMU_HISTORY=10000 \
     UV_EMU_STEP_LIMIT=50000000 \
     UV_EMU_COMMAND_TIMEOUT_MS=30000 \
-    UV_EMU_MEMORY_LIMIT=1073741824
+    UV_EMU_MEMORY_LIMIT=3221225472
 
 # 3. Métadonnées utiles au service (/api/uv/health) et au script hôte.
 COPY docker/ /app/docker/
