@@ -237,6 +237,28 @@ describe("barre latérale", () => {
     await waitFor(() => expect(view.container.querySelector("[data-sidebar]")).toBeTruthy());
   });
 
+  it("ne déborde pas verticalement : chaîne min-h-0 et liste qui défile", async () => {
+    const { view } = await openWorkspace();
+    const wrapper = view.container.querySelector("[data-sidebar]") as HTMLElement;
+    const aside = wrapper.querySelector("aside") as HTMLElement;
+
+    // la chaîne flex est contrainte verticalement, sinon la liste déborde sur la
+    // barre de commandes quand le tiroir Debug réduit la hauteur
+    expect(wrapper.className).toContain("min-h-0");
+    expect(aside.className).toContain("min-h-0");
+    expect(aside.className).toContain("h-full");
+
+    // la liste défile à l'intérieur : [role="listbox"] de FunctionList
+    const list = view.container.querySelector('[aria-label="Function list"]') as HTMLElement;
+    expect(list).toBeTruthy();
+    expect(list.className).toContain("overflow-y-auto");
+
+    // et toujours aucun rognage horizontal : la largeur reste celle du wrapper
+    expect(wrapper.className).not.toContain("overflow-hidden");
+    expect(wrapper.className).not.toContain("overflow-x-hidden");
+    expect(wrapper.style.width).toBe(`${SIDEBAR_WIDTH}px`);
+  });
+
   it("n'a qu'une seule largeur déclarée : celle du wrapper, sans rognage", async () => {
     const { view } = await openWorkspace();
     const wrapper = view.container.querySelector("[data-sidebar]") as HTMLElement;
