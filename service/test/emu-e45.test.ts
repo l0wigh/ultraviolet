@@ -23,6 +23,7 @@ const BINARY = new Uint8Array(readFileSync("/bin/ls"));
 interface Ctx {
 	harness: Harness;
 	app: ReturnType<typeof createApp>;
+	projectId: string;
 }
 
 const cleanups: Array<() => void> = [];
@@ -65,7 +66,7 @@ async function context(env: Record<string, string> = {}): Promise<Ctx> {
 		return project.status === "ready";
 	});
 	await service.open(body.id);
-	return { harness, app };
+	return { harness, app, projectId: body.id };
 }
 
 const post = (ctx: Ctx, path: string, body: unknown): Promise<Response> =>
@@ -234,6 +235,37 @@ describe("route `/registers` : aucune valeur n'est ignorée en silence", () => {
 		expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("emu_bad_value");
 		const good = await post(ctx, "/api/uv/emu/registers", { name: "rcx", value: "0x10" });
 		expect(good.status).toBe(200);
+	});
+});
+
+// ------------------------------------------------------- stdinMode (tty/pipe)
+describe("stdinMode", () => {
+	test("`tty` par défaut, `pipe` transmis tel quel au démon", async () => {
+		const ctx = await context();
+		const response = await post(ctx, "/api/uv/emu/start", { stdin: "hello\n" });
+		expect(response.status).toBe(200);
+		const loadFile = JSON.parse(
+			readFileSync(join(ctx.harness.service.emu().session(ctx.projectId!)!.dir, "fake-load.json"), "utf8"),
+		) as { stdinMode?: string };
+		expect(loadFile.stdinMode).toBe("tty");
+	});
+
+	test("`pipe` est accepté", async () => {
+		const ctx = await context();
+		const response = await post(ctx, "/api/uv/emu/start", { stdin: "hello\n", stdinMode: "pipe" });
+		expect(response.status).toBe(200);
+		const session = ctx.harness.service.emu().session(ctx.projectId!)!;
+		const loadFile = JSON.parse(readFileSync(join(session.dir, "fake-load.json"), "utf8")) as { stdinMode?: string };
+		expect(loadFile.stdinMode).toBe("pipe");
+	});
+
+	test("une valeur inconnue renvoie 400 emu_bad_value", async () => {
+		const ctx = await context();
+		for (const value of ["cooked", "", 42, "TTY?"]) {
+			const response = await post(ctx, "/api/uv/emu/start", { stdinMode: value });
+			expect(response.status).toBe(400);
+			expect(((await response.json()) as { error: { code: string } }).error.code).toBe("emu_bad_value");
+		}
 	});
 });
 

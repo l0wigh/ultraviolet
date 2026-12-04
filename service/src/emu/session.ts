@@ -349,6 +349,8 @@ export interface StartEmuInput {
 	/** Patchs du projet : la session émule le binaire **patché**. */
 	patches: readonly Patch[];
 	stdin?: string;
+	/** `tty` (défaut) : un `read` rend une ligne ; `pipe` : tout ce qui est là. */
+	stdinMode?: "tty" | "pipe";
 	argv?: readonly string[];
 	env?: Record<string, string>;
 	mode?: "process" | "function";
@@ -421,6 +423,7 @@ export class EmuManager {
 					argv: input.argv ?? [],
 					env: input.env ?? {},
 					stdin_b64: Buffer.from(input.stdin ?? "", "utf8").toString("base64"),
+					stdinMode: input.stdinMode ?? "tty",
 					mode: input.mode ?? "process",
 					...(input.entry ? { entry: input.entry } : {}),
 					...(input.args ? { args: input.args } : {}),

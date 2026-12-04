@@ -80,6 +80,77 @@ def disassemble(ql, address: int) -> str:
     return ""
 
 
+STDIN_MODES = ("tty", "pipe")
+
+
+class EmuInStream(pipe.SimpleStreamBase):
+    """Entrée standard émulée, en mode **terminal** ou **pipe**.
+
+    Un vrai terminal rend **au plus une ligne** par `read` (le `\n` inclus, et
+    jamais plus de `count` octets) ; un pipe rend ce qu'il a. Le binaire
+    `crackme_01` lit son nom par un `read(0, buf, 15)` brut : avec un pipe, il
+    avalait `hello\n26556\n` d'un coup et la suite ne correspondait plus.
+
+    Les deux chemins de lecture passent par ici : le syscall `read` (Qiling lit
+    `ql.os.stdin`) et les fonctions libc émulées (`fgets`, `scanf`, …), qui
+    finissent par le même appel système.
+    """
+
+    def __init__(self, fd: int = 0, mode: str = "tty") -> None:
+        pipe.SimpleStreamBase.__init__(self, fd)
+        self.mode = mode if mode in STDIN_MODES else "tty"
+        self._buffer = bytearray()
+
+    # -- écriture (le service pousse la saisie) ---------------------------
+    def write(self, data) -> int:
+        payload = bytes(data)
+        self._buffer += payload
+        return len(payload)
+
+    def seek(self, *_args, **_kwargs) -> int:
+        # Même contrat que `SimpleStringBuffer` : un FIFO ne se déplace pas.
+        raise OSError("Illegal seek")
+
+    def seekable(self) -> bool:
+        return False
+
+    @property
+    def name(self):
+        return None
+
+    # -- lecture ----------------------------------------------------------
+    def read(self, size: int = -1) -> bytes:
+        if not self._buffer:
+            return b""
+        if size is None or size < 0:
+            size = len(self._buffer)
+        if size == 0:
+            return b""
+        if self.mode == "pipe":
+            chunk = bytes(self._buffer[:size])
+            del self._buffer[:size]
+            return chunk
+        # tty : au plus une ligne, `\n` inclus, et au plus `size` octets.
+        limit = min(size, len(self._buffer))
+        newline = self._buffer.find(b"\n", 0, limit)
+        take = newline + 1 if newline >= 0 else limit
+        chunk = bytes(self._buffer[:take])
+        del self._buffer[:take]
+        return chunk
+
+    def readline(self, size: int = -1) -> bytes:
+        return self.read(size)
+
+    def readinto(self, target) -> int:
+        data = self.read(len(target))
+        target[: len(data)] = data
+        return len(data)
+
+    @property
+    def pending(self) -> bytes:
+        return bytes(self._buffer)
+
+
 class EmuError(Exception):
     """Erreur du contrat : un code stable et un message lisible."""
 
@@ -186,6 +257,7 @@ class Session:
         self.event_seq = 0
         self.output_seq = 0
         self.convention = "sysv"
+        self.stdin_mode = "tty"
 
     def stop(self) -> None:
         """Ferme la session : rootfs temporaire supprimé, état remis à `idle`."""
@@ -658,7 +730,11 @@ def cmd_load(session: Session, request: dict) -> dict:
     session.convention = request.get("convention") or ("ms" if kind == "pe" else "sysv")
     session.regs = REGS_X8664 if int(ql.arch.bits) == 64 else REGS_X86
 
-    ql.os.stdin = pipe.SimpleInStream(0)
+    stdin_mode = str(request.get("stdinMode") or "tty").lower()
+    if stdin_mode not in STDIN_MODES:
+        raise EmuError("emu_bad_value", 'stdinMode must be "tty" or "pipe".')
+    session.stdin_mode = stdin_mode
+    ql.os.stdin = EmuInStream(0, stdin_mode)
     payload = base64.b64decode(request.get("stdin_b64") or "")
     if payload:
         ql.os.stdin.write(payload)
@@ -1149,9 +1225,12 @@ def cmd_restore(session: Session, request: dict) -> dict:
 def cmd_stdin_write(session: Session, request: dict) -> dict:
     session._require_session()
     assert session.ql is not None
+    if getattr(session.ql, "os", None) is None:
+        raise EmuError("emu_unsupported_format", "No stdin stream for this session.")
     data = base64.b64decode(request.get("b64") or "")
+    # Même mode que le `load` : en `tty`, la ligne suivante sera rendue seule.
     session.ql.os.stdin.write(data)
-    return {"written": len(data)}
+    return {"written": len(data), "mode": session.stdin_mode}
 
 
 def cmd_coverage(session: Session, request: dict) -> dict:
