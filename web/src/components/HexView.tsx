@@ -397,7 +397,7 @@ export function HexView({
       <div
         key={offset}
         style={{ top: row * ROW_HEIGHT, height: ROW_HEIGHT }}
-        className="absolute inset-x-0 flex items-center gap-2 whitespace-pre px-2 font-mono text-[12px] leading-[18px]"
+        className="absolute inset-x-0 flex items-center gap-2 whitespace-pre px-2 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px]"
       >
         <span className="w-[68px] shrink-0 text-dim-fog">{formatOffset(offset)}</span>
         <span className="w-[78px] shrink-0 text-ash-lilac/70">{formatAddress(address)}</span>
@@ -494,7 +494,7 @@ export function HexView({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="flex h-8 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3 text-[11px] text-dim-fog">
+      <div className="flex h-8 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
         <span className="text-ash-lilac">{info?.format ?? "…"}</span>
         {info ? <span className="truncate">{info.name}</span> : null}
         <span>{size.toLocaleString("en-US")} bytes</span>
@@ -518,7 +518,7 @@ export function HexView({
                     setGoToError(null);
                   }
                 }}
-                className="w-56 rounded-full border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[11px] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+                className="w-56 rounded-full border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
               />
               <button type="button" onClick={() => void runGoTo()} className="text-lilac-beam">
                 Go
@@ -542,7 +542,7 @@ export function HexView({
       {overwrite ? (
         <div
           data-hex-overwrite=""
-          className="flex shrink-0 items-center gap-2 border-b border-horizon-glow/50 bg-night-violet px-3 py-1 font-mono text-[11px]"
+          className="flex shrink-0 items-center gap-2 border-b border-horizon-glow/50 bg-night-violet px-3 py-1 font-mono text-[calc(11px*var(--uv-ui-scale))]"
         >
           <span className="text-dim-fog">overwrite @{info ? addressOfRow(info, overwrite.offset) ?? "—" : "—"}</span>
           <span className="text-lilac-beam">{overwrite.hex.replace(/(.{2})/g, "$1 ").trim() || "—"}</span>
@@ -556,12 +556,12 @@ export function HexView({
       ) : null}
 
       {goToError ? (
-        <p role="alert" className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[11px] text-danger">
+        <p role="alert" className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {goToError}
         </p>
       ) : null}
       {infoError ? (
-        <p role="alert" className="p-3 text-[12px] text-danger">
+        <p role="alert" className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-danger">
           {infoError}
         </p>
       ) : null}
@@ -582,7 +582,7 @@ export function HexView({
         </div>
 
         <aside className="flex w-[190px] shrink-0 flex-col border-l border-glass-white-10">
-          <p className="px-2 py-1 text-[10px] uppercase tracking-[1px] text-dim-fog">Sections</p>
+          <p className="px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">Sections</p>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {(info?.sections ?? []).map((section) => (
               <button
@@ -591,7 +591,7 @@ export function HexView({
                 onClick={() => jumpTo(section.fileOffset)}
                 title={`${section.name} — offset ${section.fileOffset}, ${section.fileSize} bytes`}
                 className={[
-                  "flex w-full items-center gap-1 px-2 py-[2px] text-left font-mono text-[11px]",
+                  "flex w-full items-center gap-1 px-2 py-[2px] text-left font-mono text-[calc(11px*var(--uv-ui-scale))]",
                   currentSection?.fileOffset === section.fileOffset
                     ? "bg-glass-white-04 text-soft-quartz"
                     : "text-ash-lilac hover:bg-glass-white-02",
@@ -602,13 +602,13 @@ export function HexView({
               </button>
             ))}
             {info && info.sections.length === 0 ? (
-              <p className="px-2 py-1 text-[11px] text-dim-fog">No section information.</p>
+              <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">No section information.</p>
             ) : null}
           </div>
         </aside>
       </div>
 
-      <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
+      <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
         {selectionStart !== null ? (
           <>
             <span>
@@ -663,12 +663,12 @@ export function HexView({
           className="fixed z-40 min-w-[220px] rounded-lg border border-glass-white-10 bg-night-violet py-1 shadow-xl"
         >
           {menu.location === null && menu.error === null ? (
-            <p className="px-3 py-1 text-[11px] text-dim-fog">Resolving…</p>
+            <p className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">Resolving…</p>
           ) : menu.error ? (
-            <p className="px-3 py-1 text-[11px] text-danger">{menu.error}</p>
+            <p className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">{menu.error}</p>
           ) : (
             <>
-              <p className="px-3 py-1 font-mono text-[10px] text-dim-fog">offset {formatOffset(menu.offset)}</p>
+              <p className="px-3 py-1 font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">offset {formatOffset(menu.offset)}</p>
               {menu.location?.function ? (
                 <button
                   type="button"
@@ -678,7 +678,7 @@ export function HexView({
                     setMenu(null);
                     if (target) onOpenFunction(target.id);
                   }}
-                  className="block w-full px-3 py-1 text-left text-[12px] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
+                  className="block w-full px-3 py-1 text-left text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
                 >
                   Open function {menu.location.function.name}
                 </button>
@@ -692,13 +692,13 @@ export function HexView({
                     setMenu(null);
                     if (target) onShowStringUses(`/string/${target.address}`, target.value);
                   }}
-                  className="block w-full px-3 py-1 text-left text-[12px] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
+                  className="block w-full px-3 py-1 text-left text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
                 >
                   Show string uses
                 </button>
               ) : null}
               {!menu.location?.function && !menu.location?.string ? (
-                <p className="px-3 py-1 text-[11px] text-dim-fog">No function or string at this offset.</p>
+                <p className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">No function or string at this offset.</p>
               ) : null}
             </>
           )}

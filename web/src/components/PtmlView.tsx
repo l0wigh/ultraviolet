@@ -665,7 +665,7 @@ export function PtmlView({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {!belongs ? (
-        <p role="alert" className="p-4 text-[12px] text-danger">
+        <p role="alert" className="p-4 text-[calc(12px*var(--uv-ui-scale))] text-danger">
           This document belongs to another function.
         </p>
       ) : null}
@@ -677,7 +677,7 @@ export function PtmlView({
         // parent doit la clipper au lieu de laisser défiler. overflow-auto donne
         // le défilement vertical et horizontal (white-space: pre dans index.css).
         data-pane={pane}
-        className="ptml h-full overflow-auto px-4 py-3 font-mono text-[13px] leading-[20px] text-muted-steel"
+        className="ptml h-full overflow-auto px-4 py-3 font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[20px] text-muted-steel"
         onClick={onClick}
         onMouseOver={onMouseOver}
         onContextMenu={onContextMenu}
@@ -712,7 +712,7 @@ export function PtmlView({
               onClick={() => openEditor(item.action, item.target)}
               disabled={disabled || Boolean(item.disabledReason)}
               title={item.disabledReason ?? (item.action === "rename" ? "N" : item.action === "retype" ? "Y" : ";")}
-              className="block w-full px-3 py-[5px] text-left text-[12px] text-soft-quartz transition hover:bg-glass-white-04 disabled:cursor-not-allowed disabled:text-dim-fog"
+              className="block w-full px-3 py-[5px] text-left text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz transition hover:bg-glass-white-04 disabled:cursor-not-allowed disabled:text-dim-fog"
             >
               {item.label}
             </button>
@@ -721,7 +721,7 @@ export function PtmlView({
             <p
               role="note"
               title="Comments attach to machine instructions, not to declarations"
-              className="max-w-[220px] px-3 py-[5px] text-left text-[11px] leading-[15px] text-dim-fog"
+              className="max-w-[220px] px-3 py-[5px] text-left text-[calc(11px*var(--uv-ui-scale))] leading-[15px] text-dim-fog"
             >
               {menu.notice}
             </p>
@@ -732,7 +732,7 @@ export function PtmlView({
             role="menuitem"
             disabled
             title="Coming later"
-            className="block w-full px-3 py-[5px] text-left text-[12px] text-dim-fog"
+            className="block w-full px-3 py-[5px] text-left text-[calc(12px*var(--uv-ui-scale))] text-dim-fog"
           >
             Code switch
           </button>

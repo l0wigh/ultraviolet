@@ -1220,7 +1220,7 @@ export function RizinWorkspace({
                 setComment(null);
               }
             }}
-            className="ml-2 w-[200px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[12px] text-soft-quartz"
+            className="ml-2 w-[200px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
           />
         ) : (
           <AsmComment
@@ -1357,14 +1357,14 @@ export function RizinWorkspace({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-glass-white-10 px-3 text-[11px] text-dim-fog">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
         <span>{instructions.length} instructions</span>
         {nav ? (
           <button
             type="button"
             onClick={() => setCallsTab((open) => (open ? null : "callers"))}
             aria-pressed={callsTab !== null}
-            className="rounded-full border border-glass-white-10 px-2 py-[1px] text-[11px] text-ash-lilac hover:text-soft-quartz"
+            className="rounded-full border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
           >
             Calls
           </button>
@@ -1402,7 +1402,7 @@ export function RizinWorkspace({
       </div>
 
       {(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
-        <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[11px] text-dim-fog">
+        <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
           <button
             type="button"
             onClick={() => setWarningsOpen((open) => !open)}
@@ -1412,7 +1412,7 @@ export function RizinWorkspace({
             {`${warningsOpen ? "▾" : "▸"} ${decompiled?.warnings?.length} warnings`}
           </button>
           {warningsOpen ? (
-            <ul className="mt-1 max-h-40 overflow-auto font-mono text-[11px] text-ash-lilac">
+            <ul className="mt-1 max-h-40 overflow-auto font-mono text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac">
               {(decompiled?.warnings ?? []).map((warning, position) => (
                 <li key={position}>{warning}</li>
               ))}
@@ -1422,12 +1422,12 @@ export function RizinWorkspace({
       ) : null}
 
       {notice ? (
-        <p role="status" className="shrink-0 px-3 py-1 text-[11px] text-lilac-beam">
+        <p role="status" className="shrink-0 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam">
           {notice}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="px-3 py-1 text-[11px] text-danger">
+        <p role="alert" className="px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {error}
         </p>
       ) : null}
@@ -1448,7 +1448,7 @@ export function RizinWorkspace({
                 setGoTo(null);
               }
             }}
-            className="w-64 rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[12px] text-soft-quartz"
+            className="w-64 rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
           />
         </div>
       ) : null}
@@ -1616,7 +1616,7 @@ export function RizinWorkspace({
       {addressXrefs ? (
         <aside className="shrink-0 border-b border-glass-white-10" aria-label="Xrefs">
           <div className="flex items-center gap-2 px-2 py-1">
-            <p className="truncate text-[11px] uppercase tracking-[1px] text-dim-fog">
+            <p className="truncate text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">
               Xrefs to {addressXrefs.address}
             </p>
             <button
@@ -1636,7 +1636,7 @@ export function RizinWorkspace({
             ref={xrefList}
             tabIndex={-1}
             aria-label="Xrefs list"
-            className="max-h-40 overflow-auto px-2 pb-1 text-[12px] text-ash-lilac"
+            className="max-h-40 overflow-auto px-2 pb-1 text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
           >
             {addressXrefs.refs.length === 0 ? <li className="text-dim-fog">No reference</li> : null}
             {addressXrefs.refs.map((ref, position) => (
@@ -1697,7 +1697,7 @@ export function RizinWorkspace({
           role="menu"
           aria-label="Edit"
           style={{ position: "fixed", left: editMenu.x, top: editMenu.y }}
-          className="z-50 min-w-[180px] rounded border border-glass-white-10 bg-night-violet p-1 text-[12px] shadow-lg"
+          className="z-50 min-w-[180px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
         >
           {editMenu.rename ? (
             <button type="button" role="menuitem"
@@ -1730,7 +1730,7 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
-      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
+      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
         <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow · Esc/Alt+← back</span>
       </footer>

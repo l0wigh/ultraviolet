@@ -246,12 +246,12 @@ export function LinearListing({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[11px] text-dim-fog" role="status">
+      <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog" role="status">
         Linear listing at <span className="font-mono text-soft-quartz">{start || "—"}</span> · {lines.length} lines ·
         P create function · U undefine · C disassemble · D data · A string
       </div>
       {error ? (
-        <p role="alert" className="shrink-0 px-3 py-1 text-[11px] text-danger">
+        <p role="alert" className="shrink-0 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {error}
         </p>
       ) : null}
@@ -275,9 +275,9 @@ export function LinearListing({
         onScroll={onScroll}
         data-pane="listing"
         aria-label="Linear listing"
-        className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[12px] leading-[20px]"
+        className="ptml min-h-0 flex-1 overflow-auto px-2 py-2 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[20px]"
       >
-        {loading && lines.length === 0 ? <p className="text-[12px] text-dim-fog">Loading…</p> : null}
+        {loading && lines.length === 0 ? <p className="text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p> : null}
         {lines.map((line, index) => {
           const header = line.function && line.function !== lines[index - 1]?.function ? line.function : null;
           const patched = patchAt(patches, line.address);
@@ -288,7 +288,7 @@ export function LinearListing({
                   type="button"
                   data-function-header={header}
                   onClick={() => onOpenFunction(header, line.address)}
-                  className="mt-1 flex w-full items-center gap-2 border-t border-glass-white-10 px-2 py-1 text-left text-[11px] text-lilac-beam hover:text-soft-quartz"
+                  className="mt-1 flex w-full items-center gap-2 border-t border-glass-white-10 px-2 py-1 text-left text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam hover:text-soft-quartz"
                 >
                   <span className="truncate font-mono">{header}</span>
                 </button>

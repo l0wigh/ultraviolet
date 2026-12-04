@@ -348,17 +348,17 @@ export function CommandBar({
             setOpen((current) => !current);
             if (open) onReleaseFocus?.();
           }}
-          className="rounded border border-glass-white-10 px-2 text-[11px] text-ash-lilac hover:text-soft-quartz"
+          className="rounded border border-glass-white-10 px-2 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
         >
           {open ? "▾" : "▸"}
         </button>
-        <span className="font-mono text-[12px] text-lilac-beam">{prompt}&gt;</span>
+        <span className="font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam">{prompt}&gt;</span>
         {engine === "rizin" ? (
           <select
             aria-label="Command mode"
             value={mode}
             onChange={(event) => setMode(event.target.value as CommandMode)}
-            className="rounded-full border border-glass-white-10 bg-glass-white-04 px-2 py-[1px] text-[11px] text-soft-quartz"
+            className="rounded-full border border-glass-white-10 bg-glass-white-04 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz"
           >
             <option value="uv">uv</option>
             <option value="rizin">rizin</option>
@@ -375,10 +375,10 @@ export function CommandBar({
           onKeyDown={onKeyDown}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[12px] text-soft-quartz focus:border-horizon-glow focus:outline-none aria-busy:opacity-60"
+          className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none aria-busy:opacity-60"
         />
         {isRunning ? (
-          <span role="status" className="text-[11px] text-lilac-beam">
+          <span role="status" className="text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam">
             Running…
           </span>
         ) : null}
@@ -386,7 +386,7 @@ export function CommandBar({
           type="button"
           aria-label="Clear output"
           onClick={() => setLog([])}
-          className="rounded border border-glass-white-10 px-2 text-[11px] text-ash-lilac hover:text-soft-quartz"
+          className="rounded border border-glass-white-10 px-2 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
         >
           Clear
         </button>
@@ -418,9 +418,9 @@ export function CommandBar({
                   completionIndex === index ? "bg-glass-white-04" : "",
                 ].join(" ")}
               >
-                <span className="w-[220px] shrink-0 truncate font-mono text-[12px] text-soft-quartz">{item.usage}</span>
-                <span className="truncate text-[11px] text-dim-fog">{item.description}</span>
-                {item.allowed ? null : <span className="ml-auto text-[10px] text-ash-lilac">not here</span>}
+                <span className="w-[220px] shrink-0 truncate font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz">{item.usage}</span>
+                <span className="truncate text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">{item.description}</span>
+                {item.allowed ? null : <span className="ml-auto text-[calc(10px*var(--uv-ui-scale))] text-ash-lilac">not here</span>}
               </button>
             </li>
           ))}
@@ -428,7 +428,7 @@ export function CommandBar({
       ) : null}
 
       {open && currentHelp ? (
-        <p data-completion-help="" className="border-t border-glass-white-10 px-2 py-[1px] text-[11px] text-dim-fog">
+        <p data-completion-help="" className="border-t border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
           <span className="font-mono text-ash-lilac">{currentHelp.usage}</span>
           {" · "}
           {currentHelp.description}
@@ -441,10 +441,10 @@ export function CommandBar({
           ref={outputRef}
           aria-live="polite"
           data-command-output=""
-          className="max-h-[160px] min-h-[48px] overflow-auto border-t border-glass-white-10 px-2 py-1 font-mono text-[12px] leading-[18px] resize-y"
+          className="max-h-[160px] min-h-[48px] overflow-auto border-t border-glass-white-10 px-2 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] resize-y"
         >
           {log.length === 0 ? (
-            <p className="text-[11px] text-dim-fog">
+            <p className="text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
               {helpRows.length} commands for {engine}. Type <span className="text-soft-quartz">help</span> for the table.
             </p>
           ) : null}
@@ -466,7 +466,7 @@ export function CommandBar({
             </div>
           ))}
           {input.trim() === "help" || input.trim() === "?" ? (
-            <table aria-label="Command help" className="mt-1 w-full text-[11px] text-ash-lilac">
+            <table aria-label="Command help" className="mt-1 w-full text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac">
               <tbody>
                 {helpRows.map((entry) => (
                   <tr key={entry.name}>

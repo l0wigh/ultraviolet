@@ -279,8 +279,8 @@ export function SidePanel({
                 : "Filter segments";
 
   return (
-    <aside className="flex w-[320px] shrink-0 flex-col border-r border-glass-white-10">
-      <div className="side-tabs shrink-0 border-b border-glass-white-10 px-2 py-1">
+    <aside className="flex w-full min-w-0 shrink-0 flex-col border-r border-glass-white-10">
+      <div className="side-tabs flex-wrap min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1">
         {(["functions", "imports", "strings", "names", "exports", "segments", "patches"] as SideTab[]).map((entry) => (
           <button
             key={entry}
@@ -292,7 +292,7 @@ export function SidePanel({
             aria-pressed={tab === entry}
 
             className={[
-              "rounded-full px-2 py-[2px] text-[11px] capitalize transition",
+              "shrink-0 whitespace-nowrap rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize transition",
               tab === entry
                 ? "bg-glass-white-04 text-soft-quartz halo-active"
                 : "text-ash-lilac hover:text-soft-quartz",
@@ -308,7 +308,7 @@ export function SidePanel({
 
       {tab === "functions" || tab === "names" ? (
         engine !== "rizin" ? (
-  <label className="flex items-center gap-1 border-b border-glass-white-10 px-2 py-1 text-[10px] text-dim-fog">
+  <label className="flex min-w-0 items-center gap-1 border-b border-glass-white-10 px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
             <input
               type="checkbox"
               aria-label="Show PLT stubs"
@@ -334,16 +334,16 @@ export function SidePanel({
           onChange={(event) => setQuery(event.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="w-full rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[5px] font-mono text-[12px] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+          className="min-w-0 w-full rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
         />
       </div>
 
       <div className="min-h-0 flex-1">
         {tab === "functions" ? (
           loadingFunctions ? (
-            <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
+            <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
           ) : errorFunctions ? (
-            <p className="p-3 text-[12px] text-danger">{errorFunctions}</p>
+            <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-danger">{errorFunctions}</p>
           ) : (
             <VirtualList
               items={filteredFunctions}
@@ -359,13 +359,13 @@ export function SidePanel({
                   title={`${item.name} — ${item.address}`}
                   aria-selected={item.id === selectedId}
                   className={[
-                    "flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[13px] leading-[18px] truncate",
+                    "flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] truncate",
                     item.id === selectedId
                       ? "bg-glass-white-04 text-soft-quartz halo-active"
                       : "text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
                   ].join(" ")}
                 >
-                  <span className="w-[9px] shrink-0 text-[10px] text-dim-fog">
+                  <span className="w-[9px] shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
                     {item.kind === "thunk" ? "t" : item.kind === "imported" ? "i" : "ƒ"}
                   </span>
                   <span
@@ -378,7 +378,7 @@ export function SidePanel({
                     {item.name}
                   </span>
                   {item.relayOf ? (
-                    <span className="ml-2 shrink-0 text-[10px] text-dim-fog">{relaySuffix(item.relayOf)}</span>
+                    <span className="ml-2 shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{relaySuffix(item.relayOf)}</span>
                   ) : null}
                 </button>
               )}
@@ -388,9 +388,9 @@ export function SidePanel({
 
         {tab === "imports" ? (
           imports.status && !imports.value ? (
-            <p className="p-3 text-[12px] text-dim-fog">Indexing imports…</p>
+            <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Indexing imports…</p>
           ) : imports.error ? (
-            <p className="p-3 text-[12px] text-danger">{imports.error}</p>
+            <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-danger">{imports.error}</p>
           ) : (
             <VirtualList
               items={filteredImports}
@@ -404,11 +404,11 @@ export function SidePanel({
                   type="button"
                   onClick={() => onCallers(item.id, item.name)}
                   title={`${item.name}${item.library ? ` — ${item.library}` : ""}`}
-                  className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[13px] leading-[18px] text-ash-lilac truncate hover:bg-glass-white-02 hover:text-soft-quartz"
+                  className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac truncate hover:bg-glass-white-02 hover:text-soft-quartz"
                 >
-                  <span className="w-[9px] shrink-0 text-[10px] text-dim-fog">i</span>
+                  <span className="w-[9px] shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">i</span>
                   <span className="truncate">{item.name}</span>
-                  {item.library ? <span className="ml-auto text-[11px] text-dim-fog">{item.library}</span> : null}
+                  {item.library ? <span className="ml-auto text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">{item.library}</span> : null}
                 </button>
               )}
             />
@@ -417,12 +417,12 @@ export function SidePanel({
 
         {tab === "names" ? (
           <div className="flex h-full flex-col">
-            <div className="flex items-center gap-1 px-2 py-1 text-[10px] text-dim-fog">
+            <div className="flex items-center gap-1 px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
               <select
                 aria-label="Filter by kind"
                 value={kind}
                 onChange={(event) => setKind(event.target.value as typeof kind)}
-                className="rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[10px] text-ash-lilac"
+                className="rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(10px*var(--uv-ui-scale))] text-ash-lilac"
               >
                 {(["all", "function", "import", "string", "global", "label"] as const).map((value) => (
                   <option key={value} value={value}>
@@ -441,11 +441,11 @@ export function SidePanel({
             </div>
             <div className="min-h-0 flex-1">
               {navError ? (
-                <p role="alert" className="p-2 text-[11px] text-danger">
+                <p role="alert" className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-danger">
                   {navError}
                 </p>
               ) : names === null ? (
-                <p className="p-2 text-[11px] text-dim-fog">Loading…</p>
+                <p className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
               ) : (
                 <VirtualList
                   items={filteredNames}
@@ -459,7 +459,7 @@ export function SidePanel({
                       type="button"
                       onClick={() => onOpenName(item)}
                       title={`${item.name} — ${item.address}`}
-                      className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[12px] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
+                      className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
                     >
                       <span
                         className={
@@ -473,9 +473,9 @@ export function SidePanel({
                         {item.name}
                       </span>
                       {item.relayOf ? (
-                        <span className="shrink-0 text-[10px] text-dim-fog">{relaySuffix(item.relayOf)}</span>
+                        <span className="shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{relaySuffix(item.relayOf)}</span>
                       ) : null}
-                      <span className="ml-auto shrink-0 text-[10px] text-dim-fog">
+                      <span className="ml-auto shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
                         {item.kind} · {item.address}
                       </span>
                     </button>
@@ -489,13 +489,13 @@ export function SidePanel({
         {tab === "exports" ? (
           <div className="h-full">
             {navError ? (
-              <p role="alert" className="p-2 text-[11px] text-danger">
+              <p role="alert" className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-danger">
                 {navError}
               </p>
             ) : exports === null ? (
-              <p className="p-2 text-[11px] text-dim-fog">Loading…</p>
+              <p className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
             ) : filteredExports.length === 0 ? (
-              <p className="p-3 text-[12px] text-dim-fog">No exports in this binary</p>
+              <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">No exports in this binary</p>
             ) : (
               <VirtualList
                 items={filteredExports}
@@ -507,10 +507,10 @@ export function SidePanel({
                   <button
                     type="button"
                     onClick={() => onOpenName({ ...item, kind: "function", target: item.target ?? "", renamed: false })}
-                    className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[12px] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
+                    className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
                   >
                     <span className="truncate">{item.name}</span>
-                    <span className="ml-auto shrink-0 text-[10px] text-dim-fog">{item.address}</span>
+                    <span className="ml-auto shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{item.address}</span>
                   </button>
                 )}
               />
@@ -521,11 +521,11 @@ export function SidePanel({
         {tab === "segments" ? (
           <div className="h-full">
             {navError ? (
-              <p role="alert" className="p-2 text-[11px] text-danger">
+              <p role="alert" className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-danger">
                 {navError}
               </p>
             ) : segments === null ? (
-              <p className="p-2 text-[11px] text-dim-fog">Loading…</p>
+              <p className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
             ) : (
               <VirtualList
                 items={filteredSegments}
@@ -541,11 +541,11 @@ export function SidePanel({
                     onClick={() => onOpenSegment(item)}
                     onContextMenu={(event) => openSegmentMenu(event, item)}
                     title={`${item.name} — ${item.start}..${item.end} (${item.perms})`}
-                    className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[12px] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
+                    className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz"
                   >
                     <span className="truncate">{item.name}</span>
-                    <span className="shrink-0 text-[10px] text-dim-fog">{item.perms}</span>
-                    <span className="ml-auto shrink-0 text-[10px] text-dim-fog">
+                    <span className="shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{item.perms}</span>
+                    <span className="ml-auto shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
                       {item.start}–{item.end} · {item.functions}
                     </span>
                   </button>
@@ -556,11 +556,11 @@ export function SidePanel({
         ) : null}
 
         {tab === "patches" ? (
-          <div className="h-full overflow-auto p-2" data-patch-tab="">
+          <div className="h-full min-w-0 overflow-auto p-2" data-patch-tab="">
             {patches.length === 0 ? (
-              <p className="p-2 text-[11px] text-dim-fog">No patched bytes.</p>
+              <p className="p-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">No patched bytes.</p>
             ) : (
-              <table className="w-full text-left text-[11px]">
+              <table className="w-full max-w-full table-fixed text-left text-[calc(11px*var(--uv-ui-scale))]">
                 <thead className="text-dim-fog">
                   <tr>
                     <th className="pr-2">address</th>
@@ -586,7 +586,7 @@ export function SidePanel({
                           type="button"
                           aria-label={`Revert ${patch.address}`}
                           onClick={() => onRevertPatch?.(patch.id)}
-                          className="rounded border border-glass-white-10 px-2 text-[10px] text-ash-lilac hover:text-soft-quartz"
+                          className="rounded border border-glass-white-10 px-2 text-[calc(10px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
                         >
                           Revert
                         </button>
@@ -596,12 +596,12 @@ export function SidePanel({
                 </tbody>
               </table>
             )}
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[calc(11px*var(--uv-ui-scale))]">
               <button
                 type="button"
                 onClick={() => onRevertAllPatches?.()}
                 disabled={patches.length === 0}
-                className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz disabled:opacity-40"
+                className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz disabled:opacity-40"
               >
                 Revert all
               </button>
@@ -626,11 +626,11 @@ export function SidePanel({
 
         {tab === "strings" ? (
           strings.status && !strings.value ? (
-            <p className="p-3 text-[12px] text-dim-fog">
+            <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">
               Indexing… {strings.status.done} / {strings.status.total} functions
             </p>
           ) : strings.error ? (
-            <p className="p-3 text-[12px] text-danger">{strings.error}</p>
+            <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-danger">{strings.error}</p>
           ) : (
             <VirtualList
               items={filteredStrings}
@@ -642,10 +642,10 @@ export function SidePanel({
               renderRow={(item) => (
                 <div
                   title={`${item.value} — ${item.address}`}
-                  className="flex h-full w-full items-center gap-2 pl-3 pr-1 font-mono text-[12px] leading-[18px] text-ash-lilac"
+                  className="flex h-full w-full items-center gap-2 pl-3 pr-1 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac"
                 >
                   <span className="truncate text-soft-quartz">{item.value}</span>
-                  <span className="ml-auto shrink-0 text-[10px] text-dim-fog">
+                  <span className="ml-auto shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
                     {item.address} · {formatBytes(item.fileOffset)}
                     {item.section ? ` · ${item.section}` : ""}
                   </span>
@@ -657,7 +657,7 @@ export function SidePanel({
                       event.stopPropagation();
                       onShowInHex(item.fileOffset);
                     }}
-                    className="shrink-0 rounded px-1 text-[11px] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                    className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
                   >
                     ⌗
                   </button>
@@ -670,7 +670,7 @@ export function SidePanel({
                       event.stopPropagation();
                       onCopyString(item.value);
                     }}
-                    className="shrink-0 rounded px-1 text-[11px] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                    className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
                   >
                     ⧉
                   </button>
@@ -686,7 +686,7 @@ export function SidePanel({
           role="menu"
           aria-label="Segment edit"
           style={{ position: "fixed", left: segmentMenu.x, top: segmentMenu.y }}
-          className="z-50 min-w-[160px] rounded border border-glass-white-10 bg-night-violet p-1 text-[12px] shadow-lg"
+          className="z-50 min-w-[160px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
         >
           <button
             type="button"

@@ -254,7 +254,7 @@ export function CallsWindow({
             }}
             aria-pressed={tab === entry}
             className={[
-              "rounded-full px-2 py-[2px] text-[11px] capitalize",
+              "rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize",
               tab === entry ? "bg-glass-white-04 text-soft-quartz" : "text-ash-lilac hover:text-soft-quartz",
             ].join(" ")}
           >
@@ -269,12 +269,12 @@ export function CallsWindow({
             setCursor(0);
           }}
           aria-pressed={Boolean(tree)}
-          className="ml-1 rounded-full border border-glass-white-10 px-2 py-[1px] text-[11px] text-ash-lilac hover:text-soft-quartz"
+          className="ml-1 rounded-full border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
         >
           Tree
         </button>
         {tree ? (
-          <span className="flex items-center gap-1 text-[11px] text-dim-fog">
+          <span className="flex items-center gap-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {[1, 2, 3].map((value) => (
               <button
                 key={value}
@@ -297,25 +297,25 @@ export function CallsWindow({
           aria-label="Close calls"
           title="Close (Esc)"
           onClick={onClose}
-          className="ml-auto rounded px-1 text-[13px] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
+          className="ml-auto rounded px-1 text-[calc(13px*var(--uv-ui-scale))] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
         >
           ×
         </button>
       </div>
 
-      <p className="truncate px-2 py-1 text-[10px] uppercase tracking-[1px] text-dim-fog">
+      <p className="truncate px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">
         {tree ? `Call tree — ${functionName ?? functionId}` : `${tab} of ${functionName ?? functionId}`}
       </p>
 
       {error ? (
-        <p role="alert" className="px-2 py-1 text-[11px] text-danger">
+        <p role="alert" className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {error}
         </p>
       ) : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto" role="listbox" aria-label="Calls list">
         {rows.length === 0 ? (
-          <p className="px-2 py-1 text-[11px] text-dim-fog">
+          <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {tab === "callers" ? "No caller found." : "No callee found."}
           </p>
         ) : (
@@ -331,7 +331,7 @@ export function CallsWindow({
               }}
               onDoubleClick={() => activate(row)}
               className={[
-                "flex w-full items-center gap-1 px-2 py-[2px] text-left font-mono text-[12px]",
+                "flex w-full items-center gap-1 px-2 py-[2px] text-left font-mono text-[calc(12px*var(--uv-ui-scale))]",
                 index === cursor ? "bg-glass-white-04 text-soft-quartz" : "text-ash-lilac hover:bg-glass-white-02",
               ].join(" ")}
             >
@@ -345,7 +345,7 @@ export function CallsWindow({
                     setCursor(index);
                     toggle(row);
                   }}
-                  className="w-3 shrink-0 text-[10px] text-dim-fog"
+                  className="w-3 shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog"
                 >
                   {row.expanded ? "▾" : "▸"}
                 </button>
@@ -353,13 +353,13 @@ export function CallsWindow({
                 <span className="w-3 shrink-0" aria-hidden="true" />
               )}
               <span className={row.cycle ? "truncate text-lilac-beam" : "truncate"}>{row.label}</span>
-              {row.detail ? <span className="ml-auto shrink-0 text-[10px] text-dim-fog">{row.detail}</span> : null}
+              {row.detail ? <span className="ml-auto shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{row.detail}</span> : null}
             </div>
           ))
         )}
       </div>
 
-      <p className="border-t border-glass-white-10 px-2 py-1 text-[10px] text-dim-fog">
+      <p className="border-t border-glass-white-10 px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
         ↑↓ move · ←/→ collapse · Enter open · Esc close
       </p>
     </aside>

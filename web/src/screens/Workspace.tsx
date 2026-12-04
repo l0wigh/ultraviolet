@@ -12,12 +12,11 @@ import { ThemeSelect } from "../components/ThemeSelect";
 import { SettingsPopover } from "../components/SettingsPopover";
 import { ResizeHandle } from "../components/ResizeHandle";
 import {
-  SIDEBAR_MIN,
+  SIDEBAR_WIDTH,
   SPLIT_MAX,
   SPLIT_MIN,
   readLayout,
   setLayoutPrefs,
-  sidebarMaxWidth,
   useLayoutPrefs,
 } from "../lib/layout-prefs";
 import { normalizeEditState, redoLabel, undoLabel } from "../lib/edit-state";
@@ -146,9 +145,7 @@ export function Workspace({
 }: Props) {
   /** Mise en page (L1/L2/L3) : barre latérale, split, polices. */
   const layout = useLayoutPrefs();
-  const [sidebarWidth, setSidebarWidth] = useState(layout.sidebarWidth);
   const [splitRatio, setSplitRatio] = useState(layout.split);
-  useEffect(() => setSidebarWidth(layout.sidebarWidth), [layout.sidebarWidth]);
   useEffect(() => setSplitRatio(layout.split), [layout.split]);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -935,12 +932,12 @@ export function Workspace({
   }, [asmSelected, cLine, ensureSyncMap, split, syncMap, tab]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-night-violet text-[13px] leading-[18px]">
+    <div className="flex h-full min-h-0 flex-col bg-night-violet text-[calc(13px*var(--uv-ui-scale))] leading-[18px]">
       <header className="flex h-11 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3">
         <button
           type="button"
           onClick={onHome}
-          className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[12px] text-ash-lilac transition hover:text-soft-quartz"
+          className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
         >
           ← Projects
         </button>
@@ -950,7 +947,7 @@ export function Workspace({
             onClick={() => window.history.back()}
             title="Back (Alt+←)"
             aria-label="Back"
-            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[12px] text-ash-lilac transition hover:text-soft-quartz"
+            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
           >
             ←
           </button>
@@ -959,16 +956,16 @@ export function Workspace({
             onClick={() => window.history.forward()}
             title="Forward (Alt+→)"
             aria-label="Forward"
-            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[12px] text-ash-lilac transition hover:text-soft-quartz"
+            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
           >
             →
           </button>
         </div>
-        <span className="font-mono text-[12px] text-lilac-beam">ultraviolet</span>
+        <span className="font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam">ultraviolet</span>
         {projectName ? (
           <>
             <span className="h-4 w-px bg-glass-white-10" aria-hidden="true" />
-            <span className="max-w-[220px] truncate text-[12px] text-ash-lilac" title={projectName}>
+            <span className="max-w-[220px] truncate text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac" title={projectName}>
               {projectName}
             </span>
           </>
@@ -976,7 +973,7 @@ export function Workspace({
         <span className="h-4 w-px bg-glass-white-10" aria-hidden="true" />
         <span
           className={[
-            "rounded-full border px-2 py-[1px] text-[10px] tracking-[1px]",
+            "rounded-full border px-2 py-[1px] text-[calc(10px*var(--uv-ui-scale))] tracking-[1px]",
             engine === "revng" ? "border-glass-white-10 text-dim-fog" : "border-lilac-beam/60 text-lilac-beam",
           ].join(" ")}
         >
@@ -985,14 +982,14 @@ export function Workspace({
         {analysis === "full" ? (
           <span
             title="Full analysis: Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes"
-            className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-[10px] tracking-[1px] text-lilac-beam"
+            className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-[calc(10px*var(--uv-ui-scale))] tracking-[1px] text-lilac-beam"
           >
             full
           </span>
         ) : null}
-        <span className="truncate text-[13px] text-soft-quartz">{current?.name ?? "no function"}</span>
-        {current ? <span className="font-mono text-[12px] text-dim-fog">{current.address}</span> : null}
-        <div className="ml-auto flex items-center gap-2 text-[12px]">
+        <span className="truncate text-[calc(13px*var(--uv-ui-scale))] text-soft-quartz">{current?.name ?? "no function"}</span>
+        {current ? <span className="font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">{current.address}</span> : null}
+        <div className="ml-auto flex items-center gap-2 text-[calc(12px*var(--uv-ui-scale))]">
           <button
             type="button"
             aria-label="Toggle sidebar"
@@ -1022,12 +1019,12 @@ export function Workspace({
       </header>
 
       {engineSync === "stale" && patches.length > 0 ? (
-        <div role="status" data-patch-banner="" className="flex shrink-0 items-center gap-3 border-b border-warning-line/40 bg-warning-tint/10 px-3 py-1 text-[11px] text-warning-soft">
+        <div role="status" data-patch-banner="" className="flex shrink-0 items-center gap-3 border-b border-warning-line/40 bg-warning-tint/10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-warning-soft">
           <span>Patched bytes are not reflected in rev.ng output. Fork a patched project to re-analyze.</span>
           <button
             type="button"
             onClick={() => void service.forkPatched().then((fork) => { window.location.hash = `#/project/${fork.id}`; })}
-            className="ml-auto rounded-full border border-warning-line/60 px-3 py-[2px] text-[11px] text-warning-strong"
+            className="ml-auto rounded-full border border-warning-line/60 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-warning-strong"
           >
             Fork
           </button>
@@ -1039,8 +1036,10 @@ export function Workspace({
           <>
             <div
               data-sidebar
-              style={{ width: sidebarWidth }}
-              className="flex min-h-0 shrink-0 flex-col overflow-hidden"
+              style={{ width: SIDEBAR_WIDTH }}
+              // aucune largeur concurrente et aucun `overflow-hidden` : le
+              // rognage à 280 px coupait 40 px de la barre (onglets, tableau)
+              className="flex min-h-0 shrink-0 flex-col"
             >
         <SidePanel
           engine={engine}
@@ -1095,21 +1094,6 @@ export function Workspace({
           errorFunctions={error}
         />
             </div>
-            <ResizeHandle
-              label="Resize sidebar"
-              unit="px"
-              value={sidebarWidth}
-              min={SIDEBAR_MIN}
-              max={sidebarMaxWidth()}
-              onChange={(value) => {
-                setSidebarWidth(Math.round(value));
-                setLayoutPrefs({ sidebarWidth: Math.round(value) });
-              }}
-              onReset={() => {
-                setSidebarWidth(280);
-                setLayoutPrefs({ sidebarWidth: 280 });
-              }}
-            />
           </>
         ) : (
           <button
@@ -1135,7 +1119,7 @@ export function Workspace({
                 disabled={unavailable}
                 title={unavailable ? "Not available with the Rizin engine" : undefined}
                 className={[
-                  "rounded-full px-3 py-[3px] text-[12px] transition",
+                  "rounded-full px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] transition",
                   tab === entry.id
                     ? "bg-glass-white-04 text-soft-quartz halo-active"
                     : "text-ash-lilac hover:text-soft-quartz",
@@ -1152,7 +1136,7 @@ export function Workspace({
                 aria-pressed={tab === "listing"}
                 title={`Linear listing at ${listingAddress}`}
                 className={[
-                  "rounded-full px-3 py-[3px] text-[12px] transition",
+                  "rounded-full px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] transition",
                   tab === "listing"
                     ? "bg-glass-white-04 text-soft-quartz halo-active"
                     : "text-ash-lilac hover:text-soft-quartz",
@@ -1166,30 +1150,30 @@ export function Workspace({
               onClick={() => applySplit(!split)}
               aria-pressed={split}
               title="Split view (Ctrl+Shift+S)"
-              className="ml-auto rounded-full border border-glass-white-10 px-2 py-[1px] text-[11px] text-ash-lilac hover:text-soft-quartz"
+              className="ml-auto rounded-full border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
             >
               Split
             </button>
-            <span className="pr-1 font-mono text-[11px] text-dim-fog">
+            <span className="pr-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
               {editBusy ? "Saving…" : busy ? "Loading…" : failure?.engine ? "engine error" : ""}
             </span>
             {commandNotice ? (
               <span
                 role="status"
                 data-command-notice=""
-                className="max-w-[280px] truncate pr-1 text-[11px] text-ash-lilac"
+                className="max-w-[280px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac"
                 title={commandNotice}
               >
                 {commandNotice}
               </span>
             ) : null}
             {syncNotice ? (
-              <span role="status" className="max-w-[260px] truncate pr-1 text-[11px] text-lilac-beam" title={syncNotice}>
+              <span role="status" className="max-w-[260px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam" title={syncNotice}>
                 {syncNotice}
               </span>
             ) : null}
             {historyNotice ? (
-              <span role="alert" className="pr-1 text-[11px] text-danger" title={historyNotice}>
+              <span role="alert" className="pr-1 text-[calc(11px*var(--uv-ui-scale))] text-danger" title={historyNotice}>
                 {historyNotice}
               </span>
             ) : null}
@@ -1203,7 +1187,7 @@ export function Workspace({
                   ? `Undo: ${undoLabel(edits)}`
                   : "Nothing to undo"
               }
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
             >
               ↶ Undo
             </button>
@@ -1217,7 +1201,7 @@ export function Workspace({
                   ? `Redo: ${redoLabel(edits)}`
                   : "Nothing to redo"
               }
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
             >
               ↷ Redo
             </button>
@@ -1226,7 +1210,7 @@ export function Workspace({
               onClick={() => void copy()}
               disabled={!current || content === null}
               aria-label="Copy"
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[11px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
             >
               {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
             </button>
@@ -1316,7 +1300,7 @@ export function Workspace({
                   style={{ flexBasis: `${splitRatio * 100}%` }}
                   className="flex min-h-0 min-w-0 flex-col"
                 >
-                  <p className="px-2 py-[2px] text-[10px] uppercase tracking-[1px] text-dim-fog">C</p>
+                  <p className="px-2 py-[2px] text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">C</p>
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.c && current ? (
                       <PtmlView
@@ -1333,7 +1317,7 @@ export function Workspace({
                         }}
                       />
                     ) : (
-                      <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
+                      <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
                     )}
                   </div>
                 </section>
@@ -1356,7 +1340,7 @@ export function Workspace({
                   style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}
                   className="flex min-h-0 min-w-0 flex-col"
                 >
-                  <p className="px-2 py-[2px] text-[10px] uppercase tracking-[1px] text-dim-fog">Disassembly</p>
+                  <p className="px-2 py-[2px] text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">Disassembly</p>
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
                       <DisasmView
@@ -1384,13 +1368,13 @@ export function Workspace({
                         onPatchAsm={demo ? undefined : patchAsm}
                       />
                     ) : (
-                      <p className="p-3 text-[12px] text-dim-fog">Loading…</p>
+                      <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
                     )}
                   </div>
                 </section>
               </div>
             ) : !current ? (
-              <p className="p-4 text-[13px] text-dim-fog">
+              <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">
                 Pick a function on the left. Content is produced by the local engine and sanitised before it is
                 displayed.
               </p>
@@ -1453,7 +1437,7 @@ export function Workspace({
                 onSanitized={(value) => setReport((previous) => ({ ...previous, ...value }))}
               />
             ) : (
-              <p className="p-4 text-[13px] text-dim-fog">Loading…</p>
+              <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
             )}
           </div>
           </ErrorBoundary>
@@ -1472,7 +1456,7 @@ export function Workspace({
             }}
           />
 
-          <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[11px] text-dim-fog">
+          <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             <span className="truncate">
               {engine === "revng" ? status?.label ?? "source ?" : ENGINE_LABEL[engine]} · {projectName ?? "unknown binary"} ·{" "}
               {functions.length.toLocaleString("en-US")} functions · epoch {status?.epoch ?? "?"}

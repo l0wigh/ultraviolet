@@ -24,7 +24,7 @@ export function TargetPreview({ title, address, lines, loading = false, x, y }: 
       role="tooltip"
       aria-label="Target preview"
       style={{ left: x, top: y, maxWidth: 520 }}
-      className="uv-code pointer-events-none fixed z-40 flex max-h-64 flex-col gap-1 overflow-hidden rounded-lg border border-glass-white-10 bg-void-plum px-3 py-2 font-mono text-[11px] leading-[16px] text-muted-steel shadow-lg"
+      className="uv-code pointer-events-none fixed z-40 flex max-h-64 flex-col gap-1 overflow-hidden rounded-lg border border-glass-white-10 bg-void-plum px-3 py-2 font-mono text-[calc(11px*var(--uv-ui-scale))] leading-[16px] text-muted-steel shadow-lg"
     >
       <p className="flex items-baseline gap-2">
         <span className="truncate text-soft-quartz">{title}</span>
