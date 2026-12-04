@@ -479,19 +479,37 @@ export function RizinWorkspace({
   /** Nom lisible d'une cible (fonction connue, sinon l'adresse). */
   const previewTitle = useCallback((address: string) => previewName?.(address) ?? address, [previewName]);
 
+  /**
+   * Amène une ligne visuelle dans la vue, sur **tous** les scrollers ASM montés.
+   * Il y en a deux selon le mode (onglet, et volet du split) et `scroller.current`
+   * ne pointe que sur le dernier monté : en split, le volet ASM ne défilait pas.
+   */
+  const scrollVisualIntoView = useCallback(
+    (visual: number, height?: number | null) => {
+      if (visual < 0) return;
+      const nodes = typeof document === "undefined"
+        ? []
+        : [...document.querySelectorAll<HTMLElement>("[data-asm-scroller]")];
+      const targets = nodes.length > 0 ? nodes : (scroller.current ? [scroller.current] : []);
+      const top = visual * ROW_HEIGHT;
+      const margin = MARGIN * ROW_HEIGHT;
+      for (const element of targets) {
+        const visible = height ?? element.clientHeight ?? 0;
+        const pixels = visible > 0 ? visible : 400;
+        if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
+        else if (top + ROW_HEIGHT + margin > element.scrollTop + pixels) {
+          element.scrollTop = top + ROW_HEIGHT + margin - pixels;
+        }
+      }
+    },
+    [ROW_HEIGHT],
+  );
+
   useEffect(() => {
     if (visualSelected < 0) return;
-    const element = scroller.current;
-    if (!element) return;
-    const top = visualSelected * ROW_HEIGHT;
-    const margin = MARGIN * ROW_HEIGHT;
-    const height = element.clientHeight || 400;
-    if (top - margin < element.scrollTop) element.scrollTop = Math.max(0, top - margin);
-    else if (top + ROW_HEIGHT + margin > element.scrollTop + height) {
-      element.scrollTop = top + ROW_HEIGHT + margin - height;
-    }
-    element.focus({ preventScroll: true });
-  }, [visualSelected]);
+    scrollVisualIntoView(visualSelected);
+    scroller.current?.focus({ preventScroll: true });
+  }, [scrollVisualIntoView, visualSelected]);
 
   /** Ligne C correspondant à une adresse (donnée par le service, aucune analyse). */
   const cLineFor = useCallback(
@@ -755,11 +773,14 @@ export function RizinWorkspace({
           // défilement **du scroller**, calculé avec la hauteur de ligne réelle :
           // `scrollIntoView` déplaçait la page et laissait la ligne sous le
           // panneau « Called by » quand la police du code grossit
-          const element = scroller.current;
           const visual = visualIndex.get(match.address.toLowerCase());
-          if (element && visual !== undefined) {
-            const height = element.clientHeight || 400;
-            element.scrollTop = Math.max(0, visual * ROW_HEIGHT - Math.max(0, (height - ROW_HEIGHT) / 2));
+          if (visual !== undefined) {
+            // centrage sur la ligne visée, sur tous les scrollers montés
+            const nodes = [...document.querySelectorAll<HTMLElement>("[data-asm-scroller]")];
+            for (const element of nodes.length > 0 ? nodes : scroller.current ? [scroller.current] : []) {
+              const height = element.clientHeight || 400;
+              element.scrollTop = Math.max(0, visual * ROW_HEIGHT - Math.max(0, (height - ROW_HEIGHT) / 2));
+            }
           }
           // le focus quitte le champ de saut : Shift+J doit agir tout de suite
           scroller.current?.focus({ preventScroll: true });
@@ -1494,6 +1515,7 @@ export function RizinWorkspace({
             <div
               ref={scroller}
               data-pane="asm"
+              data-asm-scroller
               tabIndex={0}
               aria-label="Disassembly"
               onMouseOver={onPreviewHover}
@@ -1550,6 +1572,7 @@ export function RizinWorkspace({
             <div
               ref={scroller}
               data-pane="asm"
+              data-asm-scroller
               tabIndex={0}
               aria-label="Disassembly"
               onMouseOver={onPreviewHover}

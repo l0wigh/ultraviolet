@@ -48,7 +48,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openWorkspace() {
+async function openWorkspace(options: { split?: boolean } = {}) {
   fake = new FakeService({
     projects: [project],
     functionCount: 3,
@@ -58,6 +58,7 @@ async function openWorkspace() {
       { address: "0x1008", mnemonic: "jne", kind: "cjump" as const, target: "0x1001846" },
     ],
   }).install();
+  if (options.split) window.localStorage.setItem("ultraviolet.split", "1");
   window.location.hash = "#/project/p1";
   const view = render(<App />);
   const user = userEvent.setup();
@@ -283,6 +284,38 @@ describe("Settings", () => {
     const field = await screen.findByLabelText("Custom code font");
     await user.type(field, "Iosevka");
     expect(window.localStorage.getItem(CODE_FONT_KEY)).toBe("Iosevka");
+  });
+});
+
+describe("défilement en split à grande taille (L3)", () => {
+  it("g amène la ligne dans le scroller du volet ASM du split", async () => {
+    const { view, user } = await openWorkspace({ split: true });
+    setLayoutPrefs({ codeSize: 16 });
+    // le volet ASM du split charge le désassemblage comme l'onglet
+    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await waitFor(() => expect(view.container.querySelector('[data-pane="asm"] [data-row]')).toBeTruthy());
+
+    const scrollers = [...view.container.querySelectorAll('[data-pane="asm"][data-asm-scroller]')] as HTMLElement[];
+    expect(scrollers.length).toBeGreaterThan(0);
+    for (const element of scrollers) {
+      Object.defineProperty(element, "clientHeight", { value: 400, configurable: true });
+    }
+    // le volet ASM est celui qui contient les lignes : le scroller qui défile
+    const asmScroller = scrollers.find((element) => element.querySelector("[data-row]"));
+    expect(asmScroller).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "g" });
+    const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+    await user.type(field, "0x1001846{Enter}");
+
+    await waitFor(() => {
+      const row = asmScroller!.querySelector('[data-row="0x1001846"]') as HTMLElement;
+      expect(row.getAttribute("data-selected")).toBe("true");
+      const rows = [...asmScroller!.querySelectorAll("[data-row]")];
+      const top = rows.indexOf(row) * 27;
+      expect(asmScroller!.scrollTop).toBeLessThanOrEqual(top);
+      expect(top + 27).toBeLessThanOrEqual(asmScroller!.scrollTop + 400);
+    });
   });
 });
 
