@@ -16,6 +16,10 @@ interface Props {
   onToggleCoverage: () => void;
   onSnapshot: (name: string) => void;
   onRestore: (name: string) => void;
+  /** Dernière erreur du service : jamais silencieuse. */
+  error?: string | null;
+  errorCode?: string | null;
+  onDismissError?: () => void;
   onContinue: () => void;
   onPause: () => void;
   onStep: () => void;
@@ -39,6 +43,9 @@ export function DebugBar({
   onToggleCoverage,
   onSnapshot,
   onRestore,
+  error = null,
+  errorCode = null,
+  onDismissError,
   onContinue,
   onPause,
   onStep,
@@ -162,6 +169,23 @@ export function DebugBar({
           ))}
         </select>
       </span>
+
+      {error ? (
+        <span
+          data-emu-bar-error={errorCode ?? "error"}
+          title={error}
+          role="status"
+          className="flex min-w-0 shrink items-center gap-1 rounded-full border border-danger-line bg-danger-tint px-2 py-[1px] text-danger"
+        >
+          <span className="shrink-0 font-semibold">{errorCode ?? "error"}</span>
+          <span className="truncate">{error}</span>
+          {onDismissError ? (
+            <button type="button" aria-label="Dismiss debug error" className="shrink-0 px-1" onClick={onDismissError}>
+              ×
+            </button>
+          ) : null}
+        </span>
+      ) : null}
 
       {state?.returnValue ? (
         <span data-return-value className="uv-code shrink-0 rounded-full border border-emu-pc/60 px-2 py-[1px] text-emu-pc">

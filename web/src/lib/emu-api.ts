@@ -87,8 +87,12 @@ export class EmuError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
   const response = await fetch(`${EMU_BASE}${path}`, {
     ...init,
+    // le service refuse un POST sans objet JSON (`invalid-request`) : tout POST
+    // part donc avec un corps, `{}` à défaut — ici, pas route par route
+    body: method === "POST" ? (init?.body ?? "{}") : init?.body,
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!response.ok) {

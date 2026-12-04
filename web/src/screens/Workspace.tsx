@@ -1212,6 +1212,9 @@ export function Workspace({
           onToggleCoverage={emu.toggleCoverage}
           onSnapshot={(name) => void emu.takeSnapshot(name)}
           onRestore={(name) => void emu.restoreSnapshot(name)}
+          error={emu.error}
+          errorCode={emu.errorCode}
+          onDismissError={emu.clearError}
         />
       ) : null}
 
@@ -1422,7 +1425,7 @@ export function Workspace({
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
             {tab === "listing" && listingAddress ? (
               <LinearListing
-                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
@@ -1450,7 +1453,7 @@ export function Workspace({
               />
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
-                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address) => emu.setBpMenu(address)}
@@ -1552,7 +1555,7 @@ export function Workspace({
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
                       <DisasmView
-                        emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                        emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                         emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                         onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
@@ -1614,7 +1617,7 @@ export function Workspace({
               </div>
             ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
               <DisasmView
-                emuPc={emu.active ? (emu.state?.pc ?? null) : null}
+                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}

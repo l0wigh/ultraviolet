@@ -507,6 +507,8 @@ export class FakeService {
   emuStarts: unknown[] = [];
   /** Le prochain `/continue` termine la session (`exited`). */
   emuExitOnContinue = false;
+  /** Erreur d'émulation à renvoyer une fois (code, message, statut). */
+  nextEmuError: { code: string; message: string; status: number } | null = null;
   /** Mode `function` : la fonction revient à la sentinelle. */
   emuFunctionMode = false;
   /** PE : le mode `process` est refusé. */
@@ -542,6 +544,10 @@ export class FakeService {
 
     // ---- émulation (mode Debug) : contrat docs/CONTRACT-emu.md ----
     if (path.startsWith("/api/uv/emu")) {
+      // le service réel refuse un POST sans objet JSON (400 invalid-request)
+      if (method === "POST" && !(init?.body && String(init.body).trim().length > 1)) {
+        return this.error("invalid-request", "The body must be a JSON object.", 400);
+      }
       this.emu ||= {
         seq: 0,
         status: "idle",
@@ -563,6 +569,11 @@ export class FakeService {
         return this.json({ state });
       };
       const rest = path.replace("/api/uv/emu", "");
+      if (this.nextEmuError) {
+        const failure = this.nextEmuError;
+        this.nextEmuError = null;
+        return this.error(failure.code, failure.message, failure.status);
+      }
       if (rest.startsWith("/state")) {
         // long-poll immédiat dans le faux service : rend l'état courant
         return this.json({ state });

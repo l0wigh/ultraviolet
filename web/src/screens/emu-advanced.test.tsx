@@ -80,6 +80,61 @@ describe("1. retour arrière", () => {
   });
 });
 
+describe("pas à pas réel (corps JSON obligatoire)", () => {
+  it("F7 et les autres POST partent avec un corps, et le pas avance", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    fireEvent.keyDown(window, { key: "F7" });
+    await waitFor(() => expect(fake!.calls.some((call) => call.url.endsWith("/emu/step"))).toBe(true));
+    const step = fake!.calls.filter((call) => call.url.endsWith("/emu/step")).at(-1);
+    // sans corps, le service réel répond 400 invalid-request
+    expect(String(step!.body)).toBe("{}");
+    expect(document.querySelector('[data-emu-bar-error="invalid-request"]')).toBeNull();
+    await waitFor(() => expect(screen.getByText(/↩ 1/)).toBeTruthy());
+
+    for (const key of [{ key: "F8" }, { key: "F8", shiftKey: true }, { key: "F7", shiftKey: true }]) {
+      fireEvent.keyDown(window, key);
+    }
+    await waitFor(() => {
+      const posts = fake!.calls.filter(
+        (call) => call.url.endsWith("/emu/step-over") || call.url.endsWith("/emu/step-out") || call.url.endsWith("/emu/step-back"),
+      );
+      expect(posts.length).toBe(3);
+      for (const call of posts) expect(String(call.body)).toBe("{}");
+    });
+  });
+
+  it("affiche une erreur du service dans la barre (jamais silencieuse)", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    fake!.nextEmuError = { code: "emu_bad_value", message: "Flag ZF accepts 0 or 1", status: 400 };
+    fireEvent.keyDown(window, { key: "F7" });
+    const banner = await waitFor(() => {
+      const element = document.querySelector('[data-emu-bar-error="emu_bad_value"]') as HTMLElement;
+      expect(element).toBeTruthy();
+      return element;
+    });
+    expect(banner.textContent ?? "").toContain("Flag ZF accepts 0 or 1");
+  });
+
+  it("à exited, la vue ne suit plus pc (sentinelle hors segment)", async () => {
+    const { view, user } = await openWorkspace();
+    fake!.emuFunctionMode = true;
+    await user.click(screen.getByRole("button", { name: "Debug" }));
+    await screen.findByRole("dialog", { name: "Start debug session" });
+    await user.selectOptions(screen.getByLabelText("Mode"), "function");
+    await user.click(screen.getByRole("button", { name: "Start emulation" }));
+    await screen.findByRole("toolbar", { name: "Debug controls" });
+
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain("exited"));
+    // aucun marqueur pc, et pas de navigation vers 0xdead0000
+    expect(view.container.querySelector("[data-emu-pc]")).toBeNull();
+    expect(window.location.hash).not.toContain("dead0000");
+    expect(fake!.calls.some((call) => call.url.includes("/command") && String(call.body).includes("dead0000"))).toBe(false);
+  });
+});
+
 describe("2. fonction isolée", () => {
   it("propose entrée, convention et arguments, et affiche returnValue", async () => {
     const { user } = await openWorkspace();
