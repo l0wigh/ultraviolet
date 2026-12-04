@@ -1038,22 +1038,53 @@ def cmd_output(session: Session, request: dict) -> dict:
     return {"chunks": [chunk for chunk in session.out_chunks if chunk["seq"] > after]}
 
 
+ACCESS_VALUES = ("r", "w", "rw")
+
+
+def _watch_list(session: Session) -> list[dict]:
+    """Watchpoints sous forme d'**objets** `{address, size, access}` (contrat).
+
+    Des chaînes seules ne portent ni la taille ni l'accès : l'interface ne
+    pouvait pas afficher autre chose que « byte(s) ».
+    """
+    return [
+        {"address": hexa(address), "size": spec["size"], "access": spec["access"]}
+        for address, spec in sorted(session.watchpoints.items())
+    ]
+
+
 def cmd_watch_set(session: Session, request: dict) -> dict:
     session._require_session()
     address = parse_hex(request.get("address"))
-    spec = {"size": int(request.get("size", 8)), "access": request.get("access", "w")}
+    # Pas de `or 8` : `size: 0` doit être refusé, pas remplacé par la valeur par
+    # défaut (c'est le piège classique du `0` faux en Python).
+    raw_size = request.get("size")
+    size = 8 if raw_size is None else int(raw_size)
+    raw_access = request.get("access")
+    access = ("w" if raw_access is None else str(raw_access)).lower()
+    if size <= 0:
+        raise EmuError("emu_bad_address", "A watchpoint size must be positive.")
+    if access not in ACCESS_VALUES:
+        raise EmuError("emu_bad_value", 'A watchpoint access is "r", "w" or "rw".')
+    spec = {"size": size, "access": access}
     session.watchpoints[address] = spec
-    if spec["access"] in ("r", "rw") and str(address) not in session.watch_hooks:
-        session.watch_hooks[str(address)] = session._watch_hook("r")
-    if spec["access"] in ("w", "rw") and str(address) + "w" not in session.watch_hooks:
-        session.watch_hooks[str(address) + "w"] = session._watch_hook("w")
-    return {"watchpoints": [hexa(item) for item in session.watchpoints]}
+    if access in ("r", "rw") and f"{address}:r" not in session.watch_hooks:
+        session.watch_hooks[f"{address}:r"] = session._watch_hook("r")
+    if access in ("w", "rw") and f"{address}:w" not in session.watch_hooks:
+        session.watch_hooks[f"{address}:w"] = session._watch_hook("w")
+    return {"watchpoints": _watch_list(session)}
 
 
 def cmd_watch_del(session: Session, request: dict) -> dict:
+    session._require_session()
     address = parse_hex(request.get("address"))
     session.watchpoints.pop(address, None)
-    return {"watchpoints": [hexa(item) for item in session.watchpoints]}
+    return {"watchpoints": _watch_list(session)}
+
+
+def cmd_watch_list(session: Session, request: dict) -> dict:
+    session._require_session()
+    return {"watchpoints": _watch_list(session)}
 
 
 def cmd_events(session: Session, request: dict) -> dict:
@@ -1248,6 +1279,7 @@ COMMANDS = {
     "bpList": cmd_bp_list,
     "watchSet": cmd_watch_set,
     "watchDel": cmd_watch_del,
+    "watchList": cmd_watch_list,
     "events": cmd_events,
     "output": cmd_output,
     "stack": cmd_stack,

@@ -181,7 +181,8 @@ async function emuRoute(service: UltravioletService, request: Request, url: URL)
 		return allow("DELETE") ?? service.emuBreakpointDelete(address);
 	}
 	if (path === "/watchpoints") {
-		if (method === "POST") return service.emuCommand(request, "watchSet");
+		if (method === "GET") return service.emuWatchpoints();
+		if (method === "POST") return service.emuWatchSet(request);
 		return apiError("method-not-allowed", "Method not allowed", 405);
 	}
 	if (path.startsWith("/watchpoints/")) {

@@ -53,7 +53,7 @@ const output: string[] = [];
 let stdin = "";
 let contCount = 0;
 let traceOn = false;
-const traceRows: Array<{ address: string; changed: string[] }> = [];
+const traceRows: Array<{ address: string; instruction?: string; changed: string[] }> = [];
 
 const regs = (): Record<string, string> => {
 	const values: Record<string, string> = {};
@@ -62,6 +62,12 @@ const regs = (): Record<string, string> => {
 	values.rip = `0x${pc.toString(16)}`;
 	return values;
 };
+
+/** Watchpoints en **objets** `{address, size, access}`, comme le vrai démon. */
+const watchList = (): Array<{ address: string; size: number; access: string }> =>
+	[...watchpoints.entries()]
+		.sort(([left], [right]) => left.localeCompare(right))
+		.map(([address, spec]) => ({ address, size: spec.size, access: spec.access }));
 
 const state = () => ({
 	seq,
@@ -170,12 +176,13 @@ const commands: Record<string, (request: Record<string, unknown>) => Record<stri
 			size: Number(request.size ?? 8),
 			access: String(request.access ?? "w"),
 		});
-		return { watchpoints: [...watchpoints.keys()] };
+		return { watchpoints: watchList() };
 	},
 	watchDel: (request) => {
 		watchpoints.delete(String(request.address));
-		return { watchpoints: [...watchpoints.keys()] };
+		return { watchpoints: watchList() };
 	},
+	watchList: () => ({ watchpoints: watchList() }),
 	memRead: (request) => {
 		const size = Number(request.size ?? 16);
 		if (!Number.isFinite(size) || size <= 0 || size > 65536) {

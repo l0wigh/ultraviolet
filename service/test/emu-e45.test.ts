@@ -237,6 +237,63 @@ describe("route `/registers` : aucune valeur n'est ignorée en silence", () => {
 	});
 });
 
+// ------------------------------------------------------------- watchpoints
+describe("watchpoints : objets, GET, DELETE", () => {
+	test("POST renvoie des objets {address, size, access}", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		const response = await post(ctx, "/api/uv/emu/watchpoints", {
+			address: "0x1001846",
+			size: 1,
+			access: "w",
+		});
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as {
+			watchpoints: Array<{ address: string; size: number; access: string }>;
+		};
+		expect(body.watchpoints).toEqual([{ address: "0x1001846", size: 1, access: "w" }]);
+		expect(typeof body.watchpoints[0]!.address).toBe("string");
+		expect(body.watchpoints[0]!.size).toBe(1);
+	});
+
+	test("GET /watchpoints liste ce que POST a posé", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		await post(ctx, "/api/uv/emu/watchpoints", { address: "0x1001846", size: 4, access: "rw" });
+		const response = await ctx.app.fetch(new Request("http://127.0.0.1/api/uv/emu/watchpoints"));
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as { watchpoints: Array<{ address: string; size: number; access: string }> };
+		expect(body.watchpoints).toEqual([{ address: "0x1001846", size: 4, access: "rw" }]);
+	});
+
+	test("GET sans watchpoint renvoie une liste vide, pas 405", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		const response = await ctx.app.fetch(new Request("http://127.0.0.1/api/uv/emu/watchpoints"));
+		expect(response.status).toBe(200);
+		expect(((await response.json()) as { watchpoints: unknown[] }).watchpoints).toEqual([]);
+	});
+
+	test("DELETE retire le watchpoint et rend la liste à jour", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		await post(ctx, "/api/uv/emu/watchpoints", { address: "0x1001846", size: 1, access: "w" });
+		const response = await ctx.app.fetch(
+			new Request("http://127.0.0.1/api/uv/emu/watchpoints/0x1001846", { method: "DELETE" }),
+		);
+		expect(response.status).toBe(200);
+		expect(((await response.json()) as { watchpoints: unknown[] }).watchpoints).toEqual([]);
+	});
+
+	test("un accès inconnu est refusé", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", {});
+		const response = await post(ctx, "/api/uv/emu/watchpoints", { address: "0x1001846", size: 1, access: "x" });
+		expect(response.status).toBe(400);
+		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("emu_bad_value");
+	});
+});
+
 // --------------------------------------------------- forme des réponses (contrat)
 describe("forme de réponse : l'état est toujours imbriqué sous `state`", () => {
 	test("/start renvoie {state} et pas un état à la racine", async () => {
