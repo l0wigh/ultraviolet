@@ -2663,6 +2663,50 @@ export class UltravioletService {
 		}
 	}
 
+	/**
+	 * `POST /api/uv/emu/watchpoints {address, size, access}` — même validation
+	 * que le démon : `access` vaut `r`, `w` ou `rw`, `size` est un entier > 0.
+	 */
+	async emuWatchSet(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		if (typeof body.address !== "string" || body.address === "") {
+			return apiError("emu_bad_address", "An address is required.", 400);
+		}
+		const size = typeof body.size === "number" ? body.size : Number.parseInt(String(body.size ?? "8"), 10);
+		if (!Number.isInteger(size) || size <= 0) {
+			return apiError("emu_bad_address", "A watchpoint size must be a positive integer.", 400);
+		}
+		const access = String(body.access ?? "w").toLowerCase();
+		if (access !== "r" && access !== "w" && access !== "rw") {
+			return apiError("emu_bad_value", 'A watchpoint access is "r", "w" or "rw".', 400);
+		}
+		try {
+			const reply = await active.session.command({ cmd: "watchSet", address: body.address, size, access });
+			const state = reply.state as EmuState | undefined;
+			return json({
+				watchpoints: reply.watchpoints ?? [],
+				...(state ? { state: await this.#emuEnrich(active.id, state) } : {}),
+			});
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
+	/** `GET /api/uv/emu/watchpoints` → `{watchpoints: [{address, size, access}]}`. */
+	async emuWatchpoints(): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		try {
+			const reply = await active.session.command({ cmd: "watchList" });
+			return json({ watchpoints: reply.watchpoints ?? [] });
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
 	async emuWatchpointDelete(address: string): Promise<Response> {
 		const active = this.#emuSession();
 		if (active instanceof Response) return active;

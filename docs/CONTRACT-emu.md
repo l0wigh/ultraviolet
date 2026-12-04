@@ -131,6 +131,7 @@ POST /registers {name, value}                                      -> {state}
 GET  /breakpoints  -> {breakpoints: ["0x…"]}
 POST /breakpoints {address, condition?, action?, autoContinue?}    -> {breakpoints, state}
 DELETE /breakpoints/<address>                                      -> {breakpoints, state?}
+GET  /watchpoints                                                  -> {watchpoints}
 POST /watchpoints {address, size, access}                          -> {watchpoints, state}
 DELETE /watchpoints/<address>                                      -> {watchpoints, state?}
 GET  /memory?address=&size=                                        -> {address, bytes: <base64>, hex}
@@ -155,6 +156,21 @@ n'accepte que **0 ou 1**, sous toutes ses écritures : `0`, `1`, `0x0`, `0x1`, `
 `emu_bad_value` (**400**) et **ne change rien** : le service valide avant d'appeler le démon, qui
 valide à nouveau. Un échec silencieux est un bug : c'est ce qui se passait avec `"0x1"` sur `ZF`
 (valeur ignorée, aucune erreur).
+
+**Élément d'un watchpoint** — toujours un **objet**, dans toutes les réponses (démon `watchSet`,
+`watchDel`, `watchList`, et les routes `GET`/`POST`/`DELETE`) :
+
+```json
+{"address": "0x1001846", "size": 1, "access": "w"}
+```
+
+- `address` : adresse du service, `0x…` minuscule ;
+- `size` : taille surveillée en **octets** (entier > 0 ; défaut 8) ;
+- `access` : `"r"`, `"w"` ou `"rw"` (défaut `"w"`) ; une autre valeur est `emu_bad_value` (400), une
+  taille nulle ou négative `emu_bad_address` (400).
+
+Des chaînes seules (`["0x1001846"]`) ne portent ni la taille ni l'accès : c'est le défaut corrigé,
+l'interface affichait « byte(s) » sans adresse. `GET /watchpoints` existe comme `GET /breakpoints`.
 
 Routes renvoyant **`{ok: true}`** seul (plus un champ propre) : `POST /stop` (`+ stopped`),
 `POST /snapshots` (`+ snapshot`). `POST /snapshots/<name>/restore` renvoie `{ok: true, state}`.

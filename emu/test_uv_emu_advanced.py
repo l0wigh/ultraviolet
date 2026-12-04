@@ -321,3 +321,34 @@ def test_trace_instruction_for_a_known_instruction(daemon):
     first = next((row for row in rows if row["address"] == "0x10017c0"), None)
     assert first is not None, rows[:5]
     assert first["instruction"] == "push rbp", first
+
+
+# --------------------------------------------------------------- watchpoints
+def test_watchpoints_are_objects(daemon):
+    load(daemon)
+    answer = daemon("watchSet", address="0x1001846", size=1, access="w")
+    assert answer["ok"], answer
+    assert answer["watchpoints"] == [{"address": "0x1001846", "size": 1, "access": "w"}], answer
+
+    listed = daemon("watchList")
+    assert listed["watchpoints"] == [{"address": "0x1001846", "size": 1, "access": "w"}], listed
+
+    removed = daemon("watchDel", address="0x1001846")
+    assert removed["watchpoints"] == [], removed
+    assert daemon("watchList")["watchpoints"] == []
+
+
+def test_watchpoint_sorted_and_multiple(daemon):
+    load(daemon)
+    daemon("watchSet", address="0x1001922", size=2, access="rw")
+    daemon("watchSet", address="0x1001846", size=1, access="w")
+    listed = daemon("watchList")["watchpoints"]
+    assert [entry["address"] for entry in listed] == ["0x1001846", "0x1001922"], listed
+
+
+def test_watchpoint_bad_access_and_size(daemon):
+    load(daemon)
+    bad_access = daemon("watchSet", address="0x1001846", size=1, access="x")
+    assert not bad_access["ok"] and bad_access["error"] == "emu_bad_value", bad_access
+    bad_size = daemon("watchSet", address="0x1001846", size=0, access="w")
+    assert not bad_size["ok"] and bad_size["error"] == "emu_bad_address", bad_size
