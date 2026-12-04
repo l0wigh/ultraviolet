@@ -349,8 +349,8 @@ emu set <reg> <value> emu x <addr> [n]
 - **Limits**: 50 million instructions per command by default, a 30 s timeout
   per command, and a 3 GiB address-space limit. The container memory limit
   bounds the resident memory.
-- **Image size**: the emulator adds about 250 MB to the image, measured at
-  the spike stage, including a 138 MB virtualenv.
+- **Image size**: the emulator adds about 280 MB to the image (measured on
+  the final build), including a 138 MB virtualenv.
 
 ## Command bar
 
