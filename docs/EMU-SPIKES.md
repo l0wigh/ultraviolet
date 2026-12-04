@@ -64,12 +64,23 @@ ERROR: Failed to build installable wheels for some pyproject.toml based projects
 **`pillow` n'a pas de wheel pour Python 3.14 et ne compile pas** (pas d'en-têtes). `pillow` n'est
 pas dans les dépendances directes de Qiling 1.4.6 (`METADATA` : capstone, unicorn, pefile,
 python-registry, keystone-engine, pyelftools, gevent, multiprocess, pyyaml, python-fx, questionary,
-termcolor…) : il vient d'une dépendance transitive. Installation retenue, **sans** `pillow` :
+termcolor…). Il vient de **`python-fx`**, seule dépendance qui le tire, et c'est elle qui échoue :
+
+```console
+$ /opt/uv-emu/bin/pip install -q python-fx 2>&1 | tail -3
+  ERROR: Failed building wheel for pillow
+ERROR: Failed to build installable wheels for some pyproject.toml based projects (pillow)
+```
+
+`python-fx` n'est pas nécessaire pour charger un ELF (vérifié : les trois émulations de E0.3/E0.4
+tournent sans lui). Installation retenue, **sans** `pillow` ni `python-fx` :
 
 ```console
 $ /opt/uv-emu/bin/pip install --no-deps 'qiling==1.4.6'
 $ /opt/uv-emu/bin/pip install capstone unicorn pefile python-registry keystone-engine \
       pyelftools gevent multiprocess pyyaml questionary termcolor unicodecsv colorama
+# pip signale « requires python-fx / questionary » pendant l'installation :
+# ce sont des métadonnées ; l'import et les émulations ci-dessous fonctionnent sans python-fx.
 $ /opt/uv-emu/bin/python -c 'import qiling, unicorn, capstone; print(qiling.__version__, unicorn.__version__, capstone.__version__)'
 qiling 1.4.6 unicorn 2.1.4 capstone 5.0.7
 ```
