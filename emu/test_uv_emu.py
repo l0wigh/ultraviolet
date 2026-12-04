@@ -172,8 +172,8 @@ def test_step_over_skips_the_call(daemon):
 
 def test_step_out_returns_to_caller(daemon):
     load(daemon)
-    assert daemon("runTo", address="0x100183d")["state"]["pc"] == "0x100183d"
-    before = daemon("state")["state"]
+    before = daemon("runTo", address="0x100183d")["state"]
+    assert before["pc"] == "0x100183d"
     state = daemon("stepOut")["state"]
     assert state["pc"] != before["pc"], state
     assert state["status"] in ("paused", "exited", "faulted"), state
@@ -187,8 +187,9 @@ def test_mem_write_then_read(daemon):
 
 
 def test_watchpoint_on_write_pauses(daemon):
-    load(daemon)
-    assert daemon("watchSet", address="0x1002c18", size=8, access="w")["ok"]
+    state = load(daemon)["state"]
+    sp = int(state["regs"]["rsp"], 16)
+    assert daemon("watchSet", address=hex(sp - 0x400), size=0x400, access="w")["ok"]
     state = daemon("cont", limit=200000)["state"]
     assert state["status"] == "paused", state
     assert state["reason"] == "watch", state
