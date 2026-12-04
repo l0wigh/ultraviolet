@@ -34,7 +34,15 @@ export const CODE_FONTS = [
 export function SettingsPopover() {
   const prefs = useLayoutPrefs();
   const [open, setOpen] = useState(false);
-  const [customFont, setCustomFont] = useState("");
+  /**
+   * Le champ « Custom » est **sa propre source** : initialisé une fois avec la
+   * police custom en cours, jamais réécrit par une préférence. `value` ne
+   * retombe donc pas sur `prefs.codeFont` quand on efface le dernier caractère
+   * (`""` est falsy : c'était le défaut signalé par Thomas).
+   */
+  const [customFont, setCustomFont] = useState(() =>
+    CODE_FONTS.includes(prefs.codeFont as never) ? "" : prefs.codeFont,
+  );
   const [customActive, setCustomActive] = useState(!CODE_FONTS.includes(prefs.codeFont as never));
   const root = useRef<HTMLDivElement | null>(null);
 
@@ -72,6 +80,7 @@ export function SettingsPopover() {
 
   const setFont = (font: string) => {
     setCustomActive(false);
+    setCustomFont("");
     setLayoutPrefs({ codeFont: font });
   };
 
@@ -128,12 +137,13 @@ export function SettingsPopover() {
             <input
               aria-label="Custom code font"
               placeholder="Font name on this machine"
-              value={customFont || (CODE_FONTS.includes(prefs.codeFont as never) ? "" : prefs.codeFont)}
+              value={customFont}
               onChange={(event) => {
-                setCustomFont(event.target.value);
-                if (event.target.value.trim().length > 0) {
-                  setLayoutPrefs({ codeFont: event.target.value.trim() });
-                }
+                const value = event.target.value;
+                setCustomFont(value);
+                // un champ vide n'applique rien et ne réécrit pas la préférence :
+                // le code garde la police en cours
+                if (value.trim().length > 0) setLayoutPrefs({ codeFont: value.trim() });
               }}
               className="rounded border border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz"
             />

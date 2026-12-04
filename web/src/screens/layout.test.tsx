@@ -280,6 +280,28 @@ describe("Settings", () => {
     await user.type(field, "Iosevka");
     expect(window.localStorage.getItem(CODE_FONT_KEY)).toBe("Iosevka");
   });
+
+  it("le champ Custom se vide complètement et se retape", async () => {
+    const { user } = await openWorkspace();
+    await user.click(screen.getByLabelText("Settings"));
+    await user.selectOptions(screen.getByLabelText("Code font"), "custom");
+    const field = (await screen.findByLabelText("Custom code font")) as HTMLInputElement;
+
+    await user.type(field, "Foo");
+    expect(field.value).toBe("Foo");
+    expect(document.documentElement.style.getPropertyValue("--uv-code-font")).toBe("Foo");
+
+    // tout effacer : le champ reste vide et la préférence n'est pas réécrite
+    await user.clear(field);
+    expect(field.value).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--uv-code-font")).toBe("Foo");
+
+    // et on peut retaper un nom
+    await user.type(field, "Iosevka");
+    expect(field.value).toBe("Iosevka");
+    expect(document.documentElement.style.getPropertyValue("--uv-code-font")).toContain("Iosevka");
+    expect(window.localStorage.getItem(CODE_FONT_KEY)).toBe("Iosevka");
+  });
 });
 
 describe("défilement en split à grande taille (L3)", () => {
