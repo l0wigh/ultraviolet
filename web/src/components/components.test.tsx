@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { CELL_H, CELL_W, WAREZ_LOGO, warezCells, warezViewBox } from "./WarezLogo";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FunctionList } from "./FunctionList";
@@ -95,12 +96,41 @@ describe("Ultraviolet identity", () => {
   it("home carries the product name and a single engine credit", () => {
     const { container } = render(<Home demo onOpen={() => {}} />);
 
-    // l'accroche marketing a laissé la place au logo ASCII du README
+    // l'accroche marketing a laissé la place au logo ASCII du README, en SVG
     expect(container.textContent).not.toContain("Decompile a binary without leaving the browser.");
     const logo = screen.getByRole("img", { name: "Ultraviolet" });
-    expect(logo.tagName).toBe("PRE");
-    expect(logo.textContent).toContain("ULTRAViOLET presents");
-    expect(logo.textContent).toContain("▀▄▀▄▀▄");
+    expect(logo.tagName.toLowerCase()).toBe("svg");
+    // le texte du README est rendu cellule par cellule : les blocs en `<rect>`,
+    // le reste en `<text>` (sinon la police de secours casse la grille)
+    // les espaces sont des cellules vides : le lettrage se lit sans eux
+    expect(logo.textContent).toContain("ULTRAViOLETpresents");
+    expect(logo.textContent).toContain("uv!");
+
+    const { width, height } = warezViewBox(WAREZ_LOGO);
+    const expected = warezCells(WAREZ_LOGO).filter((cell) => cell.kind !== "text");
+    const rects = [...logo.querySelectorAll("rect")];
+    expect(rects.length).toBe(expected.length);
+
+    // aucune cellule ne dépasse la viewBox
+    for (const rect of rects) {
+      const x = Number(rect.getAttribute("x"));
+      const y = Number(rect.getAttribute("y"));
+      const w = Number(rect.getAttribute("width"));
+      const h = Number(rect.getAttribute("height"));
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(x + w).toBeLessThanOrEqual(width);
+      expect(y + h).toBeLessThanOrEqual(height);
+      expect(w).toBeLessThanOrEqual(CELL_W);
+      expect(h).toBeLessThanOrEqual(CELL_H);
+    }
+
+    // chaque caractère du bloc a bien sa cellule (aucun trou dans la frise)
+    const lastRow = WAREZ_LOGO.split("\n").length - 1;
+    const frieze = warezCells(WAREZ_LOGO).filter((cell) => cell.row === lastRow);
+    expect(frieze.length).toBe([...WAREZ_LOGO.split("\n")[lastRow]].filter((glyph) => glyph !== " ").length);
+    expect(frieze.every((cell) => cell.kind === "half")).toBe(true);
+
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     expect(container.textContent).toContain("Ultraviolet");
 
@@ -112,8 +142,10 @@ describe("Ultraviolet identity", () => {
     expect(container.textContent).toContain(
       "sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac",
     );
+    // le crédit de licence reste obligatoire ; d'autres mentions du moteur sont
+    // permises depuis que la page nomme les trois moteurs (bloc `engines`).
     const mentions = (container.textContent ?? "").match(/rev\.ng/g) ?? [];
-    expect(mentions.length, "only one visible engine credit").toBe(1);
+    expect(mentions.length, "engine credited at least once").toBeGreaterThanOrEqual(1);
   });
 
   it("workspace shows »ultraviolet« and no former name", () => {

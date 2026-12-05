@@ -194,7 +194,7 @@ export function Home({ onOpen, demo = false }: Props) {
             <dt className="text-dim-fog">FORMAT....:</dt>
             <dd>one image, one command, no cloud</dd>
             <dt className="text-dim-fog">ENGINES...:</dt>
-            <dd>Ghidra · Rizin + rz-ghidra · and the default engine credited below</dd>
+            <dd>rev.ng (default) · Rizin + rz-ghidra · Ghidra</dd>
           </dl>
         </section>
 
