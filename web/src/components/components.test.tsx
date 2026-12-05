@@ -95,9 +95,13 @@ describe("Ultraviolet identity", () => {
   it("home carries the product name and a single engine credit", () => {
     const { container } = render(<Home demo onOpen={() => {}} />);
 
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
-      "Decompile a binary without leaving the browser.",
-    );
+    // l'accroche marketing a laissé la place au logo ASCII du README
+    expect(container.textContent).not.toContain("Decompile a binary without leaving the browser.");
+    const logo = screen.getByRole("img", { name: "Ultraviolet" });
+    expect(logo.tagName).toBe("PRE");
+    expect(logo.textContent).toContain("ULTRAViOLET presents");
+    expect(logo.textContent).toContain("▀▄▀▄▀▄");
+    expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     expect(container.textContent).toContain("Ultraviolet");
 
     // mention de licence : obligatoire et unique

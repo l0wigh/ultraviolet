@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { service, ServiceError, type Project } from "../api";
 import { ENGINE_LABEL, type Engine } from "../api/types";
 import { ThemeSelect } from "../components/ThemeSelect";
+import { WarezLogo } from "../components/WarezLogo";
 import { formatBytes, formatDate, formatDuration, formatLimit } from "../lib/format";
 
 interface Props {
@@ -169,14 +170,33 @@ export function Home({ onOpen, demo = false }: Props) {
           </span>
           <ThemeSelect />
           </div>
-          <h1 className="max-w-[900px] font-sora text-[calc(48px*var(--uv-ui-scale))] leading-[60px] font-bold tracking-[-1.12px] text-soft-quartz md:text-[calc(64px*var(--uv-ui-scale))] md:leading-[72px]">
-            Decompile a binary without leaving the browser.
+          <h1 className="m-0 w-full font-normal">
+            <WarezLogo />
           </h1>
+          <p className="font-mono text-caption uppercase tracking-[3px] text-lilac-beam">
+            ░▒▓█▓▒░ public release ░▒▓█▓▒░ local decompiler · disassembler · hex viewer
+          </p>
           <p className="max-w-[640px] text-subheading text-ash-lilac">
             Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
             control-flow graphs. Your file never leaves this machine.
           </p>
         </header>
+
+        <section aria-label="Release info" className="font-mono text-caption text-ash-lilac">
+          <p className="text-dim-fog">▄▄▄▓▒░ release info ░▒▓▄▄▄</p>
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dt className="text-dim-fog">NAME......:</dt>
+            <dd>Ultraviolet</dd>
+            <dt className="text-dim-fog">GROUP.....:</dt>
+            <dd>ULTRAViOLET</dd>
+            <dt className="text-dim-fog">TYPE......:</dt>
+            <dd>decompiler + disassembler + hex viewer, in a browser</dd>
+            <dt className="text-dim-fog">FORMAT....:</dt>
+            <dd>one image, one command, no cloud</dd>
+            <dt className="text-dim-fog">ENGINES...:</dt>
+            <dd>Ghidra · Rizin + rz-ghidra · and the default engine credited below</dd>
+          </dl>
+        </section>
 
         {demo ? (
           <section
@@ -410,9 +430,20 @@ export function Home({ onOpen, demo = false }: Props) {
           </section>
         )}
 
+        <section aria-label="Greetz" className="font-mono text-caption text-ash-lilac">
+          <p className="text-dim-fog">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
+          <p className="mt-2 leading-relaxed">
+            to everyone who decompiles their own binaries · to the reverse-engineering scene ·
+            no DRM, no key, no phone home — your binary never leaves the box
+          </p>
+          <p className="mt-2 text-dim-fog">
+            ░▒▓█▓▒░  uv!  ░▒▓█▓▒░  ·∙·░▒▓█▓▒░·∙·  ▀▄▀▄▀▄▀▄▀▄
+          </p>
+        </section>
+
         <footer className="border-t border-glass-white-10 pt-5 text-caption text-dim-fog">
           <p>
-            Engine:{" "}
+            <span data-engine-credit="true">Engine:{" "}</span>
             <a
               href="https://github.com/revng/revng"
               target="_blank"
