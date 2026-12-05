@@ -25,6 +25,8 @@ const CONT_MS = Number(process.env.FAKE_EMU_CONT_MS ?? "15");
 const DIE_ON = process.env.FAKE_EMU_DIE_ON ?? "";
 const FLAG = process.env.FAKE_EMU_FLAG ?? "Correct! flag{jump_table_in_the_ghost}";
 const ENTITY = Number(process.env.FAKE_EMU_ENTRY ?? "0x1001780");
+/** `1` : le démon ne fait pas avancer son `seq` (il « retarde » sur le service). */
+const SEQ_LAG = process.env.FAKE_EMU_SEQ_LAG === "1";
 
 const dir = process.cwd();
 const loadFile = join(dir, "fake-load.json");
@@ -86,7 +88,9 @@ const state = () => ({
 const touch = (next: typeof status, why: string | null): void => {
 	status = next;
 	reason = why;
-	seq += 1;
+	// Avec `FAKE_EMU_SEQ_LAG`, le démon garde son `seq` bas : c'est au service de
+	// renuméroter, et c'est exactement le cas qui cassait le long-poll.
+	if (!SEQ_LAG) seq += 1;
 };
 
 const reply = (id: number, payload: Record<string, unknown>): void => {
@@ -220,8 +224,10 @@ const commands: Record<string, (request: Record<string, unknown>) => Record<stri
 		})),
 	}),
 	stdinWrite: (request) => {
-		stdin += Buffer.from(String(request.b64 ?? ""), "base64").toString("utf8");
-		return { written: stdin.length };
+		const chunk = Buffer.from(String(request.b64 ?? ""), "base64").toString("utf8");
+		stdin += chunk;
+		// Comme le vrai démon : la taille **du morceau**, pas le cumul.
+		return { written: chunk.length };
 	},
 	snapshot: (request) => ({ snapshot: String(request.name ?? "default") }),
 	restore: () => ({ state: state() }),
@@ -282,7 +288,7 @@ for await (const chunk of Bun.stdin.stream()) {
 			fail(id, "emu_unsupported_format", `commande inconnue : ${cmd}`);
 			continue;
 		}
-		const result = handler(request);
+		let result = handler(request);
 		if (result && typeof result === "object" && "__error" in (result as Record<string, unknown>)) {
 			const [code, message] = (result as Record<string, unknown>).__error as [string, string];
 			fail(id, code, message);
@@ -295,6 +301,11 @@ for await (const chunk of Bun.stdin.stream()) {
 		if (result === "async") {
 			setTimeout(() => finishContinue(id), CONT_MS);
 			continue;
+		}
+		// Comme le vrai démon : toute réponse qui n'en porte pas déjà un est
+		// accompagnée de l'état courant (c'est ce que fait `uv_emu.main`).
+		if (result && typeof result === "object" && !("state" in result)) {
+			result = { ...result, state: state() };
 		}
 		reply(id, result);
 	}

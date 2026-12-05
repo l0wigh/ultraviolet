@@ -224,7 +224,7 @@ export class EmuSession {
 		this.dir = dir;
 		this.base = base;
 		this.#client = client;
-		this.#state = state;
+		this.#state = { ...state, seq: Math.max(1, state.seq) };
 		this.#stateTimeoutMs = options.stateTimeoutMs;
 		this.#commandTimeoutMs = options.commandTimeoutMs;
 	}
@@ -248,8 +248,11 @@ export class EmuSession {
 			if (!reply.ok) {
 				throw new EmuError(reply.error, reply.message, reply.error === "emu_not_running" ? 409 : 400);
 			}
-			this.#absorb(reply as Record<string, unknown>);
-			return reply as Record<string, unknown>;
+			const answer = reply as Record<string, unknown>;
+			this.#absorb(answer);
+			// La réponse porte l'état **du service**, pas celui du démon : même
+			// `seq` que `GET /state`, strictement croissant.
+			return answer.state ? { ...answer, state: this.#state } : answer;
 		} catch (error) {
 			if (error instanceof EmuError && error.code === "emu_daemon_died") {
 				this.#fail("The emulation daemon exited.");
@@ -320,11 +323,15 @@ export class EmuSession {
 		// `seq` est la clé du long-poll : il ne recule ni ne stagne, même quand
 		// le démon répond avec son propre compteur.
 		this.#state = { ...state, seq: Math.max(state.seq, this.#state.seq + 1) };
-		const ready = this.#waiters.filter((waiter) => state.seq > waiter.after);
-		this.#waiters = this.#waiters.filter((waiter) => state.seq <= waiter.after);
+		// **Tout** doit raisonner sur `this.#state` : filtrer ou résoudre avec le
+		// `state` brut du démon réveillait les mauvais long-polls et leur rendait
+		// un seq inférieur à celui déjà servi (l'UI rejette alors l'état et reste
+		// bloquée sur `running`).
+		const ready = this.#waiters.filter((waiter) => this.#state.seq > waiter.after);
+		this.#waiters = this.#waiters.filter((waiter) => this.#state.seq <= waiter.after);
 		for (const waiter of ready) {
 			clearTimeout(waiter.timer);
-			waiter.resolve(state);
+			waiter.resolve(this.#state);
 		}
 	}
 

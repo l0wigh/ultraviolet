@@ -2750,6 +2750,35 @@ export class UltravioletService {
 		}
 	}
 
+	/**
+	 * `POST /api/uv/emu/stdin {text}` — le texte est encodé en base64 pour le
+	 * démon (`stdinWrite {b64}`). Sans cela, `body.text` partait tel quel et le
+	 * démon n'écrivait rien (`written: 0`).
+	 */
+	async emuStdin(request: Request): Promise<Response> {
+		const active = this.#emuSession();
+		if (active instanceof Response) return active;
+		const body = (await this.#emuBody(request)) as Record<string, unknown> | Response;
+		if (body instanceof Response) return body;
+		const text = typeof body.text === "string" ? body.text : "";
+		if (typeof body.text !== "string") {
+			return apiError("emu_bad_value", "A `text` string is required.", 400);
+		}
+		try {
+			const reply = await active.session.command({
+				cmd: "stdinWrite",
+				b64: Buffer.from(text, "utf8").toString("base64"),
+			});
+			const state = reply.state as EmuState | undefined;
+			return json({
+				...(typeof reply.written === "number" ? { written: reply.written } : {}),
+				...(state ? { state: await this.#emuEnrich(active.id, state) } : { ok: true }),
+			});
+		} catch (error) {
+			return this.#emuError(error);
+		}
+	}
+
 	/** `GET /api/uv/emu/stack?count=` — entrées enrichies de `symbol`. */
 	async emuStack(url: URL): Promise<Response> {
 		const active = this.#emuSession();
