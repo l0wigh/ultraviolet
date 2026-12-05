@@ -600,17 +600,23 @@ export function Workspace({
         if (userGoto) {
           const address = line.trim().split(/\s+/)[1] ?? "";
           const resolved = await disasm.resolve(address).catch(() => null);
+          const neutral = {
+            ok: true,
+            command: "goto",
+            output: "",
+            effects: { reload: false, functionsChanged: false, navigate: null },
+          } as unknown as Awaited<ReturnType<typeof service.runCommand>>;
           if (resolved?.function) {
+            // une ligne de la fonction résolue : on garde l'onglet actif et la
+            // ligne demandée devient la sélection (Ghidra, rev.ng)
             openFunctionAt(resolved.function, resolved.address ?? address);
-            // la navigation est faite : on renvoie un résultat neutre au lieu
-            // d'exécuter en plus la commande du moteur
-            return {
-              ok: true,
-              command: "goto",
-              output: "",
-              effects: { reload: false, functionsChanged: false, navigate: null },
-            } as unknown as Awaited<ReturnType<typeof service.runCommand>>;
+            return neutral;
           }
+          // pas de fonction (rizin sur un binaire strippé : `resolve` rend une
+          // donnée) : repli sur le Listing à l'adresse demandée, comme avant la
+          // conservation d'onglet — c'est lui qui sait afficher une adresse
+          // quelconque et la sélectionner
+          openListing(resolved?.address ?? address);
         }
         const result = await service.runCommand(line, mode);
         // `effects.edit` : Undo/Redo à jour sans second appel
@@ -1139,7 +1145,11 @@ export function Workspace({
       // démarrer, ils sont mémorisés par projet puis reposés au démarrage.
       if (key === "F2") {
         event.preventDefault();
-        const target = emuCursorRef.current ?? session.state?.pc;
+        // la ligne **sélectionnée** (`at`) passe avant tout : c'est elle que `g`
+        // et un clic mettent à jour. Le curseur d'émulation est souvent resté sur
+        // `pc` (la vue le pose à l'arrêt) et posait donc le point d'arrêt sur pc
+        // au lieu de la cible, puis `pc` en dernier repli.
+        const target = at ?? emuCursorRef.current ?? session.state?.pc;
         if (target) void session.toggleBreakpoint(target);
         return;
       }
