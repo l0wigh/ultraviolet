@@ -74,8 +74,6 @@ export function DebugBar({
   /** Session terminée : on relance par la boîte de démarrage, pas par `cont`. */
   const finished = status === "exited" || status === "faulted";
   const [name, setName] = useState("");
-  const reason = state?.reason ? ` — ${state.reason}` : "";
-  const where = state?.pc ? ` @ ${state.pc}` : "";
   return (
     <div
       data-debug-bar
@@ -83,12 +81,6 @@ export function DebugBar({
       aria-label="Debug controls"
       className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-white-10 bg-glass-white-02 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
     >
-      <span data-debug-status className="uv-code min-w-0 shrink truncate text-emu-pc">
-        {status}
-        {reason}
-        {where}
-        {queued > 0 ? ` · ${queued} queued` : ""}
-      </span>
       <span className={GROUP} role="group" aria-label="Execution">
         <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} style={BUTTON_STYLE} onClick={onContinue} disabled={status === "running" || finished}>
           <span aria-hidden="true">▶</span>
@@ -130,9 +122,6 @@ export function DebugBar({
         <span aria-hidden="true">↩</span>
         <span>Step back</span>
       </button>
-      <span data-history-depth title="Undo depth — one entry per basic block after a Continue" className="uv-code shrink-0 text-dim-fog">
-        ↩ {state?.historyDepth ?? 0}
-      </span>
       </span>
 
       <span className={GROUP} role="group" aria-label="Session">
@@ -153,7 +142,7 @@ export function DebugBar({
         onClick={onOpenDrawer}
       >
         <span aria-hidden="true">▤</span>
-        <span>{drawerOpen ? "Hide panels" : "Panels"}</span>
+        <span>Panels</span>
       </button>
       </span>
       <button
@@ -192,7 +181,7 @@ export function DebugBar({
         <select
           aria-label="Restore snapshot"
           title={snapshotsDisabled ? "Snapshots are not available for a PE image" : "Restore a snapshot"}
-          className="shrink-0 rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-40"
+          className="w-[10ch] shrink-0 rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-40"
           value=""
           disabled={snapshotsDisabled || snapshots.length === 0}
           onChange={(event) => {
@@ -225,13 +214,37 @@ export function DebugBar({
         </span>
       ) : null}
 
-      {state?.returnValue ? (
-        <span data-return-value className="uv-code shrink-0 rounded-full border border-emu-pc/60 px-2 py-[1px] text-emu-pc">
-          return {state.returnValue}
-        </span>
-      ) : null}
 
-      <span className="ml-auto shrink-0 text-dim-fog">{state ? `${state.steps} steps` : ""}</span>
+
+      {/*
+        Zone d'état, **après** tous les boutons : chaque valeur variable a une
+        largeur réservée (`ch`) et des chiffres tabulaires, sinon « ↩ 9 » → « ↩ 10 »
+        ou « 91976 steps » → « 92000 steps » décalaient les boutons suivants.
+      */}
+      <span className="ml-auto flex min-w-0 shrink items-center gap-2" data-debug-variable-zone>
+        <span
+          data-debug-status
+          title={state ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}` : "idle"}
+          className="uv-code w-[34ch] shrink-0 truncate tabular-nums text-emu-pc"
+        >
+          {state
+            ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}${queued > 0 ? ` · ${queued} queued` : ""}`
+            : "idle"}
+        </span>
+        <span
+          data-history-depth
+          title="Undo depth — one entry per basic block after a Continue"
+          className="uv-code w-[9ch] shrink-0 text-right tabular-nums text-dim-fog"
+        >
+          ↩ {state?.historyDepth ?? 0}
+        </span>
+        <span data-return-value className="uv-code w-[18ch] shrink-0 truncate text-emu-pc">
+          {state?.returnValue ? `return ${state.returnValue}` : ""}
+        </span>
+        <span className="uv-code w-[13ch] shrink-0 text-right tabular-nums text-dim-fog">
+          {state ? `${state.steps} steps` : ""}
+        </span>
+      </span>
     </div>
   );
 }
