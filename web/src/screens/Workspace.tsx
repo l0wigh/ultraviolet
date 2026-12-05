@@ -433,6 +433,9 @@ export function Workspace({
 
   const openListing = useCallback(
     (address: string, options: { focus?: boolean } = {}) => {
+      // ouverture demandée par l'utilisateur : le suivi de pc ne doit plus
+      // rabattre la vue sur son adresse
+      navVersion.current += 1;
       setListingAddress(address);
       setFocusLine(null);
       setTab("listing");
@@ -469,7 +472,9 @@ export function Workspace({
         return;
       }
       const inside = entry !== null && wanted !== entry.toLowerCase();
-      if (keepViewRef.current) {
+      // navigation demandée par l'utilisateur (pas par le suivi de pc)
+      if (keepViewRef.current === 0) navVersion.current += 1;
+      if (keepViewRef.current > 0) {
         // suivi de `pc` : on garde l'onglet actif (Disassembly ou Listing) au
         // lieu d'ouvrir le C comme le fait `g` sur une entrée de fonction
         const keep = tabRef.current === "listing" ? "listing" : "disassembly";
@@ -577,6 +582,10 @@ export function Workspace({
    */
   const runLine = useCallback(
     async (line: string, mode: "uv" | "rizin" = "uv") => {
+      // en session, un `g` demandé par l'utilisateur garde l'onglet actif
+      // (Disassembly reste Disassembly) ; hors session on garde la règle du goto
+      const userGoto = emuActiveRef.current && /^g\s/i.test(line) && keepViewRef.current === 0;
+      if (userGoto) keepViewRef.current += 1;
       if (commandBusy.current) throw new Error("A command is already running.");
       commandBusy.current = true;
       setCommandRunning(true);
@@ -623,6 +632,8 @@ export function Workspace({
       } finally {
         commandBusy.current = false;
         setCommandRunning(false);
+        // un `g` utilisateur ne doit pas laisser le suivi désactivé
+        if (userGoto) keepViewRef.current = Math.max(0, keepViewRef.current - 1);
       }
     },
     [ensureSelectedStillExists, onFunctionsChanged, onSelect, openListing],
@@ -950,11 +961,14 @@ export function Workspace({
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
+  /** Session active, lisible depuis `runLine` (créé une fois). */
+  const emuActiveRef = useRef(false);
+  emuActiveRef.current = emu.active;
   /** Onglet courant, lisible depuis les callbacks sans re-création. */
   const tabRef = useRef(tab);
   tabRef.current = tab;
   /** Suivi de `pc` en cours : la navigation ne doit pas changer d'onglet. */
-  const keepViewRef = useRef(false);
+  const keepViewRef = useRef(0);
   const emuFormat = /\.(exe|dll)$/i.test(projectName ?? "") ? "pe" : "elf";
   emuRef.current = emu;
   const [emuCursor, setEmuCursor] = useState<string | null>(null);
@@ -989,7 +1003,8 @@ export function Workspace({
     // Debug on ne veut pas : l'onglet actif est conservé, sinon la vue quitte le
     // désassemblage à chaque appel et le marqueur disparaît — « pas de refresh à
     // chaque instruction ».
-    keepViewRef.current = true;
+    followedNavVersion.current = navVersion.current;
+    keepViewRef.current += 1;
     void runLine(`g ${pc}`)
       .then(() => {
         // la navigation a pu se régler après la réponse : on réaffirme l'onglet
@@ -997,13 +1012,26 @@ export function Workspace({
       })
       .catch(() => undefined)
       .finally(() => {
-        keepViewRef.current = false;
+        keepViewRef.current = Math.max(0, keepViewRef.current - 1);
       });
   }, [emu.state, openListing, runLine, tab]);
 
   /** `pc` introuvable dans les vues ASM : aucune fonction connue ne le porte. */
+  /**
+   * `pc` absent de la vue affichée. Deux cas très différents :
+   *  - le **suivi** vient de changer de pc et la vue n'a pas encore la fonction
+   *    → le Listing prend le relais (comportement voulu) ;
+   *  - l'utilisateur a **navigué** (`g`, clic, barre latérale) et regarde une
+   *    autre fonction → il ne faut rien faire, sinon la vue est ramenée de force
+   *    sur pc et F2 pose le point d'arrêt au mauvais endroit.
+   * On distingue les deux par un compteur de navigations utilisateur.
+   */
+  const navVersion = useRef(0);
+  const followedNavVersion = useRef(-1);
   const handleEmuPcMissing = useCallback(
     (pc: string) => {
+      // navigation utilisateur depuis le dernier suivi : on n'écrase pas sa vue
+      if (navVersion.current !== followedNavVersion.current) return;
       if (pc === emuMemory) return;
       setEmuMemory(pc);
       openListing(pc);

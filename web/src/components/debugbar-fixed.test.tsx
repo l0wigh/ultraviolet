@@ -132,6 +132,34 @@ describe("barre Debug à positions fixes", () => {
     view.unmount();
   });
 
+  it("à 1280 px : statut rétrécissable avec min-w, compteurs intacts", () => {
+    const view = renderBar({ ...base, status: "exited", reason: "exit", historyDepth: 94402, steps: 94402 });
+    const zone = view.container.querySelector("[data-debug-variable-zone]") as HTMLElement;
+    const status = zone.querySelector("[data-debug-status]") as HTMLElement;
+    // largeur minimale lisible + troncature avec infobulle
+    expect(status.className).toContain("min-w-[16ch]");
+    expect(status.className).toContain("truncate");
+    expect(status.getAttribute("title") ?? "").toContain("exited");
+    // le statut est le dernier de la zone : c'est lui qui cède la place
+    expect(zone.lastElementChild).toBe(status);
+
+    // les compteurs gardent leur largeur et ne sont jamais rognés
+    for (const selector of ["[data-history-depth]", "[data-return-value]"]) {
+      const element = zone.querySelector(selector) as HTMLElement;
+      expect(element.className).toContain("shrink-0");
+      expect(element.className).not.toContain("overflow-hidden");
+    }
+    // le conteneur lui-même ne rogne plus les compteurs
+    const bar = view.container.querySelector("[data-debug-bar]") as HTMLElement;
+    expect(bar.className).not.toContain("overflow-hidden");
+
+    // les libellés secondaires se compactent avant le statut
+    const coverage = view.container.querySelector('button[aria-label="Toggle coverage"]') as HTMLElement;
+    // le libellé se compacte au profit de l'icône avant que le statut ne cède
+    expect(coverage.innerHTML).toContain("min-[1500px]:inline");
+    view.unmount();
+  });
+
   it("garde le même libellé de bouton quelle que soit la valeur affichée", () => {
     const labels = (container: HTMLElement) =>
       [...container.querySelectorAll("button")].map((element) => element.textContent?.trim() ?? "");

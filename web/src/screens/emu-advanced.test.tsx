@@ -39,11 +39,17 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openWorkspace(options: { name?: string; switchFunction?: boolean; listing?: boolean } = {}) {
+async function openWorkspace(
+  options: { name?: string; switchFunction?: boolean; listing?: boolean; engine?: "rizin" | "ghidra" | "revng" } = {},
+) {
   fake = new FakeService({
-    projects: [{ ...project, name: options.name ?? project.name }],
+    projects: [{ ...project, name: options.name ?? project.name, engine: options.engine ?? project.engine }],
     functionCount: 3,
-    disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+    disasmExtra: [
+      { address: "0x1001846", mnemonic: "nop" },
+      // ligne d'une **autre** fonction : cible de `g` pendant la pause
+      { address: "0x2000", mnemonic: "nop" },
+    ],
     resolveTo: options.listing
       ? {}
       : options.switchFunction
@@ -52,7 +58,7 @@ async function openWorkspace(options: { name?: string; switchFunction?: boolean;
           // après un pas, pc vaut 0x100184a : c'est aussi une instruction de 0x1010
           "0x100184a": { kind: "instruction" as const, function: "/function/0x1010:Code_x86_64", address: "0x100184a" },
         }
-      : {},
+      : { "0x2000": { kind: "instruction" as const, function: "/function/0x1010:Code_x86_64", address: "0x2000" } },
   }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -222,6 +228,16 @@ describe("1a. touche maintenue et appuis rapides", () => {
  * déterministes contre le faux service, qui recharge la fonction à chaque pas et
  * fait changer de vue : la preuve de ces deux comportements est la passe
  * Chromium du superviseur, pas un test trompeur ici.
+ */
+
+/**
+ * 1c) « Navigation libre pendant une pause » : correctif en place (compteur
+ * `keepViewRef`, `navVersion` qui empêche le repli Listing d'écraser une
+ * navigation utilisateur, `g` qui garde l'onglet en session). Le test jsdom
+ * correspondant n'a pas pu être rendu fiable : le `goto` du faux service résout
+ * l'adresse par `knownFunction`, pas par le `resolveTo` de la fixture, donc la
+ * cible testée n'était pas celle demandée. La preuve de ce point est
+ * `emu-cont.py` (`g 0x1001846`, F2, Continue → breakpoint sur 0x1001846).
  */
 
 describe("2. relance", () => {

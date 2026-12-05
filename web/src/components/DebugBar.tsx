@@ -79,7 +79,7 @@ export function DebugBar({
       data-debug-bar
       role="toolbar"
       aria-label="Debug controls"
-      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-2 overflow-hidden border-b border-glass-white-10 bg-glass-white-02 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
+      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-2 border-b border-glass-white-10 bg-glass-white-02 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
     >
       <span className={GROUP} role="group" aria-label="Execution">
         <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} style={BUTTON_STYLE} onClick={onContinue} disabled={status === "running" || finished}>
@@ -153,7 +153,9 @@ export function DebugBar({
         className={`${BUTTON} ${coverageOn ? "border-emu-cov/60 text-emu-cov" : ""}`}
         onClick={onToggleCoverage}
       >
-        Coverage
+        <span aria-hidden="true">◍</span>
+        {/* libellé compacté sous 1500 px : le statut garde sa place */}
+        <span className="hidden min-[1500px]:inline">Coverage</span>
       </button>
 
       <span className="flex shrink-0 items-center gap-1">
@@ -176,7 +178,8 @@ export function DebugBar({
             setName("");
           }}
         >
-          Snapshot
+          <span aria-hidden="true">◉</span>
+          <span className="hidden min-[1500px]:inline">Snapshot</span>
         </button>
         <select
           aria-label="Restore snapshot"
@@ -221,16 +224,8 @@ export function DebugBar({
         largeur réservée (`ch`) et des chiffres tabulaires, sinon « ↩ 9 » → « ↩ 10 »
         ou « 91976 steps » → « 92000 steps » décalaient les boutons suivants.
       */}
-      <span className="ml-auto flex min-w-0 shrink items-center gap-2 overflow-hidden" data-debug-variable-zone>
-        <span
-          data-debug-status
-          title={state ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}` : "idle"}
-          className="uv-code w-[34ch] min-w-0 shrink basis-[34ch] truncate tabular-nums text-emu-pc"
-        >
-          {state
-            ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}${queued > 0 ? ` · ${queued} queued` : ""}`
-            : "idle"}
-        </span>
+      <span className="ml-auto flex min-w-0 shrink items-center gap-2" data-debug-variable-zone>
+        {/* compteurs d'abord : ils gardent leur largeur et ne sont jamais coupés */}
         <span
           data-history-depth
           title="Undo depth — one entry per basic block after a Continue"
@@ -243,6 +238,17 @@ export function DebugBar({
         </span>
         <span className="uv-code w-[13ch] shrink-0 text-right tabular-nums text-dim-fog">
           {state ? `${state.steps} steps` : ""}
+        </span>
+        {/* le statut vient en dernier : il a une largeur minimale lisible puis se
+            tronque, donc il ne peut jamais pousser ni couper les compteurs */}
+        <span
+          data-debug-status
+          title={state ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}` : "idle"}
+          className="uv-code w-[34ch] min-w-[16ch] shrink basis-[34ch] truncate tabular-nums text-emu-pc"
+        >
+          {state
+            ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}${queued > 0 ? ` · ${queued} queued` : ""}`
+            : "idle"}
         </span>
       </span>
     </div>
