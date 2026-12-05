@@ -125,6 +125,11 @@ describe("Ultraviolet identity", () => {
       expect(h).toBeLessThanOrEqual(CELL_H);
     }
 
+    // le dégradé couvre tout le logo, pas chaque cellule (sinon : rayures)
+    const gradient = logo.querySelector("linearGradient");
+    expect(gradient?.getAttribute("gradientUnits")).toBe("userSpaceOnUse");
+    expect(Number(gradient?.getAttribute("y2"))).toBe(height);
+
     // chaque caractère du bloc a bien sa cellule (aucun trou dans la frise)
     const lastRow = WAREZ_LOGO.split("\n").length - 1;
     const frieze = warezCells(WAREZ_LOGO).filter((cell) => cell.row === lastRow);

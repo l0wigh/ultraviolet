@@ -115,7 +115,18 @@ export function WarezLogo() {
       >
         <defs>
           {/* dégradé vertical pris dans les tokens du thème (aucune couleur en dur) */}
-          <linearGradient id="uv-warez-gradient" x1="0" y1="0" x2="0" y2="1">
+          {/*
+            `userSpaceOnUse` : sans lui, chaque cellule refait le dégradé entier
+            (objectBoundingBox) et le lettrage paraît rayé, une bande par ligne.
+          */}
+          <linearGradient
+            id="uv-warez-gradient"
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            y1="0"
+            x2="0"
+            y2={VIEW_BOX.height}
+          >
             <stop offset="0%" stopColor="var(--color-horizon-glow)" />
             <stop offset="55%" stopColor="var(--color-lilac-beam)" />
             <stop offset="100%" stopColor="var(--color-flare)" />
