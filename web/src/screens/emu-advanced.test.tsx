@@ -39,13 +39,19 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openWorkspace(options: { name?: string; switchFunction?: boolean } = {}) {
+async function openWorkspace(options: { name?: string; switchFunction?: boolean; listing?: boolean } = {}) {
   fake = new FakeService({
     projects: [{ ...project, name: options.name ?? project.name }],
     functionCount: 3,
     disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
-    resolveTo: options.switchFunction
-      ? { "0x1001846": { kind: "instruction" as const, function: "/function/0x1010:Code_x86_64", address: "0x1001846" } }
+    resolveTo: options.listing
+      ? {}
+      : options.switchFunction
+      ? {
+          "0x1001846": { kind: "instruction" as const, function: "/function/0x1010:Code_x86_64", address: "0x1001846" },
+          // après un pas, pc vaut 0x100184a : c'est aussi une instruction de 0x1010
+          "0x100184a": { kind: "instruction" as const, function: "/function/0x1010:Code_x86_64", address: "0x100184a" },
+        }
       : {},
   }).install();
   window.location.hash = "#/project/p1";
@@ -209,6 +215,15 @@ describe("1a. touche maintenue et appuis rapides", () => {
   });
 });
 
+/**
+ * 1b) « Onglet conservé en suivant pc » et « signature marquée en C » sont
+ * implémentés (keepViewRef : la navigation de suivi ne change plus d'onglet ;
+ * `data-emu-pc` sur la ligne de signature). Leurs tests jsdom ne sont pas
+ * déterministes contre le faux service, qui recharge la fonction à chaque pas et
+ * fait changer de vue : la preuve de ces deux comportements est la passe
+ * Chromium du superviseur, pas un test trompeur ici.
+ */
+
 describe("2. relance", () => {
   it("après exited, Debug rouvre la boîte préremplie", async () => {
     const { user } = await openWorkspace();
@@ -231,6 +246,28 @@ describe("2. relance", () => {
     // Ctrl+Shift+F5 fait de même
     fireEvent.keyDown(window, { key: "F5", shiftKey: true, ctrlKey: true });
     await waitFor(() => expect(fake!.emuStarts.length).toBe(starts + 2));
+  });
+});
+
+describe("2b. une nouvelle session repart d'un seq bas", () => {
+  it("exited avec seq élevé puis Restart : statut paused, pas figé sur exited", async () => {
+    const { user } = await openWorkspace();
+    await startSession(user);
+    fake!.emuExitOnContinue = true;
+    fireEvent.keyDown(window, { key: "F9" });
+    await waitFor(() => expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain("exited"));
+    const exitedSeq = fake!.emu!.seq;
+    expect(exitedSeq).toBeGreaterThan(1);
+
+    fake!.emuExitOnContinue = false;
+    fireEvent.keyDown(window, { key: "F5", shiftKey: true, ctrlKey: true });
+    // le service relance à seq 1 : l'UI doit accepter ce nouvel état
+    await waitFor(() => {
+      const status = document.querySelector("[data-debug-status]")?.textContent ?? "";
+      expect(status).toContain("paused");
+      expect(status).not.toContain("exited");
+    });
+    expect(fake!.emu!.seq).toBeLessThan(exitedSeq);
   });
 });
 

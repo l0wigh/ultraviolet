@@ -469,6 +469,17 @@ export function Workspace({
         return;
       }
       const inside = entry !== null && wanted !== entry.toLowerCase();
+      if (keepViewRef.current) {
+        // suivi de `pc` : on garde l'onglet actif (Disassembly ou Listing) au
+        // lieu d'ouvrir le C comme le fait `g` sur une entrée de fonction
+        const keep = tabRef.current === "listing" ? "listing" : "disassembly";
+        pushed.current += 1;
+        onSelect(functionId, wanted);
+        setDisasmTarget(wanted);
+        setTab(keep);
+        if (keep === "disassembly") focusPane("asm");
+        return;
+      }
       // `/at/` : un nouvel `at` crée une entrée d'historique, même quand la
       // fonction ne change pas (saut interne)
       pushed.current += 1;
@@ -939,6 +950,11 @@ export function Workspace({
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
+  /** Onglet courant, lisible depuis les callbacks sans re-création. */
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  /** Suivi de `pc` en cours : la navigation ne doit pas changer d'onglet. */
+  const keepViewRef = useRef(false);
   const emuFormat = /\.(exe|dll)$/i.test(projectName ?? "") ? "pe" : "elf";
   emuRef.current = emu;
   const [emuCursor, setEmuCursor] = useState<string | null>(null);
@@ -968,7 +984,21 @@ export function Workspace({
     // la commande qui met l'URL (`/address/…` ou `/fn/…/at/…`) à jour et qui
     // recharge le listing ; un `openListing` direct laissait l'URL et les lignes
     // sur l'adresse précédente.
-    void runLine(`g ${pc}`).catch(() => undefined);
+    //
+    // `g` sur l'**entrée** d'une fonction ouvre le C (règle du `goto`). En mode
+    // Debug on ne veut pas : l'onglet actif est conservé, sinon la vue quitte le
+    // désassemblage à chaque appel et le marqueur disparaît — « pas de refresh à
+    // chaque instruction ».
+    keepViewRef.current = true;
+    void runLine(`g ${pc}`)
+      .then(() => {
+        // la navigation a pu se régler après la réponse : on réaffirme l'onglet
+        if (tabRef.current !== "c") setTab(tabRef.current);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        keepViewRef.current = false;
+      });
   }, [emu.state, openListing, runLine, tab]);
 
   /** `pc` introuvable dans les vues ASM : aucune fonction connue ne le porte. */

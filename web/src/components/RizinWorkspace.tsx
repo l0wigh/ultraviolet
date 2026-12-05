@@ -1560,7 +1560,16 @@ export function RizinWorkspace({
                   const links = decompiled.lines[line]?.addresses ?? [];
                   const inSync = syncLine === line;
                   return (
-                    <div key={line} data-c-line={line + 1} className={inSync ? "bg-ultraviolet-core/30" : "block min-h-[18px]"}>
+                    <div
+                      key={line}
+                      data-c-line={line + 1}
+                      data-emu-pc={
+                        emuPc !== null && line === 0 && emuPc.toLowerCase() === functionAddress(functionId).toLowerCase()
+                          ? "true"
+                          : undefined
+                      }
+                      className={inSync ? "bg-ultraviolet-core/30" : "block min-h-[18px]"}
+                    >
                       {links.length > 0 ? (
                         <button
                           type="button"

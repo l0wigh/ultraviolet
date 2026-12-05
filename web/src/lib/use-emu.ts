@@ -84,11 +84,29 @@ export function useEmu(projectId: string) {
    * sautait un pas sur deux.
    */
   const [state, setState] = useState<EmuState | null>(null);
-  const applyState = useCallback((next: EmuState | null | undefined) => {
-    if (!next) return;
-    setState((current) => (!current || next.seq >= current.seq ? next : current));
-  }, []);
-  useEmuState(active, applyState);
+  /**
+   * Une nouvelle session (start, Restart) fait **repartir** le `seq` du service
+   * à 1 : sans réinitialiser le `seq` retenu, `applyState` rejetait tout le
+   * nouvel état et l'UI restait figée sur `exited`.
+   */
+  const [generation, setGeneration] = useState(0);
+  const seen = useRef<{ generation: number; seq: number }>({ generation: 0, seq: -1 });
+  const applyState = useCallback(
+    (next: EmuState | null | undefined) => {
+      if (!next) return;
+      const current = seen.current;
+      if (current.generation === generation && next.seq < current.seq) return;
+      seen.current = { generation, seq: next.seq };
+      setState(next);
+    },
+    [generation],
+  );
+  const newGeneration = useCallback(() => {
+    seen.current = { generation: generation + 1, seq: -1 };
+    setGeneration((value) => value + 1);
+    setState(null);
+  }, [generation]);
+  useEmuState(active, applyState, generation);
 
   // changement de projet : on relit les points d'arrêt de ce projet
   useEffect(() => {
@@ -188,6 +206,7 @@ export function useEmu(projectId: string) {
         window.localStorage.setItem(stdinModeKey(projectId), input.stdinMode);
       }
       await run(async () => {
+        newGeneration();
         await emuApi.start({
           argv: input.argv,
           stdin: input.stdin,
