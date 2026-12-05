@@ -433,6 +433,9 @@ export function Workspace({
 
   const openListing = useCallback(
     (address: string, options: { focus?: boolean } = {}) => {
+      // ouverture demandée par l'utilisateur : le suivi de pc ne doit plus
+      // rabattre la vue sur son adresse
+      navVersion.current += 1;
       setListingAddress(address);
       setFocusLine(null);
       setTab("listing");
@@ -469,7 +472,11 @@ export function Workspace({
         return;
       }
       const inside = entry !== null && wanted !== entry.toLowerCase();
-      if (keepViewRef.current) {
+      // toute navigation qui n'est pas le suivi de pc est une navigation
+      // utilisateur : elle désarme le repli Listing, y compris quand elle garde
+      // la vue (cas du `g` en session), sinon le repli ramenait la vue sur pc
+      if (!followingRef.current) navVersion.current += 1;
+      if (keepViewRef.current > 0) {
         // suivi de `pc` : on garde l'onglet actif (Disassembly ou Listing) au
         // lieu d'ouvrir le C comme le fait `g` sur une entrée de fonction
         const keep = tabRef.current === "listing" ? "listing" : "disassembly";
@@ -577,11 +584,34 @@ export function Workspace({
    */
   const runLine = useCallback(
     async (line: string, mode: "uv" | "rizin" = "uv") => {
+      // en session, un `g` demandé par l'utilisateur garde l'onglet actif
+      // (Disassembly reste Disassembly) ; hors session on garde la règle du goto
+      const userGoto = emuActiveRef.current && /^g\s/i.test(line) && keepViewRef.current === 0;
+      if (userGoto) keepViewRef.current += 1;
       if (commandBusy.current) throw new Error("A command is already running.");
       commandBusy.current = true;
       setCommandRunning(true);
       setCommandNotice(null);
       try {
+        // en session, `g <adresse>` suit le même chemin que le champ « Jump to
+        // address » : `resolve` puis ouverture de la fonction, ce qui garde la
+        // vue et sélectionne l'instruction demandée (le `goto` du moteur peut ne
+        // pas connaître la fonction et renvoyer un Listing)
+        if (userGoto) {
+          const address = line.trim().split(/\s+/)[1] ?? "";
+          const resolved = await disasm.resolve(address).catch(() => null);
+          if (resolved?.function) {
+            openFunctionAt(resolved.function, resolved.address ?? address);
+            // la navigation est faite : on renvoie un résultat neutre au lieu
+            // d'exécuter en plus la commande du moteur
+            return {
+              ok: true,
+              command: "goto",
+              output: "",
+              effects: { reload: false, functionsChanged: false, navigate: null },
+            } as unknown as Awaited<ReturnType<typeof service.runCommand>>;
+          }
+        }
         const result = await service.runCommand(line, mode);
         // `effects.edit` : Undo/Redo à jour sans second appel
         if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
@@ -623,6 +653,8 @@ export function Workspace({
       } finally {
         commandBusy.current = false;
         setCommandRunning(false);
+        // un `g` utilisateur ne doit pas laisser le suivi désactivé
+        if (userGoto) keepViewRef.current = Math.max(0, keepViewRef.current - 1);
       }
     },
     [ensureSelectedStillExists, onFunctionsChanged, onSelect, openListing],
@@ -950,11 +982,14 @@ export function Workspace({
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
+  /** Session active, lisible depuis `runLine` (créé une fois). */
+  const emuActiveRef = useRef(false);
+  emuActiveRef.current = emu.active;
   /** Onglet courant, lisible depuis les callbacks sans re-création. */
   const tabRef = useRef(tab);
   tabRef.current = tab;
   /** Suivi de `pc` en cours : la navigation ne doit pas changer d'onglet. */
-  const keepViewRef = useRef(false);
+  const keepViewRef = useRef(0);
   const emuFormat = /\.(exe|dll)$/i.test(projectName ?? "") ? "pe" : "elf";
   emuRef.current = emu;
   const [emuCursor, setEmuCursor] = useState<string | null>(null);
@@ -989,21 +1024,41 @@ export function Workspace({
     // Debug on ne veut pas : l'onglet actif est conservé, sinon la vue quitte le
     // désassemblage à chaque appel et le marqueur disparaît — « pas de refresh à
     // chaque instruction ».
-    keepViewRef.current = true;
+    followingRef.current = true;
+    keepViewRef.current += 1;
     void runLine(`g ${pc}`)
       .then(() => {
         // la navigation a pu se régler après la réponse : on réaffirme l'onglet
         if (tabRef.current !== "c") setTab(tabRef.current);
       })
       .catch(() => undefined)
+      .then(() => {
+        followedNavVersion.current = navVersion.current;
+      })
       .finally(() => {
-        keepViewRef.current = false;
+        keepViewRef.current = Math.max(0, keepViewRef.current - 1);
+        followingRef.current = false;
       });
   }, [emu.state, openListing, runLine, tab]);
 
   /** `pc` introuvable dans les vues ASM : aucune fonction connue ne le porte. */
+  /**
+   * `pc` absent de la vue affichée. Deux cas très différents :
+   *  - le **suivi** vient de changer de pc et la vue n'a pas encore la fonction
+   *    → le Listing prend le relais (comportement voulu) ;
+   *  - l'utilisateur a **navigué** (`g`, clic, barre latérale) et regarde une
+   *    autre fonction → il ne faut rien faire, sinon la vue est ramenée de force
+   *    sur pc et F2 pose le point d'arrêt au mauvais endroit.
+   * On distingue les deux par un compteur de navigations utilisateur.
+   */
+  const navVersion = useRef(0);
+  const followedNavVersion = useRef(-1);
+  /** Le suivi de pc est en train de naviguer (ne pas compter comme utilisateur). */
+  const followingRef = useRef(false);
   const handleEmuPcMissing = useCallback(
     (pc: string) => {
+      // navigation utilisateur depuis le dernier suivi : on n'écrase pas sa vue
+      if (navVersion.current !== followedNavVersion.current) return;
       if (pc === emuMemory) return;
       setEmuMemory(pc);
       openListing(pc);
