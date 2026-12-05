@@ -194,7 +194,7 @@ async function emuRoute(service: UltravioletService, request: Request, url: URL)
 		if (method === "POST") return service.emuCommand(request, "memWrite");
 		return apiError("method-not-allowed", "Method not allowed", 405);
 	}
-	if (path === "/stdin") return allow("POST") ?? service.emuCommand(request, "stdinWrite");
+	if (path === "/stdin") return allow("POST") ?? service.emuStdin(request);
 	if (path === "/output") return allow("GET") ?? service.emuChunks("output", url);
 	if (path === "/events") return allow("GET") ?? service.emuChunks("events", url);
 	if (path === "/stack") return allow("GET") ?? service.emuStack(url);

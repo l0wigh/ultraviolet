@@ -224,8 +224,10 @@ const commands: Record<string, (request: Record<string, unknown>) => Record<stri
 		})),
 	}),
 	stdinWrite: (request) => {
-		stdin += Buffer.from(String(request.b64 ?? ""), "base64").toString("utf8");
-		return { written: stdin.length };
+		const chunk = Buffer.from(String(request.b64 ?? ""), "base64").toString("utf8");
+		stdin += chunk;
+		// Comme le vrai démon : la taille **du morceau**, pas le cumul.
+		return { written: chunk.length };
 	},
 	snapshot: (request) => ({ snapshot: String(request.name ?? "default") }),
 	restore: () => ({ state: state() }),

@@ -165,6 +165,15 @@ describe("le long-poll publie le seq renuméroté", () => {
 		expect(unchanged.seq).toBeGreaterThanOrEqual(last);
 	});
 
+	test("`POST /stdin {text}` écrit vraiment sur l'entrée", async () => {
+		const ctx = await context();
+		await post(ctx, "/api/uv/emu/start", { stdin: "hello\n" });
+		const answer = await post(ctx, "/api/uv/emu/stdin", { text: "monde\n" });
+		expect(answer.status).toBe(200);
+		// Le démon écrit un base64 : `written` ne doit pas être 0.
+		expect(Number(answer.body.written)).toBe(6);
+	});
+
 	test("aucune réponse de commande ne porte un seq inférieur à l'état courant", async () => {
 		const ctx = await context();
 		await post(ctx, "/api/uv/emu/start", { stdin: "AAAA\n" });
