@@ -107,6 +107,31 @@ describe("barre Debug à positions fixes", () => {
     }
   });
 
+  it("tient sur une seule ligne : conteneur flex-nowrap, zone sans retour à la ligne", () => {
+    const view = renderBar({ ...base, historyDepth: 123456 });
+    const bar = view.container.querySelector("[data-debug-bar]") as HTMLElement;
+    expect(bar.className).toContain("flex-nowrap");
+    expect(bar.className).not.toContain("flex-wrap");
+
+    const zone = view.container.querySelector("[data-debug-variable-zone]") as HTMLElement;
+    // la zone est dans le **même** conteneur que les boutons, et ne peut pas
+    // passer à la ligne ni prendre toute la largeur
+    expect(zone.parentElement).toBe(bar);
+    expect(zone.className).not.toContain("basis-full");
+    expect(zone.className).not.toContain("w-full");
+    expect(zone.className).not.toContain("flex-wrap");
+    expect(zone.className).toContain("ml-auto");
+
+    // le statut est la seule valeur qui peut rétrécir (puis se tronquer)
+    const status = zone.querySelector("[data-debug-status]") as HTMLElement;
+    expect(status.className).toContain("truncate");
+    expect(status.className).toContain("shrink");
+    for (const selector of ["[data-history-depth]", "[data-return-value]"]) {
+      expect((zone.querySelector(selector) as HTMLElement).className).toContain("shrink-0");
+    }
+    view.unmount();
+  });
+
   it("garde le même libellé de bouton quelle que soit la valeur affichée", () => {
     const labels = (container: HTMLElement) =>
       [...container.querySelectorAll("button")].map((element) => element.textContent?.trim() ?? "");
