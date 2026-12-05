@@ -1172,7 +1172,11 @@ export function Workspace({
       // démarrer, ils sont mémorisés par projet puis reposés au démarrage.
       if (key === "F2") {
         event.preventDefault();
-        const target = emuCursorRef.current ?? session.state?.pc;
+        // la ligne **sélectionnée** (`at`) passe avant tout : c'est elle que `g`
+        // et un clic mettent à jour. Le curseur d'émulation est souvent resté sur
+        // `pc` (la vue le pose à l'arrêt) et posait donc le point d'arrêt sur pc
+        // au lieu de la cible, puis `pc` en dernier repli.
+        const target = at ?? emuCursorRef.current ?? session.state?.pc;
         if (target) void session.toggleBreakpoint(target);
         return;
       }
