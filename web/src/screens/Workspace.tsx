@@ -432,13 +432,15 @@ export function Workspace({
   }, []);
 
   const openListing = useCallback(
-    (address: string, options: { focus?: boolean } = {}) => {
+    (address: string, options: { focus?: boolean; keepTab?: boolean } = {}) => {
       // ouverture demandée par l'utilisateur : le suivi de pc ne doit plus
       // rabattre la vue sur son adresse
       navVersion.current += 1;
       setListingAddress(address);
       setFocusLine(null);
-      setTab("listing");
+      // `keepTab` : le `g` en session doit conserver l'onglet actif même quand le
+      // moteur ne sait pas rattacher l'adresse à une fonction (rizin)
+      if (!options.keepTab) setTab("listing");
       if (options.focus) focusPane("listing");
     },
     [focusPane],
@@ -600,6 +602,37 @@ export function Workspace({
         if (userGoto) {
           const address = line.trim().split(/\s+/)[1] ?? "";
           const resolved = await disasm.resolve(address).catch(() => null);
+          if (!resolved?.function && resolved?.address) {
+            // moteur sans rattachement (rizin : `resolve` rend `kind: "data"`) :
+            // on retrouve la fonction qui **contient** l'adresse dans la liste
+            // déjà chargée, puis on ouvre cette fonction sur l'instruction —
+            // sans cela la vue restait dans la fonction courante et F2 n'avait
+            // pas de ligne sélectionnée
+            const wanted = Number.parseInt(resolved.address.toLowerCase(), 16);
+            const holder = functions.find((entry) => {
+              const start = Number.parseInt(entry.address.toLowerCase(), 16);
+              const size = entry.size ?? 0;
+              return size > 0 && wanted >= start && wanted < start + size;
+            });
+            if (holder) {
+              openFunctionAt(holder.id, resolved.address.toLowerCase());
+              return {
+                ok: true,
+                command: "goto",
+                output: "",
+                effects: { reload: false, functionsChanged: false, navigate: null },
+              } as unknown as Awaited<ReturnType<typeof service.runCommand>>;
+            }
+            // aucune fonction connue ne contient l'adresse : on garde l'onglet
+            if (selectedId) onSelect(selectedId, resolved.address.toLowerCase());
+            openListing(resolved.address.toLowerCase(), { keepTab: true });
+            return {
+              ok: true,
+              command: "goto",
+              output: "",
+              effects: { reload: false, functionsChanged: false, navigate: null },
+            } as unknown as Awaited<ReturnType<typeof service.runCommand>>;
+          }
           if (resolved?.function) {
             openFunctionAt(resolved.function, resolved.address ?? address);
             // la navigation est faite : on renvoie un résultat neutre au lieu
