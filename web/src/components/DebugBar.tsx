@@ -79,7 +79,7 @@ export function DebugBar({
       data-debug-bar
       role="toolbar"
       aria-label="Debug controls"
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-white-10 bg-glass-white-02 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
+      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-2 overflow-hidden border-b border-glass-white-10 bg-glass-white-02 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
     >
       <span className={GROUP} role="group" aria-label="Execution">
         <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} style={BUTTON_STYLE} onClick={onContinue} disabled={status === "running" || finished}>
@@ -221,11 +221,11 @@ export function DebugBar({
         largeur réservée (`ch`) et des chiffres tabulaires, sinon « ↩ 9 » → « ↩ 10 »
         ou « 91976 steps » → « 92000 steps » décalaient les boutons suivants.
       */}
-      <span className="ml-auto flex min-w-0 shrink items-center gap-2" data-debug-variable-zone>
+      <span className="ml-auto flex min-w-0 shrink items-center gap-2 overflow-hidden" data-debug-variable-zone>
         <span
           data-debug-status
           title={state ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}` : "idle"}
-          className="uv-code w-[34ch] shrink-0 truncate tabular-nums text-emu-pc"
+          className="uv-code w-[34ch] min-w-0 shrink basis-[34ch] truncate tabular-nums text-emu-pc"
         >
           {state
             ? `${state.status}${state.reason ? ` — ${state.reason}` : ""}${state.pc ? ` @ ${state.pc}` : ""}${queued > 0 ? ` · ${queued} queued` : ""}`
