@@ -16,6 +16,10 @@ interface Props {
   onToggleCoverage: () => void;
   onSnapshot: (name: string) => void;
   onRestore: (name: string) => void;
+  onRestart: () => void;
+  onRunTo: () => void;
+  /** Commandes encore en file (appuis rapides, touche maintenue). */
+  queued?: number;
   /** Dernière erreur du service : jamais silencieuse. */
   error?: string | null;
   errorCode?: string | null;
@@ -31,8 +35,15 @@ interface Props {
   drawerOpen: boolean;
 }
 
+/**
+ * Hauteur de clic : ≥ 28 px à 13 px, et suit `--uv-ui-scale` (donc 34 px à 16).
+ * Le libellé accompagne l'icône ; sous 1 200 px de large il passe **sous**
+ * l'icône au lieu de déborder.
+ */
 const BUTTON =
-  "shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40";
+  "flex shrink-0 flex-col items-center justify-center gap-[1px] rounded border border-glass-white-10 px-2 text-[calc(10px*var(--uv-ui-scale))] leading-[12px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40 disabled:hover:text-ash-lilac";
+const BUTTON_STYLE = { minHeight: "calc(28px * var(--uv-ui-scale) / 1.0)", minWidth: "calc(52px * var(--uv-ui-scale) / 1.0)" };
+const GROUP = "flex shrink-0 items-stretch gap-1 rounded-md border border-glass-white-10/60 px-1 py-[2px]";
 
 export function DebugBar({
   state,
@@ -43,6 +54,9 @@ export function DebugBar({
   onToggleCoverage,
   onSnapshot,
   onRestore,
+  onRestart,
+  onRunTo,
+  queued = 0,
   error = null,
   errorCode = null,
   onDismissError,
@@ -69,55 +83,79 @@ export function DebugBar({
       aria-label="Debug controls"
       className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-white-10 bg-glass-white-02 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
     >
-      <span data-debug-status className="uv-code shrink-0 text-emu-pc">
+      <span data-debug-status className="uv-code min-w-0 shrink truncate text-emu-pc">
         {status}
         {reason}
         {where}
+        {queued > 0 ? ` · ${queued} queued` : ""}
       </span>
-      <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} onClick={onContinue} disabled={status === "running" || finished}>
-        ▶
-      </button>
-      <button type="button" aria-label="Debug pause" title="Pause" className={BUTTON} onClick={onPause} disabled={status !== "running"}>
-        ⏸
-      </button>
-      <button type="button" aria-label="Debug step into" title="Step into (F7)" className={BUTTON} onClick={onStep}
-        disabled={finished}>
-        ⤵
-      </button>
-      <button type="button" aria-label="Debug step over" title="Step over (F8)" className={BUTTON} onClick={onStepOver}
-        disabled={finished}>
-        ⤼
-      </button>
-      <button type="button" aria-label="Debug step out" title="Step out (Shift+F8)" className={BUTTON} onClick={onStepOut}
-        disabled={finished}>
-        ⤴
-      </button>
+      <span className={GROUP} role="group" aria-label="Execution">
+        <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} style={BUTTON_STYLE} onClick={onContinue} disabled={status === "running" || finished}>
+          <span aria-hidden="true">▶</span>
+          <span>Continue</span>
+        </button>
+        <button type="button" aria-label="Debug pause" title="Pause" className={BUTTON} style={BUTTON_STYLE} onClick={onPause} disabled={status !== "running"}>
+          <span aria-hidden="true">⏸</span>
+          <span>Pause</span>
+        </button>
+      </span>
+
+      <span className={GROUP} role="group" aria-label="Stepping">
+        <button type="button" aria-label="Debug step into" title="Step into (F7)" className={BUTTON} style={BUTTON_STYLE} onClick={onStep} disabled={finished}>
+          <span aria-hidden="true">⤵</span>
+          <span>Step into</span>
+        </button>
+        <button type="button" aria-label="Debug step over" title="Step over (F8)" className={BUTTON} style={BUTTON_STYLE} onClick={onStepOver} disabled={finished}>
+          <span aria-hidden="true">⤼</span>
+          <span>Step over</span>
+        </button>
+        <button type="button" aria-label="Debug step out" title="Step out (⇧F8)" className={BUTTON} style={BUTTON_STYLE} onClick={onStepOut} disabled={finished}>
+          <span aria-hidden="true">⤴</span>
+          <span>Step out</span>
+        </button>
+        <button type="button" aria-label="Debug run to cursor" title="Run to cursor (F4)" className={BUTTON} style={BUTTON_STYLE} onClick={onRunTo}>
+          <span aria-hidden="true">⇥</span>
+          <span>Run to cursor</span>
+        </button>
       <button
         type="button"
         aria-label="Debug step back"
         title="Step back (Shift+F7) — after a Continue, the journal holds one entry per basic block"
         className={BUTTON}
+        style={BUTTON_STYLE}
         onClick={onStepBack}
         disabled={!canStepBack || finished}
-        data-step-back-disabled={!canStepBack}
+        data-step-back-disabled={!canStepBack || finished}
       >
-        ↩
+        <span aria-hidden="true">↩</span>
+        <span>Step back</span>
       </button>
       <span data-history-depth title="Undo depth — one entry per basic block after a Continue" className="uv-code shrink-0 text-dim-fog">
         ↩ {state?.historyDepth ?? 0}
       </span>
-      <button type="button" aria-label="Debug stop" title="Stop (Shift+F5)" className={BUTTON} onClick={onStop}>
-        ⏹
-      </button>
-      <button
+      </span>
+
+      <span className={GROUP} role="group" aria-label="Session">
+        <button type="button" aria-label="Debug restart" title="Restart (Ctrl+Shift+F5)" className={BUTTON} style={BUTTON_STYLE} onClick={onRestart}>
+          <span aria-hidden="true">⟲</span>
+          <span>Restart</span>
+        </button>
+        <button type="button" aria-label="Debug stop" title="Stop (⇧F5)" className={BUTTON} style={BUTTON_STYLE} onClick={onStop}>
+          <span aria-hidden="true">⏹</span>
+          <span>Stop</span>
+        </button>
+        <button
         type="button"
         aria-label={drawerOpen ? "Close debug drawer" : "Open debug drawer"}
         aria-pressed={drawerOpen}
         className={BUTTON}
+        style={BUTTON_STYLE}
         onClick={onOpenDrawer}
       >
-        {drawerOpen ? "Hide panels" : "Show panels"}
+        <span aria-hidden="true">▤</span>
+        <span>{drawerOpen ? "Hide panels" : "Panels"}</span>
       </button>
+      </span>
       <button
         type="button"
         aria-label="Toggle coverage"

@@ -6,7 +6,7 @@
  * `uv.emu.bp.<projectId>` et **reposés** à chaque démarrage : le démon repart de
  * zéro à chaque `load`, il ne connaît donc aucun point d'arrêt.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   emuApi,
   useEmuState,
@@ -84,11 +84,29 @@ export function useEmu(projectId: string) {
    * sautait un pas sur deux.
    */
   const [state, setState] = useState<EmuState | null>(null);
-  const applyState = useCallback((next: EmuState | null | undefined) => {
-    if (!next) return;
-    setState((current) => (!current || next.seq >= current.seq ? next : current));
-  }, []);
-  useEmuState(active, applyState);
+  /**
+   * Une nouvelle session (start, Restart) fait **repartir** le `seq` du service
+   * à 1 : sans réinitialiser le `seq` retenu, `applyState` rejetait tout le
+   * nouvel état et l'UI restait figée sur `exited`.
+   */
+  const [generation, setGeneration] = useState(0);
+  const seen = useRef<{ generation: number; seq: number }>({ generation: 0, seq: -1 });
+  const applyState = useCallback(
+    (next: EmuState | null | undefined) => {
+      if (!next) return;
+      const current = seen.current;
+      if (current.generation === generation && next.seq < current.seq) return;
+      seen.current = { generation, seq: next.seq };
+      setState(next);
+    },
+    [generation],
+  );
+  const newGeneration = useCallback(() => {
+    seen.current = { generation: generation + 1, seq: -1 };
+    setGeneration((value) => value + 1);
+    setState(null);
+  }, [generation]);
+  useEmuState(active, applyState, generation);
 
   // changement de projet : on relit les points d'arrêt de ce projet
   useEffect(() => {
@@ -188,6 +206,7 @@ export function useEmu(projectId: string) {
         window.localStorage.setItem(stdinModeKey(projectId), input.stdinMode);
       }
       await run(async () => {
+        newGeneration();
         await emuApi.start({
           argv: input.argv,
           stdin: input.stdin,
@@ -210,6 +229,19 @@ export function useEmu(projectId: string) {
     },
     [breakpoints, run],
   );
+
+  /** Relance la session avec les derniers paramètres (points d'arrêt reposés). */
+  const restart = useCallback(async () => {
+    if (!lastStart) {
+      setStartOpen(true);
+      return;
+    }
+    await run(async () => {
+      await emuApi.stop().catch(() => undefined);
+    });
+    setState(null);
+    await start(lastStart);
+  }, [lastStart, run, start]);
 
   const stop = useCallback(async () => {
     await run(async () => {
@@ -264,6 +296,41 @@ export function useEmu(projectId: string) {
     [active, breakpoints, projectId, run],
   );
 
+  /**
+   * File des commandes de pas. Une touche maintenue (F7, F8) émet des répétitions
+   * rapprochées : sans file, les `POST` concurrents se perdaient et un
+   * enfoncement de 1,5 s ne produisait qu'un seul pas. Ici chaque appui est
+   * mémorisé et **une** commande est en vol à la fois ; l'état affiché suit
+   * chaque réponse (donc chaque `pc` intermédiaire).
+   */
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const pending = useRef(0);
+  const [queued, setQueued] = useState(0);
+
+  const enqueue = useCallback(
+    (action: () => Promise<EmuState>) => {
+      pending.current += 1;
+      setQueued(pending.current);
+      queue.current = queue.current
+        .then(async () => {
+          const next = await action();
+          applyState(next);
+        })
+        .catch((cause: unknown) => {
+          const code =
+            cause && typeof cause === "object" && "code" in cause ? String((cause as { code: unknown }).code) : null;
+          setErrorCode(code);
+          setError(cause instanceof Error ? cause.message : String(cause));
+        })
+        .finally(() => {
+          pending.current -= 1;
+          setQueued(pending.current);
+        });
+      return queue.current;
+    },
+    [applyState],
+  );
+
   const addresses = useMemo(() => breakpoints.map((bp) => bp.address), [breakpoints]);
 
   return {
@@ -292,6 +359,7 @@ export function useEmu(projectId: string) {
     openStart: () => setStartOpen(true),
     closeStart: () => setStartOpen(false),
     start,
+    restart,
     stop,
     drawerOpen,
     setDrawerOpen,
@@ -300,12 +368,16 @@ export function useEmu(projectId: string) {
     removeBreakpoint,
     bpMenu,
     setBpMenu,
-    step: () => run(() => emuApi.step()),
-    stepOver: () => run(() => emuApi.stepOver()),
-    stepOut: () => run(() => emuApi.stepOut()),
-    stepBack: () => run(() => emuApi.stepBack()),
-    cont: () => run(() => emuApi.cont()),
+    // les pas passent par la file : appuis rapides et répétitions de touche
+    // produisent chacun une commande, sérialisées
+    step: () => enqueue(() => emuApi.step()),
+    stepOver: () => enqueue(() => emuApi.stepOver()),
+    stepOut: () => enqueue(() => emuApi.stepOut()),
+    stepBack: () => enqueue(() => emuApi.stepBack()),
+    cont: () => enqueue(() => emuApi.cont()),
     pause: () => run(() => emuApi.pause()),
+    /** Nombre de commandes encore en file (affiché dans la barre). */
+    queued,
     runTo: (address: string) => run(() => emuApi.runTo(address)),
     setRegister: (name: string, value: string) => run(() => emuApi.setRegister(name, value)),
   };

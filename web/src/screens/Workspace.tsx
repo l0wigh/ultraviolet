@@ -469,6 +469,17 @@ export function Workspace({
         return;
       }
       const inside = entry !== null && wanted !== entry.toLowerCase();
+      if (keepViewRef.current) {
+        // suivi de `pc` : on garde l'onglet actif (Disassembly ou Listing) au
+        // lieu d'ouvrir le C comme le fait `g` sur une entrée de fonction
+        const keep = tabRef.current === "listing" ? "listing" : "disassembly";
+        pushed.current += 1;
+        onSelect(functionId, wanted);
+        setDisasmTarget(wanted);
+        setTab(keep);
+        if (keep === "disassembly") focusPane("asm");
+        return;
+      }
       // `/at/` : un nouvel `at` crée une entrée d'historique, même quand la
       // fonction ne change pas (saut interne)
       pushed.current += 1;
@@ -939,6 +950,11 @@ export function Workspace({
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
+  /** Onglet courant, lisible depuis les callbacks sans re-création. */
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  /** Suivi de `pc` en cours : la navigation ne doit pas changer d'onglet. */
+  const keepViewRef = useRef(false);
   const emuFormat = /\.(exe|dll)$/i.test(projectName ?? "") ? "pe" : "elf";
   emuRef.current = emu;
   const [emuCursor, setEmuCursor] = useState<string | null>(null);
@@ -968,7 +984,21 @@ export function Workspace({
     // la commande qui met l'URL (`/address/…` ou `/fn/…/at/…`) à jour et qui
     // recharge le listing ; un `openListing` direct laissait l'URL et les lignes
     // sur l'adresse précédente.
-    void runLine(`g ${pc}`).catch(() => undefined);
+    //
+    // `g` sur l'**entrée** d'une fonction ouvre le C (règle du `goto`). En mode
+    // Debug on ne veut pas : l'onglet actif est conservé, sinon la vue quitte le
+    // désassemblage à chaque appel et le marqueur disparaît — « pas de refresh à
+    // chaque instruction ».
+    keepViewRef.current = true;
+    void runLine(`g ${pc}`)
+      .then(() => {
+        // la navigation a pu se régler après la réponse : on réaffirme l'onglet
+        if (tabRef.current !== "c") setTab(tabRef.current);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        keepViewRef.current = false;
+      });
   }, [emu.state, openListing, runLine, tab]);
 
   /** `pc` introuvable dans les vues ASM : aucune fonction connue ne le porte. */
@@ -1047,6 +1077,9 @@ export function Workspace({
       // les champs de saisie gardent leurs touches
       if (focusIsEditable()) return;
 
+      // les répétitions de touche (F7/F8 maintenues) doivent produire un pas
+      // chacune : on ne filtre pas `event.repeat`, la file de useEmu sérialise
+      // les commandes et aucune n'est perdue
       // F2 pose un point d'arrêt **même sans session** : on les pose avant de
       // démarrer, ils sont mémorisés par projet puis reposés au démarrage.
       if (key === "F2") {
@@ -1067,6 +1100,11 @@ export function Workspace({
 
       // tout le reste demande une session en cours
       if (!session.active) return;
+      if (key === "F5" && event.shiftKey && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        void session.restart();
+        return;
+      }
       if (key === "F5" && event.shiftKey) {
         event.preventDefault();
         void session.stop();
@@ -1168,7 +1206,12 @@ export function Workspace({
             aria-label="Debug"
             aria-pressed={emu.active}
             title="Debug (F9)"
-            onClick={() => (emu.active ? emu.setDrawerOpen(!emu.drawerOpen) : emu.openStart())}
+            onClick={() => {
+              // après `exited` / `faulted`, Debug relance : la boîte se rouvre
+              const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
+              if (!emu.active || finished) emu.openStart();
+              else emu.setDrawerOpen(!emu.drawerOpen);
+            }}
             className={[
               "rounded-full border px-2 py-[2px] transition",
               emu.active ? "border-emu-pc/60 text-emu-pc" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
@@ -1215,6 +1258,12 @@ export function Workspace({
           error={emu.error}
           errorCode={emu.errorCode}
           onDismissError={emu.clearError}
+          onRestart={() => void emu.restart()}
+          queued={emu.queued}
+          onRunTo={() => {
+            const target = emuCursorRef.current;
+            if (target) void emu.runTo(target);
+          }}
         />
       ) : null}
 

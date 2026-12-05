@@ -509,6 +509,8 @@ export class FakeService {
   emuExitOnContinue = false;
   /** Délai du prochain long-poll `/state` (0 = immédiat). */
   emuStateDelayMs = 0;
+  /** `pc` de départ d'une session (défaut 0x1001846). */
+  emuStartPc = "0x1001846";
   /** Erreur d'émulation à renvoyer une fois (code, message, statut). */
   nextEmuError: { code: string; message: string; status: number } | null = null;
   /** Mode `function` : la fonction revient à la sentinelle. */
@@ -595,13 +597,27 @@ export class FakeService {
           return this.error("emu_unsupported_format", 'A PE image needs its Windows DLLs; use mode "function"', 409);
         }
         this.emuStarts.push(input);
-        return bump({ status: "paused", reason: "user", pc: "0x1001846" });
+        // une nouvelle session repart d'un `seq` bas, comme le service réel
+        state.seq = 0;
+        return bump({ status: "paused", reason: "user", pc: this.emuStartPc });
       }
       if (rest === "/stop") {
         this.emu = null;
         return this.json({ ok: true });
       }
-      if (rest === "/step") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 1, historyDepth: state.historyDepth + 1, changed: ["rip"] });
+      if (rest === "/step") {
+        // chaque pas avance de 4 octets : le `pc` change réellement, comme sur le
+        // démon (0x1001846, 0x100184a, …)
+        const next = 0x1001846 + 4 * (state.steps + 1);
+        return bump({
+          status: "paused",
+          reason: "step",
+          pc: `0x${next.toString(16)}`,
+          steps: state.steps + 1,
+          historyDepth: state.historyDepth + 1,
+          changed: ["rip"],
+        });
+      }
       if (rest === "/step-over") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 1, changed: ["rip"] });
       if (rest === "/step-out") return bump({ status: "paused", reason: "step", pc: "0x1001846", steps: state.steps + 2 });
       if (rest === "/step-back") {

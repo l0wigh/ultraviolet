@@ -280,6 +280,8 @@ const POLL_IDLE_MS = 50;
 export function useEmuState(
   active: boolean,
   onState?: (state: EmuState) => void,
+  /** Change à chaque nouvelle session : `after` repart de -1. */
+  generation = 0,
 ): EmuState | null {
   const [state, setState] = useState<EmuState | null>(null);
   const after = useRef(-1);
@@ -293,6 +295,9 @@ export function useEmuState(
     let stopped = false;
     const controller = new AbortController();
     let timer = 0;
+    // nouvelle session : le `seq` du service repart à 1, on repart de -1
+    after.current = -1;
+    setState(null);
 
     /**
      * Une requête, puis on repart par un `setTimeout` : jamais de `while` avec
@@ -321,7 +326,7 @@ export function useEmuState(
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [active, onState]);
+  }, [active, generation, onState]);
 
   return state;
 }
