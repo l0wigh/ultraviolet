@@ -106,3 +106,33 @@ it("ne laisse aucune copie fantôme de ligne après la mesure", async () => {
   // ni double marqueur pc
   expect(container.querySelectorAll('[data-row][data-emu-pc="true"]')).toHaveLength(1);
 });
+
+it("les jetons du graphe portent la coloration de la vue linéaire (.ptml)", async () => {
+  const { container } = mount({
+    lines: [L("0x10", "other", null, "mov"), L("0x12", "ret", null, "ret")],
+    renderLine: (address) => (
+      <span data-row={address}>
+        <span data-token="asm.mnemonic">mov</span>{" "}
+        <span data-token="asm.register">rsi</span>{" "}
+        <span data-token="asm.immediate-value">0x28</span>
+      </span>
+    ),
+  });
+  const graph = await waitFor(() => {
+    const element = container.querySelector("[data-asm-graph]");
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  for (const token of ["asm.mnemonic", "asm.register", "asm.immediate-value"]) {
+    const element = graph.querySelector(`[data-token="${token}"]`);
+    expect(element, token).toBeTruthy();
+    // les jetons sont sous `.ptml-tokens` (le bloc) : les sélecteurs de
+    // couleur d'`index.css` acceptent les deux portées
+    const scope = element!.closest(".ptml-tokens");
+    expect(scope).toBeTruthy();
+    expect(scope!.closest("[data-graph-block]")).toBeTruthy();
+    // et surtout : pas de `ptml` sur le conteneur (white-space: pre cassait la
+    // mise en page en couches)
+    expect(graph.classList.contains("ptml")).toBe(false);
+  }
+});

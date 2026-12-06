@@ -231,6 +231,9 @@ export function AsmGraph({
       data-asm-scroller
       aria-label="Disassembly graph"
       tabIndex={0}
+      // pas de `ptml` ici : `.ptml { white-space: pre }` casserait la mise en
+      // page en couches (blocs de largeur nulle). Les couleurs passent par
+      // `.ptml-tokens` posé sur chaque bloc.
       className="relative h-full overflow-auto bg-night-violet"
     >
       <span
@@ -255,7 +258,11 @@ export function AsmGraph({
         }}
       >
         {lines.map((line) => (
-          <div key={line.address} data-measure={line.address} className="uv-code whitespace-pre">
+          <div
+            key={line.address}
+            data-measure={line.address}
+            className="ptml-tokens uv-code whitespace-pre text-[calc(11px*var(--uv-ui-scale))] leading-[var(--uv-code-row)]"
+          >
             {renderLine(line.address)}
           </div>
         ))}
@@ -329,7 +336,7 @@ export function AsmGraph({
                 width: block.width,
                 minHeight: block.height,
               }}
-              className="uv-code rounded-sm border border-glass-white-10 bg-void-plum pr-1 text-[calc(11px*var(--uv-ui-scale))] leading-[var(--uv-code-row)]"
+              className="ptml-tokens uv-code rounded-sm border border-glass-white-10 bg-void-plum pr-1 text-[calc(11px*var(--uv-ui-scale))] leading-[var(--uv-code-row)]"
             >
               {block.start === entry ? (
                 <div className="px-1 opacity-0" data-graph-label-placeholder aria-hidden="true">
