@@ -231,7 +231,10 @@ export function AsmGraph({
       data-asm-scroller
       aria-label="Disassembly graph"
       tabIndex={0}
-      className="relative h-full overflow-auto bg-night-violet"
+      // `ptml` : les couleurs de jetons (`asm.*`, `c.*`, `bb_`…) sont définies
+      // par `.ptml [data-token="…"]` dans index.css — sans cette classe, le
+      // graphe rendait toutes les instructions dans la même couleur
+      className="ptml relative h-full overflow-auto bg-night-violet"
     >
       <span
         ref={sample}
