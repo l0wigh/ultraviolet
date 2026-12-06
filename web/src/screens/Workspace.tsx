@@ -1540,6 +1540,11 @@ export function Workspace({
             {tab === "listing" && listingAddress ? (
               <LinearListing
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuFlags={
+                  emu.active && emu.state?.status === "paused"
+                    ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
+                    : null
+                }
                 emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
@@ -1568,6 +1573,11 @@ export function Workspace({
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuFlags={
+                  emu.active && emu.state?.status === "paused"
+                    ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
+                    : null
+                }
                 emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address) => emu.setBpMenu(address)}
@@ -1670,6 +1680,11 @@ export function Workspace({
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
                       <DisasmView
                         emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuFlags={
+                  emu.active && emu.state?.status === "paused"
+                    ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
+                    : null
+                }
                         emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                         onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
@@ -1732,6 +1747,11 @@ export function Workspace({
             ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
               <DisasmView
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuFlags={
+                  emu.active && emu.state?.status === "paused"
+                    ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
+                    : null
+                }
                 emuBreakpoints={emu.breakpointAddresses}
                 emuCoverage={emu.coverageOn ? emu.coverage : []}
                 onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}

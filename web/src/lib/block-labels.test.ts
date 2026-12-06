@@ -3,6 +3,7 @@ import type { AsmLine } from "./branch";
 import { blockInfo } from "./block-labels";
 
 const line = (address: string, kind: AsmLine["kind"] = "other", target: string | null = null): AsmLine => ({
+  mnemonic: "",
   address,
   kind,
   target,

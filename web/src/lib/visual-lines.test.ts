@@ -4,6 +4,7 @@ import { blockInfo } from "./block-labels";
 import { rowIndex, visualHeight, visualRows } from "./visual-lines";
 
 const line = (address: string, kind: AsmLine["kind"] = "other", target: string | null = null): AsmLine => ({
+  mnemonic: "",
   address,
   kind,
   target,

@@ -10,6 +10,7 @@
  */
 import type { MouseEvent } from "react";
 import { AsmComment } from "./AsmComment";
+import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
 import { formatBytes, formatIdaAddress, type DisasmRow } from "../lib/disasm";
 
 export interface DisasmLineRowProps {
@@ -48,6 +49,8 @@ export interface DisasmLineRowProps {
   onBreakpointMenu?: (address: string) => void;
   /** Bloc déjà exécuté (couverture) : liseré `--uv-emu-cov` dans la gouttière. */
   emuCovered?: boolean;
+  /** Issue d'un saut conditionnel sur la ligne `pc` (badge, jamais sur les autres). */
+  emuBranch?: "taken" | "not-taken" | null;
 }
 
 export function DisasmLineRow({
@@ -72,6 +75,7 @@ export function DisasmLineRow({
   emuBp = false,
   onBreakpointMenu,
   emuCovered = false,
+  emuBranch = null,
 }: DisasmLineRowProps) {
   return (
     <div
@@ -94,9 +98,13 @@ export function DisasmLineRow({
         .filter(Boolean)
         .join(" ")}
     >
-      {emuCovered ? (
-        <span aria-hidden="true" data-emu-cov="" title="Covered (basic block executed)" className="mr-1 inline-block w-[3px] self-stretch bg-emu-cov" />
-      ) : null}
+      <EmuGutter
+        address={row.address}
+        pc={emuPc}
+        bp={emuBp}
+        covered={emuCovered}
+        onBreakpointMenu={onBreakpointMenu}
+      />
       <span
         aria-hidden="true"
         data-selection-bar={selected ? "true" : "false"}
@@ -104,26 +112,6 @@ export function DisasmLineRow({
           " ",
         )}
       />
-      {emuBp ? (
-        <button
-          type="button"
-          aria-label={`Breakpoint at ${row.address}`}
-          data-emu-bp-pip=""
-          title="Breakpoint — right click for condition / action"
-          className="mr-1 shrink-0 text-emu-bp"
-          onContextMenu={(event) => {
-            event.preventDefault();
-            onBreakpointMenu?.(row.address);
-          }}
-        >
-          ●
-        </button>
-      ) : null}
-      {emuPc ? (
-        <span aria-label="Current instruction" data-emu-pc-marker="" title="Current instruction" className="mr-1 shrink-0 text-emu-pc">
-          ▶
-        </span>
-      ) : null}
       <span className="shrink-0 text-dim-fog">{formatIdaAddress(row.section, row.address)}</span>
       {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(row.bytes)}</span> : null}
       {patched ? (
@@ -142,6 +130,7 @@ export function DisasmLineRow({
         style={{ minWidth: `${column}ch` }}
         dangerouslySetInnerHTML={{ __html: row.html }}
       />
+      {emuPc && emuBranch ? <EmuBranchBadge branch={emuBranch} /> : null}
       {editingComment ? (
         <input
           autoFocus

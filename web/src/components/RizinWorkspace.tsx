@@ -15,6 +15,10 @@ import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
 import { AsmComment } from "./AsmComment";
+import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
+import { branchOutcome } from "../lib/branch-outcome";
+import { linearToRz, overlayPatched } from "../lib/patch-overlay";
+import { usePatchedLines } from "../lib/use-patched-lines";
 import { ResizeHandle } from "./ResizeHandle";
 import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
@@ -91,6 +95,8 @@ const MARGIN = 3;
 export interface RizinWorkspaceProps {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
+  /** Drapeaux et registres au moment de la pause (`null` hors pause). */
+  emuFlags?: { flags: Record<string, number>; regs: Record<string, string> } | null;
   /** Adresses portant un point d'arrêt. */
   emuBreakpoints?: string[];
   /** Adresses couvertes (liseré --uv-emu-cov). */
@@ -190,6 +196,7 @@ export function RizinWorkspace({
   onSwitchView,
   displayStore,
   emuPc = null,
+  emuFlags = null,
   emuBreakpoints = [],
   emuCoverage = [],
   onEmuBreakpointMenu,
@@ -373,7 +380,14 @@ export function RizinWorkspace({
     if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
   }, [asmEditor]);
 
-  const instructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
+  const baseInstructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
+  // Code patché : le Listing linéaire applique déjà les patchs, quel que soit le
+  // moteur ; on superpose ses lignes à celles de la fonction.
+  const patchedLines = usePatchedLines(patches);
+  const instructions = useMemo(
+    () => overlayPatched(baseInstructions, patchedLines.spans, patchedLines.lines.map(linearToRz)),
+    [baseInstructions, patchedLines],
+  );
   /** Touches de correction (P/U/C/A) sur l'instruction sélectionnée. */
   useEffect(() => {
     if (!onCommand) return;
@@ -451,6 +465,12 @@ export function RizinWorkspace({
 
   /* --- lignes visuelles : source commune du rendu, des flèches et du défilement --- */
   const asmLines = useMemo(() => instructions.map((instruction) => fromRzInstruction(instruction)), [instructions]);
+  // Issue d'un saut conditionnel sur la ligne `pc`, d'après les drapeaux de la pause
+  const emuBranch = useMemo<"taken" | "not-taken" | null>(() => {
+    if (!emuPc || !emuFlags) return null;
+    const line = asmLines.find((entry) => entry.address === emuPc.toLowerCase());
+    return line && line.kind === "cjump" ? branchOutcome(line.mnemonic, emuFlags.flags, emuFlags.regs) : null;
+  }, [asmLines, emuFlags, emuPc]);
   const blocks = useMemo(() => blockInfo(asmLines), [asmLines]);
   const visual = useMemo(
     () => visualRows(asmLines, blocks, (address) => {
@@ -1169,30 +1189,14 @@ export function RizinWorkspace({
           .filter(Boolean)
           .join(" ")}
       >
-        {emuCoverage.includes(instruction.address) ? (
-          <span aria-hidden="true" data-emu-cov="" title="Covered (basic block executed)" className="mr-1 inline-block w-[3px] self-stretch bg-emu-cov" />
-        ) : null}
+        <EmuGutter
+          address={instruction.address}
+          pc={instruction.address === emuPc}
+          bp={emuBreakpoints.includes(instruction.address)}
+          covered={emuCoverage.includes(instruction.address)}
+          onBreakpointMenu={onEmuBreakpointMenu}
+        />
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
-        {emuBreakpoints.includes(instruction.address) ? (
-          <button
-            type="button"
-            aria-label={`Breakpoint at ${instruction.address}`}
-            data-emu-bp-pip=""
-            title="Breakpoint — right click for condition / action"
-            className="mr-1 shrink-0 text-emu-bp"
-            onContextMenu={(event) => {
-              event.preventDefault();
-              onEmuBreakpointMenu?.(instruction.address);
-            }}
-          >
-            ●
-          </button>
-        ) : null}
-        {instruction.address === emuPc ? (
-          <span aria-label="Current instruction" data-emu-pc-marker="" className="mr-1 shrink-0 text-emu-pc">
-            ▶
-          </span>
-        ) : null}
         <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
         {patched ? (
           <span aria-hidden="true" data-patched-glyph="" title="patched byte" className="ml-2 shrink-0">
@@ -1293,6 +1297,7 @@ export function RizinWorkspace({
             </>
           )}
         </span>
+        {instruction.address === emuPc && emuBranch ? <EmuBranchBadge branch={emuBranch} /> : null}
         {comment?.address === instruction.address ? (
           <input
             autoFocus
