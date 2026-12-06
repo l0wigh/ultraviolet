@@ -15,7 +15,8 @@ import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
 import { AsmComment } from "./AsmComment";
-import { EmuGutter } from "./EmuGutter";
+import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
+import { branchOutcome } from "../lib/branch-outcome";
 import { ResizeHandle } from "./ResizeHandle";
 import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
@@ -92,6 +93,8 @@ const MARGIN = 3;
 export interface RizinWorkspaceProps {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
+  /** Drapeaux et registres au moment de la pause (`null` hors pause). */
+  emuFlags?: { flags: Record<string, number>; regs: Record<string, string> } | null;
   /** Adresses portant un point d'arrêt. */
   emuBreakpoints?: string[];
   /** Adresses couvertes (liseré --uv-emu-cov). */
@@ -191,6 +194,7 @@ export function RizinWorkspace({
   onSwitchView,
   displayStore,
   emuPc = null,
+  emuFlags = null,
   emuBreakpoints = [],
   emuCoverage = [],
   onEmuBreakpointMenu,
@@ -452,6 +456,12 @@ export function RizinWorkspace({
 
   /* --- lignes visuelles : source commune du rendu, des flèches et du défilement --- */
   const asmLines = useMemo(() => instructions.map((instruction) => fromRzInstruction(instruction)), [instructions]);
+  // Issue d'un saut conditionnel sur la ligne `pc`, d'après les drapeaux de la pause
+  const emuBranch = useMemo<"taken" | "not-taken" | null>(() => {
+    if (!emuPc || !emuFlags) return null;
+    const line = asmLines.find((entry) => entry.address === emuPc.toLowerCase());
+    return line && line.kind === "cjump" ? branchOutcome(line.mnemonic, emuFlags.flags, emuFlags.regs) : null;
+  }, [asmLines, emuFlags, emuPc]);
   const blocks = useMemo(() => blockInfo(asmLines), [asmLines]);
   const visual = useMemo(
     () => visualRows(asmLines, blocks, (address) => {
@@ -1278,6 +1288,7 @@ export function RizinWorkspace({
             </>
           )}
         </span>
+        {instruction.address === emuPc && emuBranch ? <EmuBranchBadge branch={emuBranch} /> : null}
         {comment?.address === instruction.address ? (
           <input
             autoFocus

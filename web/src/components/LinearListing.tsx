@@ -16,6 +16,8 @@ import { patchAt } from "../lib/patch-range";
 import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import { DisasmLineRow } from "./DisasmLineRow";
+import { branchKindOf } from "../lib/branch";
+import { branchOutcome } from "../lib/branch-outcome";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { InlineEditor } from "./InlineEditor";
 
@@ -26,6 +28,8 @@ export const PAGE_BEFORE = 200;
 export interface LinearListingProps {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
+  /** Drapeaux et registres au moment de la pause (`null` hors pause). */
+  emuFlags?: { flags: Record<string, number>; regs: Record<string, string> } | null;
   /** Adresses portant un point d'arrêt. */
   emuBreakpoints?: string[];
   /** Adresses couvertes (liseré --uv-emu-cov). */
@@ -71,6 +75,7 @@ const addressValue = (address: string): number => Number.parseInt(address, 16);
 
 export function LinearListing({
   emuPc = null,
+  emuFlags = null,
   emuBreakpoints = [],
   emuCoverage = [],
   onEmuBreakpointMenu,
@@ -88,6 +93,14 @@ export function LinearListing({
 }: LinearListingProps) {
   const start = useMemo(() => normalizeListingAddress(address), [address]);
   const [lines, setLines] = useState<LinearLine[]>([]);
+  // Issue d'un saut conditionnel sur la ligne `pc` (le listing n'a pas d'`AsmLine`)
+  const emuBranch = useMemo<"taken" | "not-taken" | null>(() => {
+    if (!emuPc || !emuFlags) return null;
+    const line = lines.find((entry) => entry.address.toLowerCase() === emuPc.toLowerCase());
+    if (!line) return null;
+    const [mnemonic = ""] = line.disasm.trim().split(/\s+/);
+    return branchKindOf(mnemonic) === "cjump" ? branchOutcome(mnemonic, emuFlags.flags, emuFlags.regs) : null;
+  }, [emuFlags, emuPc, lines]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Adresse sélectionnée (celle que les touches corrigent). */
@@ -340,6 +353,7 @@ export function LinearListing({
               >
                 <DisasmLineRow
                   emuPc={emuPc !== null && line.address === emuPc}
+                  emuBranch={emuPc !== null && line.address === emuPc ? emuBranch : null}
                   emuBp={emuBreakpoints.includes(line.address)}
                   emuCovered={emuCoverage.includes(line.address)}
                   onBreakpointMenu={onEmuBreakpointMenu}

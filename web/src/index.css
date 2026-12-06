@@ -63,6 +63,12 @@
   --color-arrow-loop: var(--color-warning);
   --color-arrow-active: var(--color-flare);
 
+  /* Issue d'un saut conditionnel en pause : pris (vert) ou non pris (rouge),
+     dérivés de tokens existants pour que les deux thèmes suivent. */
+  --color-graph-taken: var(--color-success-line);
+  --color-graph-fallthrough: var(--color-danger-line);
+  --color-graph-jump: var(--color-arrow-jump);
+
   --color-emu-pc: oklch(52% 0.15 145);
   --color-emu-bp: oklch(52% 0.2 25);
   --color-emu-changed: oklch(48% 0.14 85);

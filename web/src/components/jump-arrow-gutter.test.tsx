@@ -4,6 +4,7 @@ import { JumpArrowGutter } from "./JumpArrowGutter";
 import type { AsmLine } from "../lib/branch";
 
 const line = (address: string, kind: AsmLine["kind"] = "other", target: string | null = null): AsmLine => ({
+  mnemonic: "",
   address,
   kind,
   target,

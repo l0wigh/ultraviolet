@@ -31,3 +31,21 @@ describe("EmuGutter : la ligne pc ne se décale pas", () => {
     expect(rows[1].querySelector("[data-emu-pc-marker]")).not.toBeNull();
   });
 });
+
+describe("EmuBranchBadge : saut pris ou non sur la ligne pc", () => {
+  it("affiche taken / not taken, et rien sans la ligne pc", () => {
+    const taken = render(<DisasmLineRow row={row("0x1001")} emuPc emuBranch="taken" />);
+    const badge = taken.container.querySelector("[data-emu-branch]") as HTMLElement;
+    expect(badge.getAttribute("data-emu-branch")).toBe("taken");
+    expect(badge.textContent).toBe("taken");
+    taken.unmount();
+
+    const fallthrough = render(<DisasmLineRow row={row("0x1001")} emuPc emuBranch="not-taken" />);
+    expect(fallthrough.container.querySelector("[data-emu-branch]")?.textContent).toBe("not taken");
+    fallthrough.unmount();
+
+    const withoutPc = render(<DisasmLineRow row={row("0x1001")} emuBranch="taken" />);
+    expect(withoutPc.container.querySelector("[data-emu-branch]")).toBeNull();
+    withoutPc.unmount();
+  });
+});

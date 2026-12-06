@@ -13,6 +13,8 @@ export type BranchKind = "call" | "jump" | "cjump" | "ret" | "other";
 
 export interface AsmLine {
   address: string;
+  /** Mnémonique de la ligne (minuscules), pour décider d'un saut conditionnel. */
+  mnemonic: string;
   kind: BranchKind;
   /** Adresse visée (`0x…` minuscules), `null` si aucune. */
   target: string | null;
@@ -43,6 +45,7 @@ interface RzLineInput {
 export function fromRzInstruction<T extends RzLineInput>(instruction: T): AsmLine {
   return {
     address: instruction.address.toLowerCase(),
+    mnemonic: (instruction.mnemonic ?? "").toLowerCase(),
     kind: instruction.kind ?? branchKindOf(instruction.mnemonic ?? ""),
     target: normalizeAddress(instruction.target ?? null),
     targetFunction: instruction.targetFunction ?? null,
@@ -66,6 +69,7 @@ export function fromDisasmRow(row: { address: string; text: string; reference: s
       : lastAddressIn(reference);
   return {
     address: row.address.toLowerCase(),
+    mnemonic: mnemonic.toLowerCase(),
     kind,
     // un `jmp`/`jnz` sans cible connue ne doit pas produire de flèche fantôme
     target: kind === "other" ? null : target,

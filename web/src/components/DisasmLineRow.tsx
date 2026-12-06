@@ -10,7 +10,7 @@
  */
 import type { MouseEvent } from "react";
 import { AsmComment } from "./AsmComment";
-import { EmuGutter } from "./EmuGutter";
+import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
 import { formatBytes, formatIdaAddress, type DisasmRow } from "../lib/disasm";
 
 export interface DisasmLineRowProps {
@@ -49,6 +49,8 @@ export interface DisasmLineRowProps {
   onBreakpointMenu?: (address: string) => void;
   /** Bloc déjà exécuté (couverture) : liseré `--uv-emu-cov` dans la gouttière. */
   emuCovered?: boolean;
+  /** Issue d'un saut conditionnel sur la ligne `pc` (badge, jamais sur les autres). */
+  emuBranch?: "taken" | "not-taken" | null;
 }
 
 export function DisasmLineRow({
@@ -73,6 +75,7 @@ export function DisasmLineRow({
   emuBp = false,
   onBreakpointMenu,
   emuCovered = false,
+  emuBranch = null,
 }: DisasmLineRowProps) {
   return (
     <div
@@ -127,6 +130,7 @@ export function DisasmLineRow({
         style={{ minWidth: `${column}ch` }}
         dangerouslySetInnerHTML={{ __html: row.html }}
       />
+      {emuPc && emuBranch ? <EmuBranchBadge branch={emuBranch} /> : null}
       {editingComment ? (
         <input
           autoFocus

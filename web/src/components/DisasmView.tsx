@@ -33,6 +33,7 @@ import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable, type EditableAction } from "./PtmlView";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { DisasmLineRow } from "./DisasmLineRow";
+import { branchOutcome } from "../lib/branch-outcome";
 import {
   formatFor,
   parseLiteral,
@@ -48,6 +49,8 @@ const SCROLL_MARGIN = 3;
 interface Props {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
+  /** Drapeaux et registres au moment de la pause (`null` hors pause). */
+  emuFlags?: { flags: Record<string, number>; regs: Record<string, string> } | null;
   emuBreakpoints?: string[];
   /** Adresses couvertes (liseré --uv-emu-cov). */
   emuCoverage?: string[];
@@ -127,6 +130,7 @@ export function DisasmView({
   syncAddresses,
   onSelectedAddress,
   emuPc = null,
+  emuFlags = null,
   emuBreakpoints = [],
   emuCoverage = [],
   onEmuBreakpointMenu,
@@ -245,6 +249,14 @@ export function DisasmView({
   );
   const column = useMemo(() => commentColumn(rows), [rows]);
   /** Modèle commun (type de saut, cible) : source de la gouttière. */
+  // Issue d'un saut conditionnel sur la ligne `pc`, d'après les drapeaux de la pause
+  const emuBranch = useMemo<"taken" | "not-taken" | null>(() => {
+    if (!emuPc || !emuFlags) return null;
+    const wanted = emuPc.toLowerCase();
+    const line = [...rows.values()].map((entry) => fromDisasmRow(entry)).find((entry) => entry.address === wanted);
+    return line && line.kind === "cjump" ? branchOutcome(line.mnemonic, emuFlags.flags, emuFlags.regs) : null;
+  }, [emuFlags, emuPc, rows]);
+
   const asmLinesForArrows = useMemo(() => rows.map((row) => fromDisasmRow(row)), [rows]);
   const indexByAddress = useMemo(() => {
     const map = new Map<string, number>();
@@ -1027,6 +1039,7 @@ export function DisasmView({
                 emuPc={emuPc !== null && row.address === emuPc}
                 emuBp={emuBreakpoints.includes(row.address)}
                 emuCovered={emuCoverage.includes(row.address)}
+                emuBranch={emuPc !== null && row.address === emuPc ? emuBranch : null}
                 onBreakpointMenu={onEmuBreakpointMenu}
                 selected={isSelected}
                 highlighted={Boolean(syncAddresses?.includes(row.address))}

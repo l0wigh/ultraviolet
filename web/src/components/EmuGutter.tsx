@@ -49,3 +49,19 @@ export function EmuGutter({ address, pc = false, bp = false, covered = false, on
     </span>
   );
 }
+
+/** Badge « taken » / « not taken » d'un saut conditionnel, sur la ligne `pc`. */
+export function EmuBranchBadge({ branch }: { branch: "taken" | "not-taken" }) {
+  return (
+    <span
+      data-emu-branch={branch}
+      title={branch === "taken" ? "Conditional jump will be taken (flags)" : "Conditional jump will not be taken (flags)"}
+      className={[
+        "ml-2 shrink-0 rounded-sm border px-1 text-[calc(11px*var(--uv-ui-scale))]",
+        branch === "taken" ? "border-graph-taken text-graph-taken" : "border-graph-fallthrough text-graph-fallthrough",
+      ].join(" ")}
+    >
+      {branch === "taken" ? "taken" : "not taken"}
+    </span>
+  );
+}
