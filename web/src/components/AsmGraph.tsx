@@ -63,6 +63,12 @@ export function AsmGraph({
   const [measured, setMeasured] = useState({ charWidth: 8, rowHeight: 20 });
   /** Largeur réelle de chaque ligne rendue (px), mesurée hors écran. */
   const [widths, setWidths] = useState<Record<string, number>>({});
+  /**
+   * La copie de mesure n'existe que le temps de lire les largeurs : sinon elle
+   * duplique chaque ligne (`data-row`, `data-emu-pc`, boutons de point d'arrêt)
+   * et les requêtes DOM de l'application tombent sur le fantôme.
+   */
+  const [measuring, setMeasuring] = useState(true);
   const measurer = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
 
@@ -87,7 +93,17 @@ export function AsmGraph({
 
   // mesure réelle : les lignes sont rendues hors écran en `width: max-content`,
   // puis on lit `scrollWidth` — l'estimation en caractères coupait le texte
+  // remesure **seulement** quand les lignes ou la clé changent (pas au montage :
+  // l'effet de mise en page ci-dessous s'en charge, sinon on boucle)
+  const signature = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${String(measureKey)}:${lines.length}:${lines[0]?.address ?? ""}`;
+    if (signature.current !== null && signature.current !== key) setMeasuring(true);
+    signature.current = key;
+  }, [lines, measureKey]);
+
   useLayoutEffect(() => {
+    if (!measuring) return;
     const host = measurer.current;
     if (!host) return;
     const next: Record<string, number> = {};
@@ -100,7 +116,8 @@ export function AsmGraph({
       const same = keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key]);
       return same ? current : next;
     });
-  }, [lines, measureKey]);
+    setMeasuring(false);
+  }, [lines, measureKey, measuring]);
 
   const cfg = useMemo(() => buildCfg(lines), [lines]);
   const layout = useMemo(
@@ -224,9 +241,11 @@ export function AsmGraph({
         0000000000
       </span>
 
+      {measuring ? (
       <div
         ref={measurer}
         aria-hidden="true"
+        inert
         style={{
           position: "absolute",
           visibility: "hidden",
@@ -241,6 +260,7 @@ export function AsmGraph({
           </div>
         ))}
       </div>
+      ) : null}
 
       <div
         style={{

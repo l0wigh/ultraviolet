@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AsmGraph } from "./AsmGraph";
@@ -30,7 +30,11 @@ const mount = (props: Partial<React.ComponentProps<typeof AsmGraph>> = {}) =>
   graph(
     <AsmGraph
       lines={LINES}
-      renderLine={(address) => <span data-line={address}>{address}</span>}
+      renderLine={(address) => (
+        <span data-row={address} data-emu-pc={address === "0x12" ? "true" : undefined}>
+          {address}
+        </span>
+      )}
       maxChars={(blockLines) => Math.max(...blockLines.map((line) => line.length + 20))}
       selected={null}
       focusAddress={null}
@@ -41,7 +45,7 @@ const mount = (props: Partial<React.ComponentProps<typeof AsmGraph>> = {}) =>
   );
 
 describe("AsmGraph", () => {
-  it("un bloc par bloc de base, chaque adresse rendue une fois", () => {
+  it("un bloc par bloc de base, chaque adresse rendue une fois", async () => {
     const { container } = mount();
     const blocks = container.querySelectorAll("[data-graph-block]");
     // 0x10 (0x10,0x12) · 0x18 (0x18,0x1a) · 0x20 (0x20,0x22)
@@ -52,9 +56,8 @@ describe("AsmGraph", () => {
       // rendu une seule fois dans le graphe (l'échantillon de mesure est hors écran)
       expect(line[0].textContent).toBe(address);
     }
-    const measurer = container.querySelector<HTMLElement>("[data-measure]")?.parentElement;
-    expect(measurer?.getAttribute("aria-hidden")).toBe("true");
-    expect(measurer?.style.visibility).toBe("hidden");
+    // la copie de mesure a été démontée : aucune ligne fantôme hors des blocs
+    expect(await waitFor(() => container.querySelector("[data-measure]"))).toBeNull();
     // le bloc d'entrée n'a pas de label `loc_`, les autres oui
     expect(container.querySelector('[data-graph-block="0x10"] [data-graph-label]')).toBeNull();
     expect(container.querySelector('[data-graph-block="0x18"] [data-graph-label]')?.textContent).toBe(
@@ -62,8 +65,9 @@ describe("AsmGraph", () => {
     );
   });
 
-  it("dessine une arête taken et une fallthrough pour un saut conditionnel local", () => {
+  it("dessine une arête taken et une fallthrough pour un saut conditionnel local", async () => {
     const { container } = mount();
+    await waitFor(() => expect(container.querySelector("[data-measure]")).toBeNull());
     const taken = container.querySelectorAll('polyline[data-edge-kind="taken"]');
     const fallthrough = container.querySelectorAll('polyline[data-edge-kind="fallthrough"]');
     expect(taken).toHaveLength(1);
@@ -90,4 +94,15 @@ describe("AsmGraph", () => {
     await user.click(container.querySelector('[data-graph-line="0x1a"]') as HTMLElement);
     expect(onSelect).toHaveBeenCalledWith("0x1a");
   });
+});
+
+it("ne laisse aucune copie fantôme de ligne après la mesure", async () => {
+  const { container } = mount();
+  await waitFor(() => expect(container.querySelector("[data-asm-graph]")).toBeTruthy());
+  await waitFor(() => expect(container.querySelector("[data-measure]")).toBeNull());
+  const rows = [...container.querySelectorAll("[data-row]")];
+  expect(rows.length).toBe(LINES.length);
+  for (const row of rows) expect(row.closest("[data-graph-block]")).toBeTruthy();
+  // ni double marqueur pc
+  expect(container.querySelectorAll('[data-row][data-emu-pc="true"]')).toHaveLength(1);
 });
