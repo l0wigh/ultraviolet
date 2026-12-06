@@ -15,6 +15,7 @@ import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
 import { AsmComment } from "./AsmComment";
+import { EmuGutter } from "./EmuGutter";
 import { ResizeHandle } from "./ResizeHandle";
 import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
@@ -1169,30 +1170,14 @@ export function RizinWorkspace({
           .filter(Boolean)
           .join(" ")}
       >
-        {emuCoverage.includes(instruction.address) ? (
-          <span aria-hidden="true" data-emu-cov="" title="Covered (basic block executed)" className="mr-1 inline-block w-[3px] self-stretch bg-emu-cov" />
-        ) : null}
+        <EmuGutter
+          address={instruction.address}
+          pc={instruction.address === emuPc}
+          bp={emuBreakpoints.includes(instruction.address)}
+          covered={emuCoverage.includes(instruction.address)}
+          onBreakpointMenu={onEmuBreakpointMenu}
+        />
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
-        {emuBreakpoints.includes(instruction.address) ? (
-          <button
-            type="button"
-            aria-label={`Breakpoint at ${instruction.address}`}
-            data-emu-bp-pip=""
-            title="Breakpoint — right click for condition / action"
-            className="mr-1 shrink-0 text-emu-bp"
-            onContextMenu={(event) => {
-              event.preventDefault();
-              onEmuBreakpointMenu?.(instruction.address);
-            }}
-          >
-            ●
-          </button>
-        ) : null}
-        {instruction.address === emuPc ? (
-          <span aria-label="Current instruction" data-emu-pc-marker="" className="mr-1 shrink-0 text-emu-pc">
-            ▶
-          </span>
-        ) : null}
         <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
         {patched ? (
           <span aria-hidden="true" data-patched-glyph="" title="patched byte" className="ml-2 shrink-0">
