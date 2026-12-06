@@ -1,0 +1,265 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { AsmLine } from "../lib/branch";
+import { buildCfg } from "../lib/cfg";
+import { layoutGraph } from "../lib/graph-layout";
+
+export interface AsmGraphProps {
+  /** Modèle commun, **déjà** passé par l'overlay des patchs. */
+  lines: AsmLine[];
+  /** Rendu d'une ligne par la vue parente (sélection, patchs, commentaires). */
+  renderLine: (address: string) => ReactNode;
+  /** Largeur texte (en caractères) d'un bloc, mesurée par le parent. */
+  maxChars: (blockLines: string[]) => number;
+  selected: string | null;
+  /** Bloc à suivre : le `pc` pendant l'émulation, sinon la sélection. */
+  focusAddress: string | null;
+  /** Issue du dernier saut (bloc A) : épaissit l'arête qui va être suivie. */
+  takenEdge?: { from: string; outcome: "taken" | "not-taken" } | null;
+  onSelect: (address: string) => void;
+  /** Mesure injectée par les tests (jsdom n'a pas de mise en page). */
+  metrics?: { charWidth: number; rowHeight: number };
+}
+
+const ZOOM_MIN = 0.4;
+const ZOOM_MAX = 1.5;
+const ZOOM_STEP = 0.1;
+const PAD = 8;
+
+const EDGE_CLASS: Record<string, string> = {
+  taken: "stroke-graph-taken",
+  fallthrough: "stroke-graph-fallthrough",
+  jump: "stroke-graph-jump",
+  next: "stroke-graph-jump",
+};
+
+/**
+ * Vue graphe d'une fonction : blocs de base en couches et arêtes orthogonales.
+ * Présentation pure — la sélection, les patchs et l'émulation viennent du parent
+ * par `lines`, `renderLine`, `selected` et `focusAddress`.
+ */
+export function AsmGraph({
+  lines,
+  renderLine,
+  maxChars,
+  selected,
+  focusAddress,
+  takenEdge = null,
+  onSelect,
+  metrics,
+}: AsmGraphProps) {
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const sample = useRef<HTMLSpanElement | null>(null);
+  const [measured, setMeasured] = useState({ charWidth: 8, rowHeight: 20 });
+  const [scale, setScale] = useState(1);
+
+  const active = metrics ?? measured;
+
+  // mesure réelle : un échantillon de 10 caractères en `uv-code`, recalculé
+  // quand la taille d'interface change (`--uv-ui-scale` bouge)
+  useLayoutEffect(() => {
+    if (metrics) return;
+    const read = () => {
+      const element = sample.current;
+      if (!element) return;
+      const width = element.getBoundingClientRect().width / 10;
+      const height = element.getBoundingClientRect().height;
+      if (width > 0) setMeasured({ charWidth: width, rowHeight: height > 0 ? height : 20 });
+    };
+    read();
+    const observer = new ResizeObserver(read);
+    if (sample.current) observer.observe(sample.current);
+    return () => observer.disconnect();
+  }, [metrics]);
+
+  const cfg = useMemo(() => buildCfg(lines), [lines]);
+  const layout = useMemo(
+    () =>
+      layoutGraph({
+        cfg,
+        size: (block) => ({
+          width: maxChars(block.lines) * active.charWidth + PAD * 2,
+          height: (block.lines.length + (block.start === cfg.blocks[0]?.start ? 0 : 1)) * active.rowHeight + PAD * 2,
+        }),
+      }),
+    [active.charWidth, active.rowHeight, cfg, maxChars],
+  );
+
+  // zoom : Ctrl+molette (0,4 à 1,5 par pas de 0,1), Ctrl+0 remet à 1
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      setScale((current) => {
+        const next = event.deltaY < 0 ? current + ZOOM_STEP : current - ZOOM_STEP;
+        return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(next * 100) / 100));
+      });
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && (event.key === "0" || event.key === ")")) {
+        event.preventDefault();
+        setScale(1);
+      }
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    element.addEventListener("keydown", onKey);
+    return () => {
+      element.removeEventListener("wheel", onWheel);
+      element.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  // suivi : recentre le bloc du `pc` (ou de la sélection) s'il sort de la vue
+  const focusBlock = focusAddress ? cfg.blockOf.get(focusAddress.toLowerCase()) ?? null : null;
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element || !focusBlock) return;
+    const placed = layout.blocks.find((block) => block.start === focusBlock);
+    if (!placed) return;
+    const left = placed.x * scale;
+    const top = placed.y * scale;
+    const right = left + placed.width * scale;
+    const bottom = top + placed.height * scale;
+    const visible =
+      left >= element.scrollLeft &&
+      top >= element.scrollTop &&
+      right <= element.scrollLeft + element.clientWidth &&
+      bottom <= element.scrollTop + element.clientHeight;
+    if (visible) return;
+    element.scrollTo({
+      left: Math.max(0, left - (element.clientWidth - placed.width * scale) / 2),
+      top: Math.max(0, top - (element.clientHeight - placed.height * scale) / 2),
+      behavior: "auto",
+    });
+  }, [focusBlock, layout, scale]);
+
+  const activeEdge = useCallback(
+    (kind: string, from: string) => {
+      if (!takenEdge || takenEdge.from !== from) return null;
+      const expected = takenEdge.outcome === "taken" ? "taken" : "fallthrough";
+      if (kind !== expected) return "muted" as const;
+      return "active" as const;
+    },
+    [takenEdge],
+  );
+
+  const entry = cfg.blocks[0]?.start ?? null;
+
+  return (
+    <div
+      ref={scroller}
+      data-asm-graph
+      data-pane="asm"
+      data-asm-scroller
+      aria-label="Disassembly graph"
+      tabIndex={0}
+      className="relative h-full overflow-auto bg-night-violet"
+    >
+      <span
+        ref={sample}
+        aria-hidden="true"
+        className="uv-code pointer-events-none absolute -z-10 opacity-0"
+      >
+        0000000000
+      </span>
+
+      <div
+        style={{
+          position: "relative",
+          width: layout.width,
+          height: layout.height,
+          transform: `scale(${scale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <svg
+          data-graph-edges
+          width={layout.width}
+          height={layout.height}
+          className="pointer-events-none absolute inset-0"
+          aria-hidden="true"
+        >
+          <defs>
+            {Object.entries(EDGE_CLASS).map(([kind, className]) => (
+              <marker
+                key={kind}
+                id={`uv-graph-arrow-${kind}`}
+                viewBox="0 0 8 8"
+                refX="7"
+                refY="4"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto"
+              >
+                <path d="M0,0 L8,4 L0,8 z" className={className} fill="currentColor" />
+              </marker>
+            ))}
+          </defs>
+          {layout.edges.map((edge, index) => {
+            const state = activeEdge(edge.kind, edge.from);
+            const className = edge.back ? "stroke-arrow-loop" : EDGE_CLASS[edge.kind] ?? "stroke-graph-jump";
+            return (
+              <polyline
+                key={`${edge.from}-${edge.to}-${index}`}
+                data-edge-kind={edge.kind}
+                data-edge-from={edge.from}
+                data-edge-to={edge.to}
+                data-edge-back={edge.back ? "true" : undefined}
+                data-edge-active={state === "active" ? "true" : undefined}
+                fill="none"
+                strokeWidth={state === "active" ? 3 : 1.5}
+                opacity={state === "muted" ? 0.4 : 1}
+                markerEnd={`url(#uv-graph-arrow-${edge.back ? "jump" : edge.kind})`}
+                className={`${className} ${className}-marker`}
+                points={edge.points.map(([x, y]) => `${x},${y}`).join(" ")}
+              />
+            );
+          })}
+        </svg>
+
+        {layout.blocks.map((block) => {
+          const lines = cfg.blocks.find((item) => item.start === block.start)?.lines ?? [];
+          return (
+            <div
+              key={block.start}
+              data-graph-block={block.start}
+              style={{
+                position: "absolute",
+                left: block.x,
+                top: block.y,
+                width: block.width,
+                minHeight: block.height,
+              }}
+              className="uv-code rounded-sm border border-glass-white-10 bg-void-plum pr-1 text-[calc(11px*var(--uv-ui-scale))] leading-[var(--uv-code-row)]"
+            >
+              {block.start === entry ? null : (
+                <div className="px-1 text-dim-fog" data-graph-label>
+                  loc_{block.start}
+                </div>
+              )}
+              {lines.map((address) => (
+                <div
+                  key={address}
+                  data-graph-line={address}
+                  className={selected === address ? "bg-glass-white-04" : undefined}
+                  onClick={() => onSelect(address)}
+                >
+                  {renderLine(address)}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
