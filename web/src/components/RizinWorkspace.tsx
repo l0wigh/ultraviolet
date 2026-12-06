@@ -24,6 +24,8 @@ import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } 
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { PREVIEW_LINES } from "../lib/preview";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
+import { AsmGraph } from "./AsmGraph";
+import { buildCfg } from "../lib/cfg";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
@@ -133,6 +135,9 @@ export interface RizinWorkspaceProps {
   ) => Promise<void>;
   /** Nom du moteur, pour les messages destinés à l'utilisateur. */
   engineLabel?: string;
+  /** Vue graphe tenue par le parent (survit aux changements de fonction). */
+  graph?: boolean;
+  onGraphChange?: (value: boolean) => void;
   /** Moteur du projet : « Edit signature… » n'existe qu'en ghidra. */
   engine?: Engine;
   /** Adresse hors fonction : ouvrir le listing linéaire. */
@@ -182,6 +187,8 @@ export function RizinWorkspace({
   onShowCallers,
   engineLabel = "Rizin",
   engine = "revng",
+  graph: graphProp,
+  onGraphChange,
   onOpenListing,
   onCommand,
   patches = [],
@@ -219,6 +226,17 @@ export function RizinWorkspace({
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
+  /**
+   * Vue graphe : l'état est tenu par `Workspace` (il doit survivre aux
+   * changements de fonction) ; repli local quand le composant est monté seul.
+   */
+  const [localGraph, setLocalGraph] = useState(false);
+  const graph = graphProp ?? localGraph;
+  const setGraph = (next: boolean | ((current: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(graph) : next;
+    if (onGraphChange) onGraphChange(value);
+    else setLocalGraph(value);
+  };
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();
   const [goTo, setGoTo] = useState<string | null>(null);
@@ -472,6 +490,13 @@ export function RizinWorkspace({
     return line && line.kind === "cjump" ? branchOutcome(line.mnemonic, emuFlags.flags, emuFlags.regs) : null;
   }, [asmLines, emuFlags, emuPc]);
   const blocks = useMemo(() => blockInfo(asmLines), [asmLines]);
+  // bloc du pc + arête qui va être suivie (bloc A2 : `emuBranch`)
+  const graphCfg = useMemo(() => buildCfg(asmLines), [asmLines]);
+  const takenEdge = useMemo(() => {
+    if (!emuBranch || !emuPc) return null;
+    const from = graphCfg.blockOf.get(emuPc.toLowerCase());
+    return from ? { from, outcome: emuBranch } : null;
+  }, [emuBranch, emuPc, graphCfg]);
   const visual = useMemo(
     () => visualRows(asmLines, blocks, (address) => {
       const instruction = instructions.find((entry) => entry.address.toLowerCase() === address);
@@ -540,7 +565,7 @@ export function RizinWorkspace({
         }
       }
     },
-    [ROW_HEIGHT],
+    [ROW_HEIGHT, graph],
   );
 
   // la sélection remonte, quelle qu'en soit l'origine (g, flèches, clic)
@@ -1028,6 +1053,10 @@ export function RizinWorkspace({
           event.preventDefault();
           setGoTo("");
           return;
+        case " ":
+          event.preventDefault();
+          setGraph((current) => !current);
+          return;
         case "x":
         case "X":
           event.preventDefault();
@@ -1163,7 +1192,7 @@ export function RizinWorkspace({
       return instruction ? renderInstruction(instruction) : null;
     });
 
-  const renderInstruction = (instruction: RzInstruction) => {
+  const renderInstruction = (instruction: RzInstruction, compactAddress = false) => {
     const isSelected = instruction.address === selected;
     const patched = patchAt(patches, instruction.address);
     return (
@@ -1197,7 +1226,9 @@ export function RizinWorkspace({
           onBreakpointMenu={onEmuBreakpointMenu}
         />
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
-        <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
+        <span className="shrink-0 text-dim-fog">
+          {formatIdaAddress(".text", instruction.address, compactAddress)}
+        </span>
         {patched ? (
           <span aria-hidden="true" data-patched-glyph="" title="patched byte" className="ml-2 shrink-0">
             ●
@@ -1462,7 +1493,16 @@ export function RizinWorkspace({
             Calls
           </button>
         ) : null}
-        <label className="ml-auto flex items-center gap-1">
+        <label className="ml-auto flex items-center gap-1" title="Graph view (Space)">
+          <input
+            type="checkbox"
+            aria-label="Graph view"
+            checked={graph}
+            onChange={(event) => setGraph(event.target.checked)}
+          />
+          Graph
+        </label>
+        <label className="flex items-center gap-1">
           <input
             type="checkbox"
             aria-label="Show jump arrows"
@@ -1614,6 +1654,23 @@ export function RizinWorkspace({
             className="flex min-h-0 min-w-0 flex-col"
             aria-label="Rizin disassembly"
           >
+            {graph ? (
+              <AsmGraph
+                lines={asmLines}
+                renderLine={(address) => {
+                  const instruction = instructions.find((item) => item.address === address);
+                  return instruction ? renderInstruction(instruction, true) : null;
+                }}
+                measureKey={ROW_HEIGHT}
+                maxChars={(blockLines) =>
+                  Math.max(...blockLines.map((address) => address.length + 24), 28)
+                }
+                selected={selected}
+                focusAddress={emuPc ?? selected}
+                takenEdge={takenEdge}
+                onSelect={setSelected}
+              />
+            ) : (
             <div
               ref={scroller}
               data-pane="asm"
@@ -1640,6 +1697,7 @@ export function RizinWorkspace({
                 </div>
               </div>
             </div>
+            )}
           </section>
         </div>
       ) : (
@@ -1670,7 +1728,23 @@ export function RizinWorkspace({
                 <p className="text-dim-fog">Decompiling…</p>
               )}
             </div>
-          ) : (
+          ) : graph ? (
+              <AsmGraph
+                lines={asmLines}
+                renderLine={(address) => {
+                  const instruction = instructions.find((item) => item.address === address);
+                  return instruction ? renderInstruction(instruction, true) : null;
+                }}
+                measureKey={ROW_HEIGHT}
+                maxChars={(blockLines) =>
+                  Math.max(...blockLines.map((address) => address.length + 24), 28)
+                }
+                selected={selected}
+                focusAddress={emuPc ?? selected}
+                takenEdge={takenEdge}
+                onSelect={setSelected}
+              />
+            ) : (
             <div
               ref={scroller}
               data-pane="asm"
