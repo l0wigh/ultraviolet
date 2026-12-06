@@ -126,8 +126,13 @@ it("les jetons du graphe portent la coloration de la vue linéaire (.ptml)", asy
   for (const token of ["asm.mnemonic", "asm.register", "asm.immediate-value"]) {
     const element = graph.querySelector(`[data-token="${token}"]`);
     expect(element, token).toBeTruthy();
-    // même ancêtre `.ptml` que dans le scroller linéaire : les règles de
-    // `index.css` s'appliquent donc de la même façon
-    expect(element!.closest(".ptml")).toBe(graph);
+    // les jetons sont sous `.ptml-tokens` (le bloc) : les sélecteurs de
+    // couleur d'`index.css` acceptent les deux portées
+    const scope = element!.closest(".ptml-tokens");
+    expect(scope).toBeTruthy();
+    expect(scope!.closest("[data-graph-block]")).toBeTruthy();
+    // et surtout : pas de `ptml` sur le conteneur (white-space: pre cassait la
+    // mise en page en couches)
+    expect(graph.classList.contains("ptml")).toBe(false);
   }
 });

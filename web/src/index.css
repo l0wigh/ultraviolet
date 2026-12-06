@@ -81,7 +81,6 @@
   /* Couverture : liseré des blocs déjà exécutés. */
   --color-emu-cov: oklch(70% 0.13 265);
 
-
   /* Typographie */
   --font-inter: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-sora: "Sora", ui-sans-serif, system-ui, sans-serif;
@@ -139,7 +138,6 @@
     rgb(133 98 255 / 0) 100%
   );
 }
-
 
 /*
  * Thème clair — mêmes tokens, valeurs inversées. Rien n'est dupliqué : les
@@ -305,100 +303,138 @@ html[data-theme="light"] {
            asm.label-indicator, asm.immediate-value
    Palette dérivée du violet, une seule teinte douce (#8fd4c1) pour les types
    afin de garder la lecture calme sur de longues listes. */
-.ptml [data-token] {
+.ptml [data-token],
+/* Coloration syntaxique PTML — mappée sur les `data-token` RÉELS de rev.ng.
+   Inventaire relevé sur le binaire `ls` (258 fonctions) :
+     C   : c.punctuation, c.function_parameter, c.type, c.operator, c.keyword,
+           c.function, c.field, c.variable, c.comment, c.macro, c.constant,
+           c.string_literal, c.goto_label
+     asm : indentation, asm.instruction-address, asm.memory-operand, asm.mnemonic,
+           asm.mnemonic-suffix, asm.helper, asm.register, asm.label,
+           asm.label-indicator, asm.immediate-value
+   Palette dérivée du violet, une seule teinte douce (#8fd4c1) pour les types
+   afin de garder la lecture calme sur de longues listes. */
+.ptml-tokens [data-token] {
   color: var(--color-muted-steel);
 }
 
 /* --- C --- */
-.ptml [data-token="c.keyword"] {
+.ptml [data-token="c.keyword"],
+/* --- C --- */
+.ptml-tokens [data-token="c.keyword"] {
   color: var(--color-lilac-beam);
 }
 
-.ptml [data-token="c.type"] {
+.ptml [data-token="c.type"],
+.ptml-tokens [data-token="c.type"] {
   color: var(--color-token-type);
 }
 
 .ptml [data-token="c.function"],
-.ptml [data-token="c.function_parameter"] {
+.ptml [data-token="c.function_parameter"],
+.ptml-tokens [data-token="c.function"],
+.ptml-tokens [data-token="c.function_parameter"] {
   color: var(--color-horizon-glow);
 }
 
 .ptml [data-token="c.field"],
-.ptml [data-token="c.variable"] {
+.ptml [data-token="c.variable"],
+.ptml-tokens [data-token="c.field"],
+.ptml-tokens [data-token="c.variable"] {
   color: var(--color-soft-quartz);
 }
 
-.ptml [data-token="c.macro"] {
+.ptml [data-token="c.macro"],
+.ptml-tokens [data-token="c.macro"] {
   color: var(--color-token-literal);
 }
 
-.ptml [data-token="c.constant"] {
+.ptml [data-token="c.constant"],
+.ptml-tokens [data-token="c.constant"] {
   color: var(--color-token-constant);
 }
 
-.ptml [data-token="c.string_literal"] {
+.ptml [data-token="c.string_literal"],
+.ptml-tokens [data-token="c.string_literal"] {
   color: var(--color-token-literal);
 }
 
-.ptml [data-token="c.goto_label"] {
+.ptml [data-token="c.goto_label"],
+.ptml-tokens [data-token="c.goto_label"] {
   color: var(--color-ash-lilac);
   text-decoration: underline;
   text-decoration-style: dotted;
   text-underline-offset: 3px;
 }
 
-.ptml [data-token="c.comment"] {
+.ptml [data-token="c.comment"],
+.ptml-tokens [data-token="c.comment"] {
   color: var(--color-dim-fog);
   font-style: italic;
 }
 
 .ptml [data-token="c.operator"],
-.ptml [data-token="c.punctuation"] {
+.ptml [data-token="c.punctuation"],
+.ptml-tokens [data-token="c.operator"],
+.ptml-tokens [data-token="c.punctuation"] {
   color: var(--color-ash-lilac);
 }
 
 /* --- Assembleur --- */
-.ptml [data-token="asm.mnemonic"] {
+.ptml [data-token="asm.mnemonic"],
+/* --- Assembleur --- */
+.ptml-tokens [data-token="asm.mnemonic"] {
   color: var(--color-lilac-beam);
   font-weight: 500;
 }
 
 /* rev.ng coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
    suffixe doit se lire comme la suite du mnémonique, pas en exposant. */
-.ptml [data-token="asm.mnemonic-suffix"] {
+.ptml [data-token="asm.mnemonic-suffix"],
+/* rev.ng coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
+   suffixe doit se lire comme la suite du mnémonique, pas en exposant. */
+.ptml-tokens [data-token="asm.mnemonic-suffix"] {
   color: var(--color-lilac-beam);
   font-size: inherit;
   vertical-align: baseline;
   font-weight: inherit;
 }
 
-.ptml [data-token="asm.register"] {
+.ptml [data-token="asm.register"],
+.ptml-tokens [data-token="asm.register"] {
   color: var(--color-token-type);
 }
 
-.ptml [data-token="asm.immediate-value"] {
+.ptml [data-token="asm.immediate-value"],
+.ptml-tokens [data-token="asm.immediate-value"] {
   color: var(--color-token-constant);
 }
 
-.ptml [data-token="asm.memory-operand"] {
+.ptml [data-token="asm.memory-operand"],
+.ptml-tokens [data-token="asm.memory-operand"] {
   color: var(--color-token-literal);
 }
 
-.ptml [data-token="asm.helper"] {
+.ptml [data-token="asm.helper"],
+.ptml-tokens [data-token="asm.helper"] {
   color: var(--color-horizon-glow);
 }
 
-.ptml [data-token="asm.label"] {
+.ptml [data-token="asm.label"],
+.ptml-tokens [data-token="asm.label"] {
   color: var(--color-soft-quartz);
   font-weight: 500;
 }
 
 .ptml [data-token="asm.label-indicator"],
-.ptml [data-token="asm.instruction-address"] {
+.ptml [data-token="asm.instruction-address"],
+.ptml-tokens [data-token="asm.label-indicator"],
+.ptml-tokens [data-token="asm.instruction-address"] {
   color: var(--color-dim-fog);
 }
 
-.ptml [data-token="indentation"] {
+.ptml [data-token="indentation"],
+.ptml-tokens [data-token="indentation"] {
   white-space: pre;
 }
 
@@ -430,11 +466,15 @@ html[data-theme="light"] {
 
 /* --- Références : fonction = navigable, le reste = info-bulle seule --- */
 .ptml [data-action-context-location],
-.ptml [data-location-references] {
+.ptml [data-location-references],
+/* --- Références : fonction = navigable, le reste = info-bulle seule --- */
+.ptml-tokens [data-action-context-location],
+.ptml-tokens [data-location-references] {
   border-radius: 4px;
 }
 
-.ptml [data-location-references] {
+.ptml [data-location-references],
+.ptml-tokens [data-location-references] {
   cursor: text;
   text-decoration: underline;
   text-decoration-style: dotted;
@@ -443,12 +483,15 @@ html[data-theme="light"] {
 }
 
 /* Seules les cibles réellement cliquables changent de curseur. */
-.ptml [data-action-context-location^="/function/"] {
+.ptml [data-action-context-location^="/function/"],
+/* Seules les cibles réellement cliquables changent de curseur. */
+.ptml-tokens [data-action-context-location^="/function/"] {
   cursor: pointer;
   text-decoration-color: color-mix(in oklab, var(--color-horizon-glow) 60%, transparent);
 }
 
-.ptml [data-action-context-location^="/function/"]:hover {
+.ptml [data-action-context-location^="/function/"]:hover,
+.ptml-tokens [data-action-context-location^="/function/"]:hover {
   background: color-mix(in oklab, var(--color-horizon-glow) 16%, transparent);
   color: var(--color-soft-quartz);
 }
@@ -543,24 +586,32 @@ html[data-theme="light"] {
 }
 
 /* Cible d'un saut interne (label de bloc, instruction, adresse) : surlignage bref */
-.ptml [data-flash] {
+.ptml [data-flash],
+/* Cible d'un saut interne (label de bloc, instruction, adresse) : surlignage bref */
+.ptml-tokens [data-flash] {
   background: color-mix(in oklab, var(--color-horizon-glow) 28%, transparent);
   border-radius: 3px;
 }
 
 /* Une adresse d'instruction désigne l'instruction qui la porte : cliquable */
-.ptml [data-token="asm.instruction-address"] {
+.ptml [data-token="asm.instruction-address"],
+/* Une adresse d'instruction désigne l'instruction qui la porte : cliquable */
+.ptml-tokens [data-token="asm.instruction-address"] {
   cursor: pointer;
 }
 
-.ptml [data-token="asm.instruction-address"]:hover {
+.ptml [data-token="asm.instruction-address"]:hover,
+.ptml-tokens [data-token="asm.instruction-address"]:hover {
   background: color-mix(in oklab, var(--color-horizon-glow) 16%, transparent);
   border-radius: 3px;
 }
 
 /* Cible interne (label de bloc) : cliquable quand sa définition est dans la page */
 .ptml [data-location-references^="/basic-block/"],
-.ptml [data-location-references^="/instruction/"] {
+.ptml [data-location-references^="/instruction/"],
+/* Cible interne (label de bloc) : cliquable quand sa définition est dans la page */
+.ptml-tokens [data-location-references^="/basic-block/"],
+.ptml-tokens [data-location-references^="/instruction/"] {
   cursor: pointer;
   text-decoration-color: color-mix(in oklab, var(--color-horizon-glow) 60%, transparent);
 }
