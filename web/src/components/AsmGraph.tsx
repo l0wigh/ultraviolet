@@ -135,9 +135,17 @@ export function AsmGraph({
       right <= element.scrollLeft + element.clientWidth &&
       bottom <= element.scrollTop + element.clientHeight;
     if (visible) return;
+    const left2 = Math.max(0, left - (element.clientWidth - placed.width * scale) / 2);
+    const top2 = Math.max(0, top - (element.clientHeight - placed.height * scale) / 2);
+    if (typeof element.scrollTo !== "function") {
+      // jsdom n'implémente pas `scrollTo`
+      element.scrollLeft = left2;
+      element.scrollTop = top2;
+      return;
+    }
     element.scrollTo({
-      left: Math.max(0, left - (element.clientWidth - placed.width * scale) / 2),
-      top: Math.max(0, top - (element.clientHeight - placed.height * scale) / 2),
+      left: left2,
+      top: top2,
       behavior: "auto",
     });
   }, [focusBlock, layout, scale]);

@@ -12,6 +12,8 @@ import {
 } from "../lib/disasm";
 import { fromDisasmRow, type AsmLine } from "../lib/branch";
 import { JumpArrowGutter } from "./JumpArrowGutter";
+import { AsmGraph } from "./AsmGraph";
+import { buildCfg } from "../lib/cfg";
 import { blockInfo, formatXrefs } from "../lib/block-labels";
 import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
@@ -148,6 +150,8 @@ export function DisasmView({
   /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
   const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
+  /** Vue graphe : état local, non persisté (jamais par défaut). */
+  const [graph, setGraph] = useState(false);
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();
   const [selected, setSelected] = useState<string | null>(null);
@@ -327,10 +331,19 @@ export function DisasmView({
   const preview = useTargetPreview({ lines: asmLinesForArrows, textOf: previewText, loadExternal: loadExternalPreview });
   const previewTitle = useCallback((address: string) => address, []);
 
+  /** Arête qui va être suivie (bloc A2), pour l'épaissir en mode graphe. */
+  const graphTakenEdge = useMemo(() => {
+    if (!emuBranch || emuPc === null) return null;
+    const from = buildCfg(asmLinesForArrows).blockOf.get(emuPc.toLowerCase());
+    return from ? { from, outcome: emuBranch } : null;
+  }, [asmLinesForArrows, emuBranch, emuPc]);
+
   /** Amène la ligne à l'écran en gardant trois lignes de marge. */
   const scrollTo = useCallback((index: number) => {
     const element = scroller.current;
     if (!element) return;
+    // en graphe, le suivi est assuré par `focusAddress` (AsmGraph)
+    if (graph) return;
     const top = index * ROW_HEIGHT;
     const height = element.clientHeight || 400;
     const margin = SCROLL_MARGIN * ROW_HEIGHT;
@@ -672,6 +685,10 @@ export function DisasmView({
       }
 
       switch (event.key) {
+        case " ":
+          event.preventDefault();
+          setGraph((current) => !current);
+          return;
         case "ArrowDown":
           event.preventDefault();
           move(1);
@@ -848,6 +865,15 @@ export function DisasmView({
         >
           Calls
         </button>
+        <label className="ml-2 flex items-center gap-1" title="Graph view (Space)">
+          <input
+            type="checkbox"
+            aria-label="Graph view"
+            checked={graph}
+            onChange={(event) => setGraph(event.target.checked)}
+          />
+          Graph
+        </label>
         <label className="ml-2 flex items-center gap-1">
           <input
             type="checkbox"
@@ -958,6 +984,49 @@ export function DisasmView({
       ) : null}
 
       <div className="flex min-h-0 flex-1">
+        {graph ? (
+          <AsmGraph
+            lines={asmLinesForArrows}
+            renderLine={(address) => {
+              const row = rows.find((entry) => entry.address === address);
+              if (!row) return null;
+              return (
+                <DisasmLineRow
+                  row={row}
+                  emuPc={emuPc !== null && row.address === emuPc}
+                  emuBp={emuBreakpoints.includes(row.address)}
+                  emuCovered={emuCoverage.includes(row.address)}
+                  emuBranch={emuPc !== null && row.address === emuPc ? emuBranch : null}
+                  onBreakpointMenu={onEmuBreakpointMenu}
+                  selected={row.address === selected}
+                  highlighted={Boolean(syncAddresses?.includes(row.address))}
+                  striped={false}
+                  showBytes={showBytes}
+                  column={column}
+                  editingComment={comment?.address === row.address}
+                  commentValue={comment?.value ?? ""}
+                  commentError={comment?.error ?? null}
+                  onCommentChange={(value) => setComment((current) => (current ? { ...current, value } : current))}
+                  onCommentSubmit={() => void submitComment()}
+                  onCommentCancel={() => setComment(null)}
+                  patched={patchAt(patches, row.address)}
+                  onOpenData={onOpenData}
+                  explain={explain}
+                  onClick={(event) => onRowClick(event, row)}
+                  onElement={(element) => {
+                    if (element) rowElements.current.set(row.address, element);
+                    else rowElements.current.delete(row.address);
+                  }}
+                />
+              );
+            }}
+            maxChars={(blockLines) => Math.max(...blockLines.map((address) => address.length + 28), 32)}
+            selected={selected}
+            focusAddress={emuPc ?? selected}
+            takenEdge={graphTakenEdge}
+            onSelect={setSelected}
+          />
+        ) : (
         <div
           ref={scroller}
           onContextMenu={openNumberMenu}
@@ -1074,6 +1143,7 @@ export function DisasmView({
             </div>
           </div>
         </div>
+        )}
 
         {callsTab && index ? (
           <CallsWindow
