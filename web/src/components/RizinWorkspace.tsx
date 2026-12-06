@@ -17,6 +17,8 @@ import { useTargetPreview } from "../lib/use-target-preview";
 import { AsmComment } from "./AsmComment";
 import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
 import { branchOutcome } from "../lib/branch-outcome";
+import { linearToRz, overlayPatched } from "../lib/patch-overlay";
+import { usePatchedLines } from "../lib/use-patched-lines";
 import { ResizeHandle } from "./ResizeHandle";
 import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
@@ -378,7 +380,14 @@ export function RizinWorkspace({
     if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
   }, [asmEditor]);
 
-  const instructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
+  const baseInstructions = useMemo(() => disasm?.instructions ?? [], [disasm]);
+  // Code patché : le Listing linéaire applique déjà les patchs, quel que soit le
+  // moteur ; on superpose ses lignes à celles de la fonction.
+  const patchedLines = usePatchedLines(patches);
+  const instructions = useMemo(
+    () => overlayPatched(baseInstructions, patchedLines.spans, patchedLines.lines.map(linearToRz)),
+    [baseInstructions, patchedLines],
+  );
   /** Touches de correction (P/U/C/A) sur l'instruction sélectionnée. */
   useEffect(() => {
     if (!onCommand) return;

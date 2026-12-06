@@ -16,6 +16,7 @@ import { patchAt } from "../lib/patch-range";
 import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import { DisasmLineRow } from "./DisasmLineRow";
+import { escapeHtml } from "../lib/disasm";
 import { branchKindOf } from "../lib/branch";
 import { branchOutcome } from "../lib/branch-outcome";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
@@ -416,14 +417,7 @@ export function mergeLines(current: LinearLine[], page: LinearLine[]): LinearLin
   return [...byAddress.values()].sort((left, right) => addressValue(left.address) - addressValue(right.address));
 }
 
-const HTML_ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-};
 
-/** Le listing vient de rizin : il est échappé avant `dangerouslySetInnerHTML`. */
-export function escapeHtml(value: string): string {
-  return value.replace(/[&<>"]/g, (character) => HTML_ESCAPES[character]);
-}
+
+/** Réexport : l'implémentation vit dans `lib/disasm` (partagée avec l'overlay). */
+export { escapeHtml } from "../lib/disasm";

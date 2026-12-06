@@ -34,6 +34,8 @@ import { focusIsEditable, type EditableAction } from "./PtmlView";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { DisasmLineRow } from "./DisasmLineRow";
 import { branchOutcome } from "../lib/branch-outcome";
+import { linearToDisasmRow, overlayPatched } from "../lib/patch-overlay";
+import { usePatchedLines } from "../lib/use-patched-lines";
 import {
   formatFor,
   parseLiteral,
@@ -243,12 +245,18 @@ export function DisasmView({
 
   /* --- lignes rendues --- */
   const report = useMemo(() => sanitizePtml(html), [html]);
-  const rows = useMemo(
+  const baseRows = useMemo(
     () => parseDisasmRows(report.html, lines ?? [], display, highlight, functionId),
     [report.html, lines, display, highlight, functionId],
   );
+  // Code patché : lignes du Listing linéaire superposées (mêmes résultats sur les
+  // trois moteurs, puisque le Listing applique déjà les patchs)
+  const patchedLines = usePatchedLines(patches);
+  const rows = useMemo(
+    () => overlayPatched(baseRows, patchedLines.spans, patchedLines.lines.map(linearToDisasmRow)),
+    [baseRows, patchedLines],
+  );
   const column = useMemo(() => commentColumn(rows), [rows]);
-  /** Modèle commun (type de saut, cible) : source de la gouttière. */
   // Issue d'un saut conditionnel sur la ligne `pc`, d'après les drapeaux de la pause
   const emuBranch = useMemo<"taken" | "not-taken" | null>(() => {
     if (!emuPc || !emuFlags) return null;
