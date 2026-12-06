@@ -28,6 +28,8 @@ export interface DisasmLineRowProps {
   onOpenData?: (address: string) => void;
   /** Explication du mnémonique en commentaire (interrupteur `Explain`). */
   explain?: boolean;
+  /** Vue graphe : adresse courte (huit chiffres, sans section). */
+  compactAddress?: boolean;
   /** Éditeur de commentaire ouvert sur **cette** ligne. */
   editingComment?: boolean;
   commentValue?: string;
@@ -54,6 +56,7 @@ export interface DisasmLineRowProps {
 }
 
 export function DisasmLineRow({
+  compactAddress = false,
   row,
   selected = false,
   highlighted = false,
@@ -112,7 +115,9 @@ export function DisasmLineRow({
           " ",
         )}
       />
-      <span className="shrink-0 text-dim-fog">{formatIdaAddress(row.section, row.address)}</span>
+      <span className="shrink-0 text-dim-fog">
+        {formatIdaAddress(row.section, row.address, compactAddress)}
+      </span>
       {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(row.bytes)}</span> : null}
       {patched ? (
         <span

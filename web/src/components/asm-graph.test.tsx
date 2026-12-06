@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AsmGraph } from "./AsmGraph";
@@ -47,9 +47,14 @@ describe("AsmGraph", () => {
     // 0x10 (0x10,0x12) · 0x18 (0x18,0x1a) · 0x20 (0x20,0x22)
     expect(blocks).toHaveLength(3);
     for (const address of ["0x10", "0x12", "0x18", "0x1a", "0x20", "0x22"]) {
-      expect(container.querySelectorAll(`[data-graph-line="${address}"]`)).toHaveLength(1);
-      expect(screen.getAllByText(address)).toHaveLength(1);
+      const line = container.querySelectorAll(`[data-graph-line="${address}"]`);
+      expect(line).toHaveLength(1);
+      // rendu une seule fois dans le graphe (l'échantillon de mesure est hors écran)
+      expect(line[0].textContent).toBe(address);
     }
+    const measurer = container.querySelector<HTMLElement>("[data-measure]")?.parentElement;
+    expect(measurer?.getAttribute("aria-hidden")).toBe("true");
+    expect(measurer?.style.visibility).toBe("hidden");
     // le bloc d'entrée n'a pas de label `loc_`, les autres oui
     expect(container.querySelector('[data-graph-block="0x10"] [data-graph-label]')).toBeNull();
     expect(container.querySelector('[data-graph-block="0x18"] [data-graph-label]')?.textContent).toBe(

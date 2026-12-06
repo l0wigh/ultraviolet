@@ -16,8 +16,10 @@ export interface AsmGraphProps {
   lines: AsmLine[];
   /** Rendu d'une ligne par la vue parente (sélection, patchs, commentaires). */
   renderLine: (address: string) => ReactNode;
-  /** Largeur texte (en caractères) d'un bloc, mesurée par le parent. */
+  /** Repli quand la mesure réelle n'est pas encore disponible. */
   maxChars: (blockLines: string[]) => number;
+  /** Change quand le rendu des lignes change (octets affichés, échelle d'UI). */
+  measureKey?: string | number;
   selected: string | null;
   /** Bloc à suivre : le `pc` pendant l'émulation, sinon la sélection. */
   focusAddress: string | null;
@@ -54,10 +56,14 @@ export function AsmGraph({
   takenEdge = null,
   onSelect,
   metrics,
+  measureKey,
 }: AsmGraphProps) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const sample = useRef<HTMLSpanElement | null>(null);
   const [measured, setMeasured] = useState({ charWidth: 8, rowHeight: 20 });
+  /** Largeur réelle de chaque ligne rendue (px), mesurée hors écran. */
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const measurer = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
 
   const active = metrics ?? measured;
@@ -79,17 +85,38 @@ export function AsmGraph({
     return () => observer.disconnect();
   }, [metrics]);
 
+  // mesure réelle : les lignes sont rendues hors écran en `width: max-content`,
+  // puis on lit `scrollWidth` — l'estimation en caractères coupait le texte
+  useLayoutEffect(() => {
+    const host = measurer.current;
+    if (!host) return;
+    const next: Record<string, number> = {};
+    host.querySelectorAll<HTMLElement>("[data-measure]").forEach((element) => {
+      const address = element.getAttribute("data-measure") ?? "";
+      next[address] = element.scrollWidth;
+    });
+    setWidths((current) => {
+      const keys = Object.keys(next);
+      const same = keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key]);
+      return same ? current : next;
+    });
+  }, [lines, measureKey]);
+
   const cfg = useMemo(() => buildCfg(lines), [lines]);
   const layout = useMemo(
     () =>
       layoutGraph({
         cfg,
-        size: (block) => ({
-          width: maxChars(block.lines) * active.charWidth + PAD * 2,
-          height: (block.lines.length + (block.start === cfg.blocks[0]?.start ? 0 : 1)) * active.rowHeight + PAD * 2,
-        }),
+        size: (block) => {
+          const measuredWidth = block.lines.reduce((widest, address) => Math.max(widest, widths[address] ?? 0), 0);
+          return {
+            width: Math.max(measuredWidth, maxChars(block.lines) * active.charWidth) + PAD * 2,
+            // une ligne de label en tête de **chaque** bloc (alignement)
+            height: (block.lines.length + 1) * active.rowHeight + PAD * 2,
+          };
+        },
       }),
-    [active.charWidth, active.rowHeight, cfg, maxChars],
+    [active.charWidth, active.rowHeight, cfg, maxChars, widths],
   );
 
   // zoom : Ctrl+molette (0,4 à 1,5 par pas de 0,1), Ctrl+0 remet à 1
@@ -120,6 +147,23 @@ export function AsmGraph({
 
   // suivi : recentre le bloc du `pc` (ou de la sélection) s'il sort de la vue
   const focusBlock = focusAddress ? cfg.blockOf.get(focusAddress.toLowerCase()) ?? null : null;
+
+  // cadrage initial : bloc d'entrée en haut et centré (ou celui de la sélection)
+  const framed = useRef(false);
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element || framed.current || layout.blocks.length === 0) return;
+    framed.current = true;
+    const target =
+      layout.blocks.find((block) => block.start === (focusBlock ?? layout.blocks[0].start)) ?? layout.blocks[0];
+    const left = Math.max(0, target.x + target.width / 2 - element.clientWidth / 2);
+    if (typeof element.scrollTo === "function") {
+      element.scrollTo({ left, top: Math.max(0, target.y - 8), behavior: "auto" });
+    } else {
+      element.scrollLeft = left;
+      element.scrollTop = Math.max(0, target.y - 8);
+    }
+  }, [focusBlock, layout]);
   useEffect(() => {
     const element = scroller.current;
     if (!element || !focusBlock) return;
@@ -179,6 +223,24 @@ export function AsmGraph({
       >
         0000000000
       </span>
+
+      <div
+        ref={measurer}
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          visibility: "hidden",
+          width: "max-content",
+          left: -99999,
+          top: 0,
+        }}
+      >
+        {lines.map((line) => (
+          <div key={line.address} data-measure={line.address} className="uv-code whitespace-pre">
+            {renderLine(line.address)}
+          </div>
+        ))}
+      </div>
 
       <div
         style={{
@@ -249,7 +311,11 @@ export function AsmGraph({
               }}
               className="uv-code rounded-sm border border-glass-white-10 bg-void-plum pr-1 text-[calc(11px*var(--uv-ui-scale))] leading-[var(--uv-code-row)]"
             >
-              {block.start === entry ? null : (
+              {block.start === entry ? (
+                <div className="px-1 opacity-0" data-graph-label-placeholder aria-hidden="true">
+                  loc_
+                </div>
+              ) : (
                 <div className="px-1 text-dim-fog" data-graph-label>
                   loc_{block.start}
                 </div>

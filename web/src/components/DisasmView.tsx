@@ -99,6 +99,9 @@ interface Props {
   syncAddresses?: string[];
   /** Remonte l'adresse sélectionnée (synchronisation vers le C). */
   onSelectedAddress?: (address: string | null) => void;
+  /** Vue graphe tenue par le parent (survit aux changements de fonction). */
+  graph?: boolean;
+  onGraphChange?: (value: boolean) => void;
 }
 
 interface XrefsPanel {
@@ -140,6 +143,8 @@ export function DisasmView({
   onEmuBreakpointMenu,
   onEmuCursor,
   onEmuPcMissing,
+  graph: graphProp,
+  onGraphChange,
 
 }: Props) {
   const [lines, setLines] = useState<DisasmLine[] | null>(null);
@@ -150,8 +155,17 @@ export function DisasmView({
   /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
   const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
-  /** Vue graphe : état local, non persisté (jamais par défaut). */
-  const [graph, setGraph] = useState(false);
+  /**
+   * Vue graphe : l'état est tenu par `Workspace` (il doit survivre aux
+   * changements de fonction) ; repli local quand le composant est monté seul.
+   */
+  const [localGraph, setLocalGraph] = useState(false);
+  const graph = graphProp ?? localGraph;
+  const setGraph = (next: boolean | ((current: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(graph) : next;
+    if (onGraphChange) onGraphChange(value);
+    else setLocalGraph(value);
+  };
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();
   const [selected, setSelected] = useState<string | null>(null);
@@ -987,12 +1001,14 @@ export function DisasmView({
         {graph ? (
           <AsmGraph
             lines={asmLinesForArrows}
+            measureKey={`${showBytes ? "bytes" : "nobytes"}:${ROW_HEIGHT}`}
             renderLine={(address) => {
               const row = rows.find((entry) => entry.address === address);
               if (!row) return null;
               return (
                 <DisasmLineRow
                   row={row}
+                  compactAddress
                   emuPc={emuPc !== null && row.address === emuPc}
                   emuBp={emuBreakpoints.includes(row.address)}
                   emuCovered={emuCoverage.includes(row.address)}

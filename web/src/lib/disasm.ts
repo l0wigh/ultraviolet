@@ -75,9 +75,11 @@ export function lastAddressIn(location: string): string | null {
 }
 
 /** `.text:0000000000404870`, format IDA. */
-export function formatIdaAddress(section: string, address: string): string {
+export function formatIdaAddress(section: string, address: string, compact = false): string {
   const value = Number.parseInt(address.replace(/^0x/i, ""), 16);
   const digits = Number.isFinite(value) ? value.toString(16).padStart(16, "0") : address;
+  // adresse courte (vue graphe) : huit chiffres, sans préfixe de section
+  if (compact) return digits.slice(-8);
   return `${section || "—"}:${digits}`;
 }
 

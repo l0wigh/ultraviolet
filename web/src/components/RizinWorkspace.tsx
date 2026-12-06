@@ -135,6 +135,9 @@ export interface RizinWorkspaceProps {
   ) => Promise<void>;
   /** Nom du moteur, pour les messages destinés à l'utilisateur. */
   engineLabel?: string;
+  /** Vue graphe tenue par le parent (survit aux changements de fonction). */
+  graph?: boolean;
+  onGraphChange?: (value: boolean) => void;
   /** Moteur du projet : « Edit signature… » n'existe qu'en ghidra. */
   engine?: Engine;
   /** Adresse hors fonction : ouvrir le listing linéaire. */
@@ -184,6 +187,8 @@ export function RizinWorkspace({
   onShowCallers,
   engineLabel = "Rizin",
   engine = "revng",
+  graph: graphProp,
+  onGraphChange,
   onOpenListing,
   onCommand,
   patches = [],
@@ -221,8 +226,17 @@ export function RizinWorkspace({
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
-  /** Vue graphe : état local, non persisté (jamais par défaut). */
-  const [graph, setGraph] = useState(false);
+  /**
+   * Vue graphe : l'état est tenu par `Workspace` (il doit survivre aux
+   * changements de fonction) ; repli local quand le composant est monté seul.
+   */
+  const [localGraph, setLocalGraph] = useState(false);
+  const graph = graphProp ?? localGraph;
+  const setGraph = (next: boolean | ((current: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(graph) : next;
+    if (onGraphChange) onGraphChange(value);
+    else setLocalGraph(value);
+  };
   /** Explication des mnémoniques (préférence partagée, désactivée par défaut). */
   const explain = useExplainPreference();
   const [goTo, setGoTo] = useState<string | null>(null);
@@ -1178,7 +1192,7 @@ export function RizinWorkspace({
       return instruction ? renderInstruction(instruction) : null;
     });
 
-  const renderInstruction = (instruction: RzInstruction) => {
+  const renderInstruction = (instruction: RzInstruction, compactAddress = false) => {
     const isSelected = instruction.address === selected;
     const patched = patchAt(patches, instruction.address);
     return (
@@ -1212,7 +1226,9 @@ export function RizinWorkspace({
           onBreakpointMenu={onEmuBreakpointMenu}
         />
         <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
-        <span className="shrink-0 text-dim-fog">{formatIdaAddress(".text", instruction.address)}</span>
+        <span className="shrink-0 text-dim-fog">
+          {formatIdaAddress(".text", instruction.address, compactAddress)}
+        </span>
         {patched ? (
           <span aria-hidden="true" data-patched-glyph="" title="patched byte" className="ml-2 shrink-0">
             ●
@@ -1643,8 +1659,9 @@ export function RizinWorkspace({
                 lines={asmLines}
                 renderLine={(address) => {
                   const instruction = instructions.find((item) => item.address === address);
-                  return instruction ? renderInstruction(instruction) : null;
+                  return instruction ? renderInstruction(instruction, true) : null;
                 }}
+                measureKey={ROW_HEIGHT}
                 maxChars={(blockLines) =>
                   Math.max(...blockLines.map((address) => address.length + 24), 28)
                 }
@@ -1716,8 +1733,9 @@ export function RizinWorkspace({
                 lines={asmLines}
                 renderLine={(address) => {
                   const instruction = instructions.find((item) => item.address === address);
-                  return instruction ? renderInstruction(instruction) : null;
+                  return instruction ? renderInstruction(instruction, true) : null;
                 }}
+                measureKey={ROW_HEIGHT}
                 maxChars={(blockLines) =>
                   Math.max(...blockLines.map((address) => address.length + 24), 28)
                 }

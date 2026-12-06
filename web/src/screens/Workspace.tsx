@@ -181,6 +181,12 @@ export function Workspace({
     if (at) setTab("disassembly");
   }, [at]);
   /** Split view : deux vues côte à côte, désactivé par défaut, état mémorisé. */
+  /**
+   * Vue graphe ASM : état local, non persisté. Il vit ici pour **survivre aux
+   * changements de fonction et d'onglet** (suivi de pc, `g`, navigation) et ne
+   * retombe à `false` qu'au rechargement ou à l'ouverture d'un autre projet.
+   */
+  const [graph, setGraph] = useState(false);
   const [split, setSplit] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(SPLIT_KEY) === "1";
@@ -198,6 +204,11 @@ export function Workspace({
   const documents = useRef(new Map<string, string>());
   /** Documents du split, avec la clé de la fonction à laquelle ils appartiennent. */
   const [splitDocs, setSplitDocs] = useState<{ key: string; c?: string; disassembly?: string }>({ key: "" });
+
+  // autre projet → retour en vue linéaire
+  useEffect(() => {
+    setGraph(false);
+  }, [projectId]);
   /** Surlignage « en face » : lignes C (depuis le désassemblage) et adresses (depuis le C). */
   const [syncLines, setSyncLines] = useState<number[]>([]);
   const [syncAddresses, setSyncAddresses] = useState<string[]>([]);
@@ -1572,6 +1583,8 @@ export function Workspace({
               />
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
+                graph={graph}
+                onGraphChange={setGraph}
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuFlags={
                   emu.active && emu.state?.status === "paused"
@@ -1679,6 +1692,8 @@ export function Workspace({
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
                       <DisasmView
+                        graph={graph}
+                        onGraphChange={setGraph}
                         emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuFlags={
                   emu.active && emu.state?.status === "paused"
@@ -1746,6 +1761,8 @@ export function Workspace({
               </div>
             ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
               <DisasmView
+                graph={graph}
+                onGraphChange={setGraph}
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuFlags={
                   emu.active && emu.state?.status === "paused"
