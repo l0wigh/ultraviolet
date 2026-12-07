@@ -36,6 +36,8 @@ export function BreakpointDialog({ breakpoint, onCancel, onSave }: Props) {
           Condition
         </label>
         <input
+          autoComplete="off"
+          spellCheck={false}
           id="bp-condition"
           aria-label="Breakpoint condition"
           className={FIELD}
@@ -65,7 +67,7 @@ export function BreakpointDialog({ breakpoint, onCancel, onSave }: Props) {
             <label className="mb-1 block text-dim-fog" htmlFor="bp-value">
               Value
             </label>
-            <input id="bp-value" aria-label="Breakpoint action value" className={FIELD} placeholder="1" value={value} onChange={(event) => setValue(event.target.value)} />
+            <input autoComplete="off" spellCheck={false} id="bp-value" aria-label="Breakpoint action value" className={FIELD} placeholder="1" value={value} onChange={(event) => setValue(event.target.value)} />
           </div>
         </div>
 

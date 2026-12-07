@@ -94,6 +94,8 @@ export function EmuConsole({ active, finished = false, onStdin }: Props) {
         ))}
       </div>
       <input
+        autoComplete="off"
+        spellCheck={false}
         aria-label="Emulation stdin"
         className="uv-code shrink-0 border-t border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz focus:outline-none"
         placeholder="stdin… (Enter sends the line)"

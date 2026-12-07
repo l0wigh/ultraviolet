@@ -135,6 +135,7 @@ export function SettingsPopover() {
 
           {customActive ? (
             <input
+              autoComplete="off"
               aria-label="Custom code font"
               placeholder="Font name on this machine"
               value={customFont}

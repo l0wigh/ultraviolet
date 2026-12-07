@@ -138,6 +138,7 @@ export function DisasmLineRow({
       {emuPc && emuBranch ? <EmuBranchBadge branch={emuBranch} /> : null}
       {editingComment ? (
         <input
+          autoComplete="off"
           autoFocus
           aria-label="Line comment"
           value={commentValue}

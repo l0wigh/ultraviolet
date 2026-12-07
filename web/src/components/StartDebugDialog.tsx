@@ -107,11 +107,11 @@ export function StartDebugDialog({
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-argv">
               Arguments (argv)
             </label>
-            <input id="emu-argv" aria-label="Arguments" className={FIELD} value={argv} placeholder="hello" onChange={(event) => setArgv(event.target.value)} />
+            <input autoComplete="off" spellCheck={false} id="emu-argv" aria-label="Arguments" className={FIELD} value={argv} placeholder="hello" onChange={(event) => setArgv(event.target.value)} />
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-stdin">
               Stdin
             </label>
-            <textarea id="emu-stdin" aria-label="Stdin" className={`${FIELD} h-16`} value={stdin} onChange={(event) => setStdin(event.target.value)} />
+            <textarea autoComplete="off" spellCheck={false} id="emu-stdin" aria-label="Stdin" className={`${FIELD} h-16`} value={stdin} onChange={(event) => setStdin(event.target.value)} />
 
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-stdin-mode">
               Stdin mode
@@ -135,7 +135,7 @@ export function StartDebugDialog({
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-entry">
               Entry
             </label>
-            <input id="emu-entry" aria-label="Function entry" className={FIELD} value={entry} placeholder="0x10017c0" onChange={(event) => setEntry(event.target.value)} />
+            <input autoComplete="off" spellCheck={false} id="emu-entry" aria-label="Function entry" className={FIELD} value={entry} placeholder="0x10017c0" onChange={(event) => setEntry(event.target.value)} />
 
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-convention">
               Convention
@@ -169,6 +169,8 @@ export function StartDebugDialog({
                     <option value="bytes">bytes</option>
                   </select>
                   <input
+                    autoComplete="off"
+                    spellCheck={false}
                     aria-label={`Argument ${index} value`}
                     className={FIELD}
                     value={arg.value}

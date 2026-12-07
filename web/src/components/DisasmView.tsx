@@ -937,6 +937,8 @@ export function DisasmView({
       {gotoOpen ? (
         <div className="shrink-0 border-b border-glass-white-10 p-2">
           <input
+            autoComplete="off"
+            spellCheck={false}
             autoFocus
             aria-label="Jump to address or name"
             placeholder="0x404870, 404870, or a function name"

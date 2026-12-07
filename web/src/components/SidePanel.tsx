@@ -330,6 +330,7 @@ export function SidePanel({
 
       <div className="border-b border-glass-white-10 p-2">
         <input
+          autoComplete="off"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={placeholder}

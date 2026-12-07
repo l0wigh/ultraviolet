@@ -1331,6 +1331,7 @@ export function RizinWorkspace({
         {instruction.address === emuPc && emuBranch ? <EmuBranchBadge branch={emuBranch} /> : null}
         {comment?.address === instruction.address ? (
           <input
+            autoComplete="off"
             autoFocus
             aria-label="Line comment"
             value={comment.value}
@@ -1568,6 +1569,8 @@ export function RizinWorkspace({
       {goTo !== null ? (
         <div className="shrink-0 border-b border-glass-white-10 p-2">
           <input
+            autoComplete="off"
+            spellCheck={false}
             autoFocus
             aria-label="Jump to address or name"
             value={goTo}

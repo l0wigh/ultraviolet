@@ -112,6 +112,8 @@ export function PatchAsmEditor({ address, initial, onCommit, onCancel, preview }
       <div className="flex items-center gap-2">
         <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">{address}</span>
         <input
+          autoComplete="off"
+          spellCheck={false}
           ref={inputRef}
           aria-label="Assembly"
           value={value}

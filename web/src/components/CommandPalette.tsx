@@ -49,6 +49,7 @@ export function CommandPalette({ functions, onOpen, onClose }: Props) {
         className="mx-auto mt-16 flex w-[560px] flex-col overflow-hidden rounded-2xl border border-glass-white-10 bg-night-violet shadow-xl"
       >
         <input
+          autoComplete="off"
           autoFocus
           value={query}
           aria-label="Search functions"

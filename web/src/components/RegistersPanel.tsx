@@ -87,6 +87,8 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
               <td className="uv-code shrink-0 whitespace-nowrap text-left" style={{ minWidth: "18ch" }}>
                 {editing === name ? (
                   <input
+                    autoComplete="off"
+                    spellCheck={false}
                     aria-label={`Value of ${name}`}
                     autoFocus
                     className="w-full rounded border border-horizon-glow bg-glass-white-04 px-1"

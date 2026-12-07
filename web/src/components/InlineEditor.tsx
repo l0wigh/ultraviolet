@@ -80,6 +80,7 @@ export function InlineEditor({
       </label>
       {action === "comment" ? (
         <textarea
+          autoComplete="off"
           id="editable-value"
           name="value"
           aria-label="Comment"
@@ -103,6 +104,8 @@ export function InlineEditor({
         />
       ) : (
         <input
+          autoComplete="off"
+          spellCheck={false}
           id="editable-value"
           name="value"
           aria-label={action === "retype" ? "New type" : action === "signature" ? "Signature" : "New name"}

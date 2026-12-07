@@ -503,6 +503,8 @@ export function HexView({
           {goToOpen ? (
             <span className="flex items-center gap-1">
               <input
+                autoComplete="off"
+                spellCheck={false}
                 autoFocus
                 value={goToText}
                 aria-label="Go to address or offset"

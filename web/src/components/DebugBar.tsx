@@ -160,6 +160,7 @@ export function DebugBar({
 
       <span className="flex shrink-0 items-center gap-1">
         <input
+          autoComplete="off"
           aria-label="Snapshot name"
           placeholder="snapshot…"
           className="w-16 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz"
