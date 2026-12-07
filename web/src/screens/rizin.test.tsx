@@ -629,6 +629,36 @@ it("Highlight occurrences puis Échap efface", async () => {
   await waitFor(() => expect(view.container.querySelectorAll(".bg-horizon-glow\\/20").length).toBe(0));
 });
 
+it("Edit signature visible en rizin, retour verrouillé, action envoyée", async () => {
+  const { view, user } = await openRizin();
+  fake!.signatures.set("/function/0x1000:Code_x86_64", "int main(void)");
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const name = await cSpan(view, "/function/0x1000:Code_x86_64");
+  fireEvent.contextMenu(name, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Edit signature/ }));
+
+  const returnField = (await screen.findByLabelText(/Return type/)) as HTMLInputElement;
+  expect(returnField.disabled).toBe(true);
+  expect(returnField.value).toBe("int");
+  expect(returnField.getAttribute("title")).toContain("infers the return type");
+  const rest = (await screen.findByLabelText("Function signature")) as HTMLInputElement;
+  expect(rest.value).toBe("main(void)");
+  expect(rest.getAttribute("autocomplete")).toBe("off");
+  fireEvent.change(rest, { target: { value: "toto(int x)" } });
+  await user.click(screen.getByRole("button", { name: "Save signature" }));
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "signature",
+      target: "/function/0x1000:Code_x86_64",
+      value: "int toto(int x)",
+    });
+  });
+});
+
 it("clic droit sur une adresse ASM : Mark as noreturn", async () => {
   const { view, user } = await openRizin();
   const row = await waitFor(() => {

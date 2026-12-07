@@ -30,6 +30,7 @@ import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
 import { TypeEditor } from "./TypeEditor";
+import { SignatureEditor } from "./SignatureEditor";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
 import type { RzFunctionInfo, RzTypeInfo, RzOption } from "../api/types";
@@ -88,7 +89,7 @@ function editableActions(
   // la fonction elle-même : renommage et commentaire ; la signature complète
   // (paramètres, types, retour, varargs) n'existe qu'en ghidra
   if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
-    return { ...none, rename: true, comment: true, signature: engine === "ghidra" };
+    return { ...none, rename: true, comment: true, signature: engine !== "revng" };
   }
   return none;
 }
@@ -788,7 +789,10 @@ export function RizinWorkspace({
       tokenText?: string,
     ) => {
       // valeur courante et types du service (mêmes routes que rev.ng)
-      const types = action === "retype" ? await service.getTypes().then((payload) => payload.types).catch(() => []) : [];
+      const types =
+        action === "retype" || (action === "signature" && engine === "rizin")
+          ? await service.getTypes().then((payload) => payload.types).catch(() => [])
+          : [];
       const payload = await service.getCurrentValue(target).catch(() => null);
       // le texte du jeton cliqué fait foi (`stdout` plutôt que `/global/0x427288`) ;
       // à défaut seulement, le nom courant du service, puis la cible elle-même
@@ -807,7 +811,7 @@ export function RizinWorkspace({
       const current = editorSeed({ action, target, tokenText: text, current: payload ?? {}, signatureLine });
       setEditor({ action, target, value: current, error: null, saving: false, types });
     },
-    [decompiled],
+    [decompiled, engine],
   );
 
   /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
@@ -2225,18 +2229,32 @@ export function RizinWorkspace({
 
       {editor ? (
         <div className="shrink-0 border-b border-glass-white-10 p-2">
-          <InlineEditor
-            variant="inline"
-            action={editor.action}
-            value={editor.value}
-            error={editor.error}
-            saving={editor.saving}
-            disabled={editor.saving}
-            types={editor.types}
-            onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
-            onSubmit={() => void submitEditor()}
-            onCancel={() => setEditor(null)}
-          />
+          {editor.action === "signature" && engine === "rizin" ? (
+            <SignatureEditor
+              value={editor.value}
+              error={editor.error}
+              saving={editor.saving}
+              disabled={editor.saving}
+              types={editor.types}
+              lockReturn
+              onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
+              onSubmit={() => void submitEditor()}
+              onCancel={() => setEditor(null)}
+            />
+          ) : (
+            <InlineEditor
+              variant="inline"
+              action={editor.action}
+              value={editor.value}
+              error={editor.error}
+              saving={editor.saving}
+              disabled={editor.saving}
+              types={editor.types}
+              onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
+              onSubmit={() => void submitEditor()}
+              onCancel={() => setEditor(null)}
+            />
+          )}
         </div>
       ) : null}
 
