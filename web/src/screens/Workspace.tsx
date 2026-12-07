@@ -1624,7 +1624,6 @@ export function Workspace({
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
-                onRenamed={() => onFunctionsChanged?.()}
               />
             ) : tab === "hex" ? (
               <HexView

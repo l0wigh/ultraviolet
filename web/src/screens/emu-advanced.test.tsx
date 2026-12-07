@@ -7,7 +7,7 @@
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../App";
 import { FakeService } from "../test/fake-service";
 import { resetLayoutPrefs } from "../lib/layout-prefs";
@@ -611,10 +611,12 @@ describe("8. édition mémoire", () => {
       expect(found.length).toBeGreaterThan(0);
       return found;
     });
-    const prompt = vi.spyOn(window, "prompt").mockReturnValue("90");
     fireEvent.doubleClick(bytes[0] as HTMLElement);
+    const field = (await screen.findByLabelText("Byte value")) as HTMLInputElement;
+    expect(field.getAttribute("autocomplete")).toBe("off");
+    await user.clear(field);
+    await user.type(field, "90{Enter}");
     await waitFor(() => expect(fake!.emuMemoryWrites.length).toBe(1));
     expect(fake!.emuMemoryWrites[0].hex).toBe("90");
-    prompt.mockRestore();
   });
 });

@@ -15,6 +15,8 @@ export type InlineEditorAction = "rename" | "retype" | "comment" | "signature";
 export interface InlineEditorProps {
   action: InlineEditorAction;
   value: string;
+  /** Libellé affiché (et nom accessible) ; défaut selon l'action. */
+  label?: string;
   /** Message d'erreur du service, affiché sous le champ. */
   error?: string | null;
   saving?: boolean;
@@ -38,6 +40,7 @@ const FIELD_CLASS =
 export function InlineEditor({
   action,
   value,
+  label: labelProp,
   error = null,
   saving = false,
   disabled = false,
@@ -51,13 +54,14 @@ export function InlineEditor({
   formRef,
 }: InlineEditorProps) {
   const label =
-    action === "rename"
+    labelProp ??
+    (action === "rename"
       ? "New name"
       : action === "retype"
         ? "New type"
         : action === "signature"
           ? "Signature"
-          : "Comment";
+          : "Comment");
   const style: CSSProperties = variant === "inline" ? {} : { left: x, top: y };
   const suggestions = action === "retype" ? filterTypes(types, value, 6) : [];
 
@@ -83,9 +87,10 @@ export function InlineEditor({
           autoComplete="off"
           id="editable-value"
           name="value"
-          aria-label="Comment"
+          aria-label={label}
           autoFocus
           rows={4}
+          autoComplete="off"
           value={value}
           disabled={disabled}
           placeholder="Leave empty to remove the comment"
@@ -108,9 +113,10 @@ export function InlineEditor({
           spellCheck={false}
           id="editable-value"
           name="value"
-          aria-label={action === "retype" ? "New type" : action === "signature" ? "Signature" : "New name"}
+          aria-label={label}
           aria-autocomplete={action === "retype" ? "list" : undefined}
           autoFocus
+          autoComplete="off"
           value={value}
           disabled={disabled}
           placeholder={

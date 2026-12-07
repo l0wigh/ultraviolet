@@ -134,16 +134,30 @@ export function LinearListing({
     [onEdit],
   );
 
-  const createFunction = useCallback(
-    (address: string) => {
-      if (!onEdit) return;
-      const name = window.prompt("Function name", `fcn.${address.replace(/^0x/, "")}`);
-      if (name === null) return;
-      setFunctionMenu(null);
-      void onEdit("create-function", `/address/${address}`, name.trim()).catch(() => undefined);
-    },
-    [onEdit],
-  );
+  const [functionNameEditor, setFunctionNameEditor] = useState<{
+    address: string;
+    value: string;
+    saving: boolean;
+    error: string | null;
+  } | null>(null);
+
+  const createFunction = useCallback((address: string) => {
+    setFunctionMenu(null);
+    setFunctionNameEditor({ address, value: `fcn.${address.replace(/^0x/, "")}`, saving: false, error: null });
+  }, []);
+
+  const submitFunctionName = useCallback(async () => {
+    if (!functionNameEditor || !onEdit) return;
+    setFunctionNameEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit("create-function", `/address/${functionNameEditor.address}`, functionNameEditor.value.trim());
+      setFunctionNameEditor(null);
+    } catch (cause) {
+      setFunctionNameEditor((current) =>
+        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
+      );
+    }
+  }, [functionNameEditor, onEdit]);
 
   const deleteFunction = useCallback(
     (address: string) => {
@@ -493,6 +507,22 @@ export function LinearListing({
             onChange={(value) => setTypeEditor((current) => (current ? { ...current, value } : current))}
             onSubmit={() => void submitType()}
             onCancel={() => setTypeEditor(null)}
+          />
+        </div>
+      ) : null}
+      {functionNameEditor ? (
+        <div className="shrink-0 border-t border-glass-white-10 p-2" data-function-name-editor={functionNameEditor.address}>
+          <InlineEditor
+            action="rename"
+            label="Function name"
+            variant="inline"
+            value={functionNameEditor.value}
+            error={functionNameEditor.error}
+            saving={functionNameEditor.saving}
+            disabled={functionNameEditor.saving}
+            onChange={(value) => setFunctionNameEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitFunctionName()}
+            onCancel={() => setFunctionNameEditor(null)}
           />
         </div>
       ) : null}

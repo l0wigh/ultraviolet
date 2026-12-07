@@ -160,8 +160,6 @@ export interface RizinWorkspaceProps {
   onPatchAsm?: (address: string, asm: string) => Promise<void>;
   /** Cible des appelants (touche X sur la fonction courante). */
   onShowCallers?: (functionId: string) => void;
-  /** Renomme la fonction courante (route `rz/rename`). */
-  onRenamed?: () => void;
   /** Adresse demandée de l'extérieur. */
   requestedAddress?: string | null;
   /** Magasin `/display` (injectable pour les tests). */
@@ -206,7 +204,6 @@ export function RizinWorkspace({
   nav,
   indexSource,
   onEdit,
-  onRenamed,
   requestedAddress,
   split = false,
   view = "disassembly",
@@ -730,6 +727,14 @@ export function RizinWorkspace({
     confirmDelete: boolean;
   } | null>(null);
 
+  /** Nom de fonction pour « Create function here » (éditeur en place, pas de prompt). */
+  const [functionNameEditor, setFunctionNameEditor] = useState<{
+    target: string;
+    value: string;
+    saving: boolean;
+    error: string | null;
+  } | null>(null);
+
   /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
   const openEditor = useCallback(
     async (
@@ -876,16 +881,31 @@ export function RizinWorkspace({
     [onEdit],
   );
 
-  /** « Create function here » : nom optionnel, le service applique `af` + `afn`. */
-  const createFunctionHere = useCallback(
-    (target: string) => {
-      const address = target.replace(/^\/address\//, "");
-      const name = window.prompt("Function name", `fcn.${address.replace(/^0x/, "")}`);
-      if (name === null) return;
-      void runFunctionAction("create-function", target, name.trim());
-    },
-    [runFunctionAction],
-  );
+  /** « Create function here » : nom dans l'éditeur en place (pas de prompt natif). */
+  const createFunctionHere = useCallback((target: string) => {
+    const address = target.replace(/^\/address\//, "");
+    setFunctionNameEditor({
+      target,
+      value: `fcn.${address.replace(/^0x/, "")}`,
+      saving: false,
+      error: null,
+    });
+  }, []);
+
+  /** Valide « Create function here » via `/edits` (même chemin que le menu). */
+  const submitFunctionName = useCallback(async () => {
+    if (!functionNameEditor || !onEdit) return;
+    setFunctionNameEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit("create-function", functionNameEditor.target, functionNameEditor.value.trim());
+      setFunctionNameEditor(null);
+      setNotice("Saved");
+    } catch (cause) {
+      setFunctionNameEditor((current) =>
+        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
+      );
+    }
+  }, [functionNameEditor, onEdit]);
 
   useEffect(() => {
     if (!editMenu) return;
@@ -896,19 +916,6 @@ export function RizinWorkspace({
     window.addEventListener("pointerdown", close);
     return () => window.removeEventListener("pointerdown", close);
   }, [editMenu]);
-
-  const renameFunction = useCallback(async () => {
-    const name = window.prompt("New function name", functionName ?? "");
-    if (!name) return;
-    try {
-      const renamed = await rizin.rename(functionId, name);
-      setNotice(`Renamed to ${renamed.name}`);
-      onRenamed?.();
-    } catch (cause) {
-      // `400 invalid-name`, `409 name-taken`, `503/504` : message affiché, pas de plantage
-      setNotice(cause instanceof Error ? cause.message : String(cause));
-    }
-  }, [functionId, functionName, onRenamed, rizin]);
 
   const runGoTo = useCallback(
     (value: string) => {
@@ -1197,7 +1204,6 @@ export function RizinWorkspace({
     onBack,
     openAddressXrefs,
     registerHighlight,
-    renameFunction,
     onShowCallers,
     rizin,
     switchView,
@@ -1934,6 +1940,25 @@ export function RizinWorkspace({
             onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
             onSubmit={() => void submitEditor()}
             onCancel={() => setEditor(null)}
+          />
+        </div>
+      ) : null}
+
+      {functionNameEditor ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <InlineEditor
+            variant="inline"
+            action="rename"
+            label="Function name"
+            value={functionNameEditor.value}
+            error={functionNameEditor.error}
+            saving={functionNameEditor.saving}
+            disabled={functionNameEditor.saving}
+            onChange={(value) =>
+              setFunctionNameEditor((current) => (current ? { ...current, value } : current))
+            }
+            onSubmit={() => void submitFunctionName()}
+            onCancel={() => setFunctionNameEditor(null)}
           />
         </div>
       ) : null}

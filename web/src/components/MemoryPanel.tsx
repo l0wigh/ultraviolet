@@ -39,6 +39,7 @@ export function MemoryPanel({
   const [hex, setHex] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
+  const [byteEditor, setByteEditor] = useState<{ address: string; value: string; error: string | null } | null>(null);
 
   useEffect(() => {
     if (!active) return;
@@ -106,6 +107,49 @@ export function MemoryPanel({
         </button>
         {notice ? <span data-memory-notice className="min-w-0 truncate text-warning">{notice}</span> : null}
       </div>
+      {byteEditor ? (
+        <form
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-white-10 px-2 py-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const clean = byteEditor.value.trim().toLowerCase();
+            if (!/^[0-9a-f]{2}$/.test(clean)) {
+              setByteEditor({ ...byteEditor, error: "Two hex digits expected." });
+              return;
+            }
+            onEditByte(byteEditor.address, clean);
+            setByteEditor(null);
+            onNotice(null);
+          }}
+        >
+          <label className="text-dim-fog" htmlFor="memory-byte-value">
+            Byte at {byteEditor.address}
+          </label>
+          <input
+            id="memory-byte-value"
+            aria-label="Byte value"
+            autoFocus
+            autoComplete="off"
+            value={byteEditor.value}
+            maxLength={2}
+            onChange={(event) => setByteEditor({ ...byteEditor, value: event.target.value, error: null })}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setByteEditor(null);
+              }
+            }}
+            className="w-12 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-soft-quartz focus:border-horizon-glow focus:outline-none"
+          />
+          <button type="submit" className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz">
+            Save
+          </button>
+          <button type="button" onClick={() => setByteEditor(null)} className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac">
+            Cancel
+          </button>
+          {byteEditor.error ? <span role="alert" className="text-danger">{byteEditor.error}</span> : null}
+        </form>
+      ) : null}
       <div data-emu-memory className="min-h-0 flex-1 overflow-auto p-2">
         {rows.map((row, index) => (
           <div key={index} className="uv-code flex gap-2 whitespace-pre">
@@ -128,9 +172,7 @@ export function MemoryPanel({
                       );
                     }}
                     onDoubleClick={() => {
-                      const next = window.prompt(`Byte at ${at(offset)} (hex)`, pair) ?? "";
-                      const clean = next.trim().toLowerCase();
-                      if (/^[0-9a-f]{2}$/.test(clean)) onEditByte(at(offset), clean);
+                      setByteEditor({ address: at(offset), value: pair, error: null });
                     }}
                   >
                     {pair}

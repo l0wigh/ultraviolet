@@ -7,7 +7,7 @@ import { render, screen, waitFor, within, fireEvent } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../App";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 import { pressKey } from "../test/keys";
@@ -406,10 +406,16 @@ it("clic droit sur une adresse hors fonction : Create function here", async () =
     expect(element).toBeTruthy();
     return element!;
   });
-  const prompt = vi.spyOn(window, "prompt").mockReturnValue("new_fun");
   fireEvent.contextMenu(row, { clientX: 60, clientY: 80 });
   const menu = await screen.findByRole("menu", { name: "Edit" });
   await user.click(await within(menu).findByRole("menuitem", { name: /Create function here/ }));
+
+  // pas de prompt natif : un champ de l'éditeur en place, prérempli, Entrée valide
+  const field = (await screen.findByLabelText("Function name")) as HTMLInputElement;
+  expect(field.value).toBe("fcn.2000");
+  expect(field.getAttribute("autocomplete")).toBe("off");
+  await user.clear(field);
+  await user.type(field, "new_fun{Enter}");
 
   await waitFor(() => {
     const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
@@ -420,7 +426,6 @@ it("clic droit sur une adresse hors fonction : Create function here", async () =
       value: "new_fun",
     });
   });
-  prompt.mockRestore();
 });
 
 it("clic droit sur une adresse ASM : Mark as noreturn", async () => {
