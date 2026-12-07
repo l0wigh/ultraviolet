@@ -302,6 +302,21 @@ export interface RzTypeInfo {
 	usages: string[];
 }
 
+/** Option du décompilateur rz-ghidra (T6), allowlist service. */
+export interface RzOption {
+	key: string;
+	type: "boolean" | "integer";
+	min?: number;
+	max?: number;
+	default: boolean | number;
+	label: string;
+	value: boolean | number;
+}
+
+export interface RzOptionsPayload {
+	options: RzOption[];
+}
+
 /** Une opération appliquée (ou annulée), telle que le service la décrit. */
 export interface Edit {
   id: string;

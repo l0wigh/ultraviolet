@@ -32,7 +32,7 @@ import { InlineEditor } from "./InlineEditor";
 import { TypeEditor } from "./TypeEditor";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
-import type { RzFunctionInfo, RzTypeInfo } from "../api/types";
+import type { RzFunctionInfo, RzTypeInfo, RzOption } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { commandForKey } from "../lib/command-keys";
@@ -747,6 +747,16 @@ export function RizinWorkspace({
     error: string | null;
   } | null>(null);
 
+  /** Options du décompilateur (T6), ouvertes sur le fond du C. */
+  const [optionsMenu, setOptionsMenu] = useState<{
+    x: number;
+    y: number;
+    options: RzOption[];
+    more: boolean;
+  } | null>(null);
+  /** Occurrences surlignées dans le C (T6). */
+  const [highlight, setHighlight] = useState<{ target: string | null; text: string } | null>(null);
+
   /** Saisie globale/donnée (T4) : nom ou type, dans l'éditeur en place. */
   const [globalEditor, setGlobalEditor] = useState<{
     kind: "create-name" | "create-type" | "rename-global" | "retype-global" | "rename-flag" | "convert-global";
@@ -904,7 +914,17 @@ export function RizinWorkspace({
     }
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
     const address = row?.getAttribute("data-row");
-    if (!address) return;
+    if (!address) {
+      if (engine === "rizin") {
+        event.preventDefault();
+        event.stopPropagation();
+        void service
+          .rizinOptions()
+          .then((payload) => setOptionsMenu({ x: event.clientX, y: event.clientY, options: payload.options, more: false }))
+          .catch((cause) => setNotice(cause instanceof Error ? cause.message : String(cause)));
+      }
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     withFunctionInfo({
@@ -1120,6 +1140,67 @@ export function RizinWorkspace({
     return () => window.removeEventListener("pointerdown", close);
   }, [editMenu]);
 
+  useEffect(() => {
+    if (!highlight) return;
+    const clear = () => setHighlight(null);
+    window.addEventListener("pointerdown", clear);
+    return () => window.removeEventListener("pointerdown", clear);
+  }, [highlight]);
+
+  useEffect(() => {
+    if (!optionsMenu) return;
+    const close = (event: Event) => {
+      if (event.target instanceof HTMLElement && event.target.closest('[role="menu"]')) return;
+      setOptionsMenu(null);
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [optionsMenu]);
+
+  /** Clic droit sur le fond du C : options ; sur un littéral : formats. */
+  const openCContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      const target = event.target as HTMLElement;
+      if (target.closest("[data-number-key]")) {
+        openNumberMenu(event);
+        return;
+      }
+      openEditMenu(event);
+    },
+    [openEditMenu],
+  );
+
+  /** Applique une option (allowlist/néanté service) et régénère le C. */
+  const changeOption = useCallback(
+    async (key: string, value: boolean | number) => {
+      try {
+        const payload = await service.setRizinOption(key, value);
+        setOptionsMenu((current) => (current ? { ...current, options: payload.options } : current));
+        const next = await rizin.decompile(functionId).catch(() => null);
+        if (next) setDecompiled(next);
+      } catch (cause) {
+        setNotice(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [functionId, rizin],
+  );
+
+  /** Ouvre le panneau Xrefs existant sur une adresse (fonction/globale/ASM). */
+  const showReferences = useCallback(async (address: string) => {
+    try {
+      const payload = await serviceDisasmSource.xrefs(address);
+      setXrefIndex(0);
+      setAddressXrefs({ address, refs: payload.refs ?? [] });
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
+
+  /** Surligne les occurrences d'une cible (ou du texte si pas de cible). */
+  const highlightOccurrences = useCallback((target: string | null, text: string) => {
+    setHighlight({ target: target && target.startsWith("/") ? target : null, text });
+  }, []);
+
   const runGoTo = useCallback(
     (value: string) => {
       const text = value.trim().toLowerCase();
@@ -1238,6 +1319,13 @@ export function RizinWorkspace({
         // même raccourci que rev.ng : Ctrl+X ouvre la fenêtre sur Callees
         setCallsTab("callees");
         return;
+      }
+      if (highlight) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setHighlight(null);
+          return;
+        }
       }
       if (addressXrefs) {
         if (event.key === "ArrowDown") {
@@ -1395,6 +1483,7 @@ export function RizinWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     addressXrefs,
+    highlight,
     xrefIndex,
     comment,
     current,
@@ -1693,6 +1782,10 @@ export function RizinWorkspace({
       if (from > cursor) parts.push(<span key={`t${position++}`}>{text.slice(cursor, from)}</span>);
       const slice = text.slice(from, to);
       const token = span.token ?? (span.kind ? `c.${span.kind}` : "c.plain");
+      const highlighted =
+        highlight !== null &&
+        ((span.target && highlight.target !== null && span.target === highlight.target) ||
+          (highlight.target === null && span.target === undefined && slice === highlight.text));
       if (token === "c.constant" && parseLiteral(slice)) {
         const occurrence = (occurrences.get(slice) ?? 0) + 1;
         occurrences.set(slice, occurrence);
@@ -1724,14 +1817,14 @@ export function RizinWorkspace({
             data-span-target={span.target}
             onClick={() => onNavigate(span.target as string)}
             onContextMenu={openEditMenu}
-            className="hover:underline"
+            className={`hover:underline ${highlighted ? "rounded bg-horizon-glow/20" : ""}`}
           >
             <span data-token={token} onClick={() => setSelectedSpan(span.target as string)}>
               {slice}
             </span>
           </button>
         ) : (
-          <span key={`s${position++}`} data-token={token}>
+          <span key={`s${position++}`} data-token={token} className={highlighted ? "rounded bg-horizon-glow/20" : undefined}>
             {slice}
           </span>
         ),
@@ -1876,7 +1969,7 @@ export function RizinWorkspace({
             <div
               ref={cScroller}
               data-pane="c"
-              onContextMenu={openNumberMenu}
+              onContextMenu={openCContextMenu}
               className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
@@ -1985,7 +2078,7 @@ export function RizinWorkspace({
             <div
               ref={cFullScroller}
               data-pane="c"
-              onContextMenu={openNumberMenu}
+              onContextMenu={openCContextMenu}
               className="ptml h-full overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
@@ -2239,6 +2332,25 @@ export function RizinWorkspace({
               Rename
             </button>
           ) : null}
+          {(editMenu.target.startsWith("/function/") || editMenu.target.startsWith("/address/")) ? (
+            <button type="button" role="menuitem"
+              onClick={() => {
+                const target = editMenu.target;
+                const address = /0x[0-9a-f]+/i.exec(target)?.[0];
+                setEditMenu(null);
+                if (address) void showReferences(address);
+              }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Show references
+            </button>
+          ) : null}
+          {editMenu.text.length > 0 ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const target = editMenu.target; const text = editMenu.text; setEditMenu(null); highlightOccurrences(target, text); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Highlight occurrences
+            </button>
+          ) : null}
           {editMenu.signature ? (
             <button type="button" role="menuitem"
               onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("signature", target, editMenu.text); }}
@@ -2433,6 +2545,83 @@ export function RizinWorkspace({
                 </button>
               )}
             </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {optionsMenu ? (
+        <div
+          role="menu"
+          aria-label="Decompiler options"
+          style={{ position: "fixed", left: optionsMenu.x, top: optionsMenu.y }}
+          className="z-50 max-h-[70vh] min-w-[240px] overflow-auto rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+        >
+          <p className="px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">Decompiler options</p>
+          {optionsMenu.options
+            .filter((option) => option.type === "boolean")
+            .slice(0, 4)
+            .map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={option.value === true}
+                onClick={() => void changeOption(option.key, option.value !== true)}
+                className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
+              >
+                <span>{option.label}</span>
+                <span aria-hidden="true">{option.value === true ? "✓" : ""}</span>
+              </button>
+            ))}
+          <button
+            type="button"
+            role="menuitem"
+            aria-expanded={optionsMenu.more}
+            onClick={() => setOptionsMenu((current) => (current ? { ...current, more: !current.more } : current))}
+            className="block w-full rounded px-2 py-1 text-left text-lilac-beam hover:bg-glass-white-04"
+          >
+            More…
+          </button>
+          {optionsMenu.more ? (
+            <div className="mt-1 border-t border-glass-white-10 pt-1">
+              {optionsMenu.options
+                .filter((option) => option.type === "boolean")
+                .slice(4)
+                .map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={option.value === true}
+                    onClick={() => void changeOption(option.key, option.value !== true)}
+                    className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
+                  >
+                    <span>{option.label}</span>
+                    <span aria-hidden="true">{option.value === true ? "✓" : ""}</span>
+                  </button>
+                ))}
+              {optionsMenu.options
+                .filter((option) => option.type === "integer")
+                .map((option) => (
+                  <label key={option.key} className="flex items-center justify-between gap-2 px-2 py-1 text-soft-quartz">
+                    <span className="truncate">{option.label}</span>
+                    <input
+                      type="number"
+                      aria-label={option.label}
+                      min={option.min}
+                      max={option.max}
+                      defaultValue={Number(option.value)}
+                      autoComplete="off"
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        const value = Number((event.target as HTMLInputElement).value);
+                        void changeOption(option.key, value);
+                      }}
+                      className="w-20 rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] font-mono text-soft-quartz"
+                    />
+                  </label>
+                ))}
+            </div>
           ) : null}
         </div>
       ) : null}

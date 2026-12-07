@@ -29,6 +29,7 @@ import type {
   Engine,
   RzFunctionInfo,
   RzTypeInfo,
+  RzOptionsPayload,
 } from "./types";
 
 /** Préfixe des routes du service. */
@@ -255,6 +256,21 @@ export const service = {
   /** `GET /api/uv/rizin/type?name=…` — définition et usages d'un type (T5). */
   rizinTypeInfo(name: string, signal?: AbortSignal): Promise<RzTypeInfo> {
     return request<RzTypeInfo>(`/rizin/type?name=${encodeURIComponent(name)}`, { signal });
+  },
+
+  /** `GET /api/uv/rizin/options` — options décompilateur rizin (T6). */
+  rizinOptions(signal?: AbortSignal): Promise<RzOptionsPayload> {
+    return request<RzOptionsPayload>("/rizin/options", { signal });
+  },
+
+  /** `PUT /api/uv/rizin/options` — `{ key, value }` validé par le service. */
+  setRizinOption(key: string, value: boolean | number, signal?: AbortSignal): Promise<RzOptionsPayload> {
+    return request<RzOptionsPayload>("/rizin/options", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key, value }),
+      signal,
+    });
   },
 
   /** `GET /api/uv/edits/current?target=…` — nom et type courants d'une cible. */

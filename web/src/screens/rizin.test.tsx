@@ -578,6 +578,57 @@ it("type dans le C : Edit type prérempli et Delete avec usages", async () => {
   );
 });
 
+it("fond du C : options du décompilateur et More borné", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const pane = await waitFor(() => {
+    const element = view.container.querySelector('[data-pane="c"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(pane, { clientX: 10, clientY: 20 });
+  const menu = await screen.findByRole("menu", { name: "Decompiler options" });
+  const comments = await within(menu).findByRole("menuitemcheckbox", { name: /C\+\+ comments/ });
+  expect(comments.getAttribute("aria-checked")).toBe("true");
+  await user.click(comments);
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "PUT" && entry.url === "/api/uv/rizin/options");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({ key: "ghidra.cmt.cpp", value: false });
+  });
+
+  await user.click(within(menu).getByRole("menuitem", { name: /More/ }));
+  const indent = (await within(menu).findByLabelText("Indentation")) as HTMLInputElement;
+  expect(indent.min).toBe("1");
+  expect(indent.max).toBe("16");
+  expect(indent.getAttribute("autocomplete")).toBe("off");
+});
+
+it("Show references réutilise le panneau Xrefs sur une fonction", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const name = await cSpan(view, "/function/0x1000:Code_x86_64");
+  fireEvent.contextMenu(name, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(within(menu).getByRole("menuitem", { name: "Show references" }));
+  await waitFor(() => expect(fake!.calls.some((entry) => entry.url.startsWith("/api/uv/xrefs/address"))).toBe(true));
+  expect(await screen.findByText(/Xrefs to/)).toBeTruthy();
+});
+
+it("Highlight occurrences puis Échap efface", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const name = await cSpan(view, "/function/0x1000:Code_x86_64");
+  fireEvent.contextMenu(name, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(within(menu).getByRole("menuitem", { name: "Highlight occurrences" }));
+  await waitFor(() =>
+    expect(view.container.querySelectorAll(".bg-horizon-glow\\/20").length).toBeGreaterThan(0),
+  );
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(view.container.querySelectorAll(".bg-horizon-glow\\/20").length).toBe(0));
+});
+
 it("clic droit sur une adresse ASM : Mark as noreturn", async () => {
   const { view, user } = await openRizin();
   const row = await waitFor(() => {

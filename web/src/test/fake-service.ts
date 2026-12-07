@@ -1269,6 +1269,34 @@ export class FakeService {
       });
     }
 
+    if (path === "/api/uv/rizin/options") {
+      if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
+      const specs = [
+        { key: "ghidra.cmt.cpp", type: "boolean" as const, default: true, label: "C++ comments" },
+        { key: "ghidra.rawptr", type: "boolean" as const, default: true, label: "Raw pointers" },
+        { key: "ghidra.verbose", type: "boolean" as const, default: true, label: "rz-ghidra warnings" },
+        { key: "ghidra.ropropagate", type: "boolean" as const, default: true, label: "Read-only propagation" },
+        { key: "ghidra.indent", type: "integer" as const, min: 1, max: 16, default: 4, label: "Indentation" },
+        { key: "ghidra.linelen", type: "integer" as const, min: 20, max: 400, default: 100, label: "Line length" },
+        { key: "ghidra.cmt.indent", type: "integer" as const, min: 0, max: 16, default: 0, label: "Comment indentation" },
+        { key: "ghidra.maximplref", type: "integer" as const, min: 0, max: 1000, default: 10, label: "Max implicit refs" },
+        { key: "ghidra.nl.brace.fcn", type: "boolean" as const, default: false, label: "Newline before function brace" },
+        { key: "ghidra.nl.brace.ifelse", type: "boolean" as const, default: false, label: "Newline before if/else brace" },
+        { key: "ghidra.nl.brace.loop", type: "boolean" as const, default: false, label: "Newline before loop brace" },
+        { key: "ghidra.nl.brace.switch", type: "boolean" as const, default: false, label: "Newline before switch brace" },
+        { key: "ghidra.nl.else", type: "boolean" as const, default: false, label: "Newline before else" },
+      ];
+      if (method === "PUT") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { key?: string; value?: unknown };
+        const spec = specs.find((entry) => entry.key === body.key);
+        if (!spec) return this.error("invalid-option", `Unknown decompiler option "${String(body.key)}".`, 400);
+        this.rzOptions.set(spec.key, body.value as boolean | number);
+      }
+      return this.json({
+        options: specs.map((spec) => ({ ...spec, value: this.rzOptions.get(spec.key) ?? spec.default })),
+      });
+    }
+
     if (path.startsWith("/api/uv/rizin/type")) {
       if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
       const name = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("name") ?? "");
@@ -1659,6 +1687,7 @@ export class FakeService {
   rzGlobals = new Map<string, { name: string; type: string }>();
   rzFlags = new Map<string, string>();
   rzTypes = new Map<string, { kind: string; declaration: string; usages: string[] }>();
+  rzOptions = new Map<string, boolean | number>();
 
   /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
   disasmExtra: {    address: string;
