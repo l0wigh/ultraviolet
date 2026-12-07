@@ -90,7 +90,6 @@ export function InlineEditor({
           aria-label={label}
           autoFocus
           rows={4}
-          autoComplete="off"
           value={value}
           disabled={disabled}
           placeholder="Leave empty to remove the comment"
@@ -116,7 +115,6 @@ export function InlineEditor({
           aria-label={label}
           aria-autocomplete={action === "retype" ? "list" : undefined}
           autoFocus
-          autoComplete="off"
           value={value}
           disabled={disabled}
           placeholder={
