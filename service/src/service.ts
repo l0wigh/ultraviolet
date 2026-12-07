@@ -152,6 +152,7 @@ import {
 } from "./engines/rizin-journal";
 import type { RzStructureAction } from "./engines/rizin-journal";
 import { applyRzGlobalEdit } from "./engines/rizin-global-edit";
+import { RZ_OPTION_SPECS, optionCommands, validateRzOption } from "./engines/rizin-options";
 import { applyRzTypeEdit } from "./engines/rizin-type-edit";
 import { guardRizin } from "./command/rizin-guard";
 import { EmuError, EmuManager, type EmuSession } from "./emu/session";
@@ -1921,6 +1922,7 @@ export class UltravioletService {
 		const engine = this.#rizinEngine();
 		await engine.stop(projectId);
 		await engine.start(projectId, `${this.#projectsDir}/${projectId}/${project.name}`);
+		this.#rzOptionsApplied.delete(projectId);
 		// Les patchs vivent dans le cache d'io : un redémarrage les perd, on les
 		// réapplique **avant** le rejeu du journal (ordre du contrat).
 		const binaryPath = `${this.#projectsDir}/${projectId}/${project.name}`;
@@ -2031,6 +2033,8 @@ export class UltravioletService {
 	readonly #rzGlobalsCache = new Map<string, Map<number, { name: string; type: string }>>();
 	/** Types rizin (`tj`), par projet + génération. */
 	readonly #rzTypes = new Map<string, Map<string, string>>();
+	/** Options décompilateur déjà appliquées au moteur courant. */
+	readonly #rzOptionsApplied = new Set<string>();
 
 	/** Taille d'une fonction (`aflj` du modèle, ou `afij`). */
 	async #rzSize(active: { id: string; engine: RizinEngine }, address: number): Promise<number | null> {
@@ -5511,6 +5515,7 @@ export class UltravioletService {
 		const address = Number.parseInt(wanted, 16);
 		const entry = functions.find((candidate) => candidate.address === address);
 		if (!entry) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+		await this.#rzEnsureOptions(active);
 		const key = `${active.id}:${address}:${this.#rzGeneration.get(active.id) ?? 0}`;
 		const cached = this.#rzCache.get(key);
 		if (cached) return new Response(cached, { headers: { "content-type": "application/json" } });
@@ -6103,6 +6108,63 @@ export class UltravioletService {
 		if (refs === null) return this.#indexPending(activeId, epoch);
 		const key = `0x${parsed.toString(16)}`;
 		return json({ epoch, address: key, refs: refs[key] ?? [] });
+	}
+
+	#rzStoredOptions(projectId: string): Record<string, boolean | number> {
+		return this.#readProjectJson<Record<string, boolean | number>>(projectId, "rizin-options.json") ?? {};
+	}
+
+	/** Applique les options stockées au premier C après (re)démarrage du moteur. */
+	async #rzEnsureOptions(active: { id: string; engine: RizinEngine }): Promise<void> {
+		if (this.#rzOptionsApplied.has(active.id)) return;
+		const stored = this.#rzStoredOptions(active.id);
+		for (const command of optionCommands(stored)) {
+			await active.engine.command(active.id, command).catch(() => undefined);
+		}
+		this.#rzOptionsApplied.add(active.id);
+	}
+
+	/** `GET /api/uv/rizin/options` — valeurs effectives + bornes. */
+	async rizinOptions(): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (this.#engineOf(activeId) !== "rizin") {
+			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
+		}
+		const stored = this.#rzStoredOptions(activeId);
+		return json({
+			options: RZ_OPTION_SPECS.map((spec) => ({
+				...spec,
+				value: stored[spec.key] ?? spec.default,
+			})),
+		});
+	}
+
+	/** `PUT /api/uv/rizin/options` — `{ key, value }`, allowlist + bornes. */
+	async setRizinOption(request: Request): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (this.#engineOf(activeId) !== "rizin") {
+			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
+		}
+		let body: unknown;
+		try {
+			body = await request.json();
+		} catch {
+			return apiError("invalid-request", "The body must be a JSON object.", 400);
+		}
+		const { key, value } = (body ?? {}) as { key?: unknown; value?: unknown };
+		const validated = validateRzOption(key, value);
+		if (!validated.ok) return apiError(validated.code, validated.message, validated.status);
+		const active = this.#rzActive();
+		if (active instanceof Response) return active;
+		await active.engine.command(active.id, validated.command);
+		const stored = { ...this.#rzStoredOptions(activeId), [validated.key]: validated.value };
+		this.#writeProjectJson(activeId, "rizin-options.json", stored);
+		this.#rzOptionsApplied.add(activeId);
+		this.#rzBump(activeId);
+		this.#rzInvalidateLists(activeId);
+		return this.rizinOptions();
 	}
 
 	/** `GET /api/uv/display` — formats d'opérandes par projet. */

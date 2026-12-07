@@ -45,6 +45,7 @@ const GH_COVERED = new Set([
 	"/api/uv/types",
 	"/api/uv/rizin/function",
 	"/api/uv/rizin/type",
+	"/api/uv/rizin/options",
 	"/api/uv/rz/decompile",
 	"/api/uv/rz/disasm",
 	// S1 : formats de nombres et références vers une adresse. Les deux handlers
@@ -93,6 +94,7 @@ const RZ_COVERED = new Set([
 	"/api/uv/types",
 	"/api/uv/rizin/function",
 	"/api/uv/rizin/type",
+	"/api/uv/rizin/options",
 	"/api/uv/rz/disasm",
 	"/api/uv/rz/decompile",
 	"/api/uv/rz/rename",
@@ -385,6 +387,11 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/rizin/type") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.rizinTypeInfo(url.searchParams.get("name"));
+			}
+			if (path === "/api/uv/rizin/options") {
+				if (method === "GET") return service.rizinOptions();
+				if (method === "PUT") return service.setRizinOption(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
 			}
 			if (path === "/api/uv/edits/current") {
 				return service.editCurrent(url.searchParams.get("target"));
