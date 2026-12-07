@@ -38,9 +38,9 @@ import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
 import { serviceNavSource, type NavSource } from "../api/nav";
 import { serviceBinarySource } from "../api/binary";
 import type { IndexSource } from "../api/indexSource";
-import type { Engine, SearchHit } from "../api/types";
+import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
-import { PtmlView, focusIsEditable, type EditableAction } from "../components/PtmlView";
+import { PtmlView, focusIsEditable } from "../components/PtmlView";
 import { CapabilityStore } from "../lib/capabilities";
 import { buildSyncMap, nearestCLine, type SyncMap } from "../lib/sync";
 import { sanitizePtml } from "../lib/sanitize";
@@ -395,7 +395,7 @@ export function Workspace({
   );
 
   const applyEdit = useCallback(
-    async (action: EditableAction, target: string, value: string) => {
+    async (action: EditAction, target: string, value: string) => {
       setEditBusy(true);
       setHistoryNotice(null);
       try {
@@ -1566,6 +1566,7 @@ export function Workspace({
                   setTab("c");
                 }}
                 onCommand={demo ? async () => undefined : (line: string) => runLine(line).then(() => undefined)}
+                onEdit={demo ? undefined : applyEdit}
                 busy={commandRunning}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}

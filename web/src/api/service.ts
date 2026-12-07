@@ -27,6 +27,7 @@ import type {
   SourceKind,
   TypesPayload,
   Engine,
+  RzFunctionInfo,
 } from "./types";
 
 /** Préfixe des routes du service. */
@@ -243,6 +244,11 @@ export const service = {
   /** `GET /api/uv/types` — types applicables, pour l'autocomplétion. */
   getTypes(signal?: AbortSignal): Promise<TypesPayload> {
     return request<TypesPayload>("/types", { signal });
+  },
+
+  /** `GET /api/uv/rizin/function?target=…` — état du menu fonctions (T3). */
+  rizinFunctionInfo(target: string, signal?: AbortSignal): Promise<RzFunctionInfo> {
+    return request<RzFunctionInfo>(`/rizin/function?target=${encodeURIComponent(target)}`, { signal });
   },
 
   /** `GET /api/uv/edits/current?target=…` — nom et type courants d'une cible. */

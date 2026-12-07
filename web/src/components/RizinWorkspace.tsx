@@ -31,6 +31,7 @@ import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
+import type { RzFunctionInfo } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { commandForKey } from "../lib/command-keys";
@@ -129,7 +130,16 @@ export interface RizinWorkspaceProps {
   indexSource?: IndexSource;
   /** Édition par `/edits`, exactement comme rev.ng (N, Y, `;`, undo/redo). */
   onEdit?: (
-    action: "rename" | "retype" | "comment" | "signature",
+    action:
+      | "rename"
+      | "retype"
+      | "comment"
+      | "signature"
+      | "set-cc"
+      | "noreturn"
+      | "clear-noreturn"
+      | "create-function"
+      | "delete-function",
     target: string,
     value: string,
   ) => Promise<void>;
@@ -704,7 +714,7 @@ export function RizinWorkspace({
     }
   }, [current]);
 
-  /** Menu contextuel d'édition : Rename / Comment / Change type… sur une cible. */
+  /** Menu contextuel d'édition : fonctions (T3), variables, commentaires. */
   const [editMenu, setEditMenu] = useState<{
     x: number;
     y: number;
@@ -714,6 +724,10 @@ export function RizinWorkspace({
     retype: boolean;
     comment: boolean;
     signature: boolean;
+    info: RzFunctionInfo | null;
+    loading: boolean;
+    ccOpen: boolean;
+    confirmDelete: boolean;
   } | null>(null);
 
   /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
@@ -781,17 +795,42 @@ export function RizinWorkspace({
     [onEdit, openEditor, selectedSpan],
   );
 
-  /** Clic droit : span éditable du C, ou ligne d'instruction (commentaire). */
+  /** Clic droit : fonction (C ou ligne d'appel), ou adresse ASM. */
   const openEditMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
+    const withFunctionInfo = (
+      base: {
+        x: number;
+        y: number;
+        target: string;
+        text: string;
+        rename: boolean;
+        retype: boolean;
+        comment: boolean;
+        signature: boolean;
+      },
+    ) => {
+      setEditMenu({ ...base, info: null, loading: engine === "rizin", ccOpen: false, confirmDelete: false });
+      if (engine !== "rizin") return;
+      const wanted = base.target;
+      void service
+        .rizinFunctionInfo(wanted)
+        .then((info) => {
+          setEditMenu((current) => (current && current.target === wanted ? { ...current, info, loading: false } : current));
+        })
+        .catch(() => {
+          setEditMenu((current) => (current && current.target === wanted ? { ...current, loading: false } : current));
+        });
+    };
+
     const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
     if (span) {
       const target = span.getAttribute("data-span-target") ?? "";
       const allowed = editableActions(target, engine);
-      if (!allowed.rename && !allowed.retype && !allowed.signature) return;
+      if (!allowed.rename && !allowed.retype && !allowed.signature && engine !== "rizin") return;
       event.preventDefault();
       event.stopPropagation();
       setSelectedSpan(target);
-      setEditMenu({
+      withFunctionInfo({
         x: event.clientX,
         y: event.clientY,
         target,
@@ -808,7 +847,7 @@ export function RizinWorkspace({
     if (!address) return;
     event.preventDefault();
     event.stopPropagation();
-    setEditMenu({
+    withFunctionInfo({
       x: event.clientX,
       y: event.clientY,
       target: `/address/${address}`,
@@ -818,7 +857,35 @@ export function RizinWorkspace({
       comment: true,
       signature: false,
     });
-  }, []);
+  }, [engine]);
+
+  /** Applique une action « fonction » du menu (commandes construites côté service). */
+  const runFunctionAction = useCallback(
+    async (action: "set-cc" | "noreturn" | "clear-noreturn" | "create-function" | "delete-function", target: string, value: string) => {
+      if (!onEdit) {
+        setNotice("Editing is not available.");
+        return;
+      }
+      try {
+        await onEdit(action, target, value);
+        setNotice("Saved");
+      } catch (cause) {
+        setNotice(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [onEdit],
+  );
+
+  /** « Create function here » : nom optionnel, le service applique `af` + `afn`. */
+  const createFunctionHere = useCallback(
+    (target: string) => {
+      const address = target.replace(/^\/address\//, "");
+      const name = window.prompt("Function name", `fcn.${address.replace(/^0x/, "")}`);
+      if (name === null) return;
+      void runFunctionAction("create-function", target, name.trim());
+    },
+    [runFunctionAction],
+  );
 
   useEffect(() => {
     if (!editMenu) return;
@@ -1904,6 +1971,72 @@ export function RizinWorkspace({
               onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("retype", target, editMenu.text); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               {editMenu.target.endsWith("/return") ? "Change return type…" : "Change type…"}
+            </button>
+          ) : null}
+          {editMenu.info?.isFunction ? (
+            <>
+              {editMenu.info.ccList.length > 0 ? (
+                <div className="relative">
+                  <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={editMenu.ccOpen}
+                    onClick={() => setEditMenu((current) => (current ? { ...current, ccOpen: !current.ccOpen } : current))}
+                    className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                    <span>Calling convention</span>
+                    <span aria-hidden="true">▸</span>
+                  </button>
+                  {editMenu.ccOpen ? (
+                    <div role="menu" aria-label="Calling convention" className="ml-2 border-l border-glass-white-10 pl-1">
+                      {editMenu.info.ccList.map((cc) => (
+                        <button key={cc} type="button" role="menuitemradio" aria-checked={cc === editMenu.info?.cc}
+                          onClick={() => { const target = editMenu.target; setEditMenu(null); void runFunctionAction("set-cc", target, cc); }}
+                          className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                          {cc === editMenu.info?.cc ? "✓ " : ""}{cc}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              <button type="button" role="menuitem"
+                onClick={() => {
+                  const target = editMenu.target;
+                  const action = editMenu.info?.noreturn ? "clear-noreturn" : "noreturn";
+                  setEditMenu(null);
+                  void runFunctionAction(action, target, "");
+                }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                {editMenu.info.noreturn ? "Clear noreturn" : "Mark as noreturn"}
+              </button>
+              {editMenu.confirmDelete ? (
+                <div className="rounded border border-danger-line/40 p-1">
+                  <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
+                    Delete function {editMenu.info.name ?? editMenu.target}?
+                  </p>
+                  <div className="flex gap-1">
+                    <button type="button" role="menuitem"
+                      onClick={() => { const address = editMenu.info?.address; setEditMenu(null); if (address) void runFunctionAction("delete-function", `/address/${address}`, ""); }}
+                      className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                      Confirm delete
+                    </button>
+                    <button type="button" role="menuitem"
+                      onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
+                      className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" role="menuitem"
+                  onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: true } : current))}
+                  className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                  Delete function…
+                </button>
+              )}
+            </>
+          ) : editMenu.info && !editMenu.info.isFunction ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const target = editMenu.target; setEditMenu(null); createFunctionHere(target); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Create function here…
             </button>
           ) : null}
         </div>

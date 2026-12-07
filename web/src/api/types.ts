@@ -257,7 +257,27 @@ export interface CommandResult {
  * ------------------------------------------------------------------ */
 
 /** Actions d'édition de ce bloc : `editType` et `codeSwitch` restent inactifs. */
-export type EditAction = "rename" | "comment" | "retype" | "signature";
+export type EditAction =
+	| "rename"
+	| "comment"
+	| "retype"
+	| "signature"
+	| "set-cc"
+	| "noreturn"
+	| "clear-noreturn"
+	| "create-function"
+	| "delete-function";
+
+/** État d'une fonction rizin pour le menu contextuel (T3). */
+export interface RzFunctionInfo {
+	address: string;
+	isFunction: boolean;
+	name: string | null;
+	cc: string | null;
+	ccList: string[];
+	noreturn: boolean;
+	signature: string | null;
+}
 
 /** Une opération appliquée (ou annulée), telle que le service la décrit. */
 export interface Edit {

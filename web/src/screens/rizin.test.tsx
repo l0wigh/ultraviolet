@@ -3,11 +3,11 @@
  * `RzDecompile`, commentaire `;` aligné, rename, split/Tab via `lines`, et
  * fonctions/onglets non disponibles grisés.
  */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 import { pressKey } from "../test/keys";
@@ -336,4 +336,110 @@ it("sépare l'adresse du mnémonique comme rev.ng (une espace, indentation retir
   const indentation = body.querySelector('[data-token="indentation"]');
   expect(indentation?.textContent).toBe(" ");
   expect(body.className).toBe("ml-2 shrink-0 whitespace-pre");
+});
+
+/** Ouvre le C et rend le span d'une cible (nom de fonction, appel, variable). */
+async function cSpan(view: ReturnType<typeof render>, target: string): Promise<HTMLElement> {
+  const button = await waitFor(() => {
+    const element = view.container.querySelector(`[data-span-target="${target}"]`) as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  return button;
+}
+
+it("clic droit sur une fonction : cc depuis afclj, noreturn et suppression", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const name = await cSpan(view, "/function/0x1000:Code_x86_64");
+
+  fireEvent.contextMenu(name, { clientX: 40, clientY: 60 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  const ccEntry = await within(menu).findByRole("menuitem", { name: /Calling convention/ });
+  expect(within(menu).getByRole("menuitem", { name: "Mark as noreturn" })).toBeTruthy();
+  expect(within(menu).getByRole("menuitem", { name: /Delete function/ })).toBeTruthy();
+
+  await user.click(ccEntry);
+  const ccMenu = await screen.findByRole("menu", { name: "Calling convention" });
+  expect(within(ccMenu).getByRole("menuitemradio", { name: /amd64$/ }).getAttribute("aria-checked")).toBe("true");
+  await user.click(within(ccMenu).getByRole("menuitemradio", { name: "ms" }));
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "set-cc",
+      target: "/function/0x1000:Code_x86_64",
+      value: "ms",
+    });
+  });
+});
+
+it("clic droit sur une ligne d'appel : suppression avec confirmation", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const callTarget = await cSpan(view, "/function/0x1010:Code_x86_64");
+
+  fireEvent.contextMenu(callTarget, { clientX: 50, clientY: 70 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Delete function/ }));
+  // la confirmation fait partie du menu : aucun POST avant elle
+  expect(fake!.calls.some((entry) => entry.method === "POST" && entry.url === "/api/uv/edits")).toBe(false);
+  await user.click(within(menu).getByRole("menuitem", { name: "Confirm delete" }));
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "delete-function",
+      target: "/address/0x1010",
+    });
+  });
+});
+
+it("clic droit sur une adresse hors fonction : Create function here", async () => {
+  const { view, user } = await openRizin({
+    disasmExtra: [{ address: "0x2000", mnemonic: "nop" }],
+  });
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-row="0x2000"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  const prompt = vi.spyOn(window, "prompt").mockReturnValue("new_fun");
+  fireEvent.contextMenu(row, { clientX: 60, clientY: 80 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Create function here/ }));
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "create-function",
+      target: "/address/0x2000",
+      value: "new_fun",
+    });
+  });
+  prompt.mockRestore();
+});
+
+it("clic droit sur une adresse ASM : Mark as noreturn", async () => {
+  const { view, user } = await openRizin();
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-row="0x1004"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(row, { clientX: 30, clientY: 50 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: "Mark as noreturn" }));
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "noreturn",
+      target: "/address/0x1004",
+    });
+  });
 });

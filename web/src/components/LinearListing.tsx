@@ -45,6 +45,12 @@ export interface LinearListingProps {
   onOpenFunction: (functionId: string, address?: string) => void;
   /** Envoie une ligne de commande (`p 0x…`), une seule à la fois. */
   onCommand: (line: string) => Promise<void>;
+  /** Actions « fonctions » du clic droit (T3), construites par le service. */
+  onEdit?: (
+    action: "create-function" | "delete-function",
+    target: string,
+    value: string,
+  ) => Promise<void>;
   /** Charge une page ; injecté pour les tests. */
   load?: (address: string, options: { before?: number; after?: number }) => Promise<LinearLine[]>;
   /** Charge la valeur de type courante (éditeur `D`). */
@@ -84,6 +90,7 @@ export function LinearListing({
   address,
   onOpenFunction,
   onCommand,
+  onEdit,
   load,
   loadType,
   busy = false,
@@ -106,6 +113,56 @@ export function LinearListing({
   const [error, setError] = useState<string | null>(null);
   /** Adresse sélectionnée (celle que les touches corrigent). */
   const [selected, setSelected] = useState(start);
+
+  /** Menu contextuel « fonctions » sur une ligne du listing (T3). */
+  const [functionMenu, setFunctionMenu] = useState<{
+    x: number;
+    y: number;
+    address: string;
+    isFunction: boolean;
+    confirmDelete: boolean;
+  } | null>(null);
+
+  const openFunctionMenu = useCallback(
+    (event: React.MouseEvent<HTMLElement>, line: LinearLine) => {
+      if (!onEdit) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSelected(line.address);
+      setFunctionMenu({ x: event.clientX, y: event.clientY, address: line.address, isFunction: Boolean(line.function), confirmDelete: false });
+    },
+    [onEdit],
+  );
+
+  const createFunction = useCallback(
+    (address: string) => {
+      if (!onEdit) return;
+      const name = window.prompt("Function name", `fcn.${address.replace(/^0x/, "")}`);
+      if (name === null) return;
+      setFunctionMenu(null);
+      void onEdit("create-function", `/address/${address}`, name.trim()).catch(() => undefined);
+    },
+    [onEdit],
+  );
+
+  const deleteFunction = useCallback(
+    (address: string) => {
+      if (!onEdit) return;
+      setFunctionMenu(null);
+      void onEdit("delete-function", `/address/${address}`, "").catch(() => undefined);
+    },
+    [onEdit],
+  );
+
+  useEffect(() => {
+    if (!functionMenu) return;
+    const close = (event: Event) => {
+      if (event.target instanceof HTMLElement && event.target.closest('[role="menu"]')) return;
+      setFunctionMenu(null);
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [functionMenu]);
 
   /** La sélection remonte au parent, quelle qu'en soit l'origine (g, flèches, clic). */
   useEffect(() => {
@@ -303,6 +360,48 @@ export function LinearListing({
         Linear listing at <span className="font-mono text-soft-quartz">{start || "—"}</span> · {lines.length} lines ·
         P create function · U undefine · C disassemble · D data · A string
       </div>
+      {functionMenu ? (
+        <div
+          role="menu"
+          aria-label="Function"
+          style={{ position: "fixed", left: functionMenu.x, top: functionMenu.y }}
+          className="z-50 min-w-[180px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+        >
+          {functionMenu.isFunction ? (
+            functionMenu.confirmDelete ? (
+              <div className="rounded border border-danger-line/40 p-1">
+                <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
+                  Delete function at {functionMenu.address}?
+                </p>
+                <div className="flex gap-1">
+                  <button type="button" role="menuitem"
+                    onClick={() => deleteFunction(functionMenu.address)}
+                    className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                    Confirm delete
+                  </button>
+                  <button type="button" role="menuitem"
+                    onClick={() => setFunctionMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
+                    className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" role="menuitem"
+                onClick={() => setFunctionMenu((current) => (current ? { ...current, confirmDelete: true } : current))}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Delete function…
+              </button>
+            )
+          ) : (
+            <button type="button" role="menuitem"
+              onClick={() => createFunction(functionMenu.address)}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Create function here…
+            </button>
+          )}
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" className="shrink-0 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {error}
@@ -350,6 +449,7 @@ export function LinearListing({
                 data-linear-row={line.address}
                 data-kind={line.kind}
                 className={line.kind === "undefined" ? "opacity-50" : undefined}
+                onContextMenu={(event) => openFunctionMenu(event, line)}
                 onDoubleClick={() => (line.function ? onOpenFunction(line.function, line.address) : undefined)}
               >
                 <DisasmLineRow

@@ -1245,6 +1245,23 @@ export class FakeService {
       return this.json({ epoch: engine.epoch, types: this.typeList } satisfies TypesPayload);
     }
 
+    if (path.startsWith("/api/uv/rizin/function")) {
+      if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
+      const target = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("target") ?? "");
+      const address = /0x[0-9a-f]+/i.exec(target)?.[0]?.toLowerCase() ?? target;
+      const isFunction = target.startsWith("/function/") || /^0x10[0-9a-f]{2}$/.test(address);
+      const name = this.currentNames().get(target) ?? (isFunction ? "main" : null);
+      return this.json({
+        address,
+        isFunction,
+        name,
+        cc: this.rzCc.get(address) ?? (isFunction ? "amd64" : null),
+        ccList: this.rzCcList,
+        noreturn: this.rzNoreturn.has(address),
+        signature: isFunction ? `${name}(void);` : null,
+      });
+    }
+
     if (path.startsWith("/api/uv/edits/current")) {
       if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
       const target = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("target") ?? "");
@@ -1614,9 +1631,13 @@ export class FakeService {
     };
   }
 
+  /** Conventions simulées (T3) : état courant et liste de `afclj`. */
+  rzCc = new Map<string, string>();
+  rzNoreturn = new Set<string>();
+  readonly rzCcList = ["amd64", "amd64syscall", "ms", "reg"];
+
   /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
-  disasmExtra: {
-    address: string;
+  disasmExtra: {    address: string;
     mnemonic?: string;
     kind?: "call" | "jump" | "cjump" | "ret" | "other";
     target?: string;
@@ -1906,7 +1927,7 @@ export class FakeService {
       lines: [{ addresses: ["0x1000", "0x1004"] }, { addresses: [] }, { addresses: ["0x1008"] }, { addresses: [] }],
       warnings: ["[rz-ghidra] Function helper has no calling convention"],
       spans: [
-        { line: 0, start: 5, end: 5 + name.length, token: "c.function" as const },
+        { line: 0, start: 5, end: 5 + name.length, token: "c.function" as const, target: functionId },
         { line: 2, start: 4, end: 10, token: "c.keyword" as const, target: "/function/0x1010:Code_x86_64" },
         { line: 0, start: 12, end: 16, token: "c.variable" as const, target: "/rz-var/0x1000/iVar9" },
         { line: 2, start: 11, end: 12, token: "c.constant" as const },
@@ -2140,6 +2161,37 @@ export class FakeService {
     const target = body.target ?? "";
     const value = body.value ?? "";
     const action = body.action;
+    if (action === "set-cc" || action === "noreturn" || action === "clear-noreturn") {
+      if (this.activeProjectId ? this.projects.find((entry) => entry.id === this.activeProjectId)?.engine !== "rizin" : true) {
+        return this.error("unsupported-for-engine", "Function attributes are only available for rizin projects.", 422);
+      }
+      const address = /0x[0-9a-f]+/i.exec(target)?.[0] ?? target;
+      if (action === "set-cc") {
+        if (!this.rzCcList.includes(value)) {
+          return this.error("invalid-cc", `"${value}" is not a calling convention of this engine.`, 400);
+        }
+        this.rzCc.set(address, value);
+      } else if (action === "noreturn") {
+        this.rzNoreturn.add(address);
+      } else {
+        this.rzNoreturn.delete(address);
+      }
+      return this.json({
+        engine: "rizin",
+        target,
+        before: null,
+        after: action === "set-cc" ? `cc:${value}` : `noreturn:${action === "noreturn"}`,
+      }) as Response;
+    }
+    if (action === "create-function" || action === "delete-function") {
+      const address = /0x[0-9a-f]+/i.exec(target)?.[0] ?? target;
+      return this.json({
+        engine: "rizin",
+        target,
+        before: null,
+        after: action === "create-function" ? `function:${value || `fcn.${address}`}` : null,
+      }) as Response;
+    }
     if (action === "signature") {
       return this.applySignatureEdit(target, value);
     }
