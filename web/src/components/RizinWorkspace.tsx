@@ -35,6 +35,7 @@ import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
 import type { RzFunctionInfo, RzTypeInfo, RzOption } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
+import { composeSignature, signatureSeed } from "../lib/signature-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
@@ -686,6 +687,8 @@ export function RizinWorkspace({
     action: "rename" | "retype" | "comment" | "signature";
     target: string;
     value: string;
+    /** Retour d'une signature rizin : valeur séparée, jamais re-découpée. */
+    returnType?: string;
     error: string | null;
     saving: boolean;
     types: TypeEntry[];
@@ -808,6 +811,11 @@ export function RizinWorkspace({
         if (!span) return null;
         return decompiled?.code?.split("\n")[span.line] ?? null;
       })();
+      if (action === "signature" && engine === "rizin") {
+        const seed = signatureSeed({ serviceSignature: payload?.signature ?? null, cLine: signatureLine });
+        setEditor({ action, target, value: seed.rest, returnType: seed.returnType, error: null, saving: false, types });
+        return;
+      }
       const current = editorSeed({ action, target, tokenText: text, current: payload ?? {}, signatureLine });
       setEditor({ action, target, value: current, error: null, saving: false, types });
     },
@@ -820,7 +828,11 @@ export function RizinWorkspace({
     submitting.current = true;
     setEditor((current) => (current ? { ...current, saving: true, error: null } : current));
     try {
-      await onEdit(editor.action, editor.target, editor.value);
+      const sent =
+        editor.action === "signature" && editor.returnType !== undefined
+          ? composeSignature(editor.returnType, editor.value)
+          : editor.value;
+      await onEdit(editor.action, editor.target, sent);
       setEditor(null);
       setNotice(editor.action === "comment" ? "Comment saved" : "Saved");
     } catch (cause) {
@@ -2232,6 +2244,7 @@ export function RizinWorkspace({
           {editor.action === "signature" && engine === "rizin" ? (
             <SignatureEditor
               value={editor.value}
+              returnType={editor.returnType ?? ""}
               error={editor.error}
               saving={editor.saving}
               disabled={editor.saving}

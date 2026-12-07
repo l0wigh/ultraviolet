@@ -6482,12 +6482,8 @@ export class UltravioletService {
 			const name = typeof info[0]?.name === "string" ? (info[0].name as string) : null;
 			const rawSignature = typeof info[0]?.signature === "string" ? (info[0].signature as string) : "";
 			const prototype = rawSignature.replace(/;\s*$/, "").trim();
-			const signature =
-				prototype.length === 0
-					? null
-					: /^[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(prototype)
-						? `int ${prototype}`
-						: prototype;
+			// afij n'a pas de type de retour : on ne l'invente pas (le client le lit dans le C)
+			const signature = prototype.length === 0 ? null : prototype;
 			return json({ target, name: displayName(name, parsed.address), kind: "function", ...(signature ? { signature } : {}) });
 		}
 		const resolved = parseLocation(target);

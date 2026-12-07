@@ -25,6 +25,15 @@ describe("parsing des prototypes", () => {
 		expect(parsed.signature.prototype).toBe("int toto(char* x, int y)");
 	});
 
+	test("sans type de retour (afij n'en donne pas) : nom et paramètres acceptés", () => {
+		const parsed = parseRzSignature("toto(char *x, int y)", index);
+		expect(parsed.ok).toBe(true);
+		if (!parsed.ok) return;
+		expect(parsed.signature.name).toBe("toto");
+		expect(parsed.signature.params.length).toBe(2);
+		expect(parseRzSignature("toto(foo_t x)", index).ok).toBe(false);
+	});
+
 	test("type de paramètre inconnu refusé (aucune commande générée)", () => {
 		const parsed = parseRzSignature("int toto(foo_t x)", index);
 		expect(parsed.ok).toBe(false);

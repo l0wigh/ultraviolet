@@ -679,3 +679,94 @@ it("clic droit sur une adresse ASM : Mark as noreturn", async () => {
     });
   });
 });
+
+async function openSignature(prototype: string) {
+  const { view, user } = await openRizin();
+  fake!.signatures.set("/function/0x1000:Code_x86_64", prototype);
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const name = await cSpan(view, "/function/0x1000:Code_x86_64");
+  fireEvent.contextMenu(name, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Edit signature/ }));
+  const field = (await screen.findByLabelText("Function signature")) as HTMLInputElement;
+  return { user, field };
+}
+
+it("Edit signature : afij sans type de retour, aucun `int` inventé", async () => {
+  const { field } = await openSignature("sym.compute(int64_t arg1);");
+  expect(field.value).toBe("compute(int64_t arg1)");
+  // retour = celui du C affiché (fixture : void), jamais `int` inventé
+  expect((screen.getByLabelText(/Return type/) as HTMLInputElement).value).toBe("void");
+});
+
+it("Edit signature : effacer au clavier puis retaper garde exactement le texte saisi", async () => {
+  const { user, field } = await openSignature("int32_t sym.compute(int64_t arg1);");
+  expect(field.value).toBe("compute(int64_t arg1)");
+  expect((screen.getByLabelText(/Return type/) as HTMLInputElement).value).toBe("int32_t");
+  await user.click(field);
+  await user.keyboard("{End}");
+  for (let index = 0; index < 30; index += 1) {
+    await user.keyboard("{Backspace}");
+    expect(field.value).not.toMatch(/int int|^int /);
+  }
+  expect(field.value).toBe("");
+  const typed = "toto(char *x, int y)";
+  let expected = "";
+  for (const character of typed) {
+    await user.keyboard(character === "(" ? "(" : character);
+    expected += character;
+    // jamais de préfixe ajouté ni de type de retour recopié dans le champ
+    expect(field.value).toBe(expected);
+  }
+  expect(document.querySelectorAll("datalist, [list]").length).toBe(0);
+  await user.click(screen.getByRole("button", { name: "Save signature" }));
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(JSON.parse(String(call!.body))).toMatchObject({ action: "signature", value: "int32_t toto(char *x, int y)" });
+  });
+});
+
+it("Edit signature : popup UV de types, Échap ferme la popup puis l'éditeur", async () => {
+  const { user, field } = await openSignature("int main(void)");
+  await user.click(field);
+  await user.keyboard("{End}{Backspace}");
+  await user.keyboard(", ch");
+  const listbox = await screen.findByRole("listbox", { name: "Type suggestions" });
+  expect(within(listbox).getByText("char")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox", { name: "Type suggestions" })).toBeNull();
+  expect(screen.getByLabelText("Function signature")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByLabelText("Function signature")).toBeNull());
+});
+
+it("Edit signature : Tab accepte la suggestion", async () => {
+  const { user, field } = await openSignature("int main(void)");
+  await user.click(field);
+  await user.keyboard("{End}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}ch");
+  await screen.findByRole("listbox", { name: "Type suggestions" });
+  await user.keyboard("{ArrowDown}{Tab}");
+  expect(field.value).toBe("main(char");
+});
+
+it("Edit type : saisie avec Backspace, valeur exactement ce qui est tapé", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const variable = await cSpan(view, "/rz-var/0x1000/iVar9");
+  fireEvent.contextMenu(variable, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Create type/ }));
+  const declaration = (await screen.findByLabelText("Type declaration")) as HTMLTextAreaElement;
+  await user.click(declaration);
+  await user.keyboard("{Control>}a{/Control}");
+  for (let index = 0; index < 30; index += 1) await user.keyboard("{Backspace}");
+  expect(declaration.value).toBe("");
+  let expected = "";
+  for (const character of "struct S { int a; };") {
+    await user.keyboard(character === "{" ? "{{" : character);
+    expected += character;
+    expect(declaration.value).toBe(expected);
+  }
+  await user.keyboard("{Backspace}{Backspace}");
+  expect(declaration.value).toBe("struct S { int a; ");
+});

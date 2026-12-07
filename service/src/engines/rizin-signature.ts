@@ -31,7 +31,7 @@ export function parseRzSignature(input: string, typeIndex: ReadonlyMap<string, s
 	if (UNSAFE.test(text)) {
 		return { ok: false, code: "invalid-signature", message: 'Signature cannot contain `"`, `\\`, backtick or `$(`.', status: 400 };
 	}
-	const match = /^(.+?)\s+([A-Za-z0-9_]+)\s*\((.*)\)$/.exec(text);
+	const match = /^(?:(.+?)\s+)?([A-Za-z0-9_]+)\s*\((.*)\)$/.exec(text);
 	if (!match) {
 		return {
 			ok: false,
@@ -40,7 +40,8 @@ export function parseRzSignature(input: string, typeIndex: ReadonlyMap<string, s
 			status: 400,
 		};
 	}
-	const returnType = canonicalRzType(match[1]!, typeIndex);
+	// retour absent : rz-ghidra l'ignore de toute façon (étude T7), `int` n'est qu'un remplissage pour `afs`
+	const returnType = match[1] === undefined ? "int" : canonicalRzType(match[1], typeIndex);
 	if (returnType === null) {
 		return { ok: false, code: "invalid-return", message: `Unknown return type "${match[1]}".`, status: 400 };
 	}
