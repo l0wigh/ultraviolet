@@ -131,6 +131,7 @@ import {
 	journalStep,
 	makeVarTarget,
 	parseRzTarget,
+	parseRzTypeDeclaration,
 	planRzFunctionEdit,
 	planRzGlobalEdit,
 	readJournalFile,
@@ -141,12 +142,16 @@ import {
 	type RzFunctionState,
 	type RzGlobalAction,
 	type RzGlobalState,
+	type RzTypeAction,
+	type RzTypeAfter,
+	type RzTypeState,
 	type RzJournal,
 	type RzJournalEntry,
 	type RzTarget,
 } from "./engines/rizin-journal";
 import type { RzStructureAction } from "./engines/rizin-journal";
 import { applyRzGlobalEdit } from "./engines/rizin-global-edit";
+import { applyRzTypeEdit } from "./engines/rizin-type-edit";
 import { guardRizin } from "./command/rizin-guard";
 import { EmuError, EmuManager, type EmuSession } from "./emu/session";
 import {
@@ -1433,11 +1438,26 @@ export class UltravioletService {
 		}
 		if (!target) return apiError("invalid-target", "A target is required.", 400);
 		const parsed = this.#rzParseTarget(target);
-		if (!parsed || parsed.kind === "var") {
-			return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
-		}
+		if (!parsed) return apiError("unsupported-target", `"${target}" is not a function, an address or a variable.`, 422);
 		const active = this.#rzActive();
 		if (active instanceof Response) return active;
+		if (parsed.kind === "var") {
+			const variables = await this.#rzVariables(active, parsed.functionAddress);
+			return json({
+				address: hexAddress(parsed.functionAddress),
+				isFunction: true,
+				name: parsed.name,
+				cc: null,
+				ccList: [],
+				noreturn: false,
+				signature: null,
+				globalKind: "none",
+				globalName: null,
+				globalType: null,
+				flagName: null,
+				varType: variables.get(parsed.name) ?? null,
+			});
+		}
 		const { state, ccList } = await this.#rzFunctionInfo(active, parsed.address);
 		const global = await this.#rzGlobalAt(active, parsed.address);
 		return json({
@@ -1452,6 +1472,7 @@ export class UltravioletService {
 			globalName: global.name,
 			globalType: global.type,
 			flagName: global.flagName,
+			varType: null,
 		});
 	}
 
@@ -1546,6 +1567,125 @@ export class UltravioletService {
 			return { address, kind: "flag", name: flag.shortName, type: null, flagName: flag.rawName };
 		}
 		return { address, kind: "none", name: null, type: null, flagName: null };
+	}
+
+	/** Type nommé : déclaration C, kind et usages (fonctions + globales). */
+	async #rzTypeInfo(
+		active: { id: string; path: string; engine: RizinEngine },
+		name: string,
+	): Promise<RzTypeState & { exists: boolean }> {
+		const kind = (await this.#rzTypeIndex(active)).get(name) ?? "";
+		if (!kind) return { name, kind: "", declaration: null, usages: [], exists: false };
+		let declaration = "";
+		try {
+			const command =
+				kind === "struct"
+					? `tsc ${name}`
+					: kind === "union"
+						? `tuc ${name}`
+						: kind === "enum"
+							? `tec ${name}`
+							: kind === "typedef"
+								? `ttc ${name}`
+								: `t ${name}`;
+			declaration = (await active.engine.command(active.id, command)).trim();
+		} catch {
+			declaration = "";
+		}
+		const usages: string[] = [];
+		try {
+			const raw = await active.engine.command(active.id, `tx ${name}`);
+			for (const line of raw.split("\n")) {
+				const usage = line.trim();
+				if (usage.length > 0 && !usages.includes(`function:${usage}`)) usages.push(`function:${usage}`);
+			}
+		} catch {
+			// aucun usage fonction
+		}
+		const globals = await this.#rzGlobals(active).catch(() => new Map<number, { name: string; type: string }>());
+		for (const global of globals.values()) {
+			const normalized = global.type.replace(/\b(struct|union|enum)\s+/, "").replace(/[^A-Za-z0-9_]/g, "");
+			if (normalized === name && !usages.includes(`global:${global.name}`)) usages.push(`global:${global.name}`);
+		}
+		return { name, kind, declaration: declaration.length > 0 ? declaration : null, usages, exists: true };
+	}
+
+	/** `GET /api/uv/rizin/type?name=…` — définition, kind et usages. */
+	async rizinTypeInfo(nameParam: string | null): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (this.#engineOf(activeId) !== "rizin") {
+			return apiError("unsupported-for-engine", "Type definitions are only available for rizin projects.", 422);
+		}
+		const name = (nameParam ?? "").trim();
+		if (!C_IDENTIFIER.test(name)) return apiError("invalid-name", "A valid type name is required.", 400);
+		const active = this.#rzActive();
+		if (active instanceof Response) return active;
+		const info = await this.#rzTypeInfo(active, name);
+		return json({
+			name: info.name,
+			kind: info.kind,
+			exists: info.exists,
+			declaration: info.declaration,
+			usages: info.usages,
+		});
+	}
+
+	/** `td` / `t-` : création, édition (remplacement) ou suppression de type. */
+	async #rzApplyType(
+		active: { id: string; path: string; engine: RizinEngine },
+		action: RzTypeAction,
+		target: string,
+		name: string,
+		value: string,
+	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
+		const info = await this.#rzTypeInfo(active, name);
+		const state: RzTypeState = {
+			name: info.name,
+			kind: info.kind || "struct",
+			declaration: info.declaration,
+			usages: info.usages,
+		};
+		if (action !== "delete-type") {
+			const parsed = parseRzTypeDeclaration(value);
+			if (!parsed.ok) return parsed;
+			if (parsed.definition.name !== name) {
+				return {
+					ok: false,
+					code: "wrong-type",
+					message: `The declaration must define exactly "${name}".`,
+					status: 400,
+				};
+			}
+		}
+		const result = await applyRzTypeEdit(
+			{
+				command: async (command) => {
+					await active.engine.command(active.id, command);
+				},
+				readState: async (wanted) => {
+					const after = await this.#rzTypeInfo(active, wanted);
+					return { exists: after.exists, kind: after.exists ? after.kind : null, declaration: after.declaration };
+				},
+				invalidate: () => this.#rzInvalidateLists(active.id),
+				persist: () => active.engine.persist(active.id),
+			},
+			action,
+			state,
+			value,
+		);
+		if (!result.ok) return result;
+		return {
+			ok: true,
+			entry: {
+				action,
+				target,
+				label: result.label,
+				before: result.before,
+				after: result.after,
+				commands: result.commands,
+			},
+		};
 	}
 
 	async #rzApplyFunction(
@@ -1672,14 +1812,24 @@ export class UltravioletService {
 			if (action === "retype") {
 				// Prouvé : `afvt` change bien la déclaration du C
 				// (`double var_b8h;`), la vérification se fait sur `afvl`.
-				await active.engine.command(active.id, `afvt ${parsed.name} ${value} @ ${functionAddress}`);
+				const canonical = await this.#rzCanonicalType(active, value);
+				if (canonical === null) {
+					return {
+						ok: false,
+						code: "invalid-type",
+						message: `"${value}" is not a type known by this engine.`,
+						status: 400,
+					};
+				}
+				await active.engine.command(active.id, `afvt ${parsed.name} ${canonical} @ ${functionAddress}`);
 				const after = await this.#rzVariables(active, parsed.functionAddress);
-				if ((after.get(parsed.name) ?? "") !== value) {
+				const actual = (after.get(parsed.name) ?? "").replace(/\s+/g, "");
+				if (actual !== canonical.replace(/\s+/g, "")) {
 					return { ok: false, code: "type-ignored", message: "rizin ignored the variable type.", status: 409 };
 				}
 				await active.engine.persist(active.id);
 				this.#rzInvalidateLists(active.id);
-				return { ok: true, entry: { action, target, label: `Retype ${parsed.name} → ${value}`, before: current, after: value } };
+				return { ok: true, entry: { action, target, label: `Retype ${parsed.name} → ${canonical}`, before: current, after: canonical } };
 			}
 			await active.engine.command(active.id, `afvn ${value} ${parsed.name} @ ${functionAddress}`);
 			const after = await this.#rzVariables(active, parsed.functionAddress);
@@ -4213,10 +4363,11 @@ export class UltravioletService {
 			action === "retype-global" ||
 			action === "delete-global" ||
 			action === "rename-flag";
-		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction) {
+		const typeAction = action === "create-type" || action === "edit-type" || action === "delete-type";
+		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction && !typeAction) {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag, create-type, edit-type, delete-type).`,
 				422,
 			);
 		}
@@ -4279,6 +4430,25 @@ export class UltravioletService {
 				return apiError("unsupported-target", `"${target}" is not an address.`, 422);
 			}
 			const applied = await this.#rzApplyGlobal(active, action as RzGlobalAction, target, parsed, value);
+			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
+			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
+			this.#rzJournalSave(activeId, journal);
+			this.#rzInvalidateLists(activeId);
+			return json(this.#rzEditState(activeId));
+		}
+		if (typeAction) {
+			if (this.#engineOf(activeId) !== "rizin") {
+				return apiError("unsupported-for-engine", "Type edits are only available for rizin projects.", 422);
+			}
+			if (typeof target !== "string" || target.length === 0) {
+				return apiError("invalid-request", "A target is required.", 400);
+			}
+			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			const nameMatch = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(target);
+			if (!nameMatch) return apiError("unsupported-target", `"${target}" is not a /type/<name> target.`, 422);
+			const active = this.#rzActive();
+			if (active instanceof Response) return active;
+			const applied = await this.#rzApplyType(active, action as RzTypeAction, target, nameMatch[1]!, value);
 			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
 			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
 			this.#rzJournalSave(activeId, journal);
@@ -5375,6 +5545,19 @@ export class UltravioletService {
 			const plain = short.replace(/^(obj|data|str|sym)\./, "");
 			const found = byName.get(text) ?? byName.get(short) ?? byName.get(plain);
 			return found === undefined ? null : `/address/${hexAddress(found)}`;
+		};
+		const typeIndex = await this.#rzTypeIndex(active).catch(() => new Map<string, string>());
+		const namedTypes = new Set(
+			[...typeIndex.entries()]
+				.filter(([, kind]) => kind === "struct" || kind === "union" || kind === "enum" || kind === "typedef")
+				.map(([name]) => name),
+		);
+		context.typeTarget = (text: string) => {
+			const name = text
+				.replace(/^_/, "")
+				.replace(/^(struct|union|enum)\s+/, "")
+				.replace(/[*\s]+$/, "");
+			return namedTypes.has(name) ? `/type/${name}` : null;
 		};
 		const decompile = formatDecompile(
 			JSON.parse(raw.slice(start)) as Record<string, unknown>,

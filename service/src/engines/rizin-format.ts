@@ -38,6 +38,8 @@ export interface RzNameContext {
 	 * ou `null` si l'annotation ne désigne pas une adresse connue.
 	 */
 	globalTarget?: (text: string, offset: number | null) => string | null;
+	/** Cible `/type/<nom>` pour un nom de type nommé (struct/union/enum/typedef). */
+	typeTarget?: (text: string) => string | null;
 	/**
 	 * Résolveur des références en ligne (V5). Construit par le service à partir
 	 * des tables **déjà en cache** ; sans lui, aucune instruction ne porte `ref`.
@@ -725,6 +727,11 @@ export function formatDecompile(
 		if (!target && type === "global_variable" && context.globalTarget) {
 			const text = cleaned[line]?.text.slice(mappedStart, mappedEnd) ?? "";
 			target = context.globalTarget(text, offset);
+		}
+		// Nom de type nommé : cible `/type/<nom>` (édition de la définition).
+		if (!target && token === "c.type" && context.typeTarget) {
+			const text = cleaned[line]?.text.slice(mappedStart, mappedEnd) ?? "";
+			target = context.typeTarget(text);
 		}
 		candidates.push({
 			line,

@@ -30,9 +30,20 @@ export type RzGlobalAction =
 	| "delete-global"
 	| "rename-flag";
 
+/** Actions de la famille « types et structures » du clic droit (T5). */
+export type RzTypeAction = "create-type" | "edit-type" | "delete-type";
+
 export interface RzJournalEntry {
 	id: string;
-	action: "rename" | "comment" | "retype" | RzStructureAction | RzFunctionAction | RzGlobalAction | RzNativeAction;
+	action:
+		| "rename"
+		| "comment"
+		| "retype"
+		| RzStructureAction
+		| RzFunctionAction
+		| RzGlobalAction
+		| RzTypeAction
+		| RzNativeAction;
 	/**
 	 * Commandes rizin exactes à rejouer, dans l'ordre. Renseigné pour les
 	 * actions **structurelles** : `Cd <taille>` dépend du type résolu au moment
@@ -592,6 +603,209 @@ export function planRzGlobalEdit(action: RzGlobalAction, state: RzGlobalState, v
 	};
 }
 
+/** État d'un type nommé, lu dans `tj` + sa déclaration (`tsc/tec/ttc`). */
+export interface RzTypeState {
+	name: string;
+	kind: string;
+	declaration: string | null;
+	/** Fonctions et globales qui utilisent ce type (noms lisibles). */
+	usages: string[];
+}
+
+export type RzTypeDefinition = { name: string; kind: string; declaration: string };
+
+export type RzTypeParse =
+	| { ok: true; definition: RzTypeDefinition }
+	| { ok: false; code: string; message: string; status: number };
+
+const TYPEDEF_NAME = /^typedef\s+.+?\s+([A-Za-z_][A-Za-z0-9_]*)\s*;$/s;
+
+/**
+ * Valide une déclaration C destinée à `td`. Une seule définition, un nom C,
+ * pas de métacaractère de commande (`"` `\` backtick `$(`), sauts de ligne
+ * remplacés par des espaces, longueur bornée.
+ */
+export function parseRzTypeDeclaration(input: string): RzTypeParse {
+	let declaration = input.replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
+	if (declaration.length === 0) {
+		return { ok: false, code: "invalid-declaration", message: "A type declaration is required.", status: 400 };
+	}
+	if (declaration.length > 4000) {
+		return { ok: false, code: "invalid-declaration", message: "Type declaration is too long (max 4000).", status: 400 };
+	}
+	if (/["\\`]|\$\(/.test(declaration)) {
+		return {
+			ok: false,
+			code: "invalid-declaration",
+			message: 'A type declaration cannot contain `"`, `\\`, backtick or `$(`.',
+			status: 400,
+		};
+	}
+	if (!declaration.endsWith(";")) {
+		return { ok: false, code: "invalid-declaration", message: "A type declaration must end with `;`.", status: 400 };
+	}
+	const definitions = [...declaration.matchAll(/\b(struct|union|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/g)];
+	if (definitions.length > 1) {
+		return {
+			ok: false,
+			code: "invalid-declaration",
+			message: "A type declaration must define exactly one type.",
+			status: 400,
+		};
+	}
+	if (definitions.length === 1) {
+		const kind = definitions[0]![1]!;
+		const name = definitions[0]![2]!;
+		if (!declaration.includes("}")) {
+			return { ok: false, code: "invalid-declaration", message: "Unclosed type body.", status: 400 };
+		}
+		return { ok: true, definition: { name, kind, declaration } };
+	}
+	if (declaration.includes("{")) {
+		return {
+			ok: false,
+			code: "invalid-declaration",
+			message: "Anonymous or typedef struct declarations are not supported here.",
+			status: 400,
+		};
+	}
+	const typedef = TYPEDEF_NAME.exec(declaration);
+	if (typedef) return { ok: true, definition: { name: typedef[1]!, kind: "typedef", declaration } };
+	return {
+		ok: false,
+		code: "invalid-declaration",
+		message: "Declaration must be `struct/union/enum Name { … };` or `typedef … Name;`.",
+		status: 400,
+	};
+}
+
+export type RzTypePrepared =
+	| {
+			ok: true;
+			commands: string[];
+			label: string;
+			before: string | null;
+			after: string | null;
+			name: string;
+			kind: string;
+			declaration: string;
+	  }
+	| { ok: false; code: string; message: string; status: number };
+
+/** Planifie create/edit/delete d'un type, avant toute commande. */
+export function prepareRzTypeEdit(action: RzTypeAction, state: RzTypeState, value: string): RzTypePrepared {
+	if (action === "delete-type") {
+		if (state.declaration === null) {
+			return { ok: false, code: "unknown-type", message: `Type "${state.name}" does not exist.`, status: 404 };
+		}
+		if (state.usages.length > 0) {
+			return {
+				ok: false,
+				code: "type-in-use",
+				message: `Type "${state.name}" is used by ${state.usages.slice(0, 8).join(", ")}${state.usages.length > 8 ? "…" : ""}; remove those uses first.`,
+				status: 409,
+			};
+		}
+		return {
+			ok: true,
+			commands: [`t- ${state.name}`],
+			label: `Delete type ${state.name}`,
+			before: state.declaration,
+			after: null,
+			name: state.name,
+			kind: state.kind,
+			declaration: state.declaration,
+		};
+	}
+	const parsed = parseRzTypeDeclaration(value);
+	if (!parsed.ok) return parsed;
+	const definition = parsed.definition;
+	if (action === "create-type" && state.declaration !== null) {
+		return { ok: false, code: "type-exists", message: `Type "${definition.name}" already exists.`, status: 409 };
+	}
+	if (action === "edit-type") {
+		if (state.declaration === null) {
+			return { ok: false, code: "unknown-type", message: `Type "${state.name}" does not exist.`, status: 404 };
+		}
+		if (definition.name !== state.name || definition.kind !== state.kind) {
+			return {
+				ok: false,
+				code: "wrong-type",
+				message: `The declaration must redefine exactly ${state.kind} ${state.name}.`,
+				status: 400,
+			};
+		}
+	}
+	const commands =
+		action === "edit-type"
+			? [`t- ${definition.name}`, `td ${JSON.stringify(definition.declaration)}`]
+			: [`td ${JSON.stringify(definition.declaration)}`];
+	return {
+		ok: true,
+		commands,
+		label:
+			action === "create-type"
+				? `Create ${definition.kind} ${definition.name}`
+				: `Edit ${definition.kind} ${definition.name}`,
+		before: state.declaration,
+		after: `type:${definition.name}:${definition.kind}`,
+		name: definition.name,
+		kind: definition.kind,
+		declaration: definition.declaration,
+	};
+}
+
+export interface RzTypeAfter {
+	exists: boolean;
+	kind: string | null;
+	declaration: string | null;
+}
+
+/** Vérifie l'effet puis rend les commandes inverses (avant persist). */
+export function verifyRzTypeEdit(
+	action: RzTypeAction,
+	before: RzTypeState,
+	after: RzTypeAfter,
+	wanted: { name: string; kind: string; declaration: string },
+): { ok: true } | { ok: false; inverse: string[] } {
+	const fieldNames = (declaration: string, kind: string): string[] => {
+		const body = declaration.slice(declaration.indexOf("{") + 1, declaration.lastIndexOf("}"));
+		const keywords = new Set([
+			"int", "char", "short", "long", "unsigned", "signed", "void", "float", "double",
+			"const", "volatile", "struct", "union", "enum", "typedef",
+		]);
+		const names: string[] = [];
+		for (const part of body.split(/[;,]/)) {
+			const text = part.trim();
+			if (!text) continue;
+			const match =
+				kind === "enum"
+					? /^([A-Za-z_][A-Za-z0-9_]*)/.exec(text)
+					: /\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*$/.exec(text);
+			const name = match?.[1];
+			if (name && !keywords.has(name)) names.push(name);
+		}
+		return names;
+	};
+	const declarationOk =
+		after.exists &&
+		after.declaration !== null &&
+		after.declaration.length > 0 &&
+		(after.kind === null || after.kind === wanted.kind) &&
+		(wanted.kind === "typedef" ||
+			wanted.kind === "enum" ||
+			fieldNames(wanted.declaration, wanted.kind).every((field) => new RegExp(`\\b${field}\\b`).test(after.declaration!)));
+	const ok = action === "delete-type" ? !after.exists : declarationOk;
+	if (ok) return { ok: true };
+	const inverse: string[] = [];
+	if (action === "create-type") inverse.push(`t- ${wanted.name}`);
+	else if (action === "edit-type") {
+		inverse.push(`t- ${wanted.name}`);
+		if (before.declaration) inverse.push(`td ${JSON.stringify(before.declaration)}`);
+	}
+	return { ok: false, inverse };
+}
+
 export interface RzReplayStep {
 	/** Type d'effet, pour le diagnostic. */
 	kind:
@@ -603,6 +817,7 @@ export interface RzReplayStep {
 		| RzStructureAction
 		| RzFunctionAction
 		| RzGlobalAction
+		| RzTypeAction
 		| RzNativeAction;
 	/** Commande Rizin à exécuter, adresse en hexadécimal. */
 	command: string;
