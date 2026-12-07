@@ -225,6 +225,19 @@ export function planRzFunctionEdit(
 	ccList: readonly string[],
 ): RzFunctionPlan {
 	const at = hexAddress(state.address);
+	// Nom et signature viennent du binaire analysé : jamais de métacaractère de
+	// commande rizin dans une commande construite (le `;` final de `afij` est
+	// retiré, il fait partie de la syntaxe du prototype, pas du nom).
+	const signature = state.signature?.replace(/;\s*$/, "").trim() ?? "";
+	const unsafe = (text: string) => /[;|`]|\$\(|>|"|\\|\r|\n/.test(text);
+	if (unsafe(state.name) || unsafe(signature)) {
+		return {
+			ok: false,
+			code: "unsafe-name",
+			message: `Refusing to build a command from an unsafe function name or signature (${JSON.stringify(state.name)}).`,
+			status: 422,
+		};
+	}
 	if (action === "set-cc") {
 		const cc = value.trim();
 		if (!ccList.includes(cc)) {
@@ -262,8 +275,8 @@ export function planRzFunctionEdit(
 	// avec un prototype `void` le fait (set_type réécrit le drapeau), sans
 	// toucher au C produit (le retour est ignoré par rz-ghidra).
 	const commands = [`tn- ${state.name}`];
-	if (state.signature && state.signature.length > 0) {
-		commands.push(`afs ${JSON.stringify(`void ${state.signature}`)} @ ${at}`);
+	if (signature.length > 0) {
+		commands.push(`afs ${JSON.stringify(`void ${signature};`)} @ ${at}`);
 	}
 	return {
 		ok: true,

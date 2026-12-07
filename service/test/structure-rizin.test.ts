@@ -203,6 +203,23 @@ describe("famille fonctions (T3) : afc, tn, tn-", () => {
 		if (!notSet.ok) expect(notSet.code).toBe("not-noreturn");
 	});
 
+	test("refuse un nom ou une signature qui injecterait une commande", () => {
+		const unsafeName = planRzFunctionEdit("noreturn", { ...state, name: "sym.x;wx 90" }, "", CC);
+		expect(unsafeName.ok).toBe(false);
+		if (!unsafeName.ok) {
+			expect(unsafeName.code).toBe("unsafe-name");
+			expect(unsafeName.status).toBe(422);
+		}
+		const unsafeSignature = planRzFunctionEdit(
+			"clear-noreturn",
+			{ ...state, noreturn: true, signature: 'sym.x(int);wx 90;' },
+			"",
+			CC,
+		);
+		expect(unsafeSignature.ok).toBe(false);
+		if (!unsafeSignature.ok) expect(unsafeSignature.code).toBe("unsafe-name");
+	});
+
 	test("journal + rejeu : afc puis tn, undo/redo bornent les commandes", () => {
 		const ccPlan = planRzFunctionEdit("set-cc", { ...state }, "ms", CC);
 		const tnPlan = planRzFunctionEdit("noreturn", { ...state, cc: "ms" }, "", CC);
