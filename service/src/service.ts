@@ -154,6 +154,7 @@ import type { RzStructureAction } from "./engines/rizin-journal";
 import { applyRzGlobalEdit } from "./engines/rizin-global-edit";
 import { RZ_OPTION_SPECS, optionCommands, validateRzOption } from "./engines/rizin-options";
 import { applyRzTypeEdit } from "./engines/rizin-type-edit";
+import { parseRzSignature, signatureMatches, type RzSignatureState } from "./engines/rizin-signature";
 import { guardRizin } from "./command/rizin-guard";
 import { EmuError, EmuManager, type EmuSession } from "./emu/session";
 import {
@@ -1417,12 +1418,20 @@ export class UltravioletService {
 			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, `afij @ ${hexAddress(address)}`);
 			const first = rows[0];
 			if (first && typeof first.name === "string" && first.name.length > 0) {
+				const params: string[] = [];
+				for (const key of ["regvars", "stackvars"]) {
+					const vars = Array.isArray(first[key]) ? (first[key] as Array<Record<string, unknown>>) : [];
+					for (const variable of vars) {
+						if (variable.arg === true && typeof variable.name === "string") params.push(variable.name);
+					}
+				}
 				state = {
 					address,
 					name: first.name,
 					cc: typeof first.calltype === "string" ? first.calltype : null,
 					noreturn: first.noreturn === true,
 					signature: typeof first.signature === "string" ? first.signature : null,
+					params,
 				};
 			}
 		} catch {
@@ -1690,6 +1699,83 @@ export class UltravioletService {
 				before: result.before,
 				after: result.after,
 				commands: result.commands,
+			},
+		};
+	}
+
+	/** `afs` : nom + arguments de la signature ; retour ignoré (étude T7). */
+	async #rzApplySignature(
+		active: { id: string; path: string; engine: RizinEngine },
+		target: string,
+		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
+		value: string,
+	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
+		if (parsed.kind === "var") {
+			return { ok: false, code: "unsupported-target", message: `"${target}" is not a function.`, status: 422 };
+		}
+		const before = await this.#rzFunctionInfo(active, parsed.address);
+		if (!before.state) {
+			return { ok: false, code: "not-a-function", message: `${hexAddress(parsed.address)} is not a function.`, status: 409 };
+		}
+		const parsedSignature = parseRzSignature(value, await this.#rzTypeIndex(active));
+		if (!parsedSignature.ok) return parsedSignature;
+		const at = hexAddress(parsed.address);
+		const commands = [`afs ${JSON.stringify(parsedSignature.signature.prototype)} @ ${at}`];
+		await active.engine.command(active.id, commands[0]!);
+		if (before.state.cc) {
+			commands.push(`afc ${before.state.cc} @ ${at}`);
+			await active.engine.command(active.id, commands[1]!);
+		}
+		if (before.state.noreturn) {
+			const command = `tn ${at}`;
+			commands.push(command);
+			await active.engine.command(active.id, command);
+		}
+		this.#rzInvalidateLists(active.id);
+		const after = await this.#rzFunctionInfo(active, parsed.address);
+		const beforeState: RzSignatureState = {
+			name: before.state.name,
+			cc: before.state.cc,
+			noreturn: before.state.noreturn,
+			params: before.state.params ?? [],
+		};
+		const afterState: RzSignatureState = {
+			name: after.state?.name ?? "",
+			cc: after.state?.cc ?? null,
+			noreturn: after.state?.noreturn ?? false,
+			params: after.state?.params ?? [],
+		};
+		if (!signatureMatches(beforeState, afterState, parsedSignature.signature)) {
+			// Rollback avant persist : ancienne signature + cc/noreturn.
+			const inverse: string[] = [];
+			const old = before.state.signature?.replace(/;\s*$/, "").trim();
+			if (old) {
+				const prototype = /^[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(old) ? `int ${old}` : old;
+				inverse.push(`afs ${JSON.stringify(prototype)} @ ${at}`);
+			}
+			if (before.state.cc) inverse.push(`afc ${before.state.cc} @ ${at}`);
+			if (before.state.noreturn) inverse.push(`tn ${at}`);
+			for (const command of inverse) {
+				await active.engine.command(active.id, command).catch(() => undefined);
+			}
+			this.#rzInvalidateLists(active.id);
+			return {
+				ok: false,
+				code: "signature-not-applied",
+				message: "rizin did not apply the signature (or changed cc/noreturn); the previous signature was restored.",
+				status: 400,
+			};
+		}
+		await active.engine.persist(active.id);
+		return {
+			ok: true,
+			entry: {
+				action: "signature",
+				target,
+				label: `Edit signature ${parsedSignature.signature.name}`,
+				before: before.state.signature,
+				after: parsedSignature.signature.prototype,
+				commands,
 			},
 		};
 	}
@@ -4400,8 +4486,8 @@ export class UltravioletService {
 		}
 		// La signature complète n'existe que côté ghidra : rizin et rev.ng la
 		// refusent comme le reste de leurs éditions non portées.
-		if (action === "signature" && this.#engineOf(activeId) !== "ghidra") {
-			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
+		if (action === "signature" && this.#engineOf(activeId) === "revng") {
+			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra and rizin engines.", 501);
 		}
 		if (functionAction) {
 			if (this.#engineOf(activeId) !== "rizin") {
@@ -4458,6 +4544,24 @@ export class UltravioletService {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
 			const applied = await this.#rzApplyType(active, action as RzTypeAction, target, nameMatch[1]!, value);
+			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
+			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
+			this.#rzJournalSave(activeId, journal);
+			this.#rzInvalidateLists(activeId);
+			return json(this.#rzEditState(activeId));
+		}
+		if (action === "signature" && this.#engineOf(activeId) === "rizin") {
+			if (typeof target !== "string" || target.length === 0) {
+				return apiError("invalid-request", "A target is required.", 400);
+			}
+			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			const active = this.#rzActive();
+			if (active instanceof Response) return active;
+			const parsed = this.#rzParseTarget(target);
+			if (!parsed || parsed.kind === "var") {
+				return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
+			}
+			const applied = await this.#rzApplySignature(active, target, parsed, value);
 			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
 			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
 			this.#rzJournalSave(activeId, journal);
@@ -6376,7 +6480,15 @@ export class UltravioletService {
 			}
 			const info = await this.#rzJson<Array<Record<string, unknown>>>(active, `afij @ 0x${parsed.address.toString(16)}`);
 			const name = typeof info[0]?.name === "string" ? (info[0].name as string) : null;
-			return json({ target, name: displayName(name, parsed.address), kind: "function" });
+			const rawSignature = typeof info[0]?.signature === "string" ? (info[0].signature as string) : "";
+			const prototype = rawSignature.replace(/;\s*$/, "").trim();
+			const signature =
+				prototype.length === 0
+					? null
+					: /^[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(prototype)
+						? `int ${prototype}`
+						: prototype;
+			return json({ target, name: displayName(name, parsed.address), kind: "function", ...(signature ? { signature } : {}) });
 		}
 		const resolved = parseLocation(target);
 		if (!resolved) return apiError("unsupported-target", `The location "${target}" is not supported.`, 422);

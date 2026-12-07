@@ -39,6 +39,7 @@ export interface RzJournalEntry {
 		| "rename"
 		| "comment"
 		| "retype"
+		| "signature"
 		| RzStructureAction
 		| RzFunctionAction
 		| RzGlobalAction
@@ -226,6 +227,8 @@ export interface RzFunctionState {
 	cc: string | null;
 	noreturn: boolean;
 	signature: string | null;
+	/** Noms d'arguments dans l'ordre, pour vérifier `afs`. */
+	params?: string[];
 }
 
 export type RzFunctionPlan =
