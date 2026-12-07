@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { applyRzTypeEdit } from "../src/engines/rizin-type-edit";
 import {
+	enumDeclarationFromTej,
 	journalRecord,
 	parseRzTypeDeclaration,
 	prepareRzTypeEdit,
@@ -41,6 +42,24 @@ describe("déclarations de types", () => {
 		expect(enumType.ok && enumType.definition.kind).toBe("enum");
 		const typedef = parseRzTypeDeclaration("typedef unsigned int foo_t;");
 		expect(typedef.ok && typedef.definition.name).toBe("foo_t");
+	});
+
+	test("enum : tej reconstruit la déclaration complète et l'édition est vérifiée", () => {
+		const raw = '{"name":"E3","values":{"X1":0,"X2":1,"X3":2}}';
+		const declaration = enumDeclarationFromTej("E3", raw);
+		expect(declaration).toBe("enum E3 { X1 = 0, X2 = 1, X3 = 2 };");
+		const before = { name: "E3", kind: "enum", declaration, usages: [] };
+		const check = verifyRzTypeEdit(
+			"edit-type",
+			before,
+			{ exists: true, kind: "enum", declaration: "enum E3 { X1 = 0, X2 = 1, X3 = 2, C = 7 };" },
+			{
+				name: "E3",
+				kind: "enum",
+				declaration: "enum E3 { X1 = 0, X2 = 1, X3 = 2, C = 7 };",
+			},
+		);
+		expect(check.ok).toBe(true);
 	});
 
 	test("déclaration piégée refusée (guillemets, backtick, $(…), plusieurs types)", () => {

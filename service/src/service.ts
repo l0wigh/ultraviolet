@@ -125,6 +125,7 @@ import {
 import {
 	canonicalRzType,
 	editStatePayload,
+	enumDeclarationFromTej,
 	hexAddress,
 	journalMigrate,
 	journalRecord,
@@ -1578,17 +1579,21 @@ export class UltravioletService {
 		if (!kind) return { name, kind: "", declaration: null, usages: [], exists: false };
 		let declaration = "";
 		try {
-			const command =
-				kind === "struct"
-					? `tsc ${name}`
-					: kind === "union"
-						? `tuc ${name}`
-						: kind === "enum"
-							? `tec ${name}`
+			if (kind === "enum") {
+				// `tec` est tronqué dans rizin 0.9.1 : `tej` donne tous les membres.
+				const raw = await active.engine.command(active.id, `tej ${name}`, { expectData: true });
+				declaration = enumDeclarationFromTej(name, raw) ?? "";
+			} else {
+				const command =
+					kind === "struct"
+						? `tsc ${name}`
+						: kind === "union"
+							? `tuc ${name}`
 							: kind === "typedef"
 								? `ttc ${name}`
 								: `t ${name}`;
-			declaration = (await active.engine.command(active.id, command)).trim();
+				declaration = (await active.engine.command(active.id, command)).trim();
+			}
 		} catch {
 			declaration = "";
 		}

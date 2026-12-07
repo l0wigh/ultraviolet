@@ -603,6 +603,23 @@ export function planRzGlobalEdit(action: RzGlobalAction, state: RzGlobalState, v
 	};
 }
 
+/** Déclaration C complète d'un enum depuis `tej` (jamais `tec`, tronqué). */
+export function enumDeclarationFromTej(name: string, raw: string): string | null {
+	const start = raw.indexOf("{");
+	if (start < 0) return null;
+	let parsed: { values?: Record<string, unknown> } | null = null;
+	try {
+		parsed = JSON.parse(raw.slice(start)) as { values?: Record<string, unknown> };
+	} catch {
+		return null;
+	}
+	const values = parsed?.values;
+	if (!values || typeof values !== "object") return null;
+	const members = Object.entries(values).map(([member, value]) => `${member} = ${String(value)}`);
+	if (members.length === 0) return null;
+	return `enum ${name} { ${members.join(", ")} };`;
+}
+
 /** État d'un type nommé, lu dans `tj` + sa déclaration (`tsc/tec/ttc`). */
 export interface RzTypeState {
 	name: string;
@@ -793,7 +810,6 @@ export function verifyRzTypeEdit(
 		after.declaration.length > 0 &&
 		(after.kind === null || after.kind === wanted.kind) &&
 		(wanted.kind === "typedef" ||
-			wanted.kind === "enum" ||
 			fieldNames(wanted.declaration, wanted.kind).every((field) => new RegExp(`\\b${field}\\b`).test(after.declaration!)));
 	const ok = action === "delete-type" ? !after.exists : declarationOk;
 	if (ok) return { ok: true };
