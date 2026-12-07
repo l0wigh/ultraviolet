@@ -21,9 +21,18 @@ export type RzStructureAction =
 /** Actions de la famille « fonctions » du clic droit (T3). */
 export type RzFunctionAction = "set-cc" | "noreturn" | "clear-noreturn";
 
+/** Actions de la famille « globales et données » du clic droit (T4). */
+export type RzGlobalAction =
+	| "create-global"
+	| "convert-global"
+	| "rename-global"
+	| "retype-global"
+	| "delete-global"
+	| "rename-flag";
+
 export interface RzJournalEntry {
 	id: string;
-	action: "rename" | "comment" | "retype" | RzStructureAction | RzFunctionAction | RzNativeAction;
+	action: "rename" | "comment" | "retype" | RzStructureAction | RzFunctionAction | RzGlobalAction | RzNativeAction;
 	/**
 	 * Commandes rizin exactes à rejouer, dans l'ordre. Renseigné pour les
 	 * actions **structurelles** : `Cd <taille>` dépend du type résolu au moment
@@ -287,6 +296,159 @@ export function planRzFunctionEdit(
 	};
 }
 
+/** État d'une globale/donnée à une adresse, lu dans `avglj` + `fl`. */
+export interface RzGlobalState {
+	address: number;
+	kind: "global" | "flag" | "none";
+	/** Nom de la globale typée, ou nom court du flag (`g_count`). */
+	name: string | null;
+	/** Type de la globale typée (`int`, `char[4]`…), sinon `null`. */
+	type: string | null;
+	/** Nom exact du flag rizin (`obj.g_count`), pour `fr`. */
+	flagName: string | null;
+}
+
+export type RzGlobalPlan =
+	| { ok: true; commands: string[]; label: string; before: string | null; after: string | null }
+	| { ok: false; code: string; message: string; status: number };
+
+const C_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Métacaractères refusés dans un nom ou un type construit depuis le binaire. */
+const UNSAFE_TEXT = /[;|`]|\$\(|>|"|\\|\r|\n/;
+const MAX_TYPE = 120;
+
+const isCIdentifier = (text: string): boolean => C_IDENTIFIER.test(text) && text.length <= 80;
+
+/**
+ * Traduit une action « globale/donnée » (T4) en commandes rizin. Tout est
+ * validé ici, à partir de l'état réellement lu : nom C, type sans
+ * métacaractère, adresse déjà parsée. `value` porte le nom, le type, ou un
+ * objet JSON `{name,type}` pour `create-global`.
+ */
+export function planRzGlobalEdit(action: RzGlobalAction, state: RzGlobalState, value: string): RzGlobalPlan {
+	const at = hexAddress(state.address);
+	const stateName = state.name ?? "";
+	const stateType = state.type ?? "";
+	const flagName = state.flagName ?? "";
+	if (UNSAFE_TEXT.test(stateName) || UNSAFE_TEXT.test(stateType) || UNSAFE_TEXT.test(flagName)) {
+		return {
+			ok: false,
+			code: "unsafe-name",
+			message: `Refusing to build a command from an unsafe name or type (${JSON.stringify(stateName)}).`,
+			status: 422,
+		};
+	}
+	const checkType = (
+		type: string,
+	): { ok: true; type: string } | { ok: false; code: string; message: string; status: number } => {
+		const clean = type.trim();
+		if (clean.length === 0 || clean.length > MAX_TYPE || UNSAFE_TEXT.test(clean)) {
+			return {
+				ok: false,
+				code: "invalid-type",
+				message: "A type is required and must be a C type without command metacharacters.",
+				status: 400,
+			};
+		}
+		return { ok: true, type: clean };
+	};
+	if (action === "create-global" || action === "convert-global") {
+		if (state.kind === "global") {
+			return { ok: false, code: "already-global", message: `${at} already has a typed global.`, status: 409 };
+		}
+		let name: string;
+		let type: string;
+		if (action === "convert-global") {
+			if (state.kind !== "flag" || !flagName) {
+				return { ok: false, code: "not-a-flag", message: `${at} has no flag to convert.`, status: 409 };
+			}
+			name = stateName;
+			const typed = checkType(value);
+			if (!typed.ok) return typed;
+			type = typed.type;
+		} else {
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(value);
+			} catch {
+				return { ok: false, code: "invalid-request", message: "create-global expects {name,type}.", status: 400 };
+			}
+			const body = parsed as { name?: unknown; type?: unknown };
+			if (typeof body?.name !== "string" || typeof body?.type !== "string") {
+				return { ok: false, code: "invalid-request", message: "create-global expects {name,type}.", status: 400 };
+			}
+			name = body.name.trim();
+			if (!isCIdentifier(name)) {
+				return { ok: false, code: "invalid-name", message: `"${name}" is not a C identifier.`, status: 400 };
+			}
+			const typed = checkType(body.type);
+			if (!typed.ok) return typed;
+			type = typed.type;
+		}
+		if (!isCIdentifier(name)) {
+			return { ok: false, code: "invalid-name", message: `"${name}" is not a C identifier.`, status: 400 };
+		}
+		return {
+			ok: true,
+			commands: [`avga ${name} ${JSON.stringify(type)} @ ${at}`],
+			label: `${action === "convert-global" ? "Convert flag to global" : "Create global"} ${name}: ${type} at ${at}`,
+			before: state.kind === "flag" ? `flag:${flagName}` : "none",
+			after: `global:${name}:${type}`,
+		};
+	}
+	if (action === "rename-global" || action === "retype-global" || action === "delete-global") {
+		if (state.kind !== "global" || !state.name) {
+			return { ok: false, code: "not-a-global", message: `${at} has no typed global.`, status: 409 };
+		}
+		if (action === "delete-global") {
+			return {
+				ok: true,
+				commands: [`avgm ${state.name}`],
+				label: `Remove global ${state.name}`,
+				before: `global:${state.name}:${stateType}`,
+				after: "none",
+			};
+		}
+		if (action === "rename-global") {
+			const name = value.trim();
+			if (!isCIdentifier(name)) {
+				return { ok: false, code: "invalid-name", message: `"${name}" is not a C identifier.`, status: 400 };
+			}
+			return {
+				ok: true,
+				commands: [`avgn ${state.name} ${name}`],
+				label: `Rename global ${state.name} → ${name}`,
+				before: `global:${state.name}:${stateType}`,
+				after: `global:${name}:${stateType}`,
+			};
+		}
+		const typed = checkType(value);
+		if (!typed.ok) return typed;
+		return {
+			ok: true,
+			commands: [`avgt ${state.name} ${JSON.stringify(typed.type)}`],
+			label: `Change type of ${state.name} → ${typed.type}`,
+			before: `global:${state.name}:${stateType}`,
+			after: `global:${state.name}:${typed.type}`,
+		};
+	}
+	// rename-flag
+	if (state.kind !== "flag" || !flagName) {
+		return { ok: false, code: "not-a-flag", message: `${at} has no flag to rename.`, status: 409 };
+	}
+	const name = value.trim();
+	if (!isCIdentifier(name)) {
+		return { ok: false, code: "invalid-name", message: `"${name}" is not a C identifier.`, status: 400 };
+	}
+	return {
+		ok: true,
+		commands: [`fr ${flagName} ${name}`],
+		label: `Rename flag ${flagName} → ${name}`,
+		before: `flag:${flagName}`,
+		after: `flag:${name}`,
+	};
+}
+
 export interface RzReplayStep {
 	/** Type d'effet, pour le diagnostic. */
 	kind:
@@ -297,6 +459,7 @@ export interface RzReplayStep {
 		| "comment-remove"
 		| RzStructureAction
 		| RzFunctionAction
+		| RzGlobalAction
 		| RzNativeAction;
 	/** Commande Rizin à exécuter, adresse en hexadécimal. */
 	command: string;

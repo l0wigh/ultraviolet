@@ -34,6 +34,11 @@ export interface RzNameContext {
 	 */
 	varTarget?: (text: string) => string | null;
 	/**
+	 * Cible d'édition d'une **globale/donnée** du C (`global_variable` de `pdgj`),
+	 * ou `null` si l'annotation ne désigne pas une adresse connue.
+	 */
+	globalTarget?: (text: string, offset: number | null) => string | null;
+	/**
 	 * Résolveur des références en ligne (V5). Construit par le service à partir
 	 * des tables **déjà en cache** ; sans lui, aucune instruction ne porte `ref`.
 	 */
@@ -711,10 +716,15 @@ export function formatDecompile(
 		if (!token) continue;
 		const offset = typeof annotation.offset === "number" ? annotation.offset : null;
 		let target = type === "function_name" && offset !== null ? context.functionAt(offset) : null;
-		// Variable éditable : seulement si `afv` connaît ce nom côté Rizin.
-		if (!target && token === "c.variable" && context.varTarget) {
+		// Variable locale éditable : seulement si `afv` connaît ce nom côté Rizin.
+		if (!target && token === "c.variable" && type === "local_variable" && context.varTarget) {
 			const text = cleaned[line]?.text.slice(mappedStart, mappedEnd) ?? "";
 			target = context.varTarget(text);
+		}
+		// Globale/donnée : cible dès que l'annotation porte une adresse exploitable.
+		if (!target && type === "global_variable" && context.globalTarget) {
+			const text = cleaned[line]?.text.slice(mappedStart, mappedEnd) ?? "";
+			target = context.globalTarget(text, offset);
 		}
 		candidates.push({
 			line,

@@ -131,12 +131,15 @@ import {
 	makeVarTarget,
 	parseRzTarget,
 	planRzFunctionEdit,
+	planRzGlobalEdit,
 	readJournalFile,
 	replayPlan,
 	rzVariablesFromAfvl,
 	writeJournalFile,
 	type RzFunctionAction,
 	type RzFunctionState,
+	type RzGlobalAction,
+	type RzGlobalState,
 	type RzJournal,
 	type RzJournalEntry,
 	type RzTarget,
@@ -1434,6 +1437,7 @@ export class UltravioletService {
 		const active = this.#rzActive();
 		if (active instanceof Response) return active;
 		const { state, ccList } = await this.#rzFunctionInfo(active, parsed.address);
+		const global = await this.#rzGlobalAt(active, parsed.address);
 		return json({
 			address: hexAddress(parsed.address),
 			isFunction: state !== null,
@@ -1442,10 +1446,75 @@ export class UltravioletService {
 			ccList,
 			noreturn: state?.noreturn ?? false,
 			signature: state?.signature ?? null,
+			globalKind: global.kind,
+			globalName: global.name,
+			globalType: global.type,
+			flagName: global.flagName,
 		});
 	}
 
-	/** `afc` / `tn` / `tn-` : commandes construites à partir de `afij` + `afclj`. */
+	/** Globales typées du projet (`avglj`), par adresse. */
+	async #rzGlobals(active: { id: string; engine: RizinEngine }): Promise<Map<number, { name: string; type: string }>> {
+		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
+		const cached = this.#rzGlobalsCache.get(key);
+		if (cached) return cached;
+		const globals = new Map<number, { name: string; type: string }>();
+		try {
+			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, "avglj");
+			for (const row of rows) {
+				if (typeof row.name !== "string" || typeof row.addr !== "string") continue;
+				const address = Number.parseInt(row.addr.replace(/^0x/, ""), 16);
+				if (!Number.isFinite(address)) continue;
+				globals.set(address, { name: row.name, type: typeof row.type === "string" ? row.type : "unknown" });
+			}
+		} catch {
+			// avglj vide : aucune globale typée
+		}
+		this.#rzGlobalsCache.set(key, globals);
+		return globals;
+	}
+
+	/** Flag exact à une adresse (`fl`), pour `fr` (nom brut `obj.…`). */
+	async #rzFlagAt(
+		active: { id: string; engine: RizinEngine },
+		address: number,
+	): Promise<{ rawName: string; shortName: string } | null> {
+		try {
+			const raw = await active.engine.command(active.id, "fl", { expectData: true });
+			for (const line of raw.split("\n")) {
+				const match = /^(0x[0-9a-fA-F]+)\s+\d+\s+(\S+)/.exec(line.trim());
+				if (!match) continue;
+				if (Number.parseInt(match[1]!.slice(2), 16) !== address) continue;
+				const rawName = match[2]!;
+				if (/^(segment|section)\./.test(rawName)) return null;
+				return {
+					rawName,
+					shortName: cleanSymbolName(rawName, { nameAt: () => null, functionAt: () => null }),
+				};
+			}
+		} catch {
+			// pas de flags
+		}
+		return null;
+	}
+
+	/** État globale/donnée à une adresse (globale typée d'abord, puis flag). */
+	async #rzGlobalAt(
+		active: { id: string; engine: RizinEngine },
+		address: number,
+	): Promise<RzGlobalState> {
+		const globals = await this.#rzGlobals(active);
+		const global = globals.get(address);
+		if (global) {
+			return { address, kind: "global", name: global.name, type: global.type, flagName: null };
+		}
+		const flag = await this.#rzFlagAt(active, address);
+		if (flag) {
+			return { address, kind: "flag", name: flag.shortName, type: null, flagName: flag.rawName };
+		}
+		return { address, kind: "none", name: null, type: null, flagName: null };
+	}
+
 	async #rzApplyFunction(
 		active: { id: string; path: string; engine: RizinEngine },
 		action: RzFunctionAction,
@@ -1489,6 +1558,55 @@ export class UltravioletService {
 				after: afterValue,
 				commands: plan.commands,
 			},
+		};
+	}
+
+	/** `avga` / `avgn` / `avgt` / `avgm` / `fr` : plan pur + état relu. */
+	async #rzApplyGlobal(
+		active: { id: string; path: string; engine: RizinEngine },
+		action: RzGlobalAction,
+		target: string,
+		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
+		value: string,
+	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
+		if (parsed.kind === "var") {
+			return { ok: false, code: "unsupported-target", message: `"${target}" is not an address.`, status: 422 };
+		}
+		const state = await this.#rzGlobalAt(active, parsed.address);
+		const plan = planRzGlobalEdit(action, state, value);
+		if (!plan.ok) return plan;
+		for (const command of plan.commands) {
+			await active.engine.command(active.id, command);
+		}
+		await active.engine.persist(active.id);
+		this.#rzInvalidateLists(active.id);
+		// Vérifie l'effet réel : rizin signale un type illisible dans sa sortie
+		// sans code d'erreur de commande, et avga/avgt peuvent ne rien créer.
+		const afterState = await this.#rzGlobalAt(active, parsed.address);
+		const after =
+			afterState.kind === "global"
+				? `global:${afterState.name}:${afterState.type}`
+				: afterState.kind === "flag"
+					? `flag:${afterState.flagName}`
+					: "none";
+		const normalize = (text: string | null): string => (text ?? "").replace(/\s+/g, "").trim();
+		const expected =
+			action === "delete-global"
+				? afterState.kind !== "global"
+				: action === "rename-flag"
+					? afterState.kind === "flag"
+					: normalize(after) === normalize(plan.after);
+		if (!expected) {
+			return {
+				ok: false,
+				code: "invalid-type",
+				message: `rizin refused "${value}" for ${hexAddress(parsed.address)} (type or name not parseable).`,
+				status: 400,
+			};
+		}
+		return {
+			ok: true,
+			entry: { action, target, label: plan.label, before: plan.before, after, commands: plan.commands },
 		};
 	}
 
@@ -1729,6 +1847,8 @@ export class UltravioletService {
 	readonly #rzSymbols = new Map<string, Map<number, string>>();
 	/** Drapeaux `fl` par projet et génération (références en ligne, V5). */
 	readonly #rzFlags = new Map<string, Map<number, { name: string; kind: "data" | "function" }>>();
+	/** Globales typées (`avglj`), par projet + génération. */
+	readonly #rzGlobalsCache = new Map<string, Map<number, { name: string; type: string }>>();
 
 	/** Taille d'une fonction (`aflj` du modèle, ou `afij`). */
 	async #rzSize(active: { id: string; engine: RizinEngine }, address: number): Promise<number | null> {
@@ -4059,10 +4179,17 @@ export class UltravioletService {
 		const { action, target, value } = body as { action?: unknown; target?: unknown; value?: unknown };
 		const structuralAction = typeof action === "string" && isStructureAction(action);
 		const functionAction = action === "set-cc" || action === "noreturn" || action === "clear-noreturn";
-		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction) {
+		const globalAction =
+			action === "create-global" ||
+			action === "convert-global" ||
+			action === "rename-global" ||
+			action === "retype-global" ||
+			action === "delete-global" ||
+			action === "rename-flag";
+		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction) {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag).`,
 				422,
 			);
 		}
@@ -4104,6 +4231,27 @@ export class UltravioletService {
 				return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
 			}
 			const applied = await this.#rzApplyFunction(active, action as RzFunctionAction, target, parsed, value);
+			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
+			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
+			this.#rzJournalSave(activeId, journal);
+			this.#rzInvalidateLists(activeId);
+			return json(this.#rzEditState(activeId));
+		}
+		if (globalAction) {
+			if (this.#engineOf(activeId) !== "rizin") {
+				return apiError("unsupported-for-engine", "Global/data edits are only available for rizin projects.", 422);
+			}
+			if (typeof target !== "string" || target.length === 0) {
+				return apiError("invalid-request", "The target must be a PTML location string.", 400);
+			}
+			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			const active = this.#rzActive();
+			if (active instanceof Response) return active;
+			const parsed = this.#rzParseTarget(target);
+			if (!parsed || parsed.kind === "var") {
+				return apiError("unsupported-target", `"${target}" is not an address.`, 422);
+			}
+			const applied = await this.#rzApplyGlobal(active, action as RzGlobalAction, target, parsed, value);
 			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
 			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
 			this.#rzJournalSave(activeId, journal);
@@ -5180,6 +5328,27 @@ export class UltravioletService {
 		const rzVars = await this.#rzVariables(active, address).catch(() => new Map<string, string>());
 		const context = this.#rzContext(functions, active.path, active.id);
 		context.varTarget = makeVarTarget(address, rzVars);
+		const globals = await this.#rzGlobals(active).catch(() => new Map<number, { name: string; type: string }>());
+		const flags = await this.#rzFlagTable(active).catch(() => new Map<number, { name: string; kind: "data" | "function" }>());
+		const byName = new Map<string, number>();
+		for (const [globalAddress, global] of globals) {
+			byName.set(global.name, globalAddress);
+			byName.set(`_${global.name}`, globalAddress);
+		}
+		for (const [flagAddress, flag] of flags) {
+			byName.set(flag.name, flagAddress);
+			byName.set(`_${flag.name}`, flagAddress);
+			const short = flag.name.replace(/^(data|str)_/, "");
+			if (short !== flag.name) byName.set(short, flagAddress);
+		}
+		context.globalTarget = (text: string, offset: number | null) => {
+			if (offset !== null && offset > 0) return `/address/${hexAddress(offset)}`;
+			if (/^0x[0-9a-f]+$/i.test(text)) return `/address/${text.toLowerCase()}`;
+			const short = text.replace(/^_/, "");
+			const plain = short.replace(/^(obj|data|str|sym)\./, "");
+			const found = byName.get(text) ?? byName.get(short) ?? byName.get(plain);
+			return found === undefined ? null : `/address/${hexAddress(found)}`;
+		};
 		const decompile = formatDecompile(
 			JSON.parse(raw.slice(start)) as Record<string, unknown>,
 			functionLocation(address),
