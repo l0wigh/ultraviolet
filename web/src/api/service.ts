@@ -28,6 +28,7 @@ import type {
   TypesPayload,
   Engine,
   RzFunctionInfo,
+  RzTypeInfo,
 } from "./types";
 
 /** Préfixe des routes du service. */
@@ -249,6 +250,11 @@ export const service = {
   /** `GET /api/uv/rizin/function?target=…` — état du menu fonctions (T3). */
   rizinFunctionInfo(target: string, signal?: AbortSignal): Promise<RzFunctionInfo> {
     return request<RzFunctionInfo>(`/rizin/function?target=${encodeURIComponent(target)}`, { signal });
+  },
+
+  /** `GET /api/uv/rizin/type?name=…` — définition et usages d'un type (T5). */
+  rizinTypeInfo(name: string, signal?: AbortSignal): Promise<RzTypeInfo> {
+    return request<RzTypeInfo>(`/rizin/type?name=${encodeURIComponent(name)}`, { signal });
   },
 
   /** `GET /api/uv/edits/current?target=…` — nom et type courants d'une cible. */

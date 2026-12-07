@@ -272,7 +272,10 @@ export type EditAction =
 	| "rename-global"
 	| "retype-global"
 	| "delete-global"
-	| "rename-flag";
+	| "rename-flag"
+	| "create-type"
+	| "edit-type"
+	| "delete-type";
 
 /** État d'une fonction rizin pour le menu contextuel (T3). */
 export interface RzFunctionInfo {
@@ -287,6 +290,16 @@ export interface RzFunctionInfo {
 	globalName: string | null;
 	globalType: string | null;
 	flagName: string | null;
+	varType: string | null;
+}
+
+/** `GET /api/uv/rizin/type?name=…` — définition et usages (T5). */
+export interface RzTypeInfo {
+	name: string;
+	kind: string;
+	exists: boolean;
+	declaration: string | null;
+	usages: string[];
 }
 
 /** Une opération appliquée (ou annulée), telle que le service la décrit. */

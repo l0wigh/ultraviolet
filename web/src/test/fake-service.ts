@@ -1265,6 +1265,20 @@ export class FakeService {
         globalName: global?.name ?? (flag ? flag.replace(/^(obj|data|str)\./, "") : null),
         globalType: global?.type ?? null,
         flagName: flag ?? null,
+        varType: null,
+      });
+    }
+
+    if (path.startsWith("/api/uv/rizin/type")) {
+      if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
+      const name = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("name") ?? "");
+      const type = this.rzTypes.get(name);
+      return this.json({
+        name,
+        kind: type?.kind ?? "",
+        exists: Boolean(type),
+        declaration: type?.declaration ?? null,
+        usages: type?.usages ?? [],
       });
     }
 
@@ -1644,6 +1658,7 @@ export class FakeService {
   /** Globales/flags simulés (T4), par adresse `0x…`. */
   rzGlobals = new Map<string, { name: string; type: string }>();
   rzFlags = new Map<string, string>();
+  rzTypes = new Map<string, { kind: string; declaration: string; usages: string[] }>();
 
   /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
   disasmExtra: {    address: string;
@@ -1936,6 +1951,7 @@ export class FakeService {
       lines: [{ addresses: ["0x1000", "0x1004"] }, { addresses: [] }, { addresses: ["0x1008"] }, { addresses: [] }],
       warnings: ["[rz-ghidra] Function helper has no calling convention"],
       spans: [
+        { line: 0, start: 0, end: 4, token: "c.type" as const, target: "/type/Pair" },
         { line: 0, start: 5, end: 5 + name.length, token: "c.function" as const, target: functionId },
         { line: 2, start: 4, end: 10, token: "c.keyword" as const, target: "/function/0x1010:Code_x86_64" },
         { line: 0, start: 12, end: 16, token: "c.variable" as const, target: "/rz-var/0x1000/iVar9" },
@@ -2216,6 +2232,21 @@ export class FakeService {
         this.rzGlobals.delete(address);
       } else {
         this.rzFlags.set(address, value);
+      }
+      return this.json({ engine: "rizin", target, before: null, after: "ok" }) as Response;
+    }
+    if (action === "create-type" || action === "edit-type" || action === "delete-type") {
+      const name = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(target)?.[1] ?? "";
+      if (action === "delete-type") {
+        const existing = this.rzTypes.get(name);
+        if (existing && existing.usages.length > 0) {
+          return this.error("type-in-use", `Type "${name}" is used by ${existing.usages.join(", ")}.`, 409);
+        }
+        this.rzTypes.delete(name);
+      } else {
+        const kind = /\b(struct|union|enum)\s+[A-Za-z_]/.exec(value)?.[1] ?? (value.trim().startsWith("typedef") ? "typedef" : "struct");
+        const existing = this.rzTypes.get(name);
+        this.rzTypes.set(name, { kind, declaration: value, usages: existing?.usages ?? [] });
       }
       return this.json({ engine: "rizin", target, before: null, after: "ok" }) as Response;
     }

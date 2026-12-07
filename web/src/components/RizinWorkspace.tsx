@@ -29,9 +29,10 @@ import { buildCfg } from "../lib/cfg";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
+import { TypeEditor } from "./TypeEditor";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
-import type { RzFunctionInfo } from "../api/types";
+import type { RzFunctionInfo, RzTypeInfo } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { commandForKey } from "../lib/command-keys";
@@ -145,7 +146,10 @@ export interface RizinWorkspaceProps {
       | "rename-global"
       | "retype-global"
       | "delete-global"
-      | "rename-flag",
+      | "rename-flag"
+      | "create-type"
+      | "edit-type"
+      | "delete-type",
     target: string,
     value: string,
   ) => Promise<void>;
@@ -728,9 +732,11 @@ export function RizinWorkspace({
     comment: boolean;
     signature: boolean;
     info: RzFunctionInfo | null;
+    typeInfo: RzTypeInfo | null;
     loading: boolean;
     ccOpen: boolean;
     confirmDelete: boolean;
+    confirmDeleteType: boolean;
   } | null>(null);
 
   /** Nom de fonction pour « Create function here » (éditeur en place, pas de prompt). */
@@ -752,6 +758,17 @@ export function RizinWorkspace({
     error: string | null;
     types: TypeEntry[];
   } | null>(null);
+
+  /** Éditeur de type natif (T5) : déclaration C, création/édition. */
+  const [typeEditor, setTypeEditor] = useState<{
+    mode: "create" | "edit" | "new-struct";
+    name: string | null;
+    declaration: string;
+    saving: boolean;
+    error: string | null;
+    applyTo?: { target: string; kind: "var" | "global" };
+  } | null>(null);
+  const [pendingApply, setPendingApply] = useState<{ typeName: string; target: string; kind: "var" | "global" } | null>(null);
 
   /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
   const openEditor = useCallback(
@@ -832,9 +849,29 @@ export function RizinWorkspace({
         signature: boolean;
       },
     ) => {
-      setEditMenu({ ...base, info: null, loading: engine === "rizin", ccOpen: false, confirmDelete: false });
+      setEditMenu({
+        ...base,
+        info: null,
+        typeInfo: null,
+        loading: engine === "rizin",
+        ccOpen: false,
+        confirmDelete: false,
+        confirmDeleteType: false,
+      });
       if (engine !== "rizin") return;
       const wanted = base.target;
+      const typeMatch = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(wanted);
+      if (typeMatch) {
+        void service
+          .rizinTypeInfo(typeMatch[1]!)
+          .then((typeInfo) => {
+            setEditMenu((current) => (current && current.target === wanted ? { ...current, typeInfo, loading: false } : current));
+          })
+          .catch(() => {
+            setEditMenu((current) => (current && current.target === wanted ? { ...current, loading: false } : current));
+          });
+        return;
+      }
       void service
         .rizinFunctionInfo(wanted)
         .then((info) => {
@@ -976,6 +1013,76 @@ export function RizinWorkspace({
     },
     [onEdit],
   );
+
+  const definitionName = (declaration: string): string | null => {
+    const compound = /\b(?:struct|union|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(declaration);
+    if (compound) return compound[1]!;
+    const typedef = /^typedef\s+.+?\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/s.exec(declaration.trim());
+    return typedef?.[1] ?? null;
+  };
+
+  const openTypeEditor = useCallback(
+    (
+      mode: "create" | "edit" | "new-struct",
+      options: { name?: string; declaration?: string; applyTo?: { target: string; kind: "var" | "global" } } = {},
+    ) => {
+      const declaration =
+        options.declaration ??
+        (mode === "new-struct" ? "struct NewStruct { int field; };" : "struct NewType { int field; };");
+      setTypeEditor({
+        mode,
+        name: options.name ?? null,
+        declaration,
+        saving: false,
+        error: null,
+        ...(options.applyTo ? { applyTo: options.applyTo } : {}),
+      });
+    },
+    [],
+  );
+
+  const submitTypeEditor = useCallback(async () => {
+    if (!typeEditor || !onEdit) return;
+    const name = typeEditor.mode === "edit" ? typeEditor.name : definitionName(typeEditor.declaration);
+    if (!name) {
+      setTypeEditor((current) =>
+        current ? { ...current, error: "The declaration must name a struct/union/enum or a typedef." } : current,
+      );
+      return;
+    }
+    setTypeEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit(typeEditor.mode === "edit" ? "edit-type" : "create-type", `/type/${name}`, typeEditor.declaration);
+      if (typeEditor.mode !== "edit" && typeEditor.applyTo) {
+        setPendingApply({
+          typeName: name,
+          target: typeEditor.applyTo.target,
+          kind: typeEditor.applyTo.kind,
+        });
+      }
+      setTypeEditor(null);
+      setNotice("Type saved");
+    } catch (cause) {
+      setTypeEditor((current) =>
+        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
+      );
+    }
+  }, [onEdit, typeEditor]);
+
+  const applyPendingType = useCallback(async () => {
+    if (!pendingApply || !onEdit) return;
+    try {
+      await onEdit(
+        pendingApply.kind === "global" ? "retype-global" : "retype",
+        pendingApply.target,
+        pendingApply.typeName,
+      );
+      setNotice(`Applied ${pendingApply.typeName}`);
+      setPendingApply(null);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [onEdit, pendingApply]);
 
   /** « Create function here » : nom dans l'éditeur en place (pas de prompt natif). */
   const createFunctionHere = useCallback((target: string) => {
@@ -2085,6 +2192,39 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
+      {typeEditor ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2" data-type-editor-panel={typeEditor.mode}>
+          <TypeEditor
+            title={
+              typeEditor.mode === "edit"
+                ? `Edit type ${typeEditor.name ?? ""}`
+                : typeEditor.mode === "new-struct"
+                  ? "New struct"
+                  : "New type"
+            }
+            value={typeEditor.declaration}
+            error={typeEditor.error}
+            saving={typeEditor.saving}
+            disabled={typeEditor.saving}
+            onChange={(declaration) => setTypeEditor((current) => (current ? { ...current, declaration } : current))}
+            onSubmit={() => void submitTypeEditor()}
+            onCancel={() => setTypeEditor(null)}
+          />
+        </div>
+      ) : null}
+
+      {pendingApply ? (
+        <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
+          <span>Type {pendingApply.typeName} created.</span>
+          <button type="button" onClick={() => void applyPendingType()} className="rounded-full border border-horizon-glow/60 px-2 py-[1px]">
+            Apply to {pendingApply.kind === "global" ? "global" : "variable"}
+          </button>
+          <button type="button" onClick={() => setPendingApply(null)} className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac">
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       {editMenu ? (
         <div
           role="menu"
@@ -2223,6 +2363,76 @@ export function RizinWorkspace({
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Create global variable…
             </button>
+          ) : null}
+          {(editMenu.target.startsWith("/rz-var/") || editMenu.info?.globalKind === "global") ? (
+            <>
+              <button type="button" role="menuitem"
+                onClick={() => {
+                  const target = editMenu.target;
+                  const kind = editMenu.info?.globalKind === "global" ? "global" : "var";
+                  setEditMenu(null);
+                  openTypeEditor("new-struct", { applyTo: { target, kind } });
+                }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                New struct from scratch…
+              </button>
+              <button type="button" role="menuitem"
+                onClick={() => {
+                  const target = editMenu.target;
+                  const kind = editMenu.info?.globalKind === "global" ? "global" : "var";
+                  setEditMenu(null);
+                  openTypeEditor("create", { applyTo: { target, kind } });
+                }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Create type…
+              </button>
+            </>
+          ) : null}
+          {editMenu.typeInfo ? (
+            <>
+              <button type="button" role="menuitem"
+                onClick={() => {
+                  const info = editMenu.typeInfo!;
+                  setEditMenu(null);
+                  openTypeEditor("edit", {
+                    name: info.name,
+                    declaration: info.declaration ?? `struct ${info.name} { int field; };`,
+                  });
+                }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Edit type {editMenu.typeInfo.name}…
+              </button>
+              {editMenu.confirmDeleteType ? (
+                <div className="rounded border border-danger-line/40 p-1">
+                  <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
+                    Delete {editMenu.typeInfo.name}
+                    {editMenu.typeInfo.usages.length > 0
+                      ? ` (used by ${editMenu.typeInfo.usages.length}: ${editMenu.typeInfo.usages.slice(0, 3).join(", ")})`
+                      : ""}
+                    ?
+                  </p>
+                  <div className="flex gap-1">
+                    <button type="button" role="menuitem"
+                      onClick={() => { const name = editMenu.typeInfo!.name; setEditMenu(null); void onEdit?.("delete-type", `/type/${name}`, "").catch((cause) => setNotice(cause instanceof Error ? cause.message : String(cause))); }}
+                      className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                      Confirm delete
+                    </button>
+                    <button type="button" role="menuitem"
+                      onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: false } : current))}
+                      className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" role="menuitem"
+                  onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: true } : current))}
+                  className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                  Delete type {editMenu.typeInfo.name}
+                  {editMenu.typeInfo.usages.length > 0 ? ` (${editMenu.typeInfo.usages.length} uses)` : ""}…
+                </button>
+              )}
+            </>
           ) : null}
         </div>
       ) : null}

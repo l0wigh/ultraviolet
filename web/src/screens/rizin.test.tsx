@@ -506,6 +506,78 @@ it("flag non typé : Rename et Convert to typed global", async () => {
   });
 });
 
+it("variable : Create type puis proposition d'application", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const variable = await cSpan(view, "/rz-var/0x1000/iVar9");
+  fireEvent.contextMenu(variable, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Create type/ }));
+
+  const declaration = (await screen.findByLabelText("Type declaration")) as HTMLTextAreaElement;
+  expect(declaration.getAttribute("autocomplete")).toBe("off");
+  expect(declaration.getAttribute("spellcheck")).toBe("false");
+  fireEvent.change(declaration, { target: { value: "struct S { int a; };" } });
+  await user.click(screen.getByRole("button", { name: "Save type" }));
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "create-type",
+      target: "/type/S",
+      value: "struct S { int a; };",
+    });
+  });
+  await user.click(await screen.findByRole("button", { name: "Apply to variable" }));
+  await waitFor(() => {
+    const calls = fake!.calls.filter((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(String(calls[1]!.body))).toMatchObject({
+      action: "retype",
+      target: "/rz-var/0x1000/iVar9",
+      value: "S",
+    });
+  });
+});
+
+it("type dans le C : Edit type prérempli et Delete avec usages", async () => {
+  const { view, user } = await openRizin();
+  fake!.rzTypes.set("Pair", {
+    kind: "struct",
+    declaration: "struct Pair { int a; };",
+    usages: ["function:main"],
+  });
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const typeSpan = await cSpan(view, "/type/Pair");
+
+  fireEvent.contextMenu(typeSpan, { clientX: 20, clientY: 30 });
+  let menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Edit type Pair/ }));
+  const declaration = (await screen.findByLabelText("Type declaration")) as HTMLTextAreaElement;
+  expect(declaration.value).toBe("struct Pair { int a; };");
+  fireEvent.change(declaration, { target: { value: "struct Pair { int a; int b; };" } });
+  await user.click(screen.getByRole("button", { name: "Save type" }));
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "edit-type",
+      target: "/type/Pair",
+      value: "struct Pair { int a; int b; };",
+    });
+  });
+
+  fireEvent.contextMenu(typeSpan, { clientX: 20, clientY: 30 });
+  menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Delete type Pair/ }));
+  expect(within(menu).getByText(/used by 1/)).toBeTruthy();
+  await user.click(within(menu).getByRole("menuitem", { name: "Confirm delete" }));
+  await waitFor(() =>
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("is used by function:main"),
+  );
+});
+
 it("clic droit sur une adresse ASM : Mark as noreturn", async () => {
   const { view, user } = await openRizin();
   const row = await waitFor(() => {
