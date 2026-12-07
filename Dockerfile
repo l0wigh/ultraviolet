@@ -58,6 +58,10 @@ ENV UV_ENGINE_DIGEST=${UV_ENGINE_DIGEST}
 COPY --from=rizin-runtime /usr/bin/rizin /usr/bin/rizin
 COPY --from=rizin-runtime /usr/lib/librz_*.so* /usr/lib/
 COPY --from=rizin-runtime /usr/lib/rizin /usr/lib/rizin
+# Données rizin (types C, conventions d'appel, syscalls, signatures) : sans
+# /usr/share/rizin, afc/avgt et les structs typés n'ont aucun effet dans rz-ghidra
+# (`Invalid atomic type int`, « no calling convention set », afcl ne liste que reg).
+COPY --from=rizin-runtime /usr/share/rizin /usr/share/rizin
 ENV UV_RIZIN_BINARY=/usr/bin/rizin
 
 # Ghidra : binaires, scripts et JVM embarquée (Temurin 25). La variable
