@@ -124,15 +124,19 @@ import {
 } from "./engines/rizin-format";
 import {
 	editStatePayload,
+	hexAddress,
 	journalMigrate,
 	journalRecord,
 	journalStep,
 	makeVarTarget,
 	parseRzTarget,
+	planRzFunctionEdit,
 	readJournalFile,
 	replayPlan,
 	rzVariablesFromAfvl,
 	writeJournalFile,
+	type RzFunctionAction,
+	type RzFunctionState,
 	type RzJournal,
 	type RzJournalEntry,
 	type RzTarget,
@@ -1375,6 +1379,115 @@ export class UltravioletService {
 				before: before === "undefined" ? null : before,
 				after: after === "undefined" ? null : after,
 				commands,
+			},
+		};
+	}
+
+	/**
+	 * État d'une fonction Rizin et liste réelle des conventions (`afij`, `afclj`).
+	 * `state` vaut `null` à une adresse qui n'est pas une fonction.
+	 */
+	async #rzFunctionInfo(
+		active: { id: string; engine: RizinEngine },
+		address: number,
+	): Promise<{ state: RzFunctionState | null; ccList: string[] }> {
+		const ccList: string[] = [];
+		try {
+			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, "afclj");
+			for (const row of rows) {
+				if (typeof row.name === "string" && row.name.length > 0) ccList.push(row.name);
+			}
+		} catch {
+			// moteur sans base de conventions : liste vide, l'UI n'offre pas afc
+		}
+		let state: RzFunctionState | null = null;
+		try {
+			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, `afij @ ${hexAddress(address)}`);
+			const first = rows[0];
+			if (first && typeof first.name === "string" && first.name.length > 0) {
+				state = {
+					address,
+					name: first.name,
+					cc: typeof first.calltype === "string" ? first.calltype : null,
+					noreturn: first.noreturn === true,
+					signature: typeof first.signature === "string" ? first.signature : null,
+				};
+			}
+		} catch {
+			// `afij` vide ou en erreur : adresse hors fonction
+		}
+		return { state, ccList };
+	}
+
+	/** `GET /api/uv/rizin/function?target=…` — état du menu « fonctions » (T3). */
+	async rizinFunctionInfo(target: string | null): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (this.#engineOf(activeId) !== "rizin") {
+			return apiError("unsupported-for-engine", "Function attributes are only available for rizin projects.", 422);
+		}
+		if (!target) return apiError("invalid-target", "A target is required.", 400);
+		const parsed = this.#rzParseTarget(target);
+		if (!parsed || parsed.kind === "var") {
+			return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
+		}
+		const active = this.#rzActive();
+		if (active instanceof Response) return active;
+		const { state, ccList } = await this.#rzFunctionInfo(active, parsed.address);
+		return json({
+			address: hexAddress(parsed.address),
+			isFunction: state !== null,
+			name: state?.name ?? null,
+			cc: state?.cc ?? null,
+			ccList,
+			noreturn: state?.noreturn ?? false,
+			signature: state?.signature ?? null,
+		});
+	}
+
+	/** `afc` / `tn` / `tn-` : commandes construites à partir de `afij` + `afclj`. */
+	async #rzApplyFunction(
+		active: { id: string; path: string; engine: RizinEngine },
+		action: RzFunctionAction,
+		target: string,
+		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
+		value: string,
+	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
+		if (parsed.kind === "var") {
+			return { ok: false, code: "unsupported-target", message: `"${target}" is not a function.`, status: 422 };
+		}
+		const { state, ccList } = await this.#rzFunctionInfo(active, parsed.address);
+		if (!state) {
+			return {
+				ok: false,
+				code: "not-a-function",
+				message: `${hexAddress(parsed.address)} is not a function.`,
+				status: 409,
+			};
+		}
+		const plan = planRzFunctionEdit(action, state, value, ccList);
+		if (!plan.ok) return plan;
+		for (const command of plan.commands) {
+			await active.engine.command(active.id, command);
+		}
+		await active.engine.persist(active.id);
+		this.#rzInvalidateLists(active.id);
+		const after = await this.#rzFunctionInfo(active, parsed.address);
+		const afterValue =
+			after.state === null
+				? plan.after
+				: action === "set-cc"
+					? `cc:${after.state.cc}`
+					: `noreturn:${after.state.noreturn}`;
+		return {
+			ok: true,
+			entry: {
+				action,
+				target,
+				label: plan.label,
+				before: plan.before,
+				after: afterValue,
+				commands: plan.commands,
 			},
 		};
 	}
@@ -3945,10 +4058,11 @@ export class UltravioletService {
 		}
 		const { action, target, value } = body as { action?: unknown; target?: unknown; value?: unknown };
 		const structuralAction = typeof action === "string" && isStructureAction(action);
-		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction) {
+		const functionAction = action === "set-cc" || action === "noreturn" || action === "clear-noreturn";
+		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction) {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn).`,
 				422,
 			);
 		}
@@ -3974,6 +4088,27 @@ export class UltravioletService {
 		// refusent comme le reste de leurs éditions non portées.
 		if (action === "signature" && this.#engineOf(activeId) !== "ghidra") {
 			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
+		}
+		if (functionAction) {
+			if (this.#engineOf(activeId) !== "rizin") {
+				return apiError("unsupported-for-engine", "\"set-cc\", \"noreturn\" and \"clear-noreturn\" are only available for rizin projects.", 422);
+			}
+			if (typeof target !== "string" || target.length === 0) {
+				return apiError("invalid-request", "The target must be a PTML location string.", 400);
+			}
+			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			const active = this.#rzActive();
+			if (active instanceof Response) return active;
+			const parsed = this.#rzParseTarget(target);
+			if (!parsed || parsed.kind === "var") {
+				return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
+			}
+			const applied = await this.#rzApplyFunction(active, action as RzFunctionAction, target, parsed, value);
+			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
+			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
+			this.#rzJournalSave(activeId, journal);
+			this.#rzInvalidateLists(activeId);
+			return json(this.#rzEditState(activeId));
 		}
 		if (this.#engineOf(activeId) === "ghidra") {
 			if (typeof target !== "string" || target.length === 0) {

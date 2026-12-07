@@ -16,6 +16,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	journalRecord,
 	journalStep,
+	planRzFunctionEdit,
 	replayPlan,
 	type RzJournal,
 	type RzJournalEntry,
@@ -145,5 +146,93 @@ describe("rejeu des actions structurelles", () => {
 		expect(journalStep({ ...current, cursor: 1 }, "undo")?.entry.id).toBe("e1");
 		expect(replayPlan(current, 0)).toEqual([]);
 		expect(journalStep({ ...current, cursor: 0 }, "undo")).toBeNull();
+	});
+});
+
+describe("famille fonctions (T3) : afc, tn, tn-", () => {
+	const state = {
+		address: 0x401136,
+		name: "sym.compute",
+		cc: "amd64",
+		noreturn: false,
+		signature: "sym.compute(int64_t arg1);",
+	} as const;
+	const CC = ["amd64", "amd64syscall", "ms", "reg"] as const;
+
+	test("set-cc génère `afc <cc> @ 0x…` et journalise avant/après", () => {
+		const plan = planRzFunctionEdit("set-cc", { ...state }, "ms", CC);
+		expect(plan.ok).toBe(true);
+		if (!plan.ok) return;
+		expect(plan.commands).toEqual(["afc ms @ 0x401136"]);
+		expect(plan.before).toBe("cc:amd64");
+		expect(plan.after).toBe("cc:ms");
+	});
+
+	test("set-cc refuse une convention absente de `afclj`", () => {
+		const plan = planRzFunctionEdit("set-cc", { ...state }, "cdecl", CC);
+		expect(plan.ok).toBe(false);
+		if (plan.ok) return;
+		expect(plan.code).toBe("invalid-cc");
+		expect(plan.status).toBe(400);
+		expect(plan.message).toContain("amd64, amd64syscall, ms, reg");
+	});
+
+	test("noreturn génère `tn <adresse>` ; l'état déjà noreturn est refusé", () => {
+		const plan = planRzFunctionEdit("noreturn", { ...state }, "", CC);
+		expect(plan.ok).toBe(true);
+		if (plan.ok) {
+			expect(plan.commands).toEqual(["tn 0x401136"]);
+			expect(plan.after).toBe("noreturn:true");
+		}
+		const already = planRzFunctionEdit("noreturn", { ...state, noreturn: true }, "", CC);
+		expect(already.ok).toBe(false);
+		if (!already.ok) expect(already.code).toBe("already-noreturn");
+	});
+
+	test("clear-noreturn génère `tn-` puis `afs void …` (vraie remise à faux)", () => {
+		const plan = planRzFunctionEdit("clear-noreturn", { ...state, noreturn: true }, "", CC);
+		expect(plan.ok).toBe(true);
+		if (!plan.ok) return;
+		expect(plan.commands).toEqual([
+			"tn- sym.compute",
+			'afs "void sym.compute(int64_t arg1);" @ 0x401136',
+		]);
+		expect(plan.after).toBe("noreturn:false");
+		const notSet = planRzFunctionEdit("clear-noreturn", { ...state }, "", CC);
+		expect(notSet.ok).toBe(false);
+		if (!notSet.ok) expect(notSet.code).toBe("not-noreturn");
+	});
+
+	test("journal + rejeu : afc puis tn, undo/redo bornent les commandes", () => {
+		const ccPlan = planRzFunctionEdit("set-cc", { ...state }, "ms", CC);
+		const tnPlan = planRzFunctionEdit("noreturn", { ...state, cc: "ms" }, "", CC);
+		if (!ccPlan.ok || !tnPlan.ok) throw new Error("plan attendu");
+		let current = journal([]);
+		current = journalRecord(current, {
+			action: "set-cc",
+			target: "/function/0x401136",
+			label: ccPlan.label,
+			before: ccPlan.before,
+			after: ccPlan.after,
+			commands: ccPlan.commands,
+		});
+		current = journalRecord(current, {
+			action: "noreturn",
+			target: "/function/0x401136",
+			label: tnPlan.label,
+			before: tnPlan.before,
+			after: tnPlan.after,
+			commands: tnPlan.commands,
+		});
+		expect(current.cursor).toBe(2);
+		expect(replayPlan(current).map((step) => step.command)).toEqual([
+			"afc ms @ 0x401136",
+			"tn 0x401136",
+		]);
+		// undo de tn : seule la convention est rejouée.
+		expect(replayPlan(current, 1).map((step) => step.command)).toEqual(["afc ms @ 0x401136"]);
+		expect(journalStep({ ...current, cursor: 1 }, "undo")?.entry.action).toBe("set-cc");
+		// redo de tn depuis le curseur 1.
+		expect(journalStep({ ...current, cursor: 1 }, "redo")?.entry.action).toBe("noreturn");
 	});
 });

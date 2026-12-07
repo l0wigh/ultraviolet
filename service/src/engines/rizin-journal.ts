@@ -18,9 +18,12 @@ export type RzStructureAction =
 	| "define-data"
 	| "define-string";
 
+/** Actions de la famille « fonctions » du clic droit (T3). */
+export type RzFunctionAction = "set-cc" | "noreturn" | "clear-noreturn";
+
 export interface RzJournalEntry {
 	id: string;
-	action: "rename" | "comment" | "retype" | RzStructureAction | RzNativeAction;
+	action: "rename" | "comment" | "retype" | RzStructureAction | RzFunctionAction | RzNativeAction;
 	/**
 	 * Commandes rizin exactes à rejouer, dans l'ordre. Renseigné pour les
 	 * actions **structurelles** : `Cd <taille>` dépend du type résolu au moment
@@ -196,6 +199,81 @@ export function hexAddress(value: number): string {
 	return `0x${value.toString(16)}`;
 }
 
+/** État d'une fonction lu dans `afij` (nom, convention, noreturn, signature). */
+export interface RzFunctionState {
+	address: number;
+	name: string;
+	cc: string | null;
+	noreturn: boolean;
+	signature: string | null;
+}
+
+export type RzFunctionPlan =
+	| { ok: true; commands: string[]; label: string; before: string | null; after: string | null }
+	| { ok: false; code: string; message: string; status: number };
+
+/**
+ * Traduit une action « fonction » (T3) en commandes rizin, à partir de l'état
+ * réellement lu dans `afij` et de la liste `afclj`. Toute la validation est ici
+ * (pure) : aucune commande client, seulement une convention **de la liste** et
+ * une adresse déjà parsée.
+ */
+export function planRzFunctionEdit(
+	action: RzFunctionAction,
+	state: RzFunctionState,
+	value: string,
+	ccList: readonly string[],
+): RzFunctionPlan {
+	const at = hexAddress(state.address);
+	if (action === "set-cc") {
+		const cc = value.trim();
+		if (!ccList.includes(cc)) {
+			return {
+				ok: false,
+				code: "invalid-cc",
+				message: `"${cc}" is not a calling convention of this engine (${ccList.join(", ")}).`,
+				status: 400,
+			};
+		}
+		return {
+			ok: true,
+			commands: [`afc ${cc} @ ${at}`],
+			label: `Calling convention of ${state.name} → ${cc}`,
+			before: `cc:${state.cc ?? "none"}`,
+			after: `cc:${cc}`,
+		};
+	}
+	if (action === "noreturn") {
+		if (state.noreturn) {
+			return { ok: false, code: "already-noreturn", message: `${state.name} is already noreturn.`, status: 409 };
+		}
+		return {
+			ok: true,
+			commands: [`tn ${at}`],
+			label: `Mark ${state.name} as noreturn`,
+			before: "noreturn:false",
+			after: "noreturn:true",
+		};
+	}
+	if (!state.noreturn) {
+		return { ok: false, code: "not-noreturn", message: `${state.name} is not marked noreturn.`, status: 409 };
+	}
+	// `tn-` seul ne remet pas `fcn->is_noreturn` à faux dans rizin 0.9.1 ; `afs`
+	// avec un prototype `void` le fait (set_type réécrit le drapeau), sans
+	// toucher au C produit (le retour est ignoré par rz-ghidra).
+	const commands = [`tn- ${state.name}`];
+	if (state.signature && state.signature.length > 0) {
+		commands.push(`afs ${JSON.stringify(`void ${state.signature}`)} @ ${at}`);
+	}
+	return {
+		ok: true,
+		commands,
+		label: `Clear noreturn on ${state.name}`,
+		before: "noreturn:true",
+		after: "noreturn:false",
+	};
+}
+
 export interface RzReplayStep {
 	/** Type d'effet, pour le diagnostic. */
 	kind:
@@ -205,6 +283,7 @@ export interface RzReplayStep {
 		| "comment"
 		| "comment-remove"
 		| RzStructureAction
+		| RzFunctionAction
 		| RzNativeAction;
 	/** Commande Rizin à exécuter, adresse en hexadécimal. */
 	command: string;
