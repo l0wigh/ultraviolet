@@ -266,7 +266,13 @@ export type EditAction =
 	| "noreturn"
 	| "clear-noreturn"
 	| "create-function"
-	| "delete-function";
+	| "delete-function"
+	| "create-global"
+	| "convert-global"
+	| "rename-global"
+	| "retype-global"
+	| "delete-global"
+	| "rename-flag";
 
 /** État d'une fonction rizin pour le menu contextuel (T3). */
 export interface RzFunctionInfo {
@@ -277,6 +283,10 @@ export interface RzFunctionInfo {
 	ccList: string[];
 	noreturn: boolean;
 	signature: string | null;
+	globalKind: "global" | "flag" | "none";
+	globalName: string | null;
+	globalType: string | null;
+	flagName: string | null;
 }
 
 /** Une opération appliquée (ou annulée), telle que le service la décrit. */

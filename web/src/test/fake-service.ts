@@ -1251,6 +1251,8 @@ export class FakeService {
       const address = /0x[0-9a-f]+/i.exec(target)?.[0]?.toLowerCase() ?? target;
       const isFunction = target.startsWith("/function/") || /^0x10[0-9a-f]{2}$/.test(address);
       const name = this.currentNames().get(target) ?? (isFunction ? "main" : null);
+      const global = this.rzGlobals.get(address);
+      const flag = this.rzFlags.get(address);
       return this.json({
         address,
         isFunction,
@@ -1259,6 +1261,10 @@ export class FakeService {
         ccList: this.rzCcList,
         noreturn: this.rzNoreturn.has(address),
         signature: isFunction ? `${name}(void);` : null,
+        globalKind: global ? "global" : flag ? "flag" : "none",
+        globalName: global?.name ?? (flag ? flag.replace(/^(obj|data|str)\./, "") : null),
+        globalType: global?.type ?? null,
+        flagName: flag ?? null,
       });
     }
 
@@ -1635,6 +1641,9 @@ export class FakeService {
   rzCc = new Map<string, string>();
   rzNoreturn = new Set<string>();
   readonly rzCcList = ["amd64", "amd64syscall", "ms", "reg"];
+  /** Globales/flags simulés (T4), par adresse `0x…`. */
+  rzGlobals = new Map<string, { name: string; type: string }>();
+  rzFlags = new Map<string, string>();
 
   /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
   disasmExtra: {    address: string;
@@ -2182,6 +2191,33 @@ export class FakeService {
         before: null,
         after: action === "set-cc" ? `cc:${value}` : `noreturn:${action === "noreturn"}`,
       }) as Response;
+    }
+    if (
+      action === "create-global" ||
+      action === "convert-global" ||
+      action === "rename-global" ||
+      action === "retype-global" ||
+      action === "delete-global" ||
+      action === "rename-flag"
+    ) {
+      const address = /0x[0-9a-f]+/i.exec(target)?.[0]?.toLowerCase() ?? target;
+      const existing = this.rzGlobals.get(address);
+      const flag = this.rzFlags.get(address);
+      if (action === "create-global") {
+        const body = JSON.parse(value) as { name: string; type: string };
+        this.rzGlobals.set(address, body);
+      } else if (action === "convert-global") {
+        this.rzGlobals.set(address, { name: (flag ?? "g").replace(/^(obj|data|str)\./, ""), type: value });
+      } else if (action === "rename-global") {
+        this.rzGlobals.set(address, { name: value, type: existing?.type ?? "int" });
+      } else if (action === "retype-global") {
+        this.rzGlobals.set(address, { name: existing?.name ?? "g", type: value });
+      } else if (action === "delete-global") {
+        this.rzGlobals.delete(address);
+      } else {
+        this.rzFlags.set(address, value);
+      }
+      return this.json({ engine: "rizin", target, before: null, after: "ok" }) as Response;
     }
     if (action === "create-function" || action === "delete-function") {
       const address = /0x[0-9a-f]+/i.exec(target)?.[0] ?? target;

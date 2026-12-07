@@ -21,6 +21,8 @@ import { branchKindOf } from "../lib/branch";
 import { branchOutcome } from "../lib/branch-outcome";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { InlineEditor } from "./InlineEditor";
+import { service } from "../api/service";
+import type { RzFunctionInfo, TypeEntry } from "../api/types";
 
 /** Taille des pages du défilement infini (bornes du contrat : 200 / 2000). */
 export const PAGE_AFTER = 500;
@@ -47,7 +49,15 @@ export interface LinearListingProps {
   onCommand: (line: string) => Promise<void>;
   /** Actions « fonctions » du clic droit (T3), construites par le service. */
   onEdit?: (
-    action: "create-function" | "delete-function",
+    action:
+      | "create-function"
+      | "delete-function"
+      | "create-global"
+      | "convert-global"
+      | "rename-global"
+      | "retype-global"
+      | "delete-global"
+      | "rename-flag",
     target: string,
     value: string,
   ) => Promise<void>;
@@ -121,6 +131,7 @@ export function LinearListing({
     address: string;
     isFunction: boolean;
     confirmDelete: boolean;
+    info: RzFunctionInfo | null;
   } | null>(null);
 
   const openFunctionMenu = useCallback(
@@ -129,7 +140,21 @@ export function LinearListing({
       event.preventDefault();
       event.stopPropagation();
       setSelected(line.address);
-      setFunctionMenu({ x: event.clientX, y: event.clientY, address: line.address, isFunction: Boolean(line.function), confirmDelete: false });
+      const address = line.address;
+      setFunctionMenu({
+        x: event.clientX,
+        y: event.clientY,
+        address,
+        isFunction: Boolean(line.function),
+        confirmDelete: false,
+        info: null,
+      });
+      void service
+        .rizinFunctionInfo(`/address/${address}`)
+        .then((info) => {
+          setFunctionMenu((current) => (current && current.address === address ? { ...current, info } : current));
+        })
+        .catch(() => undefined);
     },
     [onEdit],
   );
@@ -140,6 +165,83 @@ export function LinearListing({
     saving: boolean;
     error: string | null;
   } | null>(null);
+
+  const [globalEditor, setGlobalEditor] = useState<{
+    kind: "create-name" | "create-type" | "rename-global" | "retype-global" | "rename-flag" | "convert-global";
+    address: string;
+    value: string;
+    name?: string;
+    saving: boolean;
+    error: string | null;
+    types: TypeEntry[];
+  } | null>(null);
+
+  const loadTypes = useCallback(
+    async () => service.getTypes().then((payload) => payload.types).catch(() => [] as TypeEntry[]),
+    [],
+  );
+
+  const openGlobalEditor = useCallback(
+    async (
+      kind: "create-name" | "rename-global" | "retype-global" | "rename-flag" | "convert-global",
+      address: string,
+      info: RzFunctionInfo,
+    ) => {
+      const types = kind === "retype-global" || kind === "convert-global" ? await loadTypes() : [];
+      const value =
+        kind === "create-name"
+          ? `g_${address.replace(/^0x/, "")}`
+          : kind === "rename-global" || kind === "rename-flag"
+            ? info.globalName ?? ""
+            : info.globalType ?? "int";
+      setGlobalEditor({ kind, address, value, saving: false, error: null, types });
+    },
+    [loadTypes],
+  );
+
+  const submitGlobal = useCallback(async () => {
+    if (!globalEditor || !onEdit) return;
+    if (globalEditor.kind === "create-name") {
+      const name = globalEditor.value.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        setGlobalEditor({ ...globalEditor, error: "A C identifier is required." });
+        return;
+      }
+      setGlobalEditor({ ...globalEditor, kind: "create-type", name, value: "int", error: null, types: await loadTypes() });
+      return;
+    }
+    const action =
+      globalEditor.kind === "create-type"
+        ? "create-global"
+        : globalEditor.kind === "convert-global"
+          ? "convert-global"
+          : globalEditor.kind === "retype-global"
+            ? "retype-global"
+            : globalEditor.kind === "rename-flag"
+              ? "rename-flag"
+              : "rename-global";
+    const value =
+      globalEditor.kind === "create-type"
+        ? JSON.stringify({ name: globalEditor.name, type: globalEditor.value.trim() })
+        : globalEditor.value.trim();
+    setGlobalEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit(action, `/address/${globalEditor.address}`, value);
+      setGlobalEditor(null);
+    } catch (cause) {
+      setGlobalEditor((current) =>
+        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
+      );
+    }
+  }, [globalEditor, loadTypes, onEdit]);
+
+  const removeGlobal = useCallback(
+    (address: string) => {
+      if (!onEdit) return;
+      void onEdit("delete-global", `/address/${address}`, "").catch(() => undefined);
+    },
+    [onEdit],
+  );
 
   const createFunction = useCallback((address: string) => {
     setFunctionMenu(null);
@@ -414,6 +516,44 @@ export function LinearListing({
               Create function here…
             </button>
           )}
+          {!functionMenu.isFunction && functionMenu.info?.globalKind === "global" ? (
+            <>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("rename-global", functionMenu.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Rename global…
+              </button>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("retype-global", functionMenu.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Change global type…
+              </button>
+              <button type="button" role="menuitem"
+                onClick={() => { const address = functionMenu.address; setFunctionMenu(null); removeGlobal(address); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Remove global
+              </button>
+            </>
+          ) : !functionMenu.isFunction && functionMenu.info?.globalKind === "flag" ? (
+            <>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("rename-flag", functionMenu.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Rename…
+              </button>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("convert-global", functionMenu.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Convert to typed global…
+              </button>
+            </>
+          ) : !functionMenu.isFunction && functionMenu.info?.globalKind === "none" ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("create-name", functionMenu.address, info); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Create global variable…
+            </button>
+          ) : null}
         </div>
       ) : null}
       {error ? (
@@ -523,6 +663,31 @@ export function LinearListing({
             onChange={(value) => setFunctionNameEditor((current) => (current ? { ...current, value } : current))}
             onSubmit={() => void submitFunctionName()}
             onCancel={() => setFunctionNameEditor(null)}
+          />
+        </div>
+      ) : null}
+      {globalEditor ? (
+        <div className="shrink-0 border-t border-glass-white-10 p-2" data-global-editor={globalEditor.kind}>
+          <InlineEditor
+            action={globalEditor.kind === "retype-global" || globalEditor.kind === "convert-global" || globalEditor.kind === "create-type" ? "retype" : "rename"}
+            label={
+              globalEditor.kind === "create-name"
+                ? "Global name"
+                : globalEditor.kind === "rename-flag"
+                  ? "New flag name"
+                  : globalEditor.kind === "rename-global"
+                    ? "New global name"
+                    : "Global type"
+            }
+            variant="inline"
+            value={globalEditor.value}
+            error={globalEditor.error}
+            saving={globalEditor.saving}
+            disabled={globalEditor.saving}
+            types={globalEditor.types}
+            onChange={(value) => setGlobalEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitGlobal()}
+            onCancel={() => setGlobalEditor(null)}
           />
         </div>
       ) : null}

@@ -139,7 +139,13 @@ export interface RizinWorkspaceProps {
       | "noreturn"
       | "clear-noreturn"
       | "create-function"
-      | "delete-function",
+      | "delete-function"
+      | "create-global"
+      | "convert-global"
+      | "rename-global"
+      | "retype-global"
+      | "delete-global"
+      | "rename-flag",
     target: string,
     value: string,
   ) => Promise<void>;
@@ -735,6 +741,18 @@ export function RizinWorkspace({
     error: string | null;
   } | null>(null);
 
+  /** Saisie globale/donnée (T4) : nom ou type, dans l'éditeur en place. */
+  const [globalEditor, setGlobalEditor] = useState<{
+    kind: "create-name" | "create-type" | "rename-global" | "retype-global" | "rename-flag" | "convert-global";
+    target: string;
+    address: string;
+    value: string;
+    name?: string;
+    saving: boolean;
+    error: string | null;
+    types: TypeEntry[];
+  } | null>(null);
+
   /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
   const openEditor = useCallback(
     async (
@@ -874,6 +892,84 @@ export function RizinWorkspace({
       try {
         await onEdit(action, target, value);
         setNotice("Saved");
+      } catch (cause) {
+        setNotice(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [onEdit],
+  );
+
+  /** « Create function here » : nom dans l'éditeur en place (pas de prompt natif). */
+  const loadTypes = useCallback(
+    async () => service.getTypes().then((payload) => payload.types).catch(() => [] as TypeEntry[]),
+    [],
+  );
+
+  /** Ouvre la saisie globale selon la cible (nom, type, nom de flag). */
+  const openGlobalEditor = useCallback(
+    async (
+      kind: "create-name" | "rename-global" | "retype-global" | "rename-flag" | "convert-global",
+      target: string,
+      address: string,
+      info: RzFunctionInfo,
+    ) => {
+      const types = kind === "retype-global" || kind === "convert-global" ? await loadTypes() : [];
+      const value =
+        kind === "create-name"
+          ? `g_${address.replace(/^0x/, "")}`
+          : kind === "rename-global" || kind === "rename-flag"
+            ? info.globalName ?? ""
+            : info.globalType ?? "int";
+      setGlobalEditor({ kind, target, address, value, name: undefined, saving: false, error: null, types });
+    },
+    [loadTypes],
+  );
+
+  /** Valide la saisie globale : deux temps pour create (nom puis type). */
+  const submitGlobalEditor = useCallback(async () => {
+    if (!globalEditor || !onEdit) return;
+    if (globalEditor.kind === "create-name") {
+      const name = globalEditor.value.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        setGlobalEditor({ ...globalEditor, error: "A C identifier is required." });
+        return;
+      }
+      const types = await loadTypes();
+      setGlobalEditor({ ...globalEditor, kind: "create-type", name, value: "int", error: null, types });
+      return;
+    }
+    const action =
+      globalEditor.kind === "create-type"
+        ? "create-global"
+        : globalEditor.kind === "convert-global"
+          ? "convert-global"
+          : globalEditor.kind === "retype-global"
+            ? "retype-global"
+            : globalEditor.kind === "rename-flag"
+              ? "rename-flag"
+              : "rename-global";
+    const value =
+      globalEditor.kind === "create-type"
+        ? JSON.stringify({ name: globalEditor.name, type: globalEditor.value.trim() })
+        : globalEditor.value.trim();
+    setGlobalEditor((current) => (current ? { ...current, saving: true, error: null } : current));
+    try {
+      await onEdit(action, globalEditor.target, value);
+      setGlobalEditor(null);
+      setNotice("Saved");
+    } catch (cause) {
+      setGlobalEditor((current) =>
+        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
+      );
+    }
+  }, [globalEditor, loadTypes, onEdit]);
+
+  const removeGlobal = useCallback(
+    async (target: string) => {
+      if (!onEdit) return;
+      try {
+        await onEdit("delete-global", target, "");
+        setNotice("Global removed");
       } catch (cause) {
         setNotice(cause instanceof Error ? cause.message : String(cause));
       }
@@ -1963,6 +2059,32 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
+      {globalEditor ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2" data-global-editor={globalEditor.kind}>
+          <InlineEditor
+            variant="inline"
+            action={globalEditor.kind === "retype-global" || globalEditor.kind === "convert-global" || globalEditor.kind === "create-type" ? "retype" : "rename"}
+            label={
+              globalEditor.kind === "create-name"
+                ? "Global name"
+                : globalEditor.kind === "rename-flag"
+                  ? "New flag name"
+                  : globalEditor.kind === "rename-global"
+                    ? "New global name"
+                    : "Global type"
+            }
+            value={globalEditor.value}
+            error={globalEditor.error}
+            saving={globalEditor.saving}
+            disabled={globalEditor.saving}
+            types={globalEditor.types}
+            onChange={(value) => setGlobalEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitGlobalEditor()}
+            onCancel={() => setGlobalEditor(null)}
+          />
+        </div>
+      ) : null}
+
       {editMenu ? (
         <div
           role="menu"
@@ -2062,6 +2184,44 @@ export function RizinWorkspace({
               onClick={() => { const target = editMenu.target; setEditMenu(null); createFunctionHere(target); }}
               className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
               Create function here…
+            </button>
+          ) : null}
+          {!editMenu.info?.isFunction && editMenu.info?.globalKind === "global" ? (
+            <>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("rename-global", `/address/${info.address}`, info.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Rename global…
+              </button>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("retype-global", `/address/${info.address}`, info.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Change global type…
+              </button>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = editMenu.info!; setEditMenu(null); void removeGlobal(`/address/${info.address}`); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Remove global
+              </button>
+            </>
+          ) : !editMenu.info?.isFunction && editMenu.info?.globalKind === "flag" ? (
+            <>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("rename-flag", `/address/${info.address}`, info.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Rename…
+              </button>
+              <button type="button" role="menuitem"
+                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("convert-global", `/address/${info.address}`, info.address, info); }}
+                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                Convert to typed global…
+              </button>
+            </>
+          ) : !editMenu.info?.isFunction && editMenu.info && editMenu.info.globalKind === "none" ? (
+            <button type="button" role="menuitem"
+              onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("create-name", `/address/${info.address}`, info.address, info); }}
+              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              Create global variable…
             </button>
           ) : null}
         </div>

@@ -428,6 +428,84 @@ it("clic droit sur une adresse hors fonction : Create function here", async () =
   });
 });
 
+it("clic droit adresse sans globale : Create global variable (nom puis type)", async () => {
+  const { view, user } = await openRizin({ disasmExtra: [{ address: "0x2000", mnemonic: "nop" }] });
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-row="0x2000"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Create global variable/ }));
+
+  const name = (await screen.findByLabelText("Global name")) as HTMLInputElement;
+  expect(name.value).toBe("g_2000");
+  await user.clear(name);
+  await user.type(name, "g_new{Enter}");
+  const type = (await screen.findByLabelText("Global type")) as HTMLInputElement;
+  expect(type.value).toBe("int");
+  await user.clear(type);
+  await user.type(type, "long{Enter}");
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "create-global",
+      target: "/address/0x2000",
+      value: JSON.stringify({ name: "g_new", type: "long" }),
+    });
+  });
+});
+
+it("globales typées : menu Rename / Change type / Remove", async () => {
+  const { view, user } = await openRizin({ disasmExtra: [{ address: "0x2000", mnemonic: "nop" }] });
+  fake!.rzGlobals.set("0x2000", { name: "g_raw", type: "int" });
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-row="0x2000"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  expect(await within(menu).findByRole("menuitem", { name: /Rename global/ })).toBeTruthy();
+  expect(within(menu).getByRole("menuitem", { name: /Change global type/ })).toBeTruthy();
+  await user.click(within(menu).getByRole("menuitem", { name: "Remove global" }));
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({ action: "delete-global", target: "/address/0x2000" });
+  });
+});
+
+it("flag non typé : Rename et Convert to typed global", async () => {
+  const { view, user } = await openRizin({ disasmExtra: [{ address: "0x2000", mnemonic: "nop" }] });
+  fake!.rzFlags.set("0x2000", "obj.g_count");
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-row="0x2000"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 30 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await user.click(await within(menu).findByRole("menuitem", { name: /Convert to typed global/ }));
+  const type = (await screen.findByLabelText("Global type")) as HTMLInputElement;
+  await user.clear(type);
+  await user.type(type, "long{Enter}");
+
+  await waitFor(() => {
+    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call!.body))).toMatchObject({
+      action: "convert-global",
+      target: "/address/0x2000",
+      value: "long",
+    });
+  });
+});
+
 it("clic droit sur une adresse ASM : Mark as noreturn", async () => {
   const { view, user } = await openRizin();
   const row = await waitFor(() => {
