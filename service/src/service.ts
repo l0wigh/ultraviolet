@@ -123,6 +123,7 @@ import {
 	type RzNameContext,
 } from "./engines/rizin-format";
 import {
+	canonicalRzType,
 	editStatePayload,
 	hexAddress,
 	journalMigrate,
@@ -145,6 +146,7 @@ import {
 	type RzTarget,
 } from "./engines/rizin-journal";
 import type { RzStructureAction } from "./engines/rizin-journal";
+import { applyRzGlobalEdit } from "./engines/rizin-global-edit";
 import { guardRizin } from "./command/rizin-guard";
 import { EmuError, EmuManager, type EmuSession } from "./emu/session";
 import {
@@ -1453,8 +1455,39 @@ export class UltravioletService {
 		});
 	}
 
-	/** Globales typées du projet (`avglj`), par adresse. */
-	async #rzGlobals(active: { id: string; engine: RizinEngine }): Promise<Map<number, { name: string; type: string }>> {
+	/**
+	 * Types connus de rizin (`tj`) : nom → catégorie. C'est la seule source qui
+	 * distingue `Pair` (struct) de `foo_t` (typedef absent → rizin créerait
+	 * `unknown_t` silencieusement).
+	 */
+	async #rzTypeIndex(active: { id: string; engine: RizinEngine }): Promise<Map<string, string>> {
+		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
+		const cached = this.#rzTypes.get(key);
+		if (cached) return cached;
+		const index = new Map<string, string>();
+		try {
+			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, "tj");
+			for (const row of rows) {
+				if (typeof row.type !== "string" || typeof row.kind !== "string") continue;
+				index.set(row.type, row.kind);
+			}
+		} catch {
+			// sans base de types, seuls les mots-clés C restent acceptés
+		}
+		this.#rzTypes.set(key, index);
+		return index;
+	}
+
+	/**
+	 * Résout un type saisi en type canonique rizin, ou `null` s'il est inconnu.
+	 * Accepte les pointeurs, tableaux et qualificateurs autour d'un type de base
+	 * (`Pair`, `struct Pair`, `char[4]`, `unsigned long *`, `foo_t`).
+	 */
+	async #rzCanonicalType(active: { id: string; engine: RizinEngine }, input: string): Promise<string | null> {
+		return canonicalRzType(input, await this.#rzTypeIndex(active));
+	}
+
+	/** Globales typées du projet (`avglj`), par adresse. */	async #rzGlobals(active: { id: string; engine: RizinEngine }): Promise<Map<number, { name: string; type: string }>> {
 		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
 		const cached = this.#rzGlobalsCache.get(key);
 		if (cached) return cached;
@@ -1573,40 +1606,32 @@ export class UltravioletService {
 			return { ok: false, code: "unsupported-target", message: `"${target}" is not an address.`, status: 422 };
 		}
 		const state = await this.#rzGlobalAt(active, parsed.address);
-		const plan = planRzGlobalEdit(action, state, value);
-		if (!plan.ok) return plan;
-		for (const command of plan.commands) {
-			await active.engine.command(active.id, command);
-		}
-		await active.engine.persist(active.id);
-		this.#rzInvalidateLists(active.id);
-		// Vérifie l'effet réel : rizin signale un type illisible dans sa sortie
-		// sans code d'erreur de commande, et avga/avgt peuvent ne rien créer.
-		const afterState = await this.#rzGlobalAt(active, parsed.address);
-		const after =
-			afterState.kind === "global"
-				? `global:${afterState.name}:${afterState.type}`
-				: afterState.kind === "flag"
-					? `flag:${afterState.flagName}`
-					: "none";
-		const normalize = (text: string | null): string => (text ?? "").replace(/\s+/g, "").trim();
-		const expected =
-			action === "delete-global"
-				? afterState.kind !== "global"
-				: action === "rename-flag"
-					? afterState.kind === "flag"
-					: normalize(after) === normalize(plan.after);
-		if (!expected) {
-			return {
-				ok: false,
-				code: "invalid-type",
-				message: `rizin refused "${value}" for ${hexAddress(parsed.address)} (type or name not parseable).`,
-				status: 400,
-			};
-		}
+		const result = await applyRzGlobalEdit(
+			{
+				command: async (command) => {
+					await active.engine.command(active.id, command);
+				},
+				readState: () => this.#rzGlobalAt(active, parsed.address),
+				invalidate: () => this.#rzInvalidateLists(active.id),
+				persist: () => active.engine.persist(active.id),
+				address: parsed.address,
+			},
+			action,
+			state,
+			value,
+			await this.#rzTypeIndex(active),
+		);
+		if (!result.ok) return result;
 		return {
 			ok: true,
-			entry: { action, target, label: plan.label, before: plan.before, after, commands: plan.commands },
+			entry: {
+				action,
+				target,
+				label: result.label,
+				before: result.before,
+				after: result.after,
+				commands: result.commands,
+			},
 		};
 	}
 
@@ -1849,6 +1874,8 @@ export class UltravioletService {
 	readonly #rzFlags = new Map<string, Map<number, { name: string; kind: "data" | "function" }>>();
 	/** Globales typées (`avglj`), par projet + génération. */
 	readonly #rzGlobalsCache = new Map<string, Map<number, { name: string; type: string }>>();
+	/** Types rizin (`tj`), par projet + génération. */
+	readonly #rzTypes = new Map<string, Map<string, string>>();
 
 	/** Taille d'une fonction (`aflj` du modèle, ou `afij`). */
 	async #rzSize(active: { id: string; engine: RizinEngine }, address: number): Promise<number | null> {
@@ -5966,15 +5993,41 @@ export class UltravioletService {
 				"int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "size_t", "ssize_t",
 				"float", "double", "bool", "char *",
 			];
-			let declared: string[] = [];
+			let declared: Array<{ name: string; kind: TypeEntry["kind"]; size?: number }> = [];
 			try {
-				const list = await this.#rzJson<Array<string>>(active, "tj");
-				declared = list.filter((entry) => typeof entry === "string");
+				const list = await this.#rzJson<Array<Record<string, unknown>>>(active, "tj");
+				declared = list
+					.filter((entry) => typeof entry.type === "string")
+					.map((entry) => {
+						const kind =
+							entry.kind === "struct" || entry.kind === "union" || entry.kind === "enum"
+								? entry.kind
+								: entry.kind === "typedef"
+									? "typedef"
+									: "primitive";
+						return {
+							name: entry.type as string,
+							kind: kind as TypeEntry["kind"],
+							...(typeof entry.size === "number" && entry.size > 0 ? { size: entry.size / 8 } : {}),
+						};
+					});
 			} catch {
 				declared = [];
 			}
-			const names = [...new Set([...primitives, ...declared])].sort((left, right) => left.localeCompare(right));
-			return json({ epoch: 0, engine: "rizin", types: names.map((name) => ({ name, kind: "typedef" as const })) });
+			const seen = new Set<string>();
+			const types: TypeEntry[] = [];
+			for (const entry of declared) {
+				if (seen.has(entry.name)) continue;
+				seen.add(entry.name);
+				types.push(entry);
+			}
+			for (const name of primitives) {
+				if (seen.has(name)) continue;
+				seen.add(name);
+				types.push({ name, kind: "primitive" });
+			}
+			types.sort((left, right) => left.name.localeCompare(right.name));
+			return json({ epoch: 0, engine: "rizin", types });
 		}
 		const snapshot = await this.#modelSnapshot();
 		if (snapshot instanceof Response) return snapshot;

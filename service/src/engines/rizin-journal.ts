@@ -320,6 +320,149 @@ const MAX_TYPE = 120;
 const isCIdentifier = (text: string): boolean => C_IDENTIFIER.test(text) && text.length <= 80;
 
 /**
+ * Type canonique rizin, ou `null` si le type n'existe pas dans `tj`. Gère les
+ * pointeurs, tableaux et qualificateurs (`Pair`, `struct Pair`, `char[4]`,
+ * `unsigned long *`, `foo_t`). `index` vient de `tj` (nom → kind).
+ */
+export function canonicalRzType(input: string, index: ReadonlyMap<string, string>): string | null {
+	let text = input.trim().replace(/\s+/g, " ");
+	if (text.length === 0 || text.length > MAX_TYPE) return null;
+	text = text.replace(/\b(const|volatile|restrict)\b/g, "").replace(/\s+/g, " ").trim();
+	let suffix = "";
+	for (;;) {
+		const array = /\[\d*\]$/.exec(text);
+		if (!array) break;
+		suffix = `${array[0]}${suffix}`;
+		text = text.slice(0, array.index).trim();
+	}
+	while (text.endsWith("*")) {
+		suffix = `*${suffix}`;
+		text = text.slice(0, -1).trim();
+	}
+	if (text.length === 0) return null;
+	const qualified = /^(struct|union|enum)\s+([A-Za-z_][A-Za-z0-9_]*)$/.exec(text);
+	if (qualified) {
+		const kind = index.get(qualified[2]!);
+		if (kind !== qualified[1]) return null;
+		return `${qualified[1]} ${qualified[2]}${suffix}`;
+	}
+	const kind = index.get(text);
+	if (kind === "struct" || kind === "union" || kind === "enum") return `${kind} ${text}${suffix}`;
+	if (kind !== undefined) return `${text}${suffix}`;
+	// Mots-clés C sans entrée `tj` : `unsigned`, `signed`, `long`… restent
+	// acceptés par rizin (mesuré : `unsigned` repris tel quel).
+	const keywords = new Set(["void", "char", "short", "int", "long", "unsigned", "signed", "float", "double", "_Bool", "bool"]);
+	const words = text.split(" ").filter(Boolean);
+	if (words.length > 0 && words.every((word) => keywords.has(word))) return `${text}${suffix}`;
+	return null;
+}
+
+/** Plan préparé (type canonique) avant toute commande. */
+export type RzGlobalPrepared =
+	| {
+			ok: true;
+			commands: string[];
+			label: string;
+			before: string | null;
+			after: string | null;
+			wantedName: string | null;
+			wantedType: string | null;
+	  }
+	| { ok: false; code: string; message: string; status: number };
+
+/**
+ * Valide une action globale **avant** d'envoyer une commande : résout le type
+ * dans la base rizin (un inconnu ne produit aucune commande), puis construit le
+ * plan avec le type canonique (journalisé ensuite depuis `avglj`).
+ */
+export function prepareRzGlobalEdit(
+	action: RzGlobalAction,
+	state: RzGlobalState,
+	value: string,
+	typeIndex: ReadonlyMap<string, string>,
+): RzGlobalPrepared {
+	let editValue = value;
+	let wantedName: string | null = null;
+	let wantedType: string | null = null;
+	if (action === "create-global") {
+		let body: { name?: unknown; type?: unknown };
+		try {
+			body = JSON.parse(value) as { name?: unknown; type?: unknown };
+		} catch {
+			return { ok: false, code: "invalid-request", message: "create-global expects {name,type}.", status: 400 };
+		}
+		if (typeof body.name !== "string" || typeof body.type !== "string") {
+			return { ok: false, code: "invalid-request", message: "create-global expects {name,type}.", status: 400 };
+		}
+		const canonical = canonicalRzType(body.type, typeIndex);
+		if (canonical === null) {
+			return {
+				ok: false,
+				code: "invalid-type",
+				message: `"${body.type}" is not a type known by this engine (struct/union/enum/typedef/base).`,
+				status: 400,
+			};
+		}
+		wantedName = body.name.trim();
+		wantedType = canonical;
+		editValue = JSON.stringify({ name: wantedName, type: canonical });
+	} else if (action === "convert-global" || action === "retype-global") {
+		const canonical = canonicalRzType(value, typeIndex);
+		if (canonical === null) {
+			return {
+				ok: false,
+				code: "invalid-type",
+				message: `"${value}" is not a type known by this engine (struct/union/enum/typedef/base).`,
+				status: 400,
+			};
+		}
+		wantedType = canonical;
+		wantedName = state.name;
+		editValue = canonical;
+	} else if (action === "rename-global" || action === "rename-flag") {
+		wantedName = value.trim();
+		if (action === "rename-global") wantedType = state.type;
+	}
+	const plan = planRzGlobalEdit(action, state, editValue);
+	if (!plan.ok) return plan;
+	return { ...plan, wantedName, wantedType };
+}
+
+/**
+ * Vérifie l'état relu après commande. Si l'effet n'est pas exactement celui
+ * demandé, rend les commandes **inverses** à exécuter avant toute persistance.
+ */
+export function verifyRzGlobalEdit(
+	action: RzGlobalAction,
+	before: RzGlobalState,
+	after: RzGlobalState,
+	wantedName: string | null,
+	wantedType: string | null,
+): { ok: true } | { ok: false; inverse: string[] } {
+	const normalize = (text: string | null): string => (text ?? "").replace(/\s+/g, "").trim();
+	const ok =
+		action === "delete-global"
+			? after.kind !== "global"
+			: action === "rename-flag"
+				? after.kind === "flag" && (after.name === wantedName || after.flagName === wantedName)
+				: after.kind === "global" &&
+					after.name === wantedName &&
+					normalize(after.type) === normalize(wantedType ?? before.type);
+	if (ok) return { ok: true };
+	const inverse: string[] = [];
+	if ((action === "create-global" || action === "convert-global") && after.kind === "global" && after.name) {
+		inverse.push(`avgm ${after.name}`);
+	} else if (action === "rename-global" && after.kind === "global" && after.name && before.name) {
+		inverse.push(`avgn ${after.name} ${before.name}`);
+	} else if (action === "retype-global" && after.kind === "global" && before.name && before.type) {
+		inverse.push(`avgt ${before.name} ${JSON.stringify(before.type)}`);
+	} else if (action === "rename-flag" && after.kind === "flag" && after.flagName && before.flagName && after.flagName !== before.flagName) {
+		inverse.push(`fr ${after.flagName} ${before.flagName}`);
+	}
+	return { ok: false, inverse };
+}
+
+/**
  * Traduit une action « globale/donnée » (T4) en commandes rizin. Tout est
  * validé ici, à partir de l'état réellement lu : nom C, type sans
  * métacaractère, adresse déjà parsée. `value` porte le nom, le type, ou un

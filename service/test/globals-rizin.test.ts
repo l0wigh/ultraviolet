@@ -5,11 +5,15 @@
  * validé.
  */
 import { describe, expect, test } from "bun:test";
+import { applyRzGlobalEdit } from "../src/engines/rizin-global-edit";
 import {
+	canonicalRzType,
 	journalRecord,
 	journalStep,
 	planRzGlobalEdit,
+	prepareRzGlobalEdit,
 	replayPlan,
+	verifyRzGlobalEdit,
 	type RzGlobalState,
 	type RzJournal,
 	type RzJournalEntry,
@@ -97,8 +101,133 @@ describe("commandes globales", () => {
 	});
 });
 
-describe("journal et rejeu des globales", () => {
-	test("avga, avgn, avgt : commandes rejouées, undo/redo bornés", () => {
+describe("types rizin : validation avant commande et canonicalisation", () => {
+	// Index réel de `tj` sur uv-rzfix:test après `td "struct Pair {…}"`.
+	const index = new Map<string, string>([
+		["Pair", "struct"],
+		["int", "atomic"],
+		["char", "atomic"],
+	]);
+
+	test("Pair est accepté et canonicalisé en struct Pair ; foo_t inconnu est refusé", () => {
+		expect(canonicalRzType("Pair", index)).toBe("struct Pair");
+		expect(canonicalRzType("struct Pair *", index)).toBe("struct Pair*");
+		expect(canonicalRzType("char[4]", index)).toBe("char[4]");
+		expect(canonicalRzType("unsigned", index)).toBe("unsigned");
+		expect(canonicalRzType("foo_t", index)).toBeNull();
+	});
+
+	test("create-global Pair : commande et journal portent struct Pair", () => {
+		const prepared = prepareRzGlobalEdit(
+			"create-global",
+			none,
+			JSON.stringify({ name: "ga", type: "Pair" }),
+			index,
+		);
+		expect(prepared.ok).toBe(true);
+		if (!prepared.ok) return;
+		expect(prepared.commands).toEqual(['avga ga "struct Pair" @ 0x404050']);
+		expect(prepared.after).toBe("global:ga:struct Pair");
+		expect(prepared.wantedType).toBe("struct Pair");
+	});
+
+	test("create-global foo_unknown_t : refusé, aucune commande construite", () => {
+		const prepared = prepareRzGlobalEdit(
+			"create-global",
+			none,
+			JSON.stringify({ name: "gf", type: "foo_t" }),
+			index,
+		);
+		expect(prepared.ok).toBe(false);
+		if (prepared.ok) return;
+		expect(prepared.code).toBe("invalid-type");
+		expect("commands" in prepared).toBe(false);
+	});
+
+	test("avgt vers un type inconnu : refusé avant commande", () => {
+		const prepared = prepareRzGlobalEdit("retype-global", global, "foo_t", index);
+		expect(prepared.ok).toBe(false);
+		if (prepared.ok) return;
+		expect(prepared.code).toBe("invalid-type");
+		expect("commands" in prepared).toBe(false);
+	});
+
+	test("échec de vérification après coup : commande inverse exécutée, pas de persist/journal", async () => {
+		const commands: string[] = [];
+		let persisted = 0;
+		const after: RzGlobalState = { address: ADDRESS, kind: "global", name: "ga", type: "unknown_t", flagName: null };
+		const result = await applyRzGlobalEdit(
+			{
+				command: async (command) => {
+					commands.push(command);
+				},
+				readState: async () => after,
+				invalidate: () => undefined,
+				persist: async () => {
+					persisted += 1;
+				},
+				address: ADDRESS,
+			},
+			"create-global",
+			none,
+			JSON.stringify({ name: "ga", type: "Pair" }),
+			index,
+		);
+		expect(result.ok).toBe(false);
+		expect(commands).toEqual(['avga ga "struct Pair" @ 0x404050', "avgm ga"]);
+		expect(persisted).toBe(0);
+	});
+
+	test("foo_t refusé : aucune commande, aucun persist", async () => {
+		const commands: string[] = [];
+		let persisted = 0;
+		const result = await applyRzGlobalEdit(
+			{
+				command: async (command) => {
+					commands.push(command);
+				},
+				readState: async () => none,
+				invalidate: () => undefined,
+				persist: async () => {
+					persisted += 1;
+				},
+				address: ADDRESS,
+			},
+			"create-global",
+			none,
+			JSON.stringify({ name: "gf", type: "foo_t" }),
+			index,
+		);
+		expect(result.ok).toBe(false);
+		expect(commands).toEqual([]);
+		expect(persisted).toBe(0);
+	});
+
+	test("échec de vérification après coup : commande inverse, pas de journal", () => {
+		const check = verifyRzGlobalEdit(
+			"create-global",
+			none,
+			{ address: ADDRESS, kind: "global", name: "ga", type: "unknown_t", flagName: null },
+			"ga",
+			"struct Pair",
+		);
+		expect(check.ok).toBe(false);
+		if (check.ok) return;
+		expect(check.inverse).toEqual(["avgm ga"]);
+		// Symétrique pour un retype : on restaure l'ancien type.
+		const retype = verifyRzGlobalEdit(
+			"retype-global",
+			global,
+			{ ...global, type: "unknown_t" },
+			"g_raw",
+			"char[4]",
+		);
+		expect(retype.ok).toBe(false);
+		if (!retype.ok) expect(retype.inverse).toEqual(['avgt g_raw "int"']);
+	});
+});
+
+describe("journal et rejeu des globales", () => {	test("avga, avgn, avgt : commandes rejouées, undo/redo bornés", () => {
 		const create = plan("create-global", none, JSON.stringify({ name: "g", type: "int" }));
 		const rename = plan("rename-global", { ...global, name: "g" }, "g2");
 		const retype = plan("retype-global", { ...global, name: "g2" }, "char[4]");
