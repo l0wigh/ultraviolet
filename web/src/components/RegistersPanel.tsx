@@ -55,7 +55,7 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
 
   return (
     <div data-registers className="h-full overflow-auto p-2 text-[calc(11px*var(--uv-ui-scale))]">
-      <div className="mb-2 flex flex-wrap items-center gap-1">
+      <div data-eflags="" className="mb-2 flex flex-wrap items-center gap-1">
         <span className="text-dim-fog">eflags</span>
         {FLAGS.map((flag) => (
           <button

@@ -10,6 +10,7 @@
  *   uv.layout.codeFont     nom de police CSS             (défaut "JetBrains Mono")
  *   uv.layout.codeSize     entier px 10…20               (défaut "12")
  *   uv.layout.uiSize       entier px 11…16               (défaut "13")
+ *   uv.layout.debugDrawer  hauteur px du tiroir Debug, 0 = auto (défaut "0")
  *
  * La barre latérale n'est **pas** redimensionnable (retour de Thomas) : sa
  * largeur est fixe (`SIDEBAR_WIDTH`), aucune préférence n'est mémorisée.
@@ -21,6 +22,7 @@ export const SPLIT_KEY = "uv.layout.split";
 export const CODE_FONT_KEY = "uv.layout.codeFont";
 export const CODE_SIZE_KEY = "uv.layout.codeSize";
 export const UI_SIZE_KEY = "uv.layout.uiSize";
+export const DEBUG_DRAWER_KEY = "uv.layout.debugDrawer";
 
 /** Bornes, exportées pour les tests et les poignées. */
 /**
@@ -49,6 +51,8 @@ export interface LayoutPrefs {
   codeFont: string;
   codeSize: number;
   uiSize: number;
+  /** Hauteur du tiroir Debug en px ; 0 = hauteur par défaut calculée. */
+  debugDrawerHeight: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -90,6 +94,7 @@ export function readLayoutPrefs(): LayoutPrefs {
     codeFont: readString(CODE_FONT_KEY, DEFAULT_CODE_FONT),
     codeSize: readNumber(CODE_SIZE_KEY, DEFAULT_CODE_SIZE, CODE_SIZE_MIN, CODE_SIZE_MAX),
     uiSize: readNumber(UI_SIZE_KEY, DEFAULT_UI_SIZE, UI_SIZE_MIN, UI_SIZE_MAX),
+    debugDrawerHeight: readNumber(DEBUG_DRAWER_KEY, 0, 0, 10000),
   };
 }
 
@@ -102,6 +107,7 @@ let current: LayoutPrefs = typeof window === "undefined" ? {
   codeFont: DEFAULT_CODE_FONT,
   codeSize: DEFAULT_CODE_SIZE,
   uiSize: DEFAULT_UI_SIZE,
+  debugDrawerHeight: 0,
 } : readLayoutPrefs();
 
 function subscribe(listener: () => void): () => void {
@@ -141,6 +147,7 @@ function persist(prefs: LayoutPrefs): void {
     window.localStorage.setItem(CODE_FONT_KEY, prefs.codeFont);
     window.localStorage.setItem(CODE_SIZE_KEY, String(prefs.codeSize));
     window.localStorage.setItem(UI_SIZE_KEY, String(prefs.uiSize));
+    window.localStorage.setItem(DEBUG_DRAWER_KEY, String(prefs.debugDrawerHeight));
   } catch {
     // stockage bloqué : la préférence vaut pour la session
   }
@@ -154,6 +161,7 @@ export function setLayoutPrefs(patch: Partial<LayoutPrefs>): LayoutPrefs {
     codeFont: patch.codeFont ?? current.codeFont,
     codeSize: clamp(Math.round(patch.codeSize ?? current.codeSize), CODE_SIZE_MIN, CODE_SIZE_MAX),
     uiSize: clamp(Math.round(patch.uiSize ?? current.uiSize), UI_SIZE_MIN, UI_SIZE_MAX),
+    debugDrawerHeight: clamp(Math.round(patch.debugDrawerHeight ?? current.debugDrawerHeight), 0, 10000),
   };
   current = next;
   persist(next);
@@ -174,6 +182,7 @@ export function resetLayoutPrefs(): LayoutPrefs {
     codeFont: DEFAULT_CODE_FONT,
     codeSize: DEFAULT_CODE_SIZE,
     uiSize: DEFAULT_UI_SIZE,
+    debugDrawerHeight: 0,
   });
 }
 

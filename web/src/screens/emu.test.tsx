@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../App";
 import { FakeService } from "../test/fake-service";
 import { resetLayoutPrefs } from "../lib/layout-prefs";
+import { defaultDebugDrawerHeight } from "../components/DebugDrawer";
 import { breakpointsKey } from "../lib/use-emu";
 
 let fake: FakeService | null = null;
@@ -431,7 +432,7 @@ describe("console (point 8)", () => {
 });
 
 describe("long-poll et disposition (points 9 et 10)", () => {
-  it("le tiroir est fermable et de hauteur fixe", async () => {
+  it("le tiroir est fermable et sa hauteur par défaut se calcule", async () => {
     const { view, user } = await openWorkspace();
     await startSession(user);
     const drawer = await waitFor(() => {
@@ -439,9 +440,11 @@ describe("long-poll et disposition (points 9 et 10)", () => {
       expect(element).toBeTruthy();
       return element;
     });
-    // hauteur fixe : posée en style, pas de poignée de redimensionnement
-    expect(drawer.style.height).toBe("260px");
-    expect(drawer.querySelector('[role="separator"]')).toBeNull();
+    // onglets + eflags + cinq lignes de registres + châssis du panneau
+    expect(drawer.style.height).toBe(`${defaultDebugDrawerHeight(18, 24, 24)}px`);
+    const handle = drawer.querySelector('[role="separator"]') as HTMLElement;
+    expect(handle.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(Number(handle.getAttribute("aria-valuemin"))).toBe(defaultDebugDrawerHeight(18, 24, 24));
 
     await user.click(screen.getByRole("button", { name: "Close debug drawer" }));
     await waitFor(() => expect(view.container.querySelector("[data-debug-drawer]")).toBeNull());

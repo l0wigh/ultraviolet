@@ -10,6 +10,7 @@ import { FakeService } from "../test/fake-service";
 import { ResizeHandle } from "../components/ResizeHandle";
 import {
   CODE_SIZE_KEY,
+  DEBUG_DRAWER_KEY,
   CODE_FONT_KEY,
   SIDEBAR_KEY,
   SIDEBAR_WIDTH,
@@ -68,9 +69,9 @@ async function openWorkspace(options: { split?: boolean } = {}) {
 
 describe("préférences", () => {
   it("a des valeurs par défaut et les borne", () => {
-    expect(readLayoutPrefs()).toMatchObject({ sidebarOpen: true, split: 0.435, codeSize: 12, uiSize: 13 });
-    setLayoutPrefs({ split: 3, codeSize: 99, uiSize: 1 });
-    expect(readLayoutPrefs()).toMatchObject({ split: 0.85, codeSize: 20, uiSize: 11 });
+    expect(readLayoutPrefs()).toMatchObject({ sidebarOpen: true, split: 0.435, codeSize: 12, uiSize: 13, debugDrawerHeight: 0 });
+    setLayoutPrefs({ split: 3, codeSize: 99, uiSize: 1, debugDrawerHeight: -5 });
+    expect(readLayoutPrefs()).toMatchObject({ split: 0.85, codeSize: 20, uiSize: 11, debugDrawerHeight: 0 });
   });
 
   it("mémorise chaque clé au format attendu", () => {
@@ -80,12 +81,14 @@ describe("préférences", () => {
       codeFont: "Fira Code",
       codeSize: 16,
       uiSize: 14,
+      debugDrawerHeight: 300,
     });
     expect(window.localStorage.getItem(SIDEBAR_KEY)).toBe("0");
     expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0.25");
     expect(window.localStorage.getItem(CODE_FONT_KEY)).toBe("Fira Code");
     expect(window.localStorage.getItem(CODE_SIZE_KEY)).toBe("16");
     expect(window.localStorage.getItem(UI_SIZE_KEY)).toBe("14");
+    expect(window.localStorage.getItem(DEBUG_DRAWER_KEY)).toBe("300");
   });
 
   it("dérive la hauteur de ligne de la taille du code", () => {

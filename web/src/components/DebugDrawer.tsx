@@ -1,12 +1,16 @@
 /**
- * Tiroir Debug, en bas : **hauteur fixe**, seulement fermable (même règle que la
- * barre latérale, voulue par Thomas — pas de redimensionnement).
+ * Tiroir Debug, en bas. Hauteur par défaut : barre d'onglets + ligne eflags +
+ * cinq lignes de registres, le reste défile. Une poignée fine permet de
+ * l'agrandir jusqu'à la moitié de la fenêtre ; la hauteur est mémorisée dans
+ * les préférences de mise en page (`uv.layout.debugDrawer`).
  *
  * Onglets : Registres, Pile, Mémoire, Console, Points d'arrêt, Trace.
  * Les textes suivent `--uv-ui-scale` ; les valeurs hexadécimales portent
  * `.uv-code` (donc `--uv-code-size`).
  */
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { EmuBreakpoint, EmuState, EmuWatchpoint } from "../lib/emu-api";
+import { setLayoutPrefs, useLayoutPrefs } from "../lib/layout-prefs";
 import { BreakpointsPanel } from "./BreakpointsPanel";
 import { EmuConsole } from "./EmuConsole";
 import { MemoryPanel } from "./MemoryPanel";
@@ -26,7 +30,37 @@ const TABS: { id: DebugTab; label: string }[] = [
   { id: "trace", label: "Trace" },
 ];
 
-export const DEBUG_DRAWER_HEIGHT = 260;
+/** Nombre de lignes de registres visibles par défaut. */
+export const DEBUG_DEFAULT_ROWS = 5;
+/** Pas des flèches haut/bas sur la poignée (px). */
+export const DEBUG_DRAWER_STEP = 16;
+
+/** Châssis de la barre d'onglets : py liste 4+4, py bouton 2+2, filet bas 1. */
+const TAB_CHROME = 13;
+/** Boutons eflags : py 1+1 et bordure 1+1. */
+const EFLAGS_CHROME = 4;
+/** Panneau registres : p-2 haut/bas (16) et marge mb-2 sous eflags (8). */
+const REGISTER_CHROME = 24;
+
+/**
+ * Hauteur par défaut du tiroir, à partir des hauteurs de ligne **réelles**
+ * mesurées dans le DOM (onglets, eflags, une ligne de registre). La formule
+ * reste disponible pour le rendu initial et les tests sans mise en page.
+ */
+export function defaultDebugDrawerHeight(tabLine: number, eflagsLine: number, registerRow: number): number {
+  return tabLine + TAB_CHROME + eflagsLine + EFLAGS_CHROME + DEBUG_DEFAULT_ROWS * registerRow + REGISTER_CHROME;
+}
+
+/** Estimation initiale depuis les variables CSS, corrigée par la mesure. */
+function cssFallbackHeight(): number {
+  if (typeof window === "undefined") return defaultDebugDrawerHeight(18, 24, 24);
+  const style = getComputedStyle(document.documentElement);
+  const row = parseFloat(style.getPropertyValue("--uv-code-row")) || 24;
+  const scale = parseFloat(style.getPropertyValue("--uv-ui-scale")) || 1;
+  return defaultDebugDrawerHeight(Math.max(18, Math.round(18 * scale)), row, row);
+}
+
+const clampHeight = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 interface Props {
   state: EmuState | null;
@@ -79,13 +113,126 @@ export function DebugDrawer({
     TABS.findIndex((entry) => entry.id === tab),
     TABS.length,
   );
+  const prefs = useLayoutPrefs();
+  const section = useRef<HTMLElement | null>(null);
+  const [measuredDefault, setMeasuredDefault] = useState<number | null>(null);
+  const [liveHeight, setLiveHeight] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ pointer: number; height: number; next: number } | null>(null);
+  const [viewportHeight, setViewportHeight] = useState(() =>
+    typeof window === "undefined" ? 900 : window.innerHeight,
+  );
+  const fallback = cssFallbackHeight();
+  const defaultHeight = measuredDefault ?? fallback;
+
+  // Mesure réelle : onglets + eflags + une ligne de registre + châssis du panneau.
+  // Tant que les registres ne sont pas rendus (autre onglet), l'estimation CSS tient.
+  useLayoutEffect(() => {
+    const root = section.current;
+    if (!root) return;
+    const tablist = root.querySelector<HTMLElement>('[role="tablist"]');
+    const panel = root.querySelector<HTMLElement>("[data-registers]");
+    const eflags = panel?.querySelector<HTMLElement>("[data-eflags]");
+    const row = panel?.querySelector<HTMLElement>("tr[data-register]");
+    if (!tablist || !panel || !eflags || !row) return;
+    const tabLine = tablist.getBoundingClientRect().height;
+    const eflagsLine = eflags.getBoundingClientRect().height;
+    const registerRow = row.getBoundingClientRect().height;
+    if (tabLine <= 0 || eflagsLine <= 0 || registerRow <= 0) return;
+    const style = getComputedStyle(panel);
+    const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    const gap = parseFloat(getComputedStyle(eflags).marginBottom) || 0;
+    const next = Math.round(tabLine + padding + eflagsLine + gap + DEBUG_DEFAULT_ROWS * registerRow);
+    setMeasuredDefault((previous) => (previous === next ? previous : next));
+  }, [tab, prefs.uiSize, prefs.codeSize, Boolean(state)]);
+
+  useEffect(() => {
+    const onResize = () => setViewportHeight(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const maxHeight = Math.max(defaultHeight, Math.round(viewportHeight * 0.5));
+  const stored = prefs.debugDrawerHeight > 0 ? prefs.debugDrawerHeight : null;
+  const height = clampHeight(liveHeight ?? stored ?? defaultHeight, defaultHeight, maxHeight);
+
+  const endDrag = () => {
+    if (!drag.current) return;
+    const next = drag.current.next;
+    drag.current = null;
+    setDragging(false);
+    document.body.style.userSelect = "";
+    document.body.style.cursor = "";
+    setLayoutPrefs({ debugDrawerHeight: Math.round(next) });
+    setLiveHeight(null);
+  };
+
+  useEffect(
+    () => () => {
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    },
+    [],
+  );
+
   return (
     <section
+      ref={section}
       data-debug-drawer
       aria-label="Debug panels"
-      className="uv-island flex shrink-0 flex-col"
-      style={{ height: DEBUG_DRAWER_HEIGHT }}
+      className="uv-island relative flex shrink-0 flex-col"
+      style={{ height: Math.round(height) }}
     >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize debug drawer"
+        aria-valuenow={Math.round(height)}
+        aria-valuemin={Math.round(defaultHeight)}
+        aria-valuemax={Math.round(maxHeight)}
+        tabIndex={0}
+        data-debug-resize=""
+        data-dragging={dragging ? "true" : undefined}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          if (typeof event.currentTarget.setPointerCapture === "function") {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+          drag.current = { pointer: event.clientY, height, next: height };
+          setDragging(true);
+          document.body.style.userSelect = "none";
+          document.body.style.cursor = "row-resize";
+        }}
+        onPointerMove={(event) => {
+          const current = drag.current;
+          if (!current) return;
+          // glisser vers le haut agrandit le tiroir
+          const next = clampHeight(current.height + (current.pointer - event.clientY), defaultHeight, maxHeight);
+          current.next = next;
+          setLiveHeight(next);
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          event.preventDefault();
+          const direction = event.key === "ArrowUp" ? 1 : -1;
+          const next = clampHeight(height + direction * DEBUG_DRAWER_STEP, defaultHeight, maxHeight);
+          setLiveHeight(null);
+          setLayoutPrefs({ debugDrawerHeight: Math.round(next) });
+        }}
+        onDoubleClick={() => {
+          setLiveHeight(null);
+          setLayoutPrefs({ debugDrawerHeight: 0 });
+        }}
+        className="group absolute inset-x-0 top-0 z-10 flex h-[6px] cursor-row-resize items-center justify-center outline-none focus-visible:bg-horizon-glow/30"
+      >
+        <span
+          aria-hidden="true"
+          className="h-[2px] w-9 rounded-full bg-border transition group-hover:bg-iris-bright group-data-[dragging]:bg-iris-bright"
+        />
+      </div>
+
       <div
         ref={roving.ref}
         onKeyDown={roving.onKeyDown}
