@@ -104,21 +104,18 @@ it("une erreur 403 s'affiche avec le message du service", async () => {
   expect(document.querySelector('[data-log-entry="error"]')).toBeTruthy();
 });
 
-it("pas de sélecteur de mode sur un projet ghidra, présent sur rizin", async () => {
+it("pas de bascule uv/rz sur un projet ghidra, présente sur rizin", async () => {
   const ghidra = await open("ghidra");
-  expect(screen.queryByLabelText("Command mode")).toBeNull();
+  expect(screen.queryByLabelText(/^Command mode/)).toBeNull();
   ghidra.view.unmount();
   fake?.uninstall();
   window.localStorage.clear();
 
   const rizin = await open("rizin");
-  // replié par défaut : le sélecteur n'apparaît qu'une fois la barre dépliée
-  expect(screen.queryByLabelText("Command mode")).toBeNull();
-  await focusBar();
-  expect(screen.getByLabelText("Command mode")).toBeTruthy();
-  // Ctrl+. bascule uv ↔ rizin
+  expect(screen.getByLabelText(/^Command mode: uv/)).toBeTruthy();
+  // Ctrl+. bascule uv ↔ rz
   fireEvent.keyDown(window, { key: ".", ctrlKey: true });
-  await waitFor(() => expect((screen.getByLabelText("Command mode") as HTMLSelectElement).value).toBe("rizin"));
+  await waitFor(() => expect(screen.getByLabelText(/^Command mode: rz/)).toBeTruthy());
   expect(screen.getByText("rz>")).toBeTruthy();
   expect(rizin.service.calls.length).toBeGreaterThan(0);
 });

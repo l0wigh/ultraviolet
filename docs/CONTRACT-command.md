@@ -7,7 +7,7 @@ moteurs ; le mode `rizin` envoie une commande rizin brute, sous **liste blanche*
 
 ```
 POST /api/uv/command
-{ "line": "<texte>", "mode": "uv" | "rizin" }      // mode par défaut : "uv"
+{ "line": "<texte>", "mode": "uv" | "rizin" | "rz" }      // mode par défaut : "uv"
 ```
 
 Réponse `200` :
@@ -226,3 +226,69 @@ un rizin où le nom n'existe pas encore.
 `{ action: "native", commands: [...] }`, rejouée par le même plan que les autres
 (`replayPlan`). L'undo repasse donc par la reconstruction (`#rzRebuild`) — aucun second
 mécanisme d'historique.
+
+## Mode `rz` (prompt `rz>`) — commande rizin brute, **lecture seule**
+
+Ajouté au lot design v3/3. Le dock bascule entre `uv>` et `rz>` **seulement sur un projet Rizin**
+(clic sur l'invite ou `Ctrl+.`) ; le mode est mémorisé par projet (`uv.commandMode.<projet>`).
+
+```
+POST /api/uv/command
+{ "line": "px 32 @ 0x401000", "mode": "rz" }
+```
+
+Réponse `200` : `{ ok, command: "native", output, truncated, effects: { reload: false, … } }`.
+`output` est la sortie stdout de rizin, **tronquée à 256 Kio** et terminée par
+`… (output truncated)` ; `truncated` vaut alors `true`.
+
+Contrairement au mode `rizin` (ci-dessus, qui accepte aussi des mutations d'analyse), `rz`
+n'écrit **rien** : aucune réécriture en patch, aucune entrée de journal, aucun rechargement.
+
+### Liste blanche exacte
+
+Une ligne = **une** commande `<tête> [≤ 3 arguments] [@ <cible>]`. La tête doit être **égale** à
+une de celles-ci (pas de préfixe : `pdfs`, `pd?`, `iz-` sont refusés) :
+
+| Tête | Usage | Rôle |
+|---|---|---|
+| `afl` | `afl` | liste des fonctions |
+| `afll` | `afll` | liste détaillée |
+| `afi` | `afi [@ cible]` | informations d'une fonction |
+| `afb` | `afb [@ cible]` | blocs d'une fonction |
+| `px` | `px [len] [@ cible]` | hexdump |
+| `pxw` | `pxw [len] [@ cible]` | hexdump en mots de 32 bits |
+| `pd` | `pd [n] [@ cible]` | désassemble n instructions |
+| `pdf` | `pdf [@ cible]` | désassemble une fonction |
+| `ps` | `ps [len] [@ cible]` | chaîne |
+| `axt` / `axf` | `axt [cible]` | xrefs vers / depuis |
+| `iz` / `izz` | | chaînes (données / binaire entier) |
+| `ii` | | imports |
+| `ie` | | points d'entrée |
+| `is` | | symboles |
+| `iS` | | sections |
+| `i` | | informations du fichier |
+
+Grammaire des arguments et de la cible `@` :
+
+- un **nombre** : `0x401000`, `32`, `-4` ;
+- ou un **nom de symbole** : `main`, `sym.main`, `fcn.00401000`, avec un décalage `+`/`-` facultatif
+  (`main+4`) ;
+- une longueur (`px`, `pxw`, `pd`, `ps`) est **bornée à 65536** ;
+- ligne ≤ 200 caractères, ASCII imprimable seulement.
+
+### Refus (`403 forbidden-command`, message en clair)
+
+Tout ce qui n'est pas dans la table ci-dessus, et en particulier : écriture (`w`, `wx`, `wa`…),
+shell (`!`), chargement/sortie de fichier (`o`, `.`, `to`, `Ps`, `>`, `<`), pipes (`|`),
+redirections, chaînage (`;`), backticks et `$(…)`, variables `$$`, itérateurs `@@`, grep interne `~`,
+configuration (`e`), analyse mutante (`af`, `afn`, `CC`), débogage (`d…`), nouvelle ligne et tout
+caractère non ASCII imprimable. L'UI affiche le message **en rouge** dans le résultat du dock.
+
+`422 unsupported-for-engine` si le projet n'est pas Rizin ; `409 no-active-project` sans projet.
+
+`GET /api/uv/command/help` renvoie en plus `rizin: [{ name, usage, description, length? }]`
+(la table ci-dessus), que le tiroir d'aide affiche en mode `rz>`.
+
+### Smoke (conteneur jetable, projet Rizin)
+
+Voir `docs/smoke-dock.md`.

@@ -911,6 +911,11 @@ export class FakeService {
             { name: "xrefs", aliases: ["x"], usage: "x <addr|name>", engines: ["revng", "rizin", "ghidra"] },
             { name: "rz", aliases: [], usage: "rz <commande rizin>", engines: ["rizin"] },
           ],
+          rizin: [
+            { name: "afl", usage: "afl", description: "List functions" },
+            { name: "px", usage: "px [len] [@ <addr|name>]", description: "Hexdump" },
+            { name: "pd", usage: "pd [n] [@ <addr|name>]", description: "Disassemble n instructions" },
+          ],
         });
       }
 
@@ -929,6 +934,20 @@ export class FakeService {
           const failure = this.nextCommandError;
           this.nextCommandError = null;
           return this.error(failure.code, failure.message, failure.status);
+        }
+        if (body.mode === "rz") {
+          // même refus que le service : tout ce qui n'est pas une lecture simple
+          const line = String(body.line ?? "").trim();
+          if (/[;|!><`$~]/.test(line) || !/^(afl|afi|px|pxw|pd|pdf|ps|axt|axf|iz|izz|ii|ie|is|iS|i)(\s|$)/.test(line)) {
+            return this.error("forbidden-command", `Command "${line.split(/\s/)[0]}" is not allowed in rz> (read-only).`, 403);
+          }
+          return this.json({
+            ok: true,
+            command: "native",
+            output: `0x00401000  ${line}\n0x00401010  second line`,
+            truncated: false,
+            effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
+          });
         }
         return this.commandResult(String(body.line ?? ""));
       }

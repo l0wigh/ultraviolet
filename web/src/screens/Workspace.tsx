@@ -671,7 +671,7 @@ export function Workspace({
    * `POST /api/uv/command` ; le service décrit les effets, l'UI les applique.
    */
   const runLine = useCallback(
-    async (line: string, mode: "uv" | "rizin" = "uv") => {
+    async (line: string, mode: "uv" | "rizin" | "rz" = "uv") => {
       // en session, un `g` demandé par l'utilisateur garde l'onglet actif
       // (Disassembly reste Disassembly) ; hors session on garde la règle du goto
       const userGoto = emuActiveRef.current && /^g\s/i.test(line) && keepViewRef.current === 0;
@@ -713,7 +713,11 @@ export function Workspace({
         // `goto` rend l'identifiant interne de la vue (`/function/0x…:Code_x86_64`)
         // dans `output` : c'est de la navigation (déjà appliquée), pas un message.
         // résultat court pour le pied : la sortie du service, sinon « OK »
-        setCommandNotice(result.output && !INTERNAL_ID.test(result.output.trim()) ? result.output : "OK", false);
+        // `rz>` : la sortie va dans le tiroir du dock, le résultat court reste « OK »
+        setCommandNotice(
+          mode !== "rz" && result.output && !INTERNAL_ID.test(result.output.trim()) ? result.output : "OK",
+          false,
+        );
         const navigate = result.effects.navigate;
         // `navigateAddress` (goto) : on ouvre la fonction **et** l'instruction,
         // même si `navigate` porte aussi une adresse de repli
@@ -1305,7 +1309,7 @@ export function Workspace({
       <header
         data-epoch={status?.epoch ?? ""}
         data-topbar=""
-        className="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-[11px] min-[1360px]:grid-cols-[minmax(0,auto)_minmax(200px,1fr)_auto]"
+        className="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-[11px] min-[1360px]:grid-cols-[minmax(0,1fr)_minmax(120px,240px)_minmax(0,auto)]"
       >
         {/* Bloc 1 : identité + fil d'Ariane (projet / fonction / adresse / moteur) */}
         <div data-topbar-block="identity" className="uv-cluster order-1 min-[1360px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
@@ -1337,7 +1341,7 @@ export function Workspace({
           <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-iris-soft max-[1199px]:hidden">ultraviolet</span>
           {projectName ? (
             <span
-              className="max-w-[160px] shrink-0 truncate font-mono text-[calc(12px*var(--uv-ui-scale))] text-t2"
+              className="min-w-0 max-w-[160px] shrink truncate font-mono text-[calc(12px*var(--uv-ui-scale))] text-t2"
               title={projectName}
             >
               {projectName}
@@ -1348,10 +1352,10 @@ export function Workspace({
             {current?.name ?? "no function"}
           </span>
           {current ? (
-            <span className="shrink-0 rounded-md bg-elevated px-[6px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-iris-soft">{current.address}</span>
+            <span className="max-[1399px]:hidden shrink-0 rounded-md bg-elevated px-[6px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-iris-soft">{current.address}</span>
           ) : null}
           {/* texte discret ; la pastille ne sert qu'aux états anormaux (arrêt, démarrage, démo) */}
-          <span data-engine-label="" className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-t3">
+          <span data-engine-label="" className="shrink-0 max-[1599px]:hidden text-[calc(11px*var(--uv-ui-scale))] text-t3">
             {ENGINE_LABEL[engine]}
           </span>
           {analysis === "full" ? (
@@ -1860,13 +1864,23 @@ export function Workspace({
                         syncAddresses={syncAddresses}
                         onSelectedAddress={(address) => {
                           setAsmSelected(address);
-                          setSyncLines(address ? (syncMap?.linesByAddress.get(address) ?? []) : []);
+                          {
+                            // tableau égal : on garde la référence, sinon l'effet de
+                            // DisasmView (qui dépend de ce callback) reboucle à l'infini
+                            const next = address ? (syncMap?.linesByAddress.get(address) ?? []) : [];
+                            setSyncLines((previous) =>
+                              previous.length === next.length && previous.every((line, index) => line === next[index])
+                                ? previous
+                                : next,
+                            );
+                          }
                         }}
                         onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
                         onEdit={demo ? undefined : applyEdit}
                         editBusy={editBusy}
                         onBack={goBack}
                         onOpenData={(address) => openListing(address)}
+                        onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
                         patches={patches}
                         onPatchAsm={demo ? undefined : patchAsm}
                         onPatchTarget={setPatchTarget}
@@ -1997,10 +2011,10 @@ export function Workspace({
       </div>
 
       {/* Dock du bas : un seul îlot `--dock-bg` (barre de patch + ligne de commande) */}
-      <div data-dock="" className="uv-island shrink-0" style={{ background: "var(--color-dock-bg)" }}>
-      <PatchBar target={patchTarget} />
-
+      {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}
+      <div data-dock="" className="uv-island relative shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible" }}>
       <CommandBar
+        actions={<PatchBar target={patchTarget} />}
         result={commandResult}
         projectId={projectId}
         engine={engine}

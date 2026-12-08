@@ -156,6 +156,7 @@ import { RZ_OPTION_SPECS, optionCommands, validateRzOption } from "./engines/riz
 import { applyRzTypeEdit } from "./engines/rizin-type-edit";
 import { parseRzSignature, signatureMatches, type RzSignatureState } from "./engines/rizin-signature";
 import { guardRizin } from "./command/rizin-guard";
+import { guardRizinRaw, RZ_READONLY_COMMANDS, truncateRzOutput } from "./command/rizin-raw";
 import { EmuError, EmuManager, type EmuSession } from "./emu/session";
 import {
 	pcSymbolFor,
@@ -4650,8 +4651,30 @@ export class UltravioletService {
 		const { line, mode } = body as { line?: unknown; mode?: unknown };
 		if (typeof line !== "string") return apiError("invalid-request", "A `line` string is required.", 400);
 		const wantedMode = mode === undefined ? "uv" : mode;
-		if (wantedMode !== "uv" && wantedMode !== "rizin") {
-			return apiError("invalid-request", '`mode` must be "uv" or "rizin".', 400);
+		if (wantedMode !== "uv" && wantedMode !== "rizin" && wantedMode !== "rz") {
+			return apiError("invalid-request", '`mode` must be "uv", "rizin" or "rz".', 400);
+		}
+
+		// `rz>` : commande rizin brute, lecture seule, liste blanche stricte.
+		if (wantedMode === "rz") {
+			if (this.#engineOf(activeId) !== "rizin") {
+				return apiError("unsupported-for-engine", "The rz> mode is only available for rizin projects.", 422);
+			}
+			const raw = guardRizinRaw(line);
+			if (!raw.ok) return apiError("forbidden-command", raw.message, 403);
+			const active = this.#rzActive();
+			if (active instanceof Response) return active;
+			const out = await active.engine
+				.command(active.id, raw.command)
+				.catch((error: Error) => `error: ${error.message}`);
+			const cut = truncateRzOutput(out);
+			return json({
+				ok: true,
+				command: "native",
+				output: cut.output,
+				truncated: cut.truncated,
+				effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
+			});
 		}
 
 		const parsed = parseCommand(line, wantedMode);
@@ -5041,7 +5064,7 @@ export class UltravioletService {
 
 	/** `GET /api/uv/command/help` — aide et autocomplétion. */
 	commandHelpList(): Response {
-		return json({ commands: commandHelp() });
+		return json({ commands: commandHelp(), rizin: RZ_READONLY_COMMANDS });
 	}
 
 	/** Sorties concaténées des commandes rizin, tronquées à 256 Kio. */

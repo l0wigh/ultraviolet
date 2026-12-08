@@ -137,8 +137,11 @@ export interface LinearListing {
  * Contrat Commandes — /api/uv/command
  * ------------------------------------------------------------------ */
 
-/** Modes d'exécution : `uv` (portable) ou `rizin` (natif, projets rizin). */
-export type CommandMode = "uv" | "rizin";
+/**
+ * Modes d'exécution : `uv` (portable), `rizin` (natif, avec mutations d'analyse)
+ * ou `rz` (prompt `rz>` du dock : commande rizin brute en lecture seule).
+ */
+export type CommandMode = "uv" | "rizin" | "rz";
 
 export interface CommandEffects {
   reload: boolean;
@@ -161,10 +164,21 @@ export interface CommandHelpEntry {
   aliases: string[];
   usage: string;
   engines: Engine[];
+  description?: string;
+  example?: string;
+}
+
+/** Une commande rizin de la liste blanche `rz>` (lecture seule). */
+export interface RzHelpEntry {
+  name: string;
+  usage: string;
+  description: string;
 }
 
 export interface CommandHelp {
   commands: CommandHelpEntry[];
+  /** Liste blanche `rz>` (service du lot design v3/3). */
+  rizin?: RzHelpEntry[];
 }
 
 /* ------------------------------------------------------------------ *
@@ -249,6 +263,8 @@ export interface CommandResult {
   ok: true;
   command: string;
   output: string;
+  /** `rz>` : la sortie a été coupée à 256 Kio. */
+  truncated?: boolean;
   effects: CommandEffects;
 }
 
