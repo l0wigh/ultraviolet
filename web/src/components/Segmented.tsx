@@ -22,12 +22,20 @@ interface Props {
   size?: "sm" | "md";
   /** Occupe toute la largeur, segments égaux (sélecteur de moteur de l'accueil). */
   fill?: boolean;
+  /**
+   * Sans cadre ni fond propres : le groupe se pose dans un conteneur qui porte
+   * déjà le cadre (bloc `views` de la barre du haut). Évite le double bord.
+   */
+  bare?: boolean;
 }
 
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
-export function Segmented({ label, segments, size = "md", fill = false }: Props) {
+export function Segmented({ label, segments, size = "md", fill = false, bare = false }: Props) {
   const text = size === "sm" ? "text-[calc(11px*var(--uv-ui-scale))]" : "text-[calc(12px*var(--uv-ui-scale))]";
+  // Dans un cadre déjà posé (barre du haut), des segments plus compacts laissent
+  // tenir les cinq vues et les actions sur une seule ligne dès 1000 px.
+  const pad = bare ? "px-2" : "px-3";
   const roving = useRovingTabindex(
     segments.findIndex((segment) => segment.pressed),
     segments.length,
@@ -39,7 +47,8 @@ export function Segmented({ label, segments, size = "md", fill = false }: Props)
       role="group"
       aria-label={label}
       className={[
-        "items-center gap-[2px] rounded-lg border border-border bg-well p-[3px]",
+        "items-center gap-[2px]",
+        bare ? "flex shrink-0" : "rounded-lg border border-border bg-well p-[3px]",
         fill ? "grid auto-cols-fr grid-flow-col" : "flex shrink-0",
       ].join(" ")}
     >
@@ -54,7 +63,8 @@ export function Segmented({ label, segments, size = "md", fill = false }: Props)
           title={segment.title}
           data-live={segment.live ? "" : undefined}
           className={[
-            "rounded-[5px] px-3 py-[3px] font-medium transition",
+            "rounded-[5px] py-[3px] font-medium transition",
+            pad,
             text,
             segment.pressed
               ? "bg-elevated text-t1"

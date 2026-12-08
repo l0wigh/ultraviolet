@@ -1324,7 +1324,7 @@ export function Workspace({
       <header
         data-epoch={status?.epoch ?? ""}
         data-topbar=""
-        className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-[11px] min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,350px)_auto]"
+        className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-[11px] min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,24vw)_minmax(0,1fr)]"
       >
         {/* Bloc 1 : tuile « U » (retour aux projets), précédent / suivant, fil d'Ariane */}
         <div data-topbar-block="identity" className="uv-cluster order-1 min-[1000px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
@@ -1417,10 +1417,11 @@ export function Workspace({
           </kbd>
         </button>
 
-        <div className="contents min-[1000px]:flex min-[1000px]:min-w-0 min-[1000px]:items-center min-[1000px]:justify-end min-[1000px]:gap-[10px]">
+        <div className="contents min-[1000px]:flex min-[1000px]:min-w-0 min-[1000px]:items-center min-[1000px]:justify-end min-[1000px]:gap-[6px]">
           {/* Bloc 3 : sélecteur de vue autonome */}
           <div data-topbar-block="views" className="uv-cluster order-4 justify-self-end min-[1000px]:order-none">
             <Segmented
+              bare
               label="View"
               segments={[
                 {
@@ -1493,7 +1494,7 @@ export function Workspace({
           </div>
 
           {/* Bloc 4 : annuler / rétablir, fond animé, réglages (thème et compteur y vivent) */}
-          <div data-topbar-block="actions" className="uv-cluster order-2 min-w-0 justify-self-end max-w-full min-[1000px]:order-none">
+          <div data-topbar-block="actions" className="uv-cluster order-2 min-w-0 justify-self-end max-w-full max-[1099px]:gap-[2px] max-[1099px]:px-[5px] min-[1000px]:order-none">
           <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {editBusy ? "Saving…" : busy ? "Loading…" : ""}
           </span>
