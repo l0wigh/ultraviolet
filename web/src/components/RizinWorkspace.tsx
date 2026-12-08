@@ -44,6 +44,7 @@ import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
 import { patchAt } from "../lib/patch-range";
+import { usePatchTarget, type PatchTarget } from "../lib/patch-target";
 import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import type { NavSource } from "../api/nav";
@@ -179,6 +180,8 @@ export interface RizinWorkspaceProps {
   patches?: Patch[];
   /** Écrit un patch d'assembleur (Shift+A) ; le parent applique les effets. */
   onPatchAsm?: (address: string, asm: string) => Promise<void>;
+  /** Instruction ciblée, publiée pour la barre de patch du pied. */
+  onPatchTarget?: (target: PatchTarget | null) => void;
   /** Cible des appelants (touche X sur la fonction courante). */
   onShowCallers?: (functionId: string) => void;
   /** Adresse demandée de l'extérieur. */
@@ -222,6 +225,7 @@ export function RizinWorkspace({
   onCommand,
   patches = [],
   onPatchAsm,
+  onPatchTarget,
   nav,
   indexSource,
   onEdit,
@@ -1885,6 +1889,34 @@ export function RizinWorkspace({
     const line = pane?.querySelector(`[data-c-line="${syncLine + 1}"]`) as HTMLElement | null;
     followIntoView(pane, line);
   }, [split, syncLine, selected]);
+
+  /** Barre de patch du pied : même cible et mêmes actions que le menu clic droit. */
+  const patchInstruction =
+    onCommand && asmOptions && selected
+      ? (instructions.find((entry) => entry.address.toLowerCase() === selected.toLowerCase()) ?? null)
+      : null;
+  usePatchTarget(
+    onPatchTarget,
+    patchInstruction
+      ? {
+          address: patchInstruction.address,
+          mnemonic: patchInstruction.mnemonic,
+          conditional: fromRzInstruction(patchInstruction).kind === "cjump",
+          patched: patchAt(patches, patchInstruction.address) !== null,
+          canAssemble: Boolean(onPatchAsm),
+        }
+      : null,
+    (action, address) => {
+      if (action === "assemble") {
+        setAsmEditor({
+          address,
+          initial: patchInstruction?.operands ? `${patchInstruction.mnemonic} ${patchInstruction.operands}` : (patchInstruction?.mnemonic ?? ""),
+        });
+        return;
+      }
+      void onCommand?.(patchCommand(action, address) ?? "").catch(() => undefined);
+    },
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">

@@ -245,9 +245,11 @@ it("le bandeau stale n'apparaît qu'avec au moins un patch", async () => {
   fake?.uninstall();
   window.localStorage.clear();
 
-  const { view } = await openListing("revng", [patch]);
+  const { view, user } = await openListing("revng", [patch]);
+  // design v2 : le bandeau vit en haut du panneau C
+  await user.click(screen.getByRole("button", { name: "C" }));
   await waitFor(() => expect(view.container.querySelector("[data-patch-banner]")).toBeTruthy());
-  expect(view.container.querySelector("[data-patch-banner]")?.textContent).toContain("not reflected in rev.ng");
+  expect(view.container.querySelector("[data-patch-banner]")?.textContent).toContain("not in the C yet");
 });
 
 /* --- P4.5 hex éditable ---------------------------------------------------- */

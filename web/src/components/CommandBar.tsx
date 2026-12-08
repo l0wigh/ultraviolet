@@ -47,7 +47,12 @@ export interface CommandBarProps {
   loadHelp?: () => Promise<CommandHelp>;
   /** Une commande est déjà en vol côté espace de travail (touches P/U/C/A). */
   busy?: boolean;
+  /** Dernier résultat court (vert = OK, rouge = erreur), à droite du champ. */
+  result?: { text: string; error: boolean } | null;
 }
+
+/** Commandes fréquentes : la puce préremplit le champ, sans l'exécuter. */
+export const COMMAND_CHIPS = ["g", "x", "help"] as const;
 
 interface LogEntry {
   id: number;
@@ -66,6 +71,7 @@ export function CommandBar({
   onReleaseFocus,
   loadHelp,
   busy: parentBusy = false,
+  result = null,
 }: CommandBarProps) {
   const storedOpen = typeof window !== "undefined" ? window.localStorage.getItem(COMMAND_BAR_OPEN_KEY) : null;
   const [open, setOpen] = useState(storedOpen === "true");
@@ -380,6 +386,39 @@ export function CommandBar({
           autoComplete="off"
           className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none aria-busy:opacity-60"
         />
+        {/* zone toujours montée : une région aria-live doit exister avant son texte */}
+        <span
+          aria-live="polite"
+          data-command-result={result ? (result.error ? "error" : "ok") : undefined}
+          title={result?.text}
+          className={[
+            "min-w-0 max-w-[40%] shrink truncate text-[calc(11px*var(--uv-ui-scale))]",
+            result ? (result.error ? "text-danger" : "text-success") : "",
+          ].join(" ")}
+        >
+          {result ? (
+            <>
+              <span aria-hidden="true">{result.error ? "✗ " : "✓ "}</span>
+              <span data-command-notice="">{result.text}</span>
+            </>
+          ) : null}
+        </span>
+        {COMMAND_CHIPS.map((chip) => (
+          <button
+            key={chip}
+            type="button"
+            aria-label={`Prefill ${chip}`}
+            title={`Prefill “${chip}”`}
+            onClick={() => {
+              setInput(chip === "help" ? "help" : `${chip} `);
+              setOpen(true);
+              inputRef.current?.focus();
+            }}
+            className="shrink-0 rounded-full border border-glass-white-10 px-2 font-mono text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
+          >
+            {chip}
+          </button>
+        ))}
         {isRunning ? (
           <span role="status" className="text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam">
             Running…

@@ -15,6 +15,7 @@ import type { LinearLine } from "../api/types";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
 import { patchAt } from "../lib/patch-range";
+import { usePatchTarget, type PatchTarget } from "../lib/patch-target";
 import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import { DisasmLineRow } from "./DisasmLineRow";
@@ -76,6 +77,8 @@ export interface LinearListingProps {
   patches?: Patch[];
   /** Écrit un patch d'assembleur ; le parent applique les effets. */
   onPatchAsm?: (address: string, asm: string) => Promise<void>;
+  /** Instruction ciblée, publiée pour la barre de patch du pied. */
+  onPatchTarget?: (target: PatchTarget | null) => void;
   /**
    * Le parent demande le focus après un `goto` : on le pose **ici**, une fois la
    * vue montée (et après l'arrivée des lignes), jamais depuis un `setTimeout`
@@ -112,6 +115,7 @@ export function LinearListing({
   busy = false,
   patches = [],
   onPatchAsm,
+  onPatchTarget,
   autoFocus = false,
   onFocused,
 }: LinearListingProps) {
@@ -495,6 +499,29 @@ export function LinearListing({
       setTypeEditor({ ...typeEditor, saving: false, error: cause instanceof Error ? cause.message : String(cause) });
     }
   }, [onCommand, typeEditor]);
+
+  /** Barre de patch du pied : même cible et mêmes actions que le menu clic droit. */
+  const patchLine = lines.find((entry) => entry.address === selected) ?? null;
+  const patchMnemonic = patchLine?.disasm.trim().split(/\s+/)[0] ?? "";
+  usePatchTarget(
+    onPatchTarget,
+    patchLine && patchMnemonic
+      ? {
+          address: patchLine.address,
+          mnemonic: patchMnemonic,
+          conditional: branchKindOf(patchMnemonic) === "cjump",
+          patched: patchAt(patches, patchLine.address) !== null,
+          canAssemble: Boolean(onPatchAsm),
+        }
+      : null,
+    (action, address) => {
+      if (action === "assemble") {
+        setAsmEditor({ address, initial: patchLine?.disasm ?? "" });
+        return;
+      }
+      void onCommand(patchCommand(action, address) ?? "").catch(() => undefined);
+    },
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">

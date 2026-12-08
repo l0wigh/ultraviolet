@@ -20,37 +20,41 @@ export interface PatchMenuActions {
   onRevert: (address: string) => void;
 }
 
-/** Entrées du groupe « patch » (à insérer dans un menu existant). */
-export function patchMenuItems(actions: PatchMenuActions, close: () => void): ReactNode[] {
-  const items: ReactNode[] = [];
+/** Une action de patch applicable : source unique du menu clic droit et de la barre du pied. */
+export interface PatchEntry {
+  id: "assemble" | "nop" | "invert" | "revert";
+  /** Libellé complet (menu). */
+  label: string;
+  /** Libellé court (barre du pied). */
+  short: string;
+  shortcut: string;
+  run: () => void;
+}
+
+/** Actions disponibles pour cette instruction, dans l'ordre : règles communes au menu et à la barre. */
+export function patchEntries(actions: PatchMenuActions): PatchEntry[] {
+  const entries: PatchEntry[] = [];
   if (actions.onAssemble) {
     const assemble = actions.onAssemble;
-    items.push(
-      <MenuItem key="patch-asm" shortcut="Shift+A" onClick={() => { close(); assemble(actions.address); }}>
-        Patch instruction…
-      </MenuItem>,
-    );
+    entries.push({ id: "assemble", label: "Patch instruction…", short: "Patch…", shortcut: "Shift+A", run: () => assemble(actions.address) });
   }
-  items.push(
-    <MenuItem key="patch-nop" shortcut="Shift+N" onClick={() => { close(); actions.onNop(actions.address); }}>
-      NOP instruction
-    </MenuItem>,
-  );
+  entries.push({ id: "nop", label: "NOP instruction", short: "NOP", shortcut: "Shift+N", run: () => actions.onNop(actions.address) });
   if (actions.conditional) {
-    items.push(
-      <MenuItem key="patch-invert" shortcut="Shift+J" onClick={() => { close(); actions.onInvert(actions.address); }}>
-        Invert jump
-      </MenuItem>,
-    );
+    entries.push({ id: "invert", label: "Invert jump", short: "Invert", shortcut: "Shift+J", run: () => actions.onInvert(actions.address) });
   }
   if (actions.patched) {
-    items.push(
-      <MenuItem key="patch-revert" shortcut="Shift+R" onClick={() => { close(); actions.onRevert(actions.address); }}>
-        Revert patch
-      </MenuItem>,
-    );
+    entries.push({ id: "revert", label: "Revert patch", short: "Revert", shortcut: "Shift+R", run: () => actions.onRevert(actions.address) });
   }
-  return items;
+  return entries;
+}
+
+/** Entrées du groupe « patch » (à insérer dans un menu existant). */
+export function patchMenuItems(actions: PatchMenuActions, close: () => void): ReactNode[] {
+  return patchEntries(actions).map((entry) => (
+    <MenuItem key={`patch-${entry.id}`} shortcut={entry.shortcut} onClick={() => { close(); entry.run(); }}>
+      {entry.label}
+    </MenuItem>
+  ));
 }
 
 /** Menu autonome (vue ASM rev.ng) : groupe « patch » seul, fermé par Échap ou un clic ailleurs. */

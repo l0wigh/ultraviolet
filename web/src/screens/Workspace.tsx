@@ -8,6 +8,9 @@ import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
+import { PatchBanner, readBannerDismissed, writeBannerDismissed } from "../components/PatchBanner";
+import { PatchBar } from "../components/PatchBar";
+import type { PatchTarget } from "../lib/patch-target";
 import { Segmented } from "../components/Segmented";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { ThemeSelect } from "../components/ThemeSelect";
@@ -272,7 +275,13 @@ export function Workspace({
   /** Adresse du listing linéaire ouvert (hors fonction). */
   const [listingAddress, setListingAddress] = useState<string | null>(null);
   /** Message de la dernière commande (sortie ou erreur 4xx, non bloquante). */
-  const [commandNotice, setCommandNotice] = useState<string | null>(null);
+  /** Dernier résultat court d'une commande, montré à droite de la barre de commandes (pied). */
+  const [commandResult, setCommandResult] = useState<{ text: string; error: boolean } | null>(null);
+  const setCommandNotice = useCallback((text: string | null, error = true) => {
+    setCommandResult(text === null ? null : { text, error });
+  }, []);
+  /** Instruction ciblée dans une vue ASM ou le Listing (barre de patch du pied). */
+  const [patchTarget, setPatchTarget] = useState<PatchTarget | null>(null);
   const [commandRunning, setCommandRunning] = useState(false);
   /** Une seule commande à la fois (Ghidra prend 10 à 18 s). */
   const commandBusy = useRef(false);
@@ -283,6 +292,26 @@ export function Workspace({
   /** Patchs d'octets du projet et état de synchronisation du moteur. */
   const [patches, setPatches] = useState<Patch[]>([]);
   const [engineSync, setEngineSync] = useState<"live" | "stale">("live");
+  /** Bandeau « patch pas dans le C » fermé pour la session (par projet et moteur). */
+  const [bannerDismissed, setBannerDismissed] = useState(() => readBannerDismissed(projectId, engine));
+  useEffect(() => setBannerDismissed(readBannerDismissed(projectId, engine)), [projectId, engine]);
+  const forkPatched = useCallback(async () => {
+    const fork = await service.forkPatched();
+    window.location.hash = `#/project/${fork.id}`;
+  }, []);
+  const patchBanner = (
+    <PatchBanner
+      engine={engine}
+      patchCount={patches.length}
+      stale={engineSync === "stale"}
+      dismissed={bannerDismissed}
+      onDismiss={() => {
+        writeBannerDismissed(projectId, engine);
+        setBannerDismissed(true);
+      }}
+      onFork={() => void forkPatched().catch(() => undefined)}
+    />
+  );
   /** Position de défilement à restaurer après un rechargement (top **et** left). */
   const pendingScroll = useRef<ScrollPosition | null>(null);
   /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
@@ -637,6 +666,7 @@ export function Workspace({
             // une ligne de la fonction résolue : on garde l'onglet actif et la
             // ligne demandée devient la sélection (Ghidra, rev.ng)
             openFunctionAt(resolved.function, resolved.address ?? address);
+            setCommandNotice("OK", false);
             return neutral;
           }
           // pas de fonction (rizin sur un binaire strippé : `resolve` rend une
@@ -650,7 +680,8 @@ export function Workspace({
         if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
         // `goto` rend l'identifiant interne de la vue (`/function/0x…:Code_x86_64`)
         // dans `output` : c'est de la navigation (déjà appliquée), pas un message.
-        if (result.output && !INTERNAL_ID.test(result.output.trim())) setCommandNotice(result.output);
+        // résultat court pour le pied : la sortie du service, sinon « OK »
+        setCommandNotice(result.output && !INTERNAL_ID.test(result.output.trim()) ? result.output : "OK", false);
         const navigate = result.effects.navigate;
         // `navigateAddress` (goto) : on ouvre la fonction **et** l'instruction,
         // même si `navigate` porte aussi une adresse de repli
@@ -1314,6 +1345,7 @@ export function Workspace({
           ) : null}
         </div>
 
+        <div className="max-[899px]:flex-none">
         <Segmented
           label="View"
           segments={[
@@ -1371,8 +1403,10 @@ export function Workspace({
               id: "debug",
               label: "Debug",
               ariaLabel: "Debug",
-              title: "Debug (F9)",
-              pressed: emu.active,
+              // une session n'allume pas le segment : la vue courante reste la seule
+              // allumée, la session se lit au point vert
+              live: emu.active,
+              title: emu.active ? "Debug session running (F9)" : "Debug (F9)",
               onClick: () => {
                 // après `exited` / `faulted`, Debug relance : la boîte se rouvre
                 const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
@@ -1382,21 +1416,12 @@ export function Workspace({
             },
           ]}
         />
+        </div>
 
-        <div className="flex shrink-0 items-center justify-end gap-2 text-[calc(12px*var(--uv-ui-scale))] max-[899px]:basis-full max-[899px]:flex-wrap">
+        <div className="flex shrink-0 items-center justify-end gap-2 text-[calc(12px*var(--uv-ui-scale))] max-[899px]:min-w-0 max-[899px]:flex-1">
           <span className="pr-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {editBusy ? "Saving…" : busy ? "Loading…" : ""}
           </span>
-          {commandNotice ? (
-            <span
-              role="status"
-              data-command-notice=""
-              className="min-w-0 max-w-[220px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac"
-              title={commandNotice}
-            >
-              {commandNotice}
-            </span>
-          ) : null}
           {syncNotice ? (
             <span role="status" className="min-w-0 max-w-[200px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam" title={syncNotice}>
               {syncNotice}
@@ -1414,7 +1439,9 @@ export function Workspace({
             onClick={() => setPaletteOpen(true)}
             className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
           >
-            Palette <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Ctrl+P</kbd>
+            <span className="max-[899px]:hidden">Palette</span>
+            <span aria-hidden="true" className="hidden max-[899px]:inline">⌘</span>{" "}
+            <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Ctrl+P</kbd>
           </button>
           <button
             type="button"
@@ -1427,7 +1454,9 @@ export function Workspace({
               explainOn ? "border-horizon-glow/60 text-lilac-beam" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
             ].join(" ")}
           >
-            Explain <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Shift+E</kbd>
+            <span className="max-[899px]:hidden">Explain</span>
+            <span aria-hidden="true" className="hidden max-[899px]:inline">?</span>{" "}
+            <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Shift+E</kbd>
           </button>
           <button
             type="button"
@@ -1441,7 +1470,7 @@ export function Workspace({
             }
             className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
           >
-            ↶ Undo
+            ↶<span className="max-[899px]:hidden"> Undo</span>
           </button>
           <button
             type="button"
@@ -1455,7 +1484,7 @@ export function Workspace({
             }
             className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
           >
-            ↷ Redo
+            ↷<span className="max-[899px]:hidden"> Redo</span>
           </button>
           <button
             type="button"
@@ -1521,19 +1550,6 @@ export function Workspace({
             className="ml-auto rounded-full border border-warning-line/60 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-warning-strong"
           >
             Restart session
-          </button>
-        </div>
-      ) : null}
-
-      {engineSync === "stale" && patches.length > 0 ? (
-        <div role="status" data-patch-banner="" className="flex shrink-0 items-center gap-3 border-b border-warning-line/40 bg-warning-tint/10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-warning-soft">
-          <span>Patched bytes are not reflected in rev.ng output. Fork a patched project to re-analyze.</span>
-          <button
-            type="button"
-            onClick={() => void service.forkPatched().then((fork) => { window.location.hash = `#/project/${fork.id}`; })}
-            className="ml-auto rounded-full border border-warning-line/60 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-warning-strong"
-          >
-            Fork
           </button>
         </div>
       ) : null}
@@ -1613,6 +1629,7 @@ export function Workspace({
         )}
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {(tab === "c" && !split) || (split && engine !== "revng" && (tab === "c" || tab === "disassembly")) ? patchBanner : null}
           {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
               défilement, ce conteneur ne fait que clipper. La garde de rendu
               évite qu'une vue en erreur laisse un écran noir. */}
@@ -1643,6 +1660,7 @@ export function Workspace({
                 busy={commandRunning}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
+                onPatchTarget={setPatchTarget}
                 autoFocus={listingFocus}
                 onFocused={() => setListingFocus(false)}
                 load={(address, options) =>
@@ -1698,6 +1716,7 @@ export function Workspace({
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
+                onPatchTarget={setPatchTarget}
               />
             ) : tab === "hex" ? (
               <HexView
@@ -1723,6 +1742,7 @@ export function Workspace({
                   className="flex min-h-0 min-w-0 flex-col"
                 >
                   <p className="px-2 py-[2px] text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">C</p>
+                  {patchBanner}
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.c && current ? (
                       <PtmlView
@@ -1802,6 +1822,7 @@ export function Workspace({
                         onOpenData={(address) => openListing(address)}
                         patches={patches}
                         onPatchAsm={demo ? undefined : patchAsm}
+                        onPatchTarget={setPatchTarget}
                       />
                     ) : (
                       <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
@@ -1869,6 +1890,7 @@ export function Workspace({
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
+                onPatchTarget={setPatchTarget}
               />
             ) : content && content.tab === tab ? (
               <PtmlView
@@ -1917,7 +1939,10 @@ export function Workspace({
         </section>
       </div>
 
+      <PatchBar target={patchTarget} />
+
       <CommandBar
+        result={commandResult}
         projectId={projectId}
         engine={engine}
         functions={functions}

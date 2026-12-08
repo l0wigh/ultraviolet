@@ -8,7 +8,10 @@ export interface Segment {
   /** Nom accessible quand il diffère du texte visible. */
   ariaLabel?: string;
   title?: string;
-  pressed: boolean;
+  /** `undefined` : pas d'`aria-pressed` (segment qui n'est jamais la vue courante, ex. Debug). */
+  pressed?: boolean;
+  /** Session en cours : point vert et contour, sans allumer le segment. */
+  live?: boolean;
   onClick: () => void;
 }
 
@@ -35,14 +38,17 @@ export function Segmented({ label, segments, size = "md" }: Props) {
           aria-pressed={segment.pressed}
           aria-label={segment.ariaLabel}
           title={segment.title}
+          data-live={segment.live ? "" : undefined}
           className={[
             "rounded-full px-3 py-[3px] transition",
             text,
             segment.pressed
               ? "bg-ultraviolet-core/30 text-soft-quartz halo-active"
               : "text-ash-lilac hover:text-soft-quartz",
+            segment.live ? "border border-emu-pc/60 text-emu-pc" : "",
           ].join(" ")}
         >
+          {segment.live ? <span aria-hidden="true" className="mr-1 inline-block h-[6px] w-[6px] rounded-full bg-emu-pc align-middle" /> : null}
           {segment.label}
         </button>
       ))}

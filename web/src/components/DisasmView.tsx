@@ -27,6 +27,7 @@ import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-p
 import { sanitizePtml } from "../lib/sanitize";
 import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
+import { usePatchTarget, type PatchTarget } from "../lib/patch-target";
 import { patchAt } from "../lib/patch-range";
 import { PatchAsmEditor } from "./PatchAsmEditor";
 import { PatchMenu } from "./PatchMenu";
@@ -89,6 +90,8 @@ interface Props {
   patches?: Patch[];
   /** Écrit un patch d'assembleur (Shift+A) ; le parent applique les effets. */
   onPatchAsm?: (address: string, asm: string) => Promise<void>;
+  /** Instruction ciblée, publiée pour la barre de patch du pied. */
+  onPatchTarget?: (target: PatchTarget | null) => void;
   /** Adresse demandée de l'extérieur (aller à, xref, marque-page). */
   requestedAddress?: string | null;
   /** Édition : commentaire de fin de ligne (action `comment`). */
@@ -134,6 +137,7 @@ export function DisasmView({
   onCommand,
   patches = [],
   onPatchAsm,
+  onPatchTarget,
   requestedAddress,
   onEdit,
   editBusy = false,
@@ -616,6 +620,29 @@ export function DisasmView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onCommand, rows, selected]);
+
+  /** Barre de patch du pied : même cible et mêmes actions que le menu clic droit. */
+  const patchRow = onCommand && selected ? (rows.find((entry) => entry.address === selected) ?? null) : null;
+  const patchLine = patchRow ? fromDisasmRow(patchRow) : null;
+  usePatchTarget(
+    onPatchTarget,
+    patchRow && patchLine
+      ? {
+          address: patchRow.address,
+          mnemonic: patchLine.mnemonic,
+          conditional: patchLine.kind === "cjump",
+          patched: patchAt(patches, patchRow.address) !== null,
+          canAssemble: Boolean(onPatchAsm),
+        }
+      : null,
+    (action, address) => {
+      if (action === "assemble") {
+        setAsmEditor({ address, initial: patchRow?.text ?? "" });
+        return;
+      }
+      void onCommand?.(patchCommand(action, address) ?? "").catch(() => undefined);
+    },
+  );
 
   const cycleOperand = useCallback(
     async (format: OperandFormat | null) => {
