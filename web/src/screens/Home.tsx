@@ -621,7 +621,7 @@ export function Home({ onOpen, demo = false }: Props) {
                 <dt>FORMAT</dt>
                 <dd className="m-0">one image, one command, no cloud</dd>
                 <dt>ENGINES</dt>
-                <dd className="m-0">rev.ng (default) · Rizin + rz-ghidra · Ghidra</dd>
+                <dd className="m-0">rev.ng · Rizin + rz-ghidra (default) · Ghidra</dd>
               </dl>
               <p className="m-0 mt-1 text-t1">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
               <p className="m-0">
