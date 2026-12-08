@@ -32,9 +32,16 @@ export function usePatchedLines(patches: readonly Patch[]): { spans: ReturnType<
               const v = Number.parseInt(line.address.replace(/^0x/, ""), 16);
               if (v < span.start || v >= span.end) return false;
               // une ligne n'est retenue que si le service sert bien les octets
-              // patchés : sinon (réponse d'un autre état) on garde l'ancien code
+              // patchés : sinon (réponse d'un autre état) on garde l'ancien code.
+              // Un patch couvre souvent plusieurs instructions (NOP de remplissage) :
+              // on compare les octets de la ligne à **leur tranche** du patch, pas
+              // au patch entier (sinon la ligne patchée est écartée et l'ancienne
+              // instruction reste affichée).
               const expected = patchedBytes.get(`0x${span.start.toString(16)}`);
-              return expected ? line.bytes.toLowerCase() === expected : true;
+              if (!expected) return true;
+              const bytes = line.bytes.toLowerCase().replace(/\s+/g, "");
+              const from = (v - span.start) * 2;
+              return expected.slice(from, from + bytes.length) === bytes;
             }),
           )
           .catch(() => [] as LinearLine[]), // échec : on garde l'ancien code, jamais de trou
