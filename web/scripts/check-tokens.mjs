@@ -20,7 +20,7 @@ const cssFile = readdirSync(assets).find((name) => name.endsWith(".css"));
 if (!cssFile) throw new Error("aucun CSS dans dist/assets : lancer le build d'abord");
 const built = readFileSync(resolve(assets, cssFile), "utf8");
 
-const TWICE = new Set(["arrow-cjump", "arrow-jump", "arrow-loop", "arrow-active", "flare"]);
+const TWICE = new Set(["arrow-cjump", "arrow-jump", "arrow-loop", "arrow-active", "flare", "shell", "island", "island-head", "well", "elevated", "dock-bg", "border", "border-top", "t1", "t2", "t3", "iris-bright", "iris-soft", "mint", "amber", "indigo-curve", "uv-solid", "uv-solid-hover"]);
 const failures = [];
 for (const token of tokens) {
   const count = [...built.matchAll(new RegExp(`--color-${token}\\s*:`, "g"))].length;
@@ -33,4 +33,4 @@ if (failures.length > 0) {
   for (const failure of failures) console.error(`  - ${failure}`);
   process.exit(1);
 }
-console.log(`check:tokens OK : ${tokens.length} tokens émis dans ${cssFile}, tokens de flèche et flare émis deux fois`);
+console.log(`check:tokens OK : ${tokens.length} tokens émis dans ${cssFile}, tokens de flèche, flare et tokens v3 émis deux fois (sombre + clair)`);

@@ -107,7 +107,7 @@ describe("démo explicite", () => {
       await Promise.resolve();
     });
 
-    expect(await screen.findByText(/Demo mode/i)).toBeTruthy();
+    expect((await screen.findAllByText(/Demo mode/i)).length).toBeGreaterThan(0);
     expect(fake.calls).toHaveLength(0);
   });
 });

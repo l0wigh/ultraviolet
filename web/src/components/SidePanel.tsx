@@ -331,7 +331,7 @@ export function SidePanel({
         onKeyDown={roving.onKeyDown}
         data-side-tabs
         onScroll={measureTabs}
-        className="side-tabs side-tabs-row min-w-0 max-w-full px-2 py-1"
+        className="side-tabs side-tabs-row mx-2 my-1 min-w-0 max-w-full rounded-lg border border-border bg-well p-[3px]"
       >
         {SIDE_TABS.map((entry, index) => (
           <button
@@ -345,10 +345,10 @@ export function SidePanel({
             aria-pressed={tab === entry}
 
             className={[
-              "shrink-0 whitespace-nowrap rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize transition",
+              "shrink-0 whitespace-nowrap rounded-[5px] px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
               tab === entry
-                ? "bg-glass-white-04 text-soft-quartz halo-active"
-                : "text-ash-lilac hover:text-soft-quartz",
+                ? "bg-elevated text-t1"
+                : "text-t2 hover:bg-island-head hover:text-t1",
             ].join(" ")}
           >
             {entry}
@@ -426,10 +426,10 @@ export function SidePanel({
                   aria-selected={item.id === selectedId}
                   aria-current={item.id === selectedId ? "true" : undefined}
                   className={[
-                    "flex h-full w-full items-center gap-2 border-l-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] truncate",
+                    "flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] truncate",
                     item.id === selectedId
-                      ? "border-horizon-glow bg-glass-white-04 text-soft-quartz halo-active"
-                      : "border-transparent text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
+                      ? "bg-elevated text-t1"
+                      : "text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
                   ].join(" ")}
                 >
                   <span className="w-[9px] shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">

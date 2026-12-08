@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { service, ServiceError, type Project } from "../api";
 import { ENGINE_LABEL, type Engine } from "../api/types";
+import { Segmented } from "../components/Segmented";
 import { ThemeSelect } from "../components/ThemeSelect";
 import { WarezLogo } from "../components/WarezLogo";
+import { useBackdropPaused } from "../lib/backdrop-pref";
 import { formatBytes, formatDate, formatDuration } from "../lib/format";
 
 interface Props {
@@ -23,13 +25,22 @@ const STATUS_LABEL: Record<Project["status"], string> = {
   cancelled: "Cancelled",
 };
 
+/** Couleur du libellé d'état (tokens v3 : menthe = prêt, ambre = en cours). */
 const STATUS_CLASS: Record<Project["status"], string> = {
-  queued: "border-glass-white-10 text-ash-lilac",
-  analyzing: "border-horizon-glow/60 text-lilac-beam",
-  ready: "border-success-line/50 text-success",
-  failed: "border-danger-line/50 text-danger",
-  cancelled: "border-glass-white-10 text-dim-fog",
+  queued: "text-t2",
+  analyzing: "text-amber",
+  ready: "text-mint",
+  failed: "text-danger",
+  cancelled: "text-t2",
 };
+
+type ProjectFilter = "all" | "ready" | "active";
+
+function matchesFilter(project: Project, filter: ProjectFilter): boolean {
+  if (filter === "ready") return project.status === "ready";
+  if (filter === "active") return isActive(project);
+  return true;
+}
 
 /** Ce que chaque moteur apporte, vérifié dans le code et le README. */
 export const ENGINE_HELP: Record<Engine, string> = {
@@ -53,10 +64,19 @@ function isActive(project: Project): boolean {
   return project.status === "queued" || project.status === "analyzing";
 }
 
+const ENGINES: { id: Engine; label: string }[] = [
+  { id: "revng", label: "rev.ng" },
+  { id: "rizin", label: "Rizin + rz-ghidra" },
+  { id: "ghidra", label: "Ghidra" },
+];
+
 /**
- * Accueil : les projets importés et l'import d'un binaire.
+ * Accueil (design v3) : îlots opaques sur le fond génératif.
  *
- * Densité de la charte (grands titres Sora, champ de lumière, colonnes simples séparées par un filet).
+ * Barre du haut en 3 blocs (marque + hôte réel, recherche rapide, actions),
+ * puis deux colonnes d'îlots (0.95fr / 1.05fr) : identité et nouvelle analyse
+ * à gauche, projets et release NFO à droite. Sous 900 px : une colonne.
+ *
  * Le suivi d'une analyse se fait toutes les 2 s et s'arrête dès qu'il n'y a plus
  * rien en cours ; la durée affichée vient du service (`elapsedMs`), jamais d'un
  * chronomètre local qui finirait par diverger.
@@ -77,7 +97,11 @@ export function Home({ onOpen, demo = false }: Props) {
    */
   const [fullAnalysis, setFullAnalysis] = useState(true);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ProjectFilter>("all");
+  const [query, setQuery] = useState("");
+  const [backdropPaused, toggleBackdrop] = useBackdropPaused();
   const input = useRef<HTMLInputElement | null>(null);
+  const search = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -116,6 +140,19 @@ export function Home({ onOpen, demo = false }: Props) {
     };
   }, [active, demo, refresh]);
 
+  // Ctrl P / Cmd P : la recherche rapide (le navigateur n'imprime pas ici).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        search.current?.focus();
+        search.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const upload = useCallback(
     async (file: File) => {
       setUploading(true);
@@ -148,7 +185,7 @@ export function Home({ onOpen, demo = false }: Props) {
     if (file) void upload(file);
   };
 
-  const onDrop = (event: React.DragEvent<HTMLDivElement>) => {
+  const onDrop = (event: React.DragEvent<HTMLElement>) => {
     event.preventDefault();
     setDragging(false);
     const file = event.dataTransfer.files?.[0];
@@ -177,306 +214,437 @@ export function Home({ onOpen, demo = false }: Props) {
     }
   };
 
-  return (
-    <main className="relative isolate min-h-full overflow-hidden bg-night-violet">
-      <div className="halo-hero" aria-hidden="true" />
-      <div className="relative mx-auto flex w-full max-w-[1248px] flex-col gap-8 px-8 py-10">
-        <header className="flex flex-wrap items-center gap-x-10 gap-y-4">
-          <h1 className="m-0 w-full max-w-[400px] shrink-0 font-normal">
-            <WarezLogo />
-          </h1>
-          <div className="flex min-w-[280px] flex-1 flex-col gap-3">
-            <div className="flex items-center justify-between gap-4">
-              <span className="w-fit rounded-full border border-glass-white-10 bg-glass-white-04 px-4 py-1 text-caption uppercase tracking-[2px] text-lilac-beam">
-                Ultraviolet
-              </span>
-              <ThemeSelect />
-            </div>
-            <p className="flex flex-col gap-1 font-mono text-caption uppercase tracking-[3px] text-lilac-beam">
-              <span data-tagline-part className="whitespace-nowrap">░▒▓█▓▒░ public release ░▒▓█▓▒░</span>
-              <span data-tagline-part className="whitespace-nowrap">local decompiler · disassembler · hex viewer</span>
-            </p>
-            <p className="max-w-[640px] text-subheading text-ash-lilac">
-              Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
-              control-flow graphs. Your file never leaves this machine.
-            </p>
-          </div>
-        </header>
+  const needle = query.trim().toLowerCase();
+  const visible = projects.filter(
+    (project) => matchesFilter(project, filter) && (needle === "" || project.name.toLowerCase().includes(needle)),
+  );
+  const filtering = filter !== "all" || needle !== "";
 
-        {demo ? (
-          <section
-            role="status"
-            className="flex flex-wrap items-center gap-4 border-t border-glass-white-10 pt-5"
-          >
-            <p className="text-body text-ash-lilac">
-              <strong className="text-soft-quartz">Demo mode.</strong> Bundled samples only — importing and analysing
-              binaries is disabled.
-            </p>
+  const small = "text-[calc(12px*var(--uv-ui-scale))]";
+  const rowButton =
+    "inline-flex h-[26px] items-center rounded-md border border-border bg-well px-[10px] text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-t2 transition hover:border-iris-bright hover:text-t1 disabled:opacity-50";
+
+  return (
+    <main className="relative z-10 h-full overflow-y-auto text-t1">
+      <div className="flex min-h-full flex-col gap-[11px] p-3">
+        {/* 1. Barre du haut : trois blocs opaques */}
+        <header className="grid grid-cols-[1fr_auto] items-center gap-3 min-[900px]:grid-cols-[1fr_auto_1fr]">
+          <div className="uv-cluster justify-self-start">
+            <span
+              aria-hidden="true"
+              className="grid h-6 w-6 place-items-center rounded-md border border-border bg-elevated"
+            >
+              <svg width="14" height="14" viewBox="0 0 32 32" fill="none">
+                <path d="M9 8v10a7 7 0 0 0 14 0V8" stroke="var(--color-iris-soft)" strokeWidth="3.6" strokeLinecap="round" />
+              </svg>
+            </span>
+            <span className="text-[calc(13px*var(--uv-ui-scale))] font-semibold tracking-[-0.01em] text-t1">
+              Ultraviolet
+            </span>
+            <span data-host-tag="" className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
+              {window.location.host}
+            </span>
+          </div>
+
+          <label className="uv-cluster order-last col-span-2 w-full justify-between min-[900px]:order-none min-[900px]:col-span-1 min-[900px]:w-[320px]">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="shrink-0 text-t2">
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="M10.5 10.5L14 14" strokeLinecap="round" />
+            </svg>
+            <input
+              ref={search}
+              type="search"
+              autoComplete="off"
+              aria-label="Search projects"
+              placeholder="Filter projects…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className={`min-w-0 flex-1 bg-transparent ${small} text-t1 outline-none placeholder:text-t2`}
+            />
+            <kbd className="shrink-0 rounded border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
+              Ctrl P
+            </kbd>
+          </label>
+
+          <div className="uv-cluster justify-self-end">
             <button
               type="button"
               onClick={() => onOpen("demo")}
-              className="rounded-full border border-glass-white-10 bg-glass-white-04 px-5 py-[6px] text-body font-medium text-soft-quartz transition hover:border-horizon-glow hover:bg-horizon-glow/15"
+              className={`inline-flex h-6 items-center rounded-md px-2 ${small} font-medium text-t2 hover:bg-elevated hover:text-t1`}
             >
-              Open demo workspace
+              Demo workspace
             </button>
-          </section>
-        ) : (
-          <section
-            aria-label="Import a binary"
-            onDragOver={(event) => {
-              event.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
-            className={[
-              "flex flex-col items-center gap-3 border-t pt-5 text-center transition",
-              dragging ? "border-horizon-glow bg-horizon-glow/10" : "border-glass-white-10",
-            ].join(" ")}
-          >
-            <p className="text-body text-soft-quartz">
-              {uploading ? "Uploading…" : "Drop a binary here, or choose a file."}
-            </p>
-            <label className="flex items-center gap-2 text-caption text-ash-lilac">
-              <span>Engine</span>
-              <select
-                aria-label="Analysis engine"
-                value={engine}
-                onChange={(event) => setEngine(event.target.value as Engine)}
-                className="rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] text-caption text-soft-quartz"
-              >
-                <option value="revng">rev.ng</option>
-                <option value="rizin">Rizin (Ghidra decompiler)</option>
-                <option value="ghidra">Ghidra</option>
-              </select>
-            </label>
-            {engine === "ghidra" ? (
-              <div className="max-w-[520px]">
-                <label className="flex items-center gap-2 text-caption text-ash-lilac">
-                  <input
-                    type="checkbox"
-                    aria-label="Full analysis"
-                    checked={fullAnalysis}
-                    onChange={(event) => setFullAnalysis(event.target.checked)}
-                    className="h-3 w-3 accent-[var(--color-horizon-glow)]"
-                    disabled={uploading}
-                  />
-                  <span>Full analysis</span>
-                </label>
-                <p className="mt-1 text-caption text-dim-fog">
-                  Enables Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes —
-                  slower, better prototypes.
-                </p>
-              </div>
-            ) : null}
-            <p data-engine-help className="max-w-[520px] text-caption text-dim-fog">
-              {ENGINE_HELP[engine]}
-            </p>
-            <p className="text-caption text-dim-fog">
-              Analysis takes from a few minutes to over 30 minutes for large static binaries.
-            </p>
-            <input
-              ref={input}
-              type="file"
-              aria-label="Binary file"
-              className="sr-only"
-              onChange={onPick}
-              disabled={uploading}
-            />
             <button
               type="button"
-              onClick={() => input.current?.click()}
-              disabled={uploading}
-              className="rounded-full border border-glass-white-10 bg-glass-white-04 px-5 py-[6px] text-body font-medium text-soft-quartz transition hover:border-horizon-glow hover:bg-horizon-glow/15 disabled:opacity-50"
+              onClick={toggleBackdrop}
+              aria-pressed={!backdropPaused}
+              aria-label="Animated background"
+              title={backdropPaused ? "Resume the animated background" : "Pause the animated background"}
+              className={[
+                "inline-flex h-6 w-7 items-center justify-center rounded-md hover:text-t1",
+                backdropPaused ? "text-t2 hover:bg-elevated" : "bg-elevated text-iris-soft",
+              ].join(" ")}
             >
-              Choose a binary
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M1.5 9c2.2-4 4.3-4 6.5 0s4.3 4 6.5 0" strokeLinecap="round" />
+                <path d="M1.5 5.5c2.2-3 4.3-3 6.5 0s4.3 3 6.5 0" strokeLinecap="round" opacity="0.6" />
+              </svg>
             </button>
-          </section>
-        )}
+            <ThemeSelect />
+          </div>
+        </header>
 
         {error ? (
-          <p role="alert" className="rounded-xl border border-danger-line/40 bg-danger-tint/10 px-4 py-3 text-body text-danger-soft">
+          <p role="alert" className="uv-island px-4 py-3 text-body text-danger">
             {error}
           </p>
         ) : null}
         {notice ? (
-          <p
-            role="status"
-            className="rounded-xl border border-success-line/40 bg-success-tint/10 px-4 py-3 text-body text-success-soft"
-          >
+          <p role="status" className="uv-island px-4 py-3 text-body text-success">
             {notice}
           </p>
         ) : null}
 
-        {demo ? null : (
-          <section className="flex flex-col gap-4">
-            <div className="flex items-baseline justify-between gap-4">
-              <h2 className="font-sora text-[calc(24px*var(--uv-ui-scale))] leading-[36px] font-bold tracking-[-0.48px] text-soft-quartz">
-                Projects
-              </h2>
-              {active ? (
-                <span className="text-caption text-lilac-beam" role="status">
-                  Analysis in progress
-                </span>
-              ) : null}
-            </div>
+        {/* 2. Grille asymétrique d'îlots */}
+        <div className="grid flex-1 grid-cols-1 gap-[11px] min-[900px]:min-h-[620px] min-[900px]:grid-cols-[0.95fr_1.05fr]">
+          {/* Colonne gauche : identité + nouvelle analyse */}
+          <div className="flex min-h-0 flex-col gap-[11px]">
+            <section className="uv-island flex-row flex-wrap items-center gap-x-6 gap-y-3 px-[18px] py-4" aria-label="Identity">
+              <h1 className="m-0 w-[280px] max-w-full shrink-0 font-normal">
+                <WarezLogo variant="compact" />
+              </h1>
+              <div className="flex min-w-[200px] flex-[1_1_200px] flex-col gap-[6px]">
+                <p
+                  data-tagline-part=""
+                  className="m-0 whitespace-nowrap font-mono text-[calc(11px*var(--uv-ui-scale))] tracking-[0.06em] text-iris-soft"
+                >
+                  ░▒▓█▓▒░ public release ░▒▓█▓▒░
+                </p>
+                <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] leading-[1.5] text-t2">
+                  Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
+                  control-flow graphs. Your file never leaves this machine.
+                </p>
+              </div>
+            </section>
 
-            {loading ? (
-              <p className="text-body text-dim-fog">Loading projects…</p>
-            ) : projects.length === 0 ? (
-              <p className="border-t border-glass-white-10 pt-6 text-body text-ash-lilac">
-                No projects yet. Import a binary to start an analysis.
-              </p>
+            {demo ? (
+              <section
+                role="status"
+                aria-label="Demo mode"
+                className="uv-island flex-1"
+              >
+                <div className="uv-island-head">
+                  <span className="font-medium text-t1">Demo mode</span>
+                </div>
+                <div className="flex flex-1 flex-col items-start gap-3 p-4">
+                  <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] text-t2">
+                    <strong className="text-t1">Demo mode.</strong> Bundled samples only — importing and analysing
+                    binaries is disabled.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpen("demo")}
+                    className="h-8 rounded-[7px] border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover"
+                  >
+                    Open demo workspace
+                  </button>
+                </div>
+              </section>
             ) : (
-              <ul className="flex flex-col">
-                {projects.map((project) => {
-                  const busyRow = busy === project.id;
-                  return (
-                    <li
-                      key={project.id}
-                      className="flex flex-wrap items-center gap-4 border-t border-glass-white-10 py-5"
+              <section
+                aria-label="Import a binary"
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={onDrop}
+                className="uv-island flex-1"
+              >
+                <div className="uv-island-head">
+                  <span className="font-medium text-t1">New analysis</span>
+                  <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">ELF / PE · x86 &amp; x64</span>
+                </div>
+
+                <div className="flex flex-1 flex-col gap-4 p-4">
+                  <div
+                    data-dropzone=""
+                    data-dragging={dragging ? "" : undefined}
+                    className={[
+                      "flex items-center gap-3 rounded-[9px] border border-dashed bg-well px-[14px] py-4 transition",
+                      dragging ? "border-iris-bright bg-elevated" : "border-border-top",
+                    ].join(" ")}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-border bg-elevated text-iris-soft"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-sora text-[calc(18px*var(--uv-ui-scale))] font-bold text-soft-quartz">
-                            {project.name}
-                          </span>
-                          {project.status !== "ready" ? (
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                        <path d="M8 10V3M8 3L5.2 5.8M8 3l2.8 2.8M2.5 11.5v1A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-1" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] font-medium text-t1">
+                        {uploading ? "Uploading…" : "Drop a binary here, or choose a file."}
+                      </p>
+                      <p className="m-0 mt-[2px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
+                        Original file stays read-only; patches saved to patches.json
+                      </p>
+                    </div>
+                    <kbd className="shrink-0 rounded border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
+                      ELF / PE
+                    </kbd>
+                  </div>
+
+                  <div className="flex flex-col gap-[7px]">
+                    <div className={`flex items-center justify-between ${small} text-t2`}>
+                      <span>Analysis engine</span>
+                      <span className="font-mono text-[calc(11px*var(--uv-ui-scale))]">chosen at import, kept for life</span>
+                    </div>
+                    <Segmented
+                      label="Analysis engine"
+                      fill
+                      segments={ENGINES.map((entry) => ({
+                        id: entry.id,
+                        label: entry.label,
+                        pressed: engine === entry.id,
+                        onClick: () => setEngine(entry.id),
+                      }))}
+                    />
+                    <p data-engine-help="" className={`m-0 min-h-[36px] ${small} leading-[1.5] text-t2`}>
+                      {ENGINE_HELP[engine]}
+                    </p>
+                    {engine === "ghidra" ? (
+                      <label className={`flex cursor-pointer items-start gap-[9px] rounded-[7px] border border-border bg-well px-[10px] py-2 ${small} text-t2`}>
+                        <input
+                          type="checkbox"
+                          aria-label="Full analysis"
+                          checked={fullAnalysis}
+                          onChange={(event) => setFullAnalysis(event.target.checked)}
+                          className="mt-[2px] h-3 w-3 accent-[var(--color-uv-solid)]"
+                          disabled={uploading}
+                        />
+                        <span>
+                          <strong className="font-medium text-t1">Full analysis</strong> · enables Decompiler Parameter
+                          ID, Aggressive Instruction Finder and Condense Filler Bytes — slower, better prototypes.
+                        </span>
+                      </label>
+                    ) : null}
+                  </div>
+
+                  <input
+                    ref={input}
+                    type="file"
+                    aria-label="Binary file"
+                    className="sr-only"
+                    onChange={onPick}
+                    disabled={uploading}
+                  />
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-[10px] border-t border-border pt-2">
+                    <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
+                      Local container ready · a few minutes, over 30 for large static binaries
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpen("demo")}
+                        className={`inline-flex h-8 items-center rounded-[7px] border border-border bg-well px-3 ${small} font-medium text-t2 hover:border-iris-bright hover:text-t1`}
+                      >
+                        Open demo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => input.current?.click()}
+                        disabled={uploading}
+                        className="h-8 rounded-[7px] border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
+                      >
+                        Choose a binary
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {/* Colonne droite : projets + release NFO */}
+          <div className="flex min-h-0 flex-col gap-[11px]">
+            <section className="uv-island min-h-[240px] flex-1" aria-label="Projects">
+              <div className="uv-island-head">
+                <h2 className="m-0 flex items-center gap-2 text-[calc(12px*var(--uv-ui-scale))] font-medium text-t1">
+                  Projects
+                  {demo ? null : (
+                    <span data-project-count="" className="font-mono text-[calc(11px*var(--uv-ui-scale))] font-normal text-t2">
+                      {filtering ? `${visible.length} of ${projects.length}` : `${projects.length} in volume`}
+                    </span>
+                  )}
+                </h2>
+                <div className="flex items-center gap-3">
+                  {active ? (
+                    <span className="text-[calc(11px*var(--uv-ui-scale))] text-amber" role="status">
+                      Analysis in progress
+                    </span>
+                  ) : null}
+                  <Segmented
+                    label="Filter projects"
+                    size="sm"
+                    segments={(["all", "ready", "active"] as const).map((id) => ({
+                      id,
+                      label: id === "all" ? "All" : id === "ready" ? "Ready" : "Active",
+                      pressed: filter === id,
+                      onClick: () => setFilter(id),
+                    }))}
+                  />
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto px-[10px] py-2">
+                {demo ? (
+                  <p className="m-0 p-3 text-[calc(13px*var(--uv-ui-scale))] text-t2">
+                    Demo mode: no project service, the bundled samples are opened from the demo workspace.
+                  </p>
+                ) : loading ? (
+                  <p className="m-0 p-3 text-[calc(13px*var(--uv-ui-scale))] text-t2">Loading projects…</p>
+                ) : projects.length === 0 ? (
+                  <p className="m-0 p-3 text-[calc(13px*var(--uv-ui-scale))] text-t2">
+                    No projects yet. Import a binary to start an analysis.
+                  </p>
+                ) : visible.length === 0 ? (
+                  <p className="m-0 p-3 text-[calc(13px*var(--uv-ui-scale))] text-t2">No project matches this filter.</p>
+                ) : (
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                    {visible.map((project) => {
+                      const busyRow = busy === project.id;
+                      return (
+                        <li
+                          key={project.id}
+                          data-project={project.id}
+                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-transparent px-[11px] py-[10px] hover:border-border hover:bg-island-head"
+                        >
+                          <div className="flex min-w-0 flex-col gap-[3px]">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="truncate font-mono text-[calc(12.5px*var(--uv-ui-scale))] font-semibold text-t1">
+                                {project.name}
+                              </span>
+                              <span className="shrink-0 rounded bg-elevated px-[6px] py-px font-mono text-[calc(10.5px*var(--uv-ui-scale))] text-iris-soft">
+                                {ENGINE_LABEL[project.engine ?? "revng"]}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
+                              {formatBytes(project.size)} · {formatDate(project.createdAt)}
+                              {durationLabel(project)}
+                            </span>
+                            {project.status === "failed" && project.error ? (
+                              <span className="text-[calc(11px*var(--uv-ui-scale))] text-danger">{project.error}</span>
+                            ) : null}
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-[10px]">
                             <span
-                              className={[
-                                "rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px]",
-                                STATUS_CLASS[project.status],
-                              ].join(" ")}
+                              data-project-status={project.status}
+                              className={`font-mono text-[calc(11px*var(--uv-ui-scale))] ${STATUS_CLASS[project.status]}`}
                             >
                               {STATUS_LABEL[project.status]}
                             </span>
-                          ) : null}
-                          <span
-                            className={[
-                              "rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] tracking-[1px]",
-                              project.engine === "revng" || !project.engine
-                                ? "border-glass-white-10 text-dim-fog"
-                                : "border-lilac-beam/60 text-lilac-beam",
-                            ].join(" ")}
-                          >
-                            {ENGINE_LABEL[project.engine ?? "revng"]}
-                          </span>
-                        </div>
-                        <p className="mt-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">
-                          {formatBytes(project.size)} · {formatDate(project.createdAt)}
-                          {durationLabel(project)}
-                        </p>
-                        {project.status === "failed" && project.error ? (
-                          <p className="mt-1 text-caption text-danger">{project.error}</p>
-                        ) : null}
-                        {isActive(project) ? (
-                          <p className="mt-1 text-caption text-ash-lilac">
-                            Analysis may take a few minutes, and over 30 minutes for large static binaries.
-                          </p>
-                        ) : null}
-                      </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {isActive(project) ? (
-                          <button
-                            type="button"
-                            onClick={() => void act(project, "cancel")}
-                            disabled={busyRow}
-                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:border-danger-line/60 hover:text-danger-soft disabled:opacity-50"
-                          >
-                            Cancel
-                          </button>
-                        ) : null}
+                            {isActive(project) ? (
+                              <button
+                                type="button"
+                                onClick={() => void act(project, "cancel")}
+                                disabled={busyRow}
+                                className={rowButton}
+                              >
+                                Cancel
+                              </button>
+                            ) : null}
 
-                        {project.status === "ready" ? (
-                          <button
-                            type="button"
-                            onClick={() => void act(project, "open")}
-                            disabled={busyRow}
-                            className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[4px] text-[calc(12px*var(--uv-ui-scale))] font-medium text-soft-quartz transition hover:bg-horizon-glow/25 disabled:opacity-50"
-                          >
-                            Open
-                          </button>
-                        ) : null}
+                            {project.status === "ready" ? (
+                              <button
+                                type="button"
+                                onClick={() => void act(project, "open")}
+                                disabled={busyRow}
+                                className={`${rowButton} !border-border-top !bg-elevated !text-t1`}
+                              >
+                                Open
+                              </button>
+                            ) : null}
 
-                        {confirming === project.id ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void act(project, "delete")}
-                              disabled={busyRow}
-                              className="rounded-full border border-danger-line/60 bg-danger-tint/15 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-danger-strong disabled:opacity-50"
-                            >
-                              Confirm delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirming(null)}
-                              className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
-                            >
-                              Keep
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirming(project.id)}
-                            disabled={busyRow}
-                            className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-50"
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        )}
+                            {confirming === project.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void act(project, "delete")}
+                                  disabled={busyRow}
+                                  className={`${rowButton} !border-danger-line !text-danger`}
+                                >
+                                  Confirm delete
+                                </button>
+                                <button type="button" onClick={() => setConfirming(null)} className={rowButton}>
+                                  Keep
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirming(project.id)}
+                                disabled={busyRow}
+                                className={rowButton}
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </section>
 
-        <section aria-label="Release info" className="font-mono text-caption text-ash-lilac">
-          <p className="text-dim-fog">▄▄▄▓▒░ release info ░▒▓▄▄▄</p>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-dim-fog">NAME......:</dt>
-            <dd>Ultraviolet</dd>
-            <dt className="text-dim-fog">GROUP.....:</dt>
-            <dd>ULTRAViOLET</dd>
-            <dt className="text-dim-fog">TYPE......:</dt>
-            <dd>decompiler + disassembler + hex viewer, in a browser</dd>
-            <dt className="text-dim-fog">FORMAT....:</dt>
-            <dd>one image, one command, no cloud</dd>
-            <dt className="text-dim-fog">ENGINES...:</dt>
-            <dd>rev.ng (default) · Rizin + rz-ghidra · Ghidra</dd>
-          </dl>
-        </section>
-
-        <section aria-label="Greetz" className="font-mono text-caption text-ash-lilac">
-          <p className="text-dim-fog">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
-          <p className="mt-2 leading-relaxed">
-            to everyone who decompiles their own binaries · to the reverse-engineering scene ·
-            no DRM, no key, no phone home — your binary never leaves the box
-          </p>
-          <p className="mt-2 text-dim-fog">
-            ░▒▓█▓▒░  uv!  ░▒▓█▓▒░  ·∙·░▒▓█▓▒░·∙·  ▀▄▀▄▀▄▀▄▀▄
-          </p>
-        </section>
-
-        <footer className="border-t border-glass-white-10 pt-4 text-caption text-dim-fog">
-          <p title="Engine image sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac">
-            <span data-engine-credit="true">Credits:{" "}</span>
-            <a
-              href="https://github.com/revng/revng"
-              target="_blank"
-              rel="noreferrer noopener"
-              className="text-lilac-beam underline decoration-horizon-glow/60 underline-offset-3 hover:text-soft-quartz"
+            <section
+              aria-label="Release NFO and credits"
+              className="uv-island gap-2 px-[14px] py-3 font-mono text-[calc(11px*var(--uv-ui-scale))] leading-[1.55] text-t2"
             >
-              rev.ng
-            </a>{" "}
-            (GPLv2) · Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
-          </p>
-        </footer>
+              <p data-nfo-title="" className="m-0 text-t1">▄▄▄▓▒░ release info ░▒▓▄▄▄</p>
+              <dl className="m-0 grid grid-cols-[82px_1fr] gap-x-[10px] gap-y-[2px]">
+                <dt>NAME</dt>
+                <dd className="m-0">Ultraviolet (no DRM, no key, no telemetry)</dd>
+                <dt>GROUP</dt>
+                <dd className="m-0">ULTRAViOLET</dd>
+                <dt>TYPE</dt>
+                <dd className="m-0">decompiler + disassembler + hex viewer, in a browser</dd>
+                <dt>FORMAT</dt>
+                <dd className="m-0">one image, one command, no cloud</dd>
+                <dt>ENGINES</dt>
+                <dd className="m-0">rev.ng (default) · Rizin + rz-ghidra · Ghidra</dd>
+              </dl>
+              <p className="m-0 mt-1 text-t1">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
+              <p className="m-0">
+                to everyone who decompiles their own binaries · to the reverse-engineering scene · no DRM, no key,
+                no phone home — your binary never leaves the box
+              </p>
+              <p
+                className="m-0 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[calc(10.5px*var(--uv-ui-scale))]"
+                title="Engine image sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac"
+              >
+                <span>
+                  <span data-engine-credit="true">Credits:{" "}</span>
+                  <a
+                    href="https://github.com/revng/revng"
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="text-iris-soft underline decoration-iris-bright/60 underline-offset-3 hover:text-t1"
+                  >
+                    rev.ng
+                  </a>{" "}
+                  (GPLv2) · Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
+                </span>
+                <span>docker volume persisted</span>
+              </p>
+            </section>
+          </div>
+        </div>
       </div>
     </main>
   );

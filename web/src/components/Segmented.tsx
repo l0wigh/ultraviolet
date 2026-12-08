@@ -20,11 +20,13 @@ interface Props {
   segments: Segment[];
   /** `sm` pour les en-têtes de vue (11 px), `md` pour la barre du haut. */
   size?: "sm" | "md";
+  /** Occupe toute la largeur, segments égaux (sélecteur de moteur de l'accueil). */
+  fill?: boolean;
 }
 
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
-export function Segmented({ label, segments, size = "md" }: Props) {
+export function Segmented({ label, segments, size = "md", fill = false }: Props) {
   const text = size === "sm" ? "text-[calc(11px*var(--uv-ui-scale))]" : "text-[calc(12px*var(--uv-ui-scale))]";
   const roving = useRovingTabindex(
     segments.findIndex((segment) => segment.pressed),
@@ -36,7 +38,10 @@ export function Segmented({ label, segments, size = "md" }: Props) {
       onKeyDown={roving.onKeyDown}
       role="group"
       aria-label={label}
-      className="flex shrink-0 items-center gap-[2px] rounded-full border border-glass-white-10 bg-glass-white-04 p-[2px]"
+      className={[
+        "items-center gap-[2px] rounded-lg border border-border bg-well p-[3px]",
+        fill ? "grid auto-cols-fr grid-flow-col" : "flex shrink-0",
+      ].join(" ")}
     >
       {segments.map((segment, index) => (
         <button
@@ -49,12 +54,12 @@ export function Segmented({ label, segments, size = "md" }: Props) {
           title={segment.title}
           data-live={segment.live ? "" : undefined}
           className={[
-            "rounded-full px-3 py-[3px] transition",
+            "rounded-[5px] px-3 py-[3px] font-medium transition",
             text,
             segment.pressed
-              ? "bg-ultraviolet-core/30 text-soft-quartz halo-active"
-              : "text-ash-lilac hover:text-soft-quartz",
-            segment.live ? "border border-emu-pc/60 text-emu-pc" : "",
+              ? "bg-elevated text-t1"
+              : "text-t2 hover:bg-island-head hover:text-t1",
+            segment.live ? "text-emu-pc" : "",
           ].join(" ")}
         >
           {segment.live ? <span aria-hidden="true" className="mr-1 inline-block h-[6px] w-[6px] rounded-full bg-emu-pc align-middle" /> : null}

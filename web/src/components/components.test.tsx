@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CELL_H, CELL_W, WAREZ_LOGO, warezCells, warezViewBox } from "./WarezLogo";
+import { CELL_H, CELL_W, WAREZ_LOGO, WAREZ_LOGO_COMPACT, WarezLogo, warezCells, warezViewBox } from "./WarezLogo";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FunctionList } from "./FunctionList";
@@ -124,7 +124,15 @@ describe("Ultraviolet identity", () => {
 
     // l'accroche marketing a laissé la place au logo ASCII du README, en SVG
     expect(container.textContent).not.toContain("Decompile a binary without leaving the browser.");
-    const logo = screen.getByRole("img", { name: "Ultraviolet" });
+    // l'accueil v3 affiche la version compacte du lettrage (maquette)
+    const homeLogo = screen.getByRole("img", { name: "Ultraviolet" });
+    expect(homeLogo.textContent).toContain("uv!");
+    expect(homeLogo.querySelectorAll("rect").length).toBe(
+      warezCells(WAREZ_LOGO_COMPACT).filter((cell) => cell.kind !== "text").length,
+    );
+    // le lettrage complet du README reste disponible et fidèle
+    const full = render(<WarezLogo />);
+    const logo = full.container.querySelector("svg")!;
     expect(logo.tagName.toLowerCase()).toBe("svg");
     // le texte du README est rendu cellule par cellule : les blocs en `<rect>`,
     // le reste en `<text>` (sinon la police de secours casse la grille)

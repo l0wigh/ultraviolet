@@ -68,7 +68,7 @@ export function FunctionList({ items, selectedId, onSelect }: Props) {
                 "absolute inset-x-0 flex items-center gap-2 px-3 text-left",
                 "text-[calc(13px*var(--uv-ui-scale))] leading-[18px] font-mono truncate",
                 selected
-                  ? "bg-glass-white-04 text-soft-quartz halo-active"
+                  ? "bg-elevated text-t1"
                   : "text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
               ].join(" ")}
               title={`${item.name} — ${item.address}`}

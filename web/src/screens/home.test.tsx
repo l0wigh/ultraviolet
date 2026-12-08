@@ -48,8 +48,8 @@ describe("Home — liste des projets", () => {
     render(<Home onOpen={() => {}} />);
 
     const row = (await screen.findByText("ls")).closest("li")!;
-    // état normal : aucune pastille « Ready »
-    expect(within(row).queryByText("Ready")).toBeNull();
+    // l'état est toujours affiché (menthe pour Ready)
+    expect(within(row).getByText("Ready")).toBeTruthy();
     expect(row.textContent).toContain("135 KB");
     expect(row.textContent).toContain("analysed in 1m 05s");
     expect(row.textContent).not.toContain("of 30 min");
@@ -69,10 +69,11 @@ describe("Home — liste des projets", () => {
     const { container } = render(<Home onOpen={() => {}} />);
     const help = () => container.querySelector("[data-engine-help]")!.textContent ?? "";
     expect(help()).toMatch(/Default engine/);
-    await user.selectOptions(screen.getByLabelText("Analysis engine"), "rizin");
+    const engines = screen.getByRole("group", { name: "Analysis engine" });
+    await user.click(within(engines).getByRole("button", { name: "Rizin + rz-ghidra" }));
     expect(help()).toMatch(/Rizin/);
     expect(help()).not.toMatch(/not available/);
-    await user.selectOptions(screen.getByLabelText("Analysis engine"), "ghidra");
+    await user.click(within(engines).getByRole("button", { name: "Ghidra" }));
     expect(help()).toMatch(/Ghidra analysis at import/);
   });
 
@@ -219,11 +220,70 @@ describe("Home — suivi et actions", () => {
     const user = userEvent.setup();
     render(<Home demo onOpen={onOpen} />);
 
-    expect(screen.getByText(/Demo mode/i)).toBeTruthy();
+    expect(screen.getAllByText(/Demo mode/i).length).toBeGreaterThan(0);
     expect(screen.queryByLabelText("Binary file")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open demo workspace" }));
 
     expect(onOpen).toHaveBeenCalledWith("demo");
     expect(service.calls).toHaveLength(0);
+  });
+});
+
+describe("Home — filtre, recherche rapide, Ghidra", () => {
+  const list = () => [
+    project({ id: "a", name: "alpha.bin", status: "ready" }),
+    project({ id: "b", name: "beta.so", status: "analyzing", elapsedMs: 3000 }),
+    project({ id: "c", name: "gamma.exe", status: "failed", error: "boom" }),
+  ];
+
+  it("filtre All | Ready | Active", async () => {
+    install({ projects: list() });
+    const user = userEvent.setup();
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText("alpha.bin");
+    const filter = screen.getByRole("group", { name: "Filter projects" });
+
+    await user.click(within(filter).getByRole("button", { name: "Ready" }));
+    expect(screen.getByText("alpha.bin")).toBeTruthy();
+    expect(screen.queryByText("beta.so")).toBeNull();
+    expect(screen.queryByText("gamma.exe")).toBeNull();
+
+    await user.click(within(filter).getByRole("button", { name: "Active" }));
+    expect(screen.getByText("beta.so")).toBeTruthy();
+    expect(screen.queryByText("alpha.bin")).toBeNull();
+
+    await user.click(within(filter).getByRole("button", { name: "All" }));
+    expect(screen.getByText("gamma.exe")).toBeTruthy();
+    expect(screen.getByText("alpha.bin")).toBeTruthy();
+  });
+
+  it("la recherche rapide filtre la liste par nom et Ctrl P la focalise", async () => {
+    install({ projects: list() });
+    const user = userEvent.setup();
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText("alpha.bin");
+
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+    const search = screen.getByRole("searchbox", { name: "Search projects" });
+    expect(document.activeElement).toBe(search);
+
+    await user.type(search, "BETA");
+    expect(screen.getByText("beta.so")).toBeTruthy();
+    expect(screen.queryByText("alpha.bin")).toBeNull();
+    expect(screen.getByText(/1 of 3/)).toBeTruthy();
+
+    await user.clear(search);
+    await user.type(search, "zzz");
+    expect(screen.getByText(/No project matches/)).toBeTruthy();
+  });
+
+  it("affiche l'hôte réel dans la marque et « Full analysis » seulement pour Ghidra", async () => {
+    install();
+    const user = userEvent.setup();
+    const { container } = render(<Home onOpen={() => {}} />);
+    expect(container.querySelector("[data-host-tag]")!.textContent).toBe(window.location.host);
+    expect(screen.queryByLabelText("Full analysis")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Ghidra" }));
+    expect(screen.getByLabelText("Full analysis")).toBeTruthy();
   });
 });

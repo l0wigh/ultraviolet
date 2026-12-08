@@ -7,6 +7,7 @@ import { demoSampleSource, engineSource, isDemoMode, service, type Project } fro
 import { samplesIndexSource, serviceIndexSource } from "./api/indexSource";
 import { samplesIndex } from "./api/samples";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { GenerativeBackdrop } from "./components/GenerativeBackdrop";
 
 /**
  * L'application entière est sous une garde de rendu : une erreur dans
@@ -25,11 +26,16 @@ function AppContent() {
   const { route, navigate } = useRoute();
 
   if (route.name === "home") {
+    // Le fond génératif n'est monté que là où des interstices le laissent voir.
+    // L'espace de travail (lot 2 du design v3) passera en îlots et le montera aussi.
     return (
-      <Home
-        demo={isDemoMode()}
-        onOpen={(projectId) => navigate({ name: "workspace", projectId, functionId: null, at: null })}
-      />
+      <>
+        <GenerativeBackdrop />
+        <Home
+          demo={isDemoMode()}
+          onOpen={(projectId) => navigate({ name: "workspace", projectId, functionId: null, at: null })}
+        />
+      </>
     );
   }
 

@@ -319,3 +319,65 @@ describe("thème clair : identité conservée", () => {
     expect(hue(toRgb(light["lilac-beam"]))!).toBeLessThan(290);
   });
 });
+
+/* ───────── design v3 : îlots opaques ───────── */
+
+const ISLAND_TEXT = ["t1", "t2", "iris-bright", "iris-soft", "mint", "amber", "indigo-curve", "flare"];
+const ISLAND_BACKS = ["island", "island-head", "well", "elevated"];
+// le logo ASCII : dégradé iris-soft → iris-bright, ░▒▓█ rendus par opacité
+const LOGO_DENSITY = { "█": 1, "▓": 0.85, "▒": 0.68, "░": 0.5 } as const;
+
+/** Contraste d'une teinte à une opacité donnée posée sur un fond. */
+function contrastAt(front: string, opacity: number, back: string): number {
+  const f = toRgb(front);
+  return contrast(`rgb(${f.r} ${f.g} ${f.b} / ${opacity})`, back);
+}
+
+describe.each([
+  ["sombre", dark],
+  ["clair", light],
+])("contraste v3 du thème %s", (name, theme) => {
+  it("texte t1/t2 et accents ≥ 4,5:1 sur island, island-head, well et elevated", () => {
+    const failures: string[] = [];
+    for (const back of ISLAND_BACKS) {
+      for (const token of ISLAND_TEXT) {
+        if (token === "flare") continue; // indicateur graphique, vérifié plus bas
+        const ratio = contrast(resolveToken(theme, token), theme[back]);
+        if (ratio < 4.5) failures.push(`${token} sur ${back} = ${ratio.toFixed(2)}:1`);
+      }
+    }
+    expect(failures, `thème ${name}`).toEqual([]);
+  });
+
+  it("t3 (tertiaire) reste ≥ 3:1 (décor, jamais du texte porteur de sens) ", () => {
+    for (const back of ["island", "island-head", "well"]) {
+      expect(contrast(theme["t3"], theme[back]), `t3 sur ${back}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("flare et bordures d'îlot ≥ 3:1 / visibles (indicateurs)", () => {
+    expect(contrast(theme["flare"], theme["island"])).toBeGreaterThanOrEqual(3);
+    expect(contrast(theme["iris-bright"], theme["island"])).toBeGreaterThanOrEqual(3);
+  });
+
+  it("logo ASCII : les deux extrémités du dégradé ≥ 4,5:1 contre island", () => {
+    for (const stop of ["iris-soft", "iris-bright"]) {
+      const ratio = contrast(theme[stop], theme["island"]);
+      expect(ratio, `${stop} sur island`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("logo ASCII : █ et ▓ (le corps des lettres) ≥ 4,5:1 contre island", () => {
+    for (const stop of ["iris-soft", "iris-bright"]) {
+      for (const glyph of ["█", "▓"] as const) {
+        const ratio = contrastAt(theme[stop], LOGO_DENSITY[glyph], theme["island"]);
+        expect(ratio, `${glyph} ${stop} sur island`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("bouton plein uv-solid : texte blanc ≥ 4,5:1, état survol compris", () => {
+    expect(contrast("#ffffff", theme["uv-solid"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#ffffff", theme["uv-solid-hover"])).toBeGreaterThanOrEqual(4.5);
+  });
+});

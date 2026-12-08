@@ -39,13 +39,36 @@ export const WAREZ_LOGO = `       ·∙·░▒▓█▓▒░·∙·  ▄▄▄
                      ░                                                  uv!
 ▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄`;
 
+/**
+ * Version compacte du lettrage (maquette design v3) : les deux mots seuls, sans
+ * bandeau ni frise. Plus grande à largeur égale, donc plus lisible dans l'îlot
+ * d'identité de l'accueil.
+ */
+export const WAREZ_LOGO_COMPACT = [
+  " █    ██  ██▓  ▄▄▄█████▓ ██▀███   ▄▄▄     ",
+  " ██  ▓██▒▓██▒  ▓  ██▒ ▓▒▓██ ▒ ██▒▒████▄   ",
+  "▓██  ▒██░▒██░  ▒ ▓██░ ▒░▓██ ░▄█ ▒▒██  ▀█▄ ",
+  "▓▓█  ░██░▒██░  ░ ▓██▓ ░ ▒██▀▀█▄  ░██▄▄▄▄██",
+  "▒▒█████▓ ░██████▒▒██▒ ░ ░██▓ ▒██▒ ▓█   ▓██▒",
+  "░▒▓▒ ▒ ▒ ░ ▒░▓  ░▒ ░░   ░ ▒▓ ░▒▓░ ▒▒   ▓▒█░",
+  "██▒   █▓ ██▓ ▒█████   ██▓    ▓█████▄▄▄█████▓",
+  "▓██░   █▒▓██▒▒██▒  ██▒▓██▒    ▓█   ▀▓  ██▒ ▓▒",
+  "▓██  █▒░▒██▒▒██░  ██▒▒██░    ▒███  ▒ ▓██░ ▒░",
+  " ▒▀█░  ░██░░ ████▓▒░░██████▒░▒████▒ ▒██▒ ░  ",
+  "  ░░   ▒ ░░ ░ ░ ▒    ░ ░      ░    ░     uv!",
+].join("\n");
+
 /** Largeur d'une cellule, en unités du `viewBox`. */
 export const CELL_W = 10;
 /** Hauteur d'une cellule : un caractère de terminal est deux fois plus haut que large. */
 export const CELL_H = 18;
 
-/** Opacité de remplissage des densités (`█` plein → `░` le plus clair). */
-const DENSITY: Record<string, number> = { "█": 1, "▓": 0.72, "▒": 0.48, "░": 0.26 };
+/**
+ * Opacité de remplissage des densités (`█` plein → `░` le plus clair). Plancher
+ * relevé en design v3 (0,26 → 0,5) : même le `░` doit rester net sur l'îlot
+ * (mesuré par le test de contraste du logo).
+ */
+export const DENSITY: Record<string, number> = { "█": 1, "▓": 0.85, "▒": 0.68, "░": 0.5 };
 
 /** Demi-cellules : moitié basse/haute, ou gauche/droite. */
 type Side = "bottom" | "top" | "left" | "right";
@@ -85,8 +108,12 @@ export function warezViewBox(source: string): { width: number; height: number } 
   return { width: columns * CELL_W, height: lines.length * CELL_H };
 }
 
-const CELLS = warezCells(WAREZ_LOGO);
-const VIEW_BOX = warezViewBox(WAREZ_LOGO);
+export type WarezVariant = "full" | "compact";
+
+const PREPARED = {
+  full: { cells: warezCells(WAREZ_LOGO), box: warezViewBox(WAREZ_LOGO) },
+  compact: { cells: warezCells(WAREZ_LOGO_COMPACT), box: warezViewBox(WAREZ_LOGO_COMPACT) },
+};
 
 /** Géométrie d'une demi-cellule. */
 function halfRect(cell: Extract<WarezCell, { kind: "half" }>) {
@@ -98,7 +125,9 @@ function halfRect(cell: Extract<WarezCell, { kind: "half" }>) {
   return { x: x + CELL_W / 2, y, width: CELL_W / 2, height: CELL_H };
 }
 
-export function WarezLogo() {
+export function WarezLogo({ variant = "full" }: { variant?: WarezVariant }) {
+  const { cells: CELLS, box: VIEW_BOX } = PREPARED[variant];
+  const gradientId = `uv-warez-gradient-${variant}`;
   return (
     <div className="w-full">
       {/* Texte alternatif : le lettrage n'est pas lisible par un lecteur d'écran. */}
@@ -120,16 +149,16 @@ export function WarezLogo() {
             (objectBoundingBox) et le lettrage paraît rayé, une bande par ligne.
           */}
           <linearGradient
-            id="uv-warez-gradient"
+            id={gradientId}
             gradientUnits="userSpaceOnUse"
             x1="0"
             y1="0"
             x2="0"
             y2={VIEW_BOX.height}
           >
-            <stop offset="0%" stopColor="var(--color-horizon-glow)" />
-            <stop offset="55%" stopColor="var(--color-lilac-beam)" />
-            <stop offset="100%" stopColor="var(--color-flare)" />
+            {/* iris-soft → iris-bright : les deux ≥ 4,5:1 sur --island, en sombre et en clair */}
+            <stop offset="0%" stopColor="var(--color-iris-soft)" />
+            <stop offset="100%" stopColor="var(--color-iris-bright)" />
           </linearGradient>
         </defs>
         {CELLS.map((cell) => {
@@ -142,7 +171,7 @@ export function WarezLogo() {
                 data-cell="text"
                 x={cell.column * CELL_W}
                 y={cell.row * CELL_H + CELL_H * 0.78}
-                fill="url(#uv-warez-gradient)"
+                fill={`url(#${gradientId})`}
                 fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 fontSize={CELL_H * 0.9}
               >
@@ -156,7 +185,7 @@ export function WarezLogo() {
               className="uv-warez-cell"
               data-cell={cell.kind}
               data-glyph={cell.glyph}
-              fill="url(#uv-warez-gradient)"
+              fill={`url(#${gradientId})`}
               opacity={cell.kind === "density" ? cell.opacity : 1}
               {...(cell.kind === "density"
                 ? { x: cell.column * CELL_W, y: cell.row * CELL_H, width: CELL_W, height: CELL_H }

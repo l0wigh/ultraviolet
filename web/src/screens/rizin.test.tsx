@@ -12,6 +12,17 @@ import App from "../App";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 import { pressKey } from "../test/keys";
 
+/** Moteur choisi dans le sélecteur segmenté de l'accueil (design v3). */
+const ENGINE_LABEL = { revng: "rev.ng", rizin: "Rizin + rz-ghidra", ghidra: "Ghidra" } as const;
+async function pickEngine(user: ReturnType<typeof userEvent.setup>, id: keyof typeof ENGINE_LABEL) {
+  const group = await screen.findByRole("group", { name: "Analysis engine" });
+  await user.click(within(group).getByRole("button", { name: ENGINE_LABEL[id] }));
+}
+async function pressedEngine(): Promise<string> {
+  const group = await screen.findByRole("group", { name: "Analysis engine" });
+  return within(group).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent ?? "";
+}
+
 let fake: FakeService | null = null;
 
 afterEach(() => {
@@ -52,9 +63,8 @@ it("choisit le moteur à l'import et l'envoie dans le formulaire", async () => {
   const view = render(<App />);
   const user = userEvent.setup();
 
-  const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
-  expect(select.value).toBe("revng");
-  await user.selectOptions(select, "rizin");
+  expect(await pressedEngine()).toBe("rev.ng");
+  await pickEngine(user, "rizin");
 
   const file = new File(["MZ"], "sample-pe.exe", { type: "application/octet-stream" });
   const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
@@ -252,10 +262,10 @@ describe("avenant 1", () => {
     window.location.hash = "#/";
     render(<App />);
 
-    const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
-    expect(select.value).toBe("revng");
-    expect(within(select).getByText("rev.ng")).toBeTruthy();
-    expect(within(select).getByText("Rizin (Ghidra decompiler)")).toBeTruthy();
+      expect(await pressedEngine()).toBe("rev.ng");
+    const group = screen.getByRole("group", { name: "Analysis engine" });
+    expect(within(group).getByText("rev.ng")).toBeTruthy();
+    expect(within(group).getByText("Rizin + rz-ghidra")).toBeTruthy();
 
     await waitFor(() => expect(screen.getByText("real.ng") ?? null).toBeTruthy(), { timeout: 1 }).catch(() => undefined);
     // la pastille du moteur remplace « Local engine » dans l'en-tête et la barre d'état

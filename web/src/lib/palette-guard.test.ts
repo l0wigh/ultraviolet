@@ -26,7 +26,14 @@ function sources(directory = "src"): [string, string][] {
   return found;
 }
 
-const files = sources();
+/**
+ * Le fond génératif dessine sur un <canvas> : il compose des couleurs RGBA
+ * (écran, flou, particules), ce que les classes et variables CSS ne savent pas
+ * faire. Sa palette y est donc écrite en hex, en deux jeux (sombre / clair),
+ * alignés sur les tokens `shell`, `iris-*`, `flare` de index.css.
+ */
+const CANVAS_PALETTE = new Set(["src/lib/backdrop-engine.ts"]);
+const files = sources().filter(([path]) => !CANVAS_PALETTE.has(path));
 
 const PALETTE =
   /\b(?:text|bg|border|ring|from|to|via|divide|outline|decoration|shadow|accent|caret|fill|stroke|placeholder)-(?:red|orange|amber|emerald|green|teal|cyan|yellow|rose|sky|blue|indigo|violet|fuchsia|pink|lime|slate|zinc|neutral|gray|grey|stone)-\d{2,3}\b(\/\d+)?/;

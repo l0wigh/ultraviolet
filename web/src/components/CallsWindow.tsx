@@ -264,7 +264,7 @@ export function CallsWindow({
             aria-pressed={tab === entry}
             className={[
               "rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize",
-              tab === entry ? "bg-glass-white-04 text-soft-quartz" : "text-ash-lilac hover:text-soft-quartz",
+              tab === entry ? "bg-elevated text-t1" : "text-ash-lilac hover:text-soft-quartz",
             ].join(" ")}
           >
             {entry}

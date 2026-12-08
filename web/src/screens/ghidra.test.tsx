@@ -11,6 +11,17 @@ import { FakeService } from "../test/fake-service";
 import { editorSeed } from "../lib/editor-seed";
 import { pressKey } from "../test/keys";
 
+/** Moteur choisi dans le sélecteur segmenté de l'accueil (design v3). */
+const ENGINE_LABEL = { revng: "rev.ng", rizin: "Rizin + rz-ghidra", ghidra: "Ghidra" } as const;
+async function pickEngine(user: ReturnType<typeof userEvent.setup>, id: keyof typeof ENGINE_LABEL) {
+  const group = await screen.findByRole("group", { name: "Analysis engine" });
+  await user.click(within(group).getByRole("button", { name: ENGINE_LABEL[id] }));
+}
+async function pressedEngine(): Promise<string> {
+  const group = await screen.findByRole("group", { name: "Analysis engine" });
+  return within(group).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent ?? "";
+}
+
 let fake: FakeService | null = null;
 
 afterEach(() => {
@@ -38,9 +49,9 @@ it("propose Ghidra à l'import et l'envoie au service", async () => {
   const view = render(<App />);
   const user = userEvent.setup();
 
-  const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
-  expect(within(select).getByText("Ghidra")).toBeTruthy();
-  await user.selectOptions(select, "ghidra");
+  expect(await pressedEngine()).toBe("rev.ng");
+  await pickEngine(user, "ghidra");
+  expect(await pressedEngine()).toBe("Ghidra");
 
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "crackme.exe"));
   await waitFor(() => {
@@ -807,10 +818,9 @@ it("case « Full analysis » visible et cochée par défaut en ghidra", async ()
   render(<App />);
   const user = userEvent.setup();
 
-  const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
   // rien tant que le moteur n'est pas ghidra
   expect(screen.queryByLabelText("Full analysis")).toBeNull();
-  await user.selectOptions(select, "ghidra");
+  await pickEngine(user, "ghidra");
 
   const box = (await screen.findByLabelText("Full analysis")) as HTMLInputElement;
   expect(box.checked).toBe(true);
@@ -822,8 +832,7 @@ it("envoie analysis=full par défaut, et analysis=default si on décoche", async
   window.location.hash = "#/";
   const view = render(<App />);
   const user = userEvent.setup();
-  const select = (await screen.findByLabelText("Analysis engine")) as HTMLSelectElement;
-  await user.selectOptions(select, "ghidra");
+  await pickEngine(user, "ghidra");
 
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "a.exe"));
   await waitFor(() => {
@@ -838,7 +847,7 @@ it("envoie analysis=default quand la case est décochée", async () => {
   window.location.hash = "#/";
   const view = render(<App />);
   const user = userEvent.setup();
-  await user.selectOptions((await screen.findByLabelText("Analysis engine")) as HTMLSelectElement, "ghidra");
+  await pickEngine(user, "ghidra");
   await user.click(await screen.findByLabelText("Full analysis"));
 
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "b.exe"));
@@ -854,7 +863,7 @@ it("n'envoie rien pour analysis en rizin ou rev.ng", async () => {
   window.location.hash = "#/";
   const view = render(<App />);
   const user = userEvent.setup();
-  await user.selectOptions((await screen.findByLabelText("Analysis engine")) as HTMLSelectElement, "rizin");
+  await pickEngine(user, "rizin");
   expect(screen.queryByLabelText("Full analysis")).toBeNull();
 
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "c.exe"));
@@ -890,7 +899,7 @@ it("une erreur 400 du service s'affiche sous le formulaire", async () => {
   window.location.hash = "#/";
   const view = render(<App />);
   const user = userEvent.setup();
-  await user.selectOptions((await screen.findByLabelText("Analysis engine")) as HTMLSelectElement, "ghidra");
+  await pickEngine(user, "ghidra");
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "d.exe"));
 
   await waitFor(() =>

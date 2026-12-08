@@ -57,11 +57,10 @@ export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, o
       role="status"
       data-patch-banner={engine}
       className={[
-        "relative flex shrink-0 items-center gap-3 border-b border-glass-white-10 py-1 pl-4 pr-3 text-[calc(11px*var(--uv-ui-scale))]",
+        "relative flex shrink-0 items-center gap-3 border-b border-glass-white-10 py-1 pl-3 pr-3 text-[calc(11px*var(--uv-ui-scale))]",
         revng ? "bg-patch-amber/10 text-soft-quartz" : "bg-glass-white-04 text-ash-lilac",
       ].join(" ")}
     >
-      <span aria-hidden="true" className={["absolute inset-y-0 left-0 w-[3px]", revng ? "bg-patch-amber" : "bg-glass-white-10"].join(" ")} />
       <span>{revng ? PATCH_BANNER_REVNG : PATCH_BANNER_GHIDRA}</span>
       {revng && forkError ? (
         <span role="alert" data-fork-error className="text-danger">

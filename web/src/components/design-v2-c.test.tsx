@@ -104,8 +104,8 @@ describe("roving tabindex : onglets du panneau latéral", () => {
   });
 });
 
-describe("accueil sans cartes", () => {
-  it("projets, import et état vide : filet fin en haut, ni fond ni cadre arrondi", async () => {
+describe("accueil en îlots opaques (design v3)", () => {
+  it("projets et import sont des îlots 100 % opaques : aucune carte v2, aucun liseré latéral", async () => {
     const fake = new FakeService({
       projects: [
         {
@@ -121,21 +121,18 @@ describe("accueil sans cartes", () => {
     }).install();
     try {
       const { container } = render(<Home onOpen={() => {}} />);
-      const row = (await screen.findByText("ls")).closest("li")!;
-      expect(row.className).toContain("border-t");
-      expect(row.className).not.toMatch(/rounded|bg-night-violet/);
-      const importZone = screen.getByLabelText("Import a binary");
-      expect(importZone.className).toContain("border-t");
-      expect(importZone.className).not.toMatch(/rounded|border-dashed/);
+      await screen.findByText("ls");
+      expect(screen.getByLabelText("Import a binary").className).toContain("uv-island");
+      expect(screen.getByLabelText("Projects").className).toContain("uv-island");
       expect(container.querySelector(".rounded-2xl")).toBeNull();
-      expect(screen.getByText("Projects")).toBeTruthy();
+      expect(container.innerHTML).not.toMatch(/border-l-|backdrop-blur|halo-/);
       expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
     } finally {
       fake.uninstall();
     }
   });
 
-  it("mode démo : plus de carte non plus", () => {
+  it("mode démo : l'îlot démo porte le bouton d'ouverture", () => {
     const { container } = render(<Home demo onOpen={() => {}} />);
     expect(container.querySelector(".rounded-2xl")).toBeNull();
     expect(screen.getByRole("button", { name: "Open demo workspace" })).toBeTruthy();

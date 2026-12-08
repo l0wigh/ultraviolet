@@ -68,13 +68,13 @@ describe("barre d'onglets de la barre latérale", () => {
     expect(style.minWidth).toBe("0px");
     expect(style.rowGap).not.toBe("");
 
-    // les six onglets sont bien là, chacun avec son style pilule
+    // les six onglets sont bien là, l'actif en fond elevated plat (design v3)
     for (const name of ["functions", "imports", "strings", "names", "exports", "segments"]) {
       const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });
       expect(button).toBeTruthy();
     }
     expect(screen.getByRole("button", { name: /^functions/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: /^functions/ }).className).toContain("rounded-full");
+    expect(screen.getByRole("button", { name: /^functions/ }).className).toContain("bg-elevated");
 
     // à grande taille d'interface, rien ne doit être coupé : la barre porte le
     // repli explicitement (utilitaire) et chaque onglet refuse d'être compressé
