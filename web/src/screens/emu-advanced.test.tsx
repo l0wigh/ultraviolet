@@ -77,27 +77,27 @@ async function startSession(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("1. retour arrière", () => {
-  it("affiche la profondeur et n'active ↩ qu'avec de l'historique", async () => {
+  it("affiche la profondeur et n'active l'historique qu'avec des entrées", async () => {
     const { user } = await openWorkspace();
     await startSession(user);
     // l'état arrive par long-poll : on attend le premier `paused` avant de lire
     // la profondeur, sinon la barre est encore sur `idle`
     await waitFor(() => expect(document.querySelector("[data-debug-status]")?.textContent ?? "").toContain("paused"));
     const back = screen.getByRole("button", { name: "Debug step back" });
-    // la profondeur est lue par son `textContent` : `↩ 0` est rendu en deux
-    // nœuds de texte, ce qui rend un `getByText(/↩ 1/)` dépendant du découpage
-    const depth = () => document.querySelector("[data-history-depth]")?.textContent ?? "";
-    expect(depth()).toContain("↩ 0");
+    // la profondeur est lue par son `textContent` : l'icône SVG précède le
+    // nombre, donc on compare le texte sans espaces.
+    const depth = () => (document.querySelector("[data-history-depth]")?.textContent ?? "").trim();
+    expect(depth()).toBe("0");
     expect((back as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.keyDown(window, { key: "F7" });
-    await waitFor(() => expect(depth()).toContain("↩ 1"));
+    await waitFor(() => expect(depth()).toBe("1"));
     await waitFor(() => expect((screen.getByRole("button", { name: "Debug step back" }) as HTMLButtonElement).disabled).toBe(false));
 
     // l'infobulle rappelle la granularité par bloc de base après un continuer
     expect(back.getAttribute("title") ?? "").toMatch(/basic block/i);
     fireEvent.keyDown(window, { key: "F7", shiftKey: true });
-    await waitFor(() => expect(depth()).toContain("↩ 0"));
+    await waitFor(() => expect(depth()).toBe("0"));
   });
 });
 
@@ -111,7 +111,7 @@ describe("pas à pas réel (corps JSON obligatoire)", () => {
     // sans corps, le service réel répond 400 invalid-request
     expect(String(step!.body)).toBe("{}");
     expect(document.querySelector('[data-emu-bar-error="invalid-request"]')).toBeNull();
-    await waitFor(() => expect(screen.getByText(/↩ 1/)).toBeTruthy());
+    await waitFor(() => expect((document.querySelector("[data-history-depth]")?.textContent ?? "").trim()).toBe("1"));
 
     for (const key of [{ key: "F8" }, { key: "F8", shiftKey: true }, { key: "F7", shiftKey: true }]) {
       fireEvent.keyDown(window, key);

@@ -160,6 +160,18 @@ describe("barre Debug à positions fixes", () => {
     view.unmount();
   });
 
+  it("chaque commande a une icône SVG, sans glyphe Unicode dans la barre", () => {
+    const view = renderBar({ ...base, historyDepth: 9 });
+    const bar = view.container.querySelector("[data-debug-bar]") as HTMLElement;
+    const buttons = [...bar.querySelectorAll("button[aria-label]")];
+    expect(buttons).toHaveLength(12);
+    for (const button of buttons) {
+      expect(button.querySelector("svg"), button.getAttribute("aria-label") ?? "").toBeTruthy();
+    }
+    expect(bar.textContent ?? "").not.toMatch(/[▶⏸⤵⤼⤴⇥↩⟲⏹▤◍◉]/);
+    view.unmount();
+  });
+
   it("garde le même libellé de bouton quelle que soit la valeur affichée", () => {
     const labels = (container: HTMLElement) =>
       [...container.querySelectorAll("button")].map((element) => element.textContent?.trim() ?? "");
