@@ -1383,7 +1383,7 @@ export function Workspace({
           ]}
         />
 
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-[calc(12px*var(--uv-ui-scale))] max-[899px]:basis-full max-[899px]:flex-wrap">
+        <div className="flex shrink-0 items-center justify-end gap-2 text-[calc(12px*var(--uv-ui-scale))] max-[899px]:basis-full max-[899px]:flex-wrap">
           <span className="pr-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {editBusy ? "Saving…" : busy ? "Loading…" : ""}
           </span>
@@ -1414,7 +1414,7 @@ export function Workspace({
             onClick={() => setPaletteOpen(true)}
             className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
           >
-            Palette <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">Ctrl+P</kbd>
+            Palette <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Ctrl+P</kbd>
           </button>
           <button
             type="button"
@@ -1427,7 +1427,7 @@ export function Workspace({
               explainOn ? "border-horizon-glow/60 text-lilac-beam" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
             ].join(" ")}
           >
-            Explain <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">Shift+E</kbd>
+            Explain <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Shift+E</kbd>
           </button>
           <button
             type="button"
@@ -1478,7 +1478,7 @@ export function Workspace({
           </button>
           <ThemeSelect />
           <SettingsPopover />
-          <span className="shrink-0 text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
+          <span className="shrink-0 text-dim-fog max-[1199px]:hidden">{functions.length.toLocaleString("en-US")} functions</span>
         </div>
       </header>
       {emu.active ? (
