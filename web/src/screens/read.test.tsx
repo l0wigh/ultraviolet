@@ -52,7 +52,7 @@ async function openWorkspace(options: FakeServiceOptions = {}) {
   // L'epoch arrive avec le statut du service. Tant qu'il n'est pas connu, la clé
   // d'artefact change (0 → epoch réel) et le document est rechargé : un menu
   // ouvert à ce moment-là serait refermé. On attend donc l'état réel.
-  await waitFor(() => expect(view.container.textContent).toMatch(/epoch \d+/), { timeout: 5000 });
+  await waitFor(() => expect(view.container.querySelector("header[data-epoch]:not([data-epoch=''])")).toBeTruthy(), { timeout: 5000 });
   return { service, view };
 }
 

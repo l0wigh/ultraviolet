@@ -107,7 +107,7 @@ export function StartDebugDialog({
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-argv">
               Arguments (argv)
             </label>
-            <input autoComplete="off" spellCheck={false} id="emu-argv" aria-label="Arguments" className={FIELD} value={argv} placeholder="hello" onChange={(event) => setArgv(event.target.value)} />
+            <input autoComplete="off" spellCheck={false} id="emu-argv" aria-label="Arguments" className={FIELD} value={argv} placeholder="arg1 arg2" onChange={(event) => setArgv(event.target.value)} />
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-stdin">
               Stdin
             </label>
@@ -135,7 +135,7 @@ export function StartDebugDialog({
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-entry">
               Entry
             </label>
-            <input autoComplete="off" spellCheck={false} id="emu-entry" aria-label="Function entry" className={FIELD} value={entry} placeholder="0x10017c0" onChange={(event) => setEntry(event.target.value)} />
+            <input autoComplete="off" spellCheck={false} id="emu-entry" aria-label="Function entry" className={FIELD} value={entry} placeholder="0x401000" onChange={(event) => setEntry(event.target.value)} />
 
             <label className="mb-1 mt-3 block text-dim-fog" htmlFor="emu-convention">
               Convention

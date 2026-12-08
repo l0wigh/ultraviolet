@@ -260,7 +260,7 @@ it("affiche le refus shared-location sans désactiver l'action, et les autres va
   fireEvent.contextMenu(view.container.querySelector(`[data-action-context-location="${shared}"]`)!);
   const again = await screen.findByRole("menuitem", { name: /Rename var_3/ });
   expect(again.hasAttribute("disabled")).toBe(false);
-  expect(again.getAttribute("title")).toBe("N");
+  expect(again.getAttribute("data-shortcut")).toBe("N");
 
   // Change type… affiche aussi le message, sans désactiver l'entrée
   fireEvent.contextMenu(view.container.querySelector(`[data-action-context-location="${shared}"]`)!);

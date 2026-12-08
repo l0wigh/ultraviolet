@@ -48,10 +48,42 @@ describe("Home — liste des projets", () => {
     render(<Home onOpen={() => {}} />);
 
     const row = (await screen.findByText("ls")).closest("li")!;
-    expect(within(row).getByText("Ready")).toBeTruthy();
+    // état normal : aucune pastille « Ready »
+    expect(within(row).queryByText("Ready")).toBeNull();
     expect(row.textContent).toContain("135 KB");
-    expect(row.textContent).toContain("1m 05s");
-    expect(row.textContent).toContain("of 30 min");
+    expect(row.textContent).toContain("analysed in 1m 05s");
+    expect(row.textContent).not.toContain("of 30 min");
+  });
+
+  it("une analyse en cours garde sa pastille et sa durée", async () => {
+    install({ projects: [project({ status: "analyzing", elapsedMs: 45_000 })] });
+    render(<Home onOpen={() => {}} />);
+    const row = (await screen.findByText("ls")).closest("li")!;
+    expect(within(row).getByText("Analyzing")).toBeTruthy();
+    expect(row.textContent).toMatch(/running for \d+s/);
+  });
+
+  it("le texte d'aide suit le moteur choisi", async () => {
+    install();
+    const user = userEvent.setup();
+    const { container } = render(<Home onOpen={() => {}} />);
+    const help = () => container.querySelector("[data-engine-help]")!.textContent ?? "";
+    expect(help()).toMatch(/Default engine/);
+    await user.selectOptions(screen.getByLabelText("Analysis engine"), "rizin");
+    expect(help()).toMatch(/Rizin/);
+    expect(help()).not.toMatch(/not available/);
+    await user.selectOptions(screen.getByLabelText("Analysis engine"), "ghidra");
+    expect(help()).toMatch(/Ghidra analysis at import/);
+  });
+
+  it("l'import et la liste précèdent release info et greetz", async () => {
+    install({ projects: [project()] });
+    const { container } = render(<Home onOpen={() => {}} />);
+    await screen.findByText("ls");
+    const text = container.textContent ?? "";
+    expect(text.indexOf("Choose a binary")).toBeLessThan(text.indexOf("release info"));
+    expect(text.indexOf("Projects")).toBeLessThan(text.indexOf("release info"));
+    expect(text.indexOf("release info")).toBeLessThan(text.indexOf("greetz"));
   });
 
   it("montre l'erreur d'une analyse échouée", async () => {
@@ -120,13 +152,13 @@ describe("Home — suivi et actions", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText("Analysis in progress — updating every 2s").textContent).toBeTruthy();
+    expect(screen.getByText("Analysis in progress").textContent).toBeTruthy();
 
     service.tick(4000);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
-    expect(screen.getByText(/updating every 2s/i)).toBeTruthy();
+    expect(screen.getByText("Analysis in progress")).toBeTruthy();
     const callsDuringAnalysis = service.calls.filter((call) => call.url === "/api/uv/projects").length;
     expect(callsDuringAnalysis).toBeGreaterThanOrEqual(2);
 

@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 describe("barre d'onglets de la barre latérale", () => {
-  it("passe à la ligne au lieu de déborder", async () => {
+  it("reste sur une seule ligne et défile horizontalement", async () => {
     const { container } = render(
       <SidePanel
         functions={[]}
@@ -61,7 +61,9 @@ describe("barre d'onglets de la barre latérale", () => {
     const style = getComputedStyle(bar);
 
     expect(style.display).toBe("flex");
-    expect(style.flexWrap).toBe("wrap");
+    // une seule ligne : pas de retour à la ligne, défilement horizontal
+    expect(style.flexWrap).toBe("nowrap");
+    expect(style.overflowX).toBe("auto");
     // les onglets ne peuvent pas dépasser : la barre accepte de rétrécir
     expect(style.minWidth).toBe("0px");
     expect(style.rowGap).not.toBe("");
@@ -76,7 +78,8 @@ describe("barre d'onglets de la barre latérale", () => {
 
     // à grande taille d'interface, rien ne doit être coupé : la barre porte le
     // repli explicitement (utilitaire) et chaque onglet refuse d'être compressé
-    expect(bar.className).toContain("flex-wrap");
+    expect(bar.className).toContain("side-tabs-row");
+    expect(bar.className).not.toContain("flex-wrap");
     expect(bar.className).toContain("max-w-full");
     for (const name of ["functions", "imports", "strings", "names", "exports", "segments", "patches"]) {
       const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });

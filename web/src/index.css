@@ -563,6 +563,14 @@ html[data-theme="light"] {
   min-width: 0;
 }
 
+/* Barre latérale : une seule ligne, défilement horizontal discret (jamais de retour à la ligne). */
+.side-tabs-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
 /* Split view : les deux vues côte à côte, chacune avec son défilement. */
 .split-view {
   display: flex;

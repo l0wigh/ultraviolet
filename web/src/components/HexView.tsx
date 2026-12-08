@@ -498,7 +498,7 @@ export function HexView({
         <span className="text-ash-lilac">{info?.format ?? "…"}</span>
         {info ? <span className="truncate">{info.name}</span> : null}
         <span>{size.toLocaleString("en-US")} bytes</span>
-        <span className="text-lilac-beam">{currentSection ? currentSection.name : "—"}</span>
+        {currentSection ? <span className="text-lilac-beam">{currentSection.name}</span> : null}
         <div className="ml-auto flex items-center gap-2">
           {goToOpen ? (
             <span className="flex items-center gap-1">

@@ -31,6 +31,7 @@ import { followIntoView } from "../lib/follow";
 import { InlineEditor } from "./InlineEditor";
 import { TypeEditor } from "./TypeEditor";
 import { SignatureEditor } from "./SignatureEditor";
+import { MenuGroups, MenuItem } from "./MenuItem";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
 import type { RzFunctionInfo, RzTypeInfo, RzOption } from "../api/types";
@@ -232,6 +233,8 @@ export function RizinWorkspace({
   /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
   const numbers = useNumberFormats(displayStore ?? serviceDisasmSource);
   const tab = view;
+  /** Options propres à l'ASM : cachées en vue C seule, présentes en ASM et en Split. */
+  const asmOptions = split || view !== "c";
   const [disasm, setDisasm] = useState<RzDisasm | null>(null);
   const [decompiled, setDecompiled] = useState<RzDecompile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1868,7 +1871,7 @@ export function RizinWorkspace({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-        <span>{instructions.length} instructions</span>
+        {asmOptions ? <span>{instructions.length} instructions</span> : null}
         {nav ? (
           <button
             type="button"
@@ -1879,6 +1882,8 @@ export function RizinWorkspace({
             Calls
           </button>
         ) : null}
+        {asmOptions ? (
+          <>
         <label className="ml-auto flex items-center gap-1" title="Graph view (Space)">
           <input
             type="checkbox"
@@ -1918,6 +1923,8 @@ export function RizinWorkspace({
           />
           Show opcode bytes
         </label>
+          </>
+        ) : null}
       </div>
 
       {(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
@@ -2349,236 +2356,240 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
-      {editMenu ? (
-        <div
-          role="menu"
-          aria-label="Edit"
-          style={{ position: "fixed", left: editMenu.x, top: editMenu.y }}
-          className="z-50 min-w-[180px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
-        >
-          {editMenu.rename ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("rename", target, editMenu.text); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-              Rename
-            </button>
-          ) : null}
-          {(editMenu.target.startsWith("/function/") || editMenu.target.startsWith("/address/")) ? (
-            <button type="button" role="menuitem"
+      {editMenu ? (() => {
+        const m = editMenu;
+        const isAddress = m.target.startsWith("/address/");
+        const close = () => setEditMenu(null);
+        const navigation: React.ReactNode[] = [];
+        const edition: React.ReactNode[] = [];
+        const destructive: React.ReactNode[] = [];
+
+        if (m.target.startsWith("/function/") || isAddress) {
+          navigation.push(
+            <MenuItem key="refs" shortcut={isAddress ? "X" : undefined}
               onClick={() => {
-                const target = editMenu.target;
-                const address = /0x[0-9a-f]+/i.exec(target)?.[0];
-                setEditMenu(null);
+                const address = /0x[0-9a-f]+/i.exec(m.target)?.[0];
+                close();
                 if (address) void showReferences(address);
-              }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              }}>
               Show references
-            </button>
-          ) : null}
-          {editMenu.text.length > 0 ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; const text = editMenu.text; setEditMenu(null); highlightOccurrences(target, text); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+            </MenuItem>,
+          );
+        }
+        if (m.text.length > 0) {
+          navigation.push(
+            <MenuItem key="highlight" onClick={() => { close(); highlightOccurrences(m.target, m.text); }}>
               Highlight occurrences
-            </button>
-          ) : null}
-          {editMenu.signature ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("signature", target, editMenu.text); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+            </MenuItem>,
+          );
+        }
+
+        if (m.rename) {
+          edition.push(
+            <MenuItem key="rename" shortcut="N" onClick={() => { close(); void openEditor("rename", m.target, m.text); }}>
+              Rename
+            </MenuItem>,
+          );
+        }
+        if (m.signature) {
+          edition.push(
+            <MenuItem key="signature" onClick={() => { close(); void openEditor("signature", m.target, m.text); }}>
               Edit signature…
-            </button>
-          ) : null}
-          {editMenu.comment ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("comment", target, editMenu.text); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-              {editMenu.target.startsWith("/address/") ? "Comment" : "Comment function…"}
-            </button>
-          ) : null}
-          {editMenu.retype ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); void openEditor("retype", target, editMenu.text); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-              {editMenu.target.endsWith("/return") ? "Change return type…" : "Change type…"}
-            </button>
-          ) : null}
-          {editMenu.info?.isFunction ? (
-            <>
-              {editMenu.info.ccList.length > 0 ? (
-                <div className="relative">
-                  <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={editMenu.ccOpen}
-                    onClick={() => setEditMenu((current) => (current ? { ...current, ccOpen: !current.ccOpen } : current))}
-                    className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                    <span>Calling convention</span>
-                    <span aria-hidden="true">▸</span>
+            </MenuItem>,
+          );
+        }
+        if (m.comment) {
+          edition.push(
+            <MenuItem key="comment" shortcut={isAddress ? ";" : undefined}
+              onClick={() => { close(); void openEditor("comment", m.target, m.text); }}>
+              {isAddress ? "Comment" : "Comment function…"}
+            </MenuItem>,
+          );
+        }
+        if (m.retype) {
+          edition.push(
+            <MenuItem key="retype" shortcut="Y" onClick={() => { close(); void openEditor("retype", m.target, m.text); }}>
+              {m.target.endsWith("/return") ? "Change return type…" : "Change type…"}
+            </MenuItem>,
+          );
+        }
+        if (m.info?.isFunction) {
+          if (m.info.ccList.length > 0) {
+            edition.push(
+              <div key="cc" className="relative">
+                <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={m.ccOpen}
+                  onClick={() => setEditMenu((current) => (current ? { ...current, ccOpen: !current.ccOpen } : current))}
+                  className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                  <span>Calling convention</span>
+                  <span aria-hidden="true">▸</span>
+                </button>
+                {m.ccOpen ? (
+                  <div role="menu" aria-label="Calling convention" className="ml-2 border-l border-glass-white-10 pl-1">
+                    {m.info.ccList.map((cc) => (
+                      <button key={cc} type="button" role="menuitemradio" aria-checked={cc === m.info?.cc}
+                        onClick={() => { close(); void runFunctionAction("set-cc", m.target, cc); }}
+                        className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                        {cc === m.info?.cc ? "✓ " : ""}{cc}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>,
+            );
+          }
+          edition.push(
+            <MenuItem key="noreturn"
+              onClick={() => {
+                const action = m.info?.noreturn ? "clear-noreturn" : "noreturn";
+                close();
+                void runFunctionAction(action, m.target, "");
+              }}>
+              {m.info.noreturn ? "Clear noreturn" : "Mark as noreturn"}
+            </MenuItem>,
+          );
+          destructive.push(
+            m.confirmDelete ? (
+              <div key="delete-fn" className="rounded border border-danger-line/40 p-1">
+                <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
+                  Delete function {m.info.name ?? m.target}?
+                </p>
+                <div className="flex gap-1">
+                  <button type="button" role="menuitem"
+                    onClick={() => { const address = m.info?.address; close(); if (address) void runFunctionAction("delete-function", `/address/${address}`, ""); }}
+                    className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                    Confirm delete
                   </button>
-                  {editMenu.ccOpen ? (
-                    <div role="menu" aria-label="Calling convention" className="ml-2 border-l border-glass-white-10 pl-1">
-                      {editMenu.info.ccList.map((cc) => (
-                        <button key={cc} type="button" role="menuitemradio" aria-checked={cc === editMenu.info?.cc}
-                          onClick={() => { const target = editMenu.target; setEditMenu(null); void runFunctionAction("set-cc", target, cc); }}
-                          className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                          {cc === editMenu.info?.cc ? "✓ " : ""}{cc}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                  <button type="button" role="menuitem"
+                    onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
+                    className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                    Cancel
+                  </button>
                 </div>
-              ) : null}
-              <button type="button" role="menuitem"
-                onClick={() => {
-                  const target = editMenu.target;
-                  const action = editMenu.info?.noreturn ? "clear-noreturn" : "noreturn";
-                  setEditMenu(null);
-                  void runFunctionAction(action, target, "");
-                }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                {editMenu.info.noreturn ? "Clear noreturn" : "Mark as noreturn"}
-              </button>
-              {editMenu.confirmDelete ? (
-                <div className="rounded border border-danger-line/40 p-1">
-                  <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
-                    Delete function {editMenu.info.name ?? editMenu.target}?
-                  </p>
-                  <div className="flex gap-1">
-                    <button type="button" role="menuitem"
-                      onClick={() => { const address = editMenu.info?.address; setEditMenu(null); if (address) void runFunctionAction("delete-function", `/address/${address}`, ""); }}
-                      className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
-                      Confirm delete
-                    </button>
-                    <button type="button" role="menuitem"
-                      onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
-                      className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button type="button" role="menuitem"
-                  onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: true } : current))}
-                  className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                  Delete function…
-                </button>
-              )}
-            </>
-          ) : editMenu.info && !editMenu.info.isFunction ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const target = editMenu.target; setEditMenu(null); createFunctionHere(target); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              </div>
+            ) : (
+              <MenuItem key="delete-fn" danger
+                onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: true } : current))}>
+                Delete function…
+              </MenuItem>
+            ),
+          );
+        } else if (m.info && !m.info.isFunction) {
+          edition.push(
+            <MenuItem key="create-fn" onClick={() => { close(); createFunctionHere(m.target); }}>
               Create function here…
-            </button>
-          ) : null}
-          {!editMenu.info?.isFunction && editMenu.info?.globalKind === "global" ? (
-            <>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("rename-global", `/address/${info.address}`, info.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Rename global…
-              </button>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("retype-global", `/address/${info.address}`, info.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Change global type…
-              </button>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = editMenu.info!; setEditMenu(null); void removeGlobal(`/address/${info.address}`); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Remove global
-              </button>
-            </>
-          ) : !editMenu.info?.isFunction && editMenu.info?.globalKind === "flag" ? (
-            <>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("rename-flag", `/address/${info.address}`, info.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Rename…
-              </button>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("convert-global", `/address/${info.address}`, info.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Convert to typed global…
-              </button>
-            </>
-          ) : !editMenu.info?.isFunction && editMenu.info && editMenu.info.globalKind === "none" ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const info = editMenu.info!; setEditMenu(null); void openGlobalEditor("create-name", `/address/${info.address}`, info.address, info); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+            </MenuItem>,
+          );
+        }
+
+        if (!m.info?.isFunction && m.info?.globalKind === "global") {
+          const info = m.info;
+          edition.push(
+            <MenuItem key="rename-global" onClick={() => { close(); void openGlobalEditor("rename-global", `/address/${info.address}`, info.address, info); }}>
+              Rename global…
+            </MenuItem>,
+            <MenuItem key="retype-global" onClick={() => { close(); void openGlobalEditor("retype-global", `/address/${info.address}`, info.address, info); }}>
+              Change global type…
+            </MenuItem>,
+          );
+          destructive.push(
+            <MenuItem key="remove-global" danger onClick={() => { close(); void removeGlobal(`/address/${info.address}`); }}>
+              Remove global
+            </MenuItem>,
+          );
+        } else if (!m.info?.isFunction && m.info?.globalKind === "flag") {
+          const info = m.info;
+          edition.push(
+            <MenuItem key="rename-flag" onClick={() => { close(); void openGlobalEditor("rename-flag", `/address/${info.address}`, info.address, info); }}>
+              Rename…
+            </MenuItem>,
+            <MenuItem key="convert-global" onClick={() => { close(); void openGlobalEditor("convert-global", `/address/${info.address}`, info.address, info); }}>
+              Convert to typed global…
+            </MenuItem>,
+          );
+        } else if (!m.info?.isFunction && m.info && m.info.globalKind === "none") {
+          const info = m.info;
+          edition.push(
+            <MenuItem key="create-global" onClick={() => { close(); void openGlobalEditor("create-name", `/address/${info.address}`, info.address, info); }}>
               Create global variable…
-            </button>
-          ) : null}
-          {(editMenu.target.startsWith("/rz-var/") || editMenu.info?.globalKind === "global") ? (
-            <>
-              <button type="button" role="menuitem"
-                onClick={() => {
-                  const target = editMenu.target;
-                  const kind = editMenu.info?.globalKind === "global" ? "global" : "var";
-                  setEditMenu(null);
-                  openTypeEditor("new-struct", { applyTo: { target, kind } });
-                }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                New struct from scratch…
-              </button>
-              <button type="button" role="menuitem"
-                onClick={() => {
-                  const target = editMenu.target;
-                  const kind = editMenu.info?.globalKind === "global" ? "global" : "var";
-                  setEditMenu(null);
-                  openTypeEditor("create", { applyTo: { target, kind } });
-                }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Create type…
-              </button>
-            </>
-          ) : null}
-          {editMenu.typeInfo ? (
-            <>
-              <button type="button" role="menuitem"
-                onClick={() => {
-                  const info = editMenu.typeInfo!;
-                  setEditMenu(null);
-                  openTypeEditor("edit", {
-                    name: info.name,
-                    declaration: info.declaration ?? `struct ${info.name} { int field; };`,
-                  });
-                }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Edit type {editMenu.typeInfo.name}…
-              </button>
-              {editMenu.confirmDeleteType ? (
-                <div className="rounded border border-danger-line/40 p-1">
-                  <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
-                    Delete {editMenu.typeInfo.name}
-                    {editMenu.typeInfo.usages.length > 0
-                      ? ` (used by ${editMenu.typeInfo.usages.length}: ${editMenu.typeInfo.usages.slice(0, 3).join(", ")})`
-                      : ""}
-                    ?
-                  </p>
-                  <div className="flex gap-1">
-                    <button type="button" role="menuitem"
-                      onClick={() => { const name = editMenu.typeInfo!.name; setEditMenu(null); void onEdit?.("delete-type", `/type/${name}`, "").catch((cause) => setNotice(cause instanceof Error ? cause.message : String(cause))); }}
-                      className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
-                      Confirm delete
-                    </button>
-                    <button type="button" role="menuitem"
-                      onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: false } : current))}
-                      className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
-                      Cancel
-                    </button>
-                  </div>
+            </MenuItem>,
+          );
+        }
+
+        if (m.target.startsWith("/rz-var/") || m.info?.globalKind === "global") {
+          const kind = m.info?.globalKind === "global" ? "global" : "var";
+          edition.push(
+            <MenuItem key="new-struct" onClick={() => { close(); openTypeEditor("new-struct", { applyTo: { target: m.target, kind } }); }}>
+              New struct from scratch…
+            </MenuItem>,
+            <MenuItem key="create-type" onClick={() => { close(); openTypeEditor("create", { applyTo: { target: m.target, kind } }); }}>
+              Create type…
+            </MenuItem>,
+          );
+        }
+        if (m.typeInfo) {
+          const typeInfo = m.typeInfo;
+          edition.push(
+            <MenuItem key="edit-type"
+              onClick={() => {
+                close();
+                openTypeEditor("edit", {
+                  name: typeInfo.name,
+                  declaration: typeInfo.declaration ?? `struct ${typeInfo.name} { int field; };`,
+                });
+              }}>
+              Edit type {typeInfo.name}…
+            </MenuItem>,
+          );
+          destructive.push(
+            m.confirmDeleteType ? (
+              <div key="delete-type" className="rounded border border-danger-line/40 p-1">
+                <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
+                  Delete {typeInfo.name}
+                  {typeInfo.usages.length > 0
+                    ? ` (used by ${typeInfo.usages.length}: ${typeInfo.usages.slice(0, 3).join(", ")})`
+                    : ""}
+                  ?
+                </p>
+                <div className="flex gap-1">
+                  <button type="button" role="menuitem"
+                    onClick={() => { close(); void onEdit?.("delete-type", `/type/${typeInfo.name}`, "").catch((cause) => setNotice(cause instanceof Error ? cause.message : String(cause))); }}
+                    className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                    Confirm delete
+                  </button>
+                  <button type="button" role="menuitem"
+                    onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: false } : current))}
+                    className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                    Cancel
+                  </button>
                 </div>
-              ) : (
-                <button type="button" role="menuitem"
-                  onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: true } : current))}
-                  className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                  Delete type {editMenu.typeInfo.name}
-                  {editMenu.typeInfo.usages.length > 0 ? ` (${editMenu.typeInfo.usages.length} uses)` : ""}…
-                </button>
-              )}
-            </>
-          ) : null}
-        </div>
-      ) : null}
+              </div>
+            ) : (
+              <MenuItem key="delete-type" danger
+                onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: true } : current))}>
+                Delete type {typeInfo.name}
+                {typeInfo.usages.length > 0 ? ` (${typeInfo.usages.length} uses)` : ""}…
+              </MenuItem>
+            ),
+          );
+        }
+
+        return (
+          <div
+            role="menu"
+            aria-label="Edit"
+            style={{ position: "fixed", left: m.x, top: m.y }}
+            className="z-50 min-w-[200px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+          >
+            <MenuGroups
+              groups={[
+                { name: "navigation", items: navigation },
+                { name: "edition", items: edition },
+                { name: "destructive", items: destructive },
+              ]}
+            />
+          </div>
+        );
+      })() : null}
 
       {optionsMenu ? (
         <div

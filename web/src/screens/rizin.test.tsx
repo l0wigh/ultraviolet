@@ -770,3 +770,59 @@ it("Edit type : saisie avec Backspace, valeur exactement ce qui est tapé", asyn
   await user.keyboard("{Backspace}{Backspace}");
   expect(declaration.value).toBe("struct S { int a; ");
 });
+
+it("options propres à l'ASM : cachées en vue C seule, présentes en ASM et en Split", async () => {
+  const { user } = await openRizin();
+  const asmOnly = () => ({
+    graph: screen.queryByLabelText("Graph view"),
+    arrows: screen.queryByLabelText("Show jump arrows"),
+    explain: screen.queryByLabelText("Show mnemonic explanations"),
+    bytes: screen.queryByLabelText("Show opcode bytes"),
+    count: screen.queryByText(/\d+ instructions/),
+  });
+  // vue ASM par défaut : tout est là
+  expect(Object.values(asmOnly()).every(Boolean)).toBe(true);
+
+  await user.click(screen.getByRole("button", { name: "C" }));
+  expect(Object.values(asmOnly()).every((element) => element === null)).toBe(true);
+
+  await user.click(screen.getByRole("button", { name: "Split" }));
+  expect(Object.values(asmOnly()).every(Boolean)).toBe(true);
+});
+
+it("menu contextuel : groupes séparés (navigation, édition, destructif en dernier) et raccourcis existants", async () => {
+  const { view, user } = await openRizin();
+  await user.click(screen.getByRole("button", { name: "C" }));
+  const name = await cSpan(view, "/function/0x1000:Code_x86_64");
+  fireEvent.contextMenu(name, { clientX: 40, clientY: 60 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  await within(menu).findByRole("menuitem", { name: /Delete function/ });
+
+  const groups = Array.from(menu.querySelectorAll("[data-menu-group]")).map((group) => group.getAttribute("data-menu-group"));
+  expect(groups).toEqual(["navigation", "edition", "destructive"]);
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+
+  const nav = menu.querySelector('[data-menu-group="navigation"]') as HTMLElement;
+  expect(within(nav).getByRole("menuitem", { name: "Show references" })).toBeTruthy();
+  expect(within(nav).getByRole("menuitem", { name: "Highlight occurrences" })).toBeTruthy();
+  const destructive = menu.querySelector('[data-menu-group="destructive"]') as HTMLElement;
+  expect(within(destructive).getAllByRole("menuitem")).toHaveLength(1);
+  expect(within(destructive).getByRole("menuitem", { name: /Delete function/ })).toBeTruthy();
+  // aucun raccourci inventé : seul Rename (N) en porte un sur une fonction du C
+  const rename = within(menu).getByRole("menuitem", { name: "Rename" });
+  expect(rename.getAttribute("data-shortcut")).toBe("N");
+  expect(within(menu).getByRole("menuitem", { name: /Edit signature/ }).hasAttribute("data-shortcut")).toBe(false);
+});
+
+it("menu contextuel sur une adresse ASM : Show references (X) et Comment (;)", async () => {
+  const { view } = await openRizin();
+  const row = await waitFor(() => {
+    const element = view.container.querySelector('[data-row="0x1004"]') as HTMLElement | null;
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  fireEvent.contextMenu(row, { clientX: 30, clientY: 50 });
+  const menu = await screen.findByRole("menu", { name: "Edit" });
+  expect(within(menu).getByRole("menuitem", { name: "Show references" }).getAttribute("data-shortcut")).toBe("X");
+  expect(within(menu).getByRole("menuitem", { name: "Comment" }).getAttribute("data-shortcut")).toBe(";");
+});

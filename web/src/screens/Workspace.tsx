@@ -282,6 +282,16 @@ export function Workspace({
   /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
   const shownDoc = useRef<string | null>(null);
   const demo = status?.kind === "samples";
+  /** Pastille d'état du moteur : rien en fonctionnement normal. */
+  // (rizin et ghidra rendent leur propre vue : un échec du chemin PTML de rev.ng ne les concerne pas)
+  const engineBadge: { text: string; tone: "info" | "error" } | null =
+    (engine === "revng" && failure?.engine) || error || status?.ok === false
+    ? { text: "Engine stopped", tone: "error" }
+    : loading
+      ? { text: "Starting engine…", tone: "info" }
+      : demo
+        ? { text: "Demo samples", tone: "info" }
+        : null;
 
   const current = useMemo(
     () => functions.find((item) => item.id === selectedId) ?? null,
@@ -1210,7 +1220,7 @@ export function Workspace({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-night-violet text-[calc(13px*var(--uv-ui-scale))] leading-[18px]">
-      <header className="flex h-11 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3">
+      <header data-epoch={status?.epoch ?? ""} className="flex h-11 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3">
         <button
           type="button"
           onClick={onHome}
@@ -1298,18 +1308,19 @@ export function Workspace({
           <ThemeSelect />
           <SettingsPopover />
           <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
-          {/* le moteur est déjà nommé dans le badge de gauche : pas de doublon */}
-          <span
-            className={[
-              "rounded-full border px-2 py-[1px]",
-              status?.kind === "daemon"
-                ? "border-horizon-glow/60 text-lilac-beam"
-                : "border-glass-white-10 text-ash-lilac",
-            ].join(" ")}
-            title={status?.detail ?? ""}
-          >
-            {status?.kind === "daemon" ? "daemon" : (status?.kind ?? "source")}
-          </span>
+          {/* l'état normal ne s'affiche pas : seulement démarrage, panne ou mode démo */}
+          {engineBadge ? (
+            <span
+              role="status"
+              className={[
+                "rounded-full border px-2 py-[1px]",
+                engineBadge.tone === "error" ? "border-danger-line/50 text-danger" : "border-horizon-glow/60 text-lilac-beam",
+              ].join(" ")}
+              title={status?.detail ?? ""}
+            >
+              {engineBadge.text}
+            </span>
+          ) : null}
         </div>
       </header>
       {emu.active ? (
@@ -1480,7 +1491,7 @@ export function Workspace({
               Split
             </button>
             <span className="pr-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-              {editBusy ? "Saving…" : busy ? "Loading…" : failure?.engine ? "engine error" : ""}
+              {editBusy ? "Saving…" : busy ? "Loading…" : ""}
             </span>
             {commandNotice ? (
               <span
@@ -1830,18 +1841,14 @@ export function Workspace({
             }}
           />
 
-          <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-            <span className="truncate">
-              {engine === "revng" ? status?.label ?? "source ?" : ENGINE_LABEL[engine]} · {projectName ?? "unknown binary"} ·{" "}
-              {functions.length.toLocaleString("en-US")} functions · epoch {status?.epoch ?? "?"}
-            </span>
-            {debug ? (
+          {debug ? (
+            <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
               <span className="ml-auto shrink-0 font-mono text-dim-fog">
-                refs {report.locations} · dropped {report.dropped} · actions{" "}
-                {report.actions} · {Object.keys(report.tokens).length} tokens
+                refs {report.locations} · dropped {report.dropped} · actions {report.actions} ·{" "}
+                {Object.keys(report.tokens).length} tokens
               </span>
-            ) : null}
-          </footer>
+            </footer>
+          ) : null}
         </section>
       </div>
 

@@ -106,6 +106,12 @@ export function SidePanel({
   engine = "revng",
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  // une seule ligne, défilement horizontal : l'onglet actif reste visible
+  useEffect(() => {
+    const active = tabsRef.current?.querySelector('[aria-pressed="true"]') as HTMLElement | null;
+    active?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [tab]);
   const [query, setQuery] = useState("");
   /** Filtre de type de l'onglet Names. */
   const [kind, setKind] = useState<"all" | NameEntry["kind"]>("all");
@@ -280,7 +286,11 @@ export function SidePanel({
 
   return (
     <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col border-r border-glass-white-10">
-      <div className="side-tabs flex-wrap min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1">
+      <div
+        ref={tabsRef}
+        data-side-tabs
+        className="side-tabs side-tabs-row min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1"
+      >
         {(["functions", "imports", "strings", "names", "exports", "segments", "patches"] as SideTab[]).map((entry) => (
           <button
             key={entry}

@@ -63,7 +63,7 @@ describe("workspace status bar", () => {
   // `binary` porte volontairement un autre nom : la barre ne doit pas le lire
   const status = { kind: "daemon" as const, label: "Local engine", detail: "/api/uv/engine", ok: true, binary: "stale", epoch: 9 };
 
-  it("shows a single useful line: source, binary, functions, epoch", () => {
+  it("has no status footer in normal use: nothing duplicates the header, no epoch", () => {
     const { container } = render(
       <Workspace
         projectId="p1"
@@ -79,15 +79,41 @@ describe("workspace status bar", () => {
         onHome={() => {}}
       />,
     );
-    const footer = container.querySelector("footer");
-    expect(footer).toBeTruthy();
-    const text = (footer!.textContent ?? "").replace(/\s+/g, " ").trim();
-    // le nom affiché vient du projet ouvert, pas de la source
-    expect(text).toBe("Local engine · ls · 5,000 functions · epoch 9");
-    // plus aucun diagnostic de mise au point pour l'utilisateur
-    expect(text).not.toContain("jetons");
-    expect(text).not.toContain("refs");
-    expect(text).not.toContain("actions");
+    // le moteur, le nom du projet et le nombre de fonctions sont déjà dans l'en-tête
+    expect(container.querySelector("footer")).toBeNull();
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/epoch \d/);
+    expect(text).not.toContain("daemon");
+  });
+
+  it("engine badge: absent when the engine runs, present when it is starting, stopped or in demo", () => {
+    const base = {
+      projectId: "p1",
+      index: inertIndex,
+      projectName: "ls",
+      functions: many,
+      source: inertSource,
+      selectedId: null,
+      onSelect: () => {},
+      onHome: () => {},
+    };
+    const badge = (container: HTMLElement) => container.querySelector("header [role='status']");
+    const normal = render(<Workspace {...base} status={status} loading={false} error={null} />);
+    expect(badge(normal.container)).toBeNull();
+    normal.unmount();
+
+    const starting = render(<Workspace {...base} status={status} loading error={null} />);
+    expect(badge(starting.container)?.textContent).toBe("Starting engine…");
+    starting.unmount();
+
+    const failed = render(<Workspace {...base} status={status} loading={false} error="Engine unavailable" />);
+    expect(badge(failed.container)?.textContent).toBe("Engine stopped");
+    failed.unmount();
+
+    const demo = render(
+      <Workspace {...base} status={{ ...status, kind: "samples" }} loading={false} error={null} />,
+    );
+    expect(badge(demo.container)?.textContent).toBe("Demo samples");
   });
 });
 
@@ -142,11 +168,11 @@ describe("Ultraviolet identity", () => {
     // mention de licence : obligatoire et unique
     const credit = container.querySelector('a[href="https://github.com/revng/revng"]');
     expect(credit?.textContent).toBe("rev.ng");
-    expect(container.textContent).toContain("Engine:");
+    expect(container.textContent).toContain("Credits:");
     expect(container.textContent).toContain("GPLv2");
-    expect(container.textContent).toContain(
-      "sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac",
-    );
+    // le hash d'image n'est plus affiché : seulement en info-bulle
+    expect(container.textContent).not.toContain("sha256");
+    expect(container.querySelector('[title*="sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac"]')).toBeTruthy();
     // le crédit de licence reste obligatoire ; d'autres mentions du moteur sont
     // permises depuis que la page nomme les trois moteurs (bloc `engines`).
     const mentions = (container.textContent ?? "").match(/rev\.ng/g) ?? [];

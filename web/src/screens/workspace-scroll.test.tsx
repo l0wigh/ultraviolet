@@ -82,17 +82,16 @@ describe("défilement du panneau de code", () => {
     expect(has(root, "min-h-0"), "coquille plein écran").toBe(true);
   });
 
-  it("garde l'en-tête des onglets et la barre du bas fixes", async () => {
+  it("garde l'en-tête des onglets fixe, sans barre d'état permanente en bas", async () => {
     const { container } = renderWorkspace();
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
 
     const tabs = container.querySelector("section > div") as HTMLElement;
-    const footer = container.querySelector("footer") as HTMLElement;
 
     expect(has(tabs, "shrink-0")).toBe(true);
     expect(has(tabs, "h-9")).toBe(true);
-    expect(has(footer, "shrink-0")).toBe(true);
-    expect(has(footer, "h-7")).toBe(true);
+    // la barre d'état (epoch, moteur, nombre de fonctions) n'existe plus hors diagnostic
+    expect(container.querySelector("footer")).toBeNull();
   });
 
   it("la liste des fonctions garde son propre défilement", async () => {

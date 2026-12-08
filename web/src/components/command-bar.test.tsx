@@ -112,6 +112,9 @@ it("pas de sélecteur de mode sur un projet ghidra, présent sur rizin", async (
   window.localStorage.clear();
 
   const rizin = await open("rizin");
+  // replié par défaut : le sélecteur n'apparaît qu'une fois la barre dépliée
+  expect(screen.queryByLabelText("Command mode")).toBeNull();
+  await focusBar();
   expect(screen.getByLabelText("Command mode")).toBeTruthy();
   // Ctrl+. bascule uv ↔ rizin
   fireEvent.keyDown(window, { key: ".", ctrlKey: true });
@@ -159,12 +162,30 @@ it("Tab complète « fu » en « func »", async () => {
   await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("func "));
 });
 
-it("le panneau se plie et l'état est mémorisé", async () => {
+it("la barre est repliée par défaut : un champ seul, sans message permanent", async () => {
+  await open("rizin");
+  const bar = document.querySelector("[data-command-bar]") as HTMLElement;
+  expect(bar.getAttribute("data-command-bar")).toBe("closed");
+  expect(screen.getByLabelText("Command line")).toBeTruthy();
+  expect(document.querySelector("[data-command-output]")).toBeNull();
+  expect(bar.textContent).not.toMatch(/commands for/);
+  expect(screen.queryByLabelText("Clear output")).toBeNull();
+});
+
+it("le panneau se déplie, se plie, et l'état est mémorisé", async () => {
   const { user } = await open();
-  expect(document.querySelector("[data-command-output]")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Expand command bar" }));
+  expect(window.localStorage.getItem(COMMAND_BAR_OPEN_KEY)).toBe("true");
+  expect(document.querySelector("[data-command-bar]")!.getAttribute("data-command-bar")).toBe("open");
   await user.click(screen.getByRole("button", { name: "Collapse command bar" }));
   await waitFor(() => expect(document.querySelector("[data-command-output]")).toBeNull());
   expect(window.localStorage.getItem(COMMAND_BAR_OPEN_KEY)).toBe("false");
+});
+
+it("l'état déplié est repris à la réouverture", async () => {
+  window.localStorage.setItem(COMMAND_BAR_OPEN_KEY, "true");
+  await open();
+  expect(document.querySelector("[data-command-bar]")!.getAttribute("data-command-bar")).toBe("open");
 });
 
 it("l'historique est borné à 200 entrées", () => {

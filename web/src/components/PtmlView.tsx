@@ -711,8 +711,10 @@ export function PtmlView({
               role="menuitem"
               onClick={() => openEditor(item.action, item.target)}
               disabled={disabled || Boolean(item.disabledReason)}
-              title={item.disabledReason ?? (item.action === "rename" ? "N" : item.action === "retype" ? "Y" : ";")}
-              className="block w-full px-3 py-[5px] text-left text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz transition hover:bg-glass-white-04 disabled:cursor-not-allowed disabled:text-dim-fog"
+              title={item.disabledReason ?? undefined}
+              data-shortcut={item.action === "rename" ? "N" : item.action === "retype" ? "Y" : item.action === "comment" ? ";" : undefined}
+              aria-keyshortcuts={item.action === "rename" ? "N" : item.action === "retype" ? "Y" : item.action === "comment" ? ";" : undefined}
+              className="flex w-full items-center justify-between gap-6 px-3 py-[5px] text-left text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz transition after:font-mono after:text-[calc(10px*var(--uv-ui-scale))] after:text-dim-fog after:content-[attr(data-shortcut)] hover:bg-glass-white-04 disabled:cursor-not-allowed disabled:text-dim-fog"
             >
               {item.label}
             </button>

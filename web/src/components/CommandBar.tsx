@@ -20,7 +20,8 @@ import { searchFunctions } from "../lib/fuzzy";
 import { service } from "../api/service";
 
 /** Clé de mémorisation du panneau ouvert/plie. */
-export const COMMAND_BAR_OPEN_KEY = "uv.commandBar.open";
+/** Replié par défaut : nouvelle clé (« true » = déplié), l'ancienne valeur n'est pas reprise. */
+export const COMMAND_BAR_OPEN_KEY = "uv.commandBar.expanded";
 /** Clé d'historique, suffixée par projet. */
 export const commandHistoryKey = (projectId: string): string => `uv.commandHistory.${projectId}`;
 /** Debounce de la complétion pendant la frappe. */
@@ -67,7 +68,7 @@ export function CommandBar({
   busy: parentBusy = false,
 }: CommandBarProps) {
   const storedOpen = typeof window !== "undefined" ? window.localStorage.getItem(COMMAND_BAR_OPEN_KEY) : null;
-  const [open, setOpen] = useState(storedOpen !== "false");
+  const [open, setOpen] = useState(storedOpen === "true");
   const [input, setInput] = useState("");
   const [log, setLog] = useState<LogEntry[]>([]);
   const [running, setRunning] = useState(false);
@@ -202,6 +203,8 @@ export function CommandBar({
       if (line.length === 0 || busy.current) return;
       busy.current = true;
       setRunning(true);
+      // la sortie doit se voir : une commande lancée replié déplie la barre
+      setOpen(true);
       setInput("");
       setHistoryIndex(null);
       const nextHistory = [...readHistory(projectId), line].slice(-HISTORY_LIMIT);
@@ -353,7 +356,7 @@ export function CommandBar({
           {open ? "▾" : "▸"}
         </button>
         <span className="font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam">{prompt}&gt;</span>
-        {engine === "rizin" ? (
+        {engine === "rizin" && open ? (
           <select
             aria-label="Command mode"
             value={mode}
@@ -382,14 +385,16 @@ export function CommandBar({
             Running…
           </span>
         ) : null}
-        <button
-          type="button"
-          aria-label="Clear output"
-          onClick={() => setLog([])}
-          className="rounded border border-glass-white-10 px-2 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
-        >
-          Clear
-        </button>
+        {open ? (
+          <button
+            type="button"
+            aria-label="Clear output"
+            onClick={() => setLog([])}
+            className="rounded border border-glass-white-10 px-2 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+          >
+            Clear
+          </button>
+        ) : null}
       </div>
 
       {open && popupOpen ? (
@@ -436,18 +441,13 @@ export function CommandBar({
         </p>
       ) : null}
 
-      {open ? (
+      {open && (log.length > 0 || input.trim() === "help" || input.trim() === "?") ? (
         <div
           ref={outputRef}
           aria-live="polite"
           data-command-output=""
           className="max-h-[160px] min-h-[48px] overflow-auto border-t border-glass-white-10 px-2 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] resize-y"
         >
-          {log.length === 0 ? (
-            <p className="text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-              {helpRows.length} commands for {engine}. Type <span className="text-soft-quartz">help</span> for the table.
-            </p>
-          ) : null}
           {log.map((entry) => (
             <div key={entry.id} data-log-entry={entry.error ? "error" : "output"}>
               <div className="text-lilac-beam">

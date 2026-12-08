@@ -7,7 +7,8 @@
  * `kind: "undefined"` sont atténuées, un en-tête nomme la fonction quand on y
  * entre, et les touches P/U/C/A corrigent la ligne sélectionnée.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { MenuGroups, MenuItem } from "./MenuItem";
 import { useCodeMetrics } from "../lib/layout-prefs";
 import type { LinearLine } from "../api/types";
 import { commandForKey } from "../lib/command-keys";
@@ -476,22 +477,20 @@ export function LinearListing({
         Linear listing at <span className="font-mono text-soft-quartz">{start || "—"}</span> · {lines.length} lines ·
         P create function · U undefine · C disassemble · D data · A string
       </div>
-      {functionMenu ? (
-        <div
-          role="menu"
-          aria-label="Function"
-          style={{ position: "fixed", left: functionMenu.x, top: functionMenu.y }}
-          className="z-50 min-w-[180px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
-        >
-          {functionMenu.isFunction ? (
-            functionMenu.confirmDelete ? (
-              <div className="rounded border border-danger-line/40 p-1">
+      {functionMenu ? (() => {
+        const fm = functionMenu;
+        const edition: ReactNode[] = [];
+        const destructive: ReactNode[] = [];
+        if (fm.isFunction) {
+          destructive.push(
+            fm.confirmDelete ? (
+              <div key="delete-fn" className="rounded border border-danger-line/40 p-1">
                 <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
-                  Delete function at {functionMenu.address}?
+                  Delete function at {fm.address}?
                 </p>
                 <div className="flex gap-1">
                   <button type="button" role="menuitem"
-                    onClick={() => deleteFunction(functionMenu.address)}
+                    onClick={() => deleteFunction(fm.address)}
                     className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
                     Confirm delete
                   </button>
@@ -503,59 +502,68 @@ export function LinearListing({
                 </div>
               </div>
             ) : (
-              <button type="button" role="menuitem"
-                onClick={() => setFunctionMenu((current) => (current ? { ...current, confirmDelete: true } : current))}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              <MenuItem key="delete-fn" danger
+                onClick={() => setFunctionMenu((current) => (current ? { ...current, confirmDelete: true } : current))}>
                 Delete function…
-              </button>
-            )
-          ) : (
-            <button type="button" role="menuitem"
-              onClick={() => createFunction(functionMenu.address)}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+              </MenuItem>
+            ),
+          );
+        } else {
+          edition.push(
+            <MenuItem key="create-fn" shortcut="P" onClick={() => createFunction(fm.address)}>
               Create function here…
-            </button>
-          )}
-          {!functionMenu.isFunction && functionMenu.info?.globalKind === "global" ? (
-            <>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("rename-global", functionMenu.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Rename global…
-              </button>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("retype-global", functionMenu.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Change global type…
-              </button>
-              <button type="button" role="menuitem"
-                onClick={() => { const address = functionMenu.address; setFunctionMenu(null); removeGlobal(address); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Remove global
-              </button>
-            </>
-          ) : !functionMenu.isFunction && functionMenu.info?.globalKind === "flag" ? (
-            <>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("rename-flag", functionMenu.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Rename…
-              </button>
-              <button type="button" role="menuitem"
-                onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("convert-global", functionMenu.address, info); }}
-                className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                Convert to typed global…
-              </button>
-            </>
-          ) : !functionMenu.isFunction && functionMenu.info?.globalKind === "none" ? (
-            <button type="button" role="menuitem"
-              onClick={() => { const info = functionMenu.info!; setFunctionMenu(null); void openGlobalEditor("create-name", functionMenu.address, info); }}
-              className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+            </MenuItem>,
+          );
+        }
+        if (!fm.isFunction && fm.info?.globalKind === "global") {
+          const info = fm.info;
+          edition.push(
+            <MenuItem key="rename-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("rename-global", fm.address, info); }}>
+              Rename global…
+            </MenuItem>,
+            <MenuItem key="retype-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("retype-global", fm.address, info); }}>
+              Change global type…
+            </MenuItem>,
+          );
+          destructive.push(
+            <MenuItem key="remove-global" danger onClick={() => { setFunctionMenu(null); removeGlobal(fm.address); }}>
+              Remove global
+            </MenuItem>,
+          );
+        } else if (!fm.isFunction && fm.info?.globalKind === "flag") {
+          const info = fm.info;
+          edition.push(
+            <MenuItem key="rename-flag" onClick={() => { setFunctionMenu(null); void openGlobalEditor("rename-flag", fm.address, info); }}>
+              Rename…
+            </MenuItem>,
+            <MenuItem key="convert-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("convert-global", fm.address, info); }}>
+              Convert to typed global…
+            </MenuItem>,
+          );
+        } else if (!fm.isFunction && fm.info?.globalKind === "none") {
+          const info = fm.info;
+          edition.push(
+            <MenuItem key="create-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("create-name", fm.address, info); }}>
               Create global variable…
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+            </MenuItem>,
+          );
+        }
+        return (
+          <div
+            role="menu"
+            aria-label="Function"
+            style={{ position: "fixed", left: fm.x, top: fm.y }}
+            className="z-50 min-w-[200px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+          >
+            <MenuGroups
+              groups={[
+                { name: "edition", items: edition },
+                { name: "destructive", items: destructive },
+              ]}
+            />
+          </div>
+        );
+      })() : null}
       {error ? (
         <p role="alert" className="shrink-0 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {error}

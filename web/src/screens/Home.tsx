@@ -3,7 +3,7 @@ import { service, ServiceError, type Project } from "../api";
 import { ENGINE_LABEL, type Engine } from "../api/types";
 import { ThemeSelect } from "../components/ThemeSelect";
 import { WarezLogo } from "../components/WarezLogo";
-import { formatBytes, formatDate, formatDuration, formatLimit } from "../lib/format";
+import { formatBytes, formatDate, formatDuration } from "../lib/format";
 
 interface Props {
   /** Ouvre l'espace de travail du projet (le `POST /open` est fait ici). */
@@ -30,6 +30,24 @@ const STATUS_CLASS: Record<Project["status"], string> = {
   failed: "border-danger-line/50 text-danger",
   cancelled: "border-glass-white-10 text-dim-fog",
 };
+
+/** Ce que chaque moteur apporte, vérifié dans le code et le README. */
+export const ENGINE_HELP: Record<Engine, string> = {
+  revng:
+    "Default engine. Decompiled C, disassembly and hex view. After patching bytes, fork the patched project to refresh the C.",
+  rizin:
+    "Disassembly with Rizin, C from the Ghidra decompiler. Rename, retype and comment from the right-click menu; the C follows patches.",
+  ghidra:
+    "Ghidra analysis at import: slower, better function prototypes. The C follows data patches, not changes to the code flow.",
+};
+
+/** « · analysed in 1s », « · running for 45s » ; rien si la durée est inconnue. */
+function durationLabel(project: Project): string {
+  if (project.elapsedMs === undefined) return "";
+  if (project.status === "ready") return ` · analysed in ${formatDuration(project.elapsedMs)}`;
+  if (isActive(project)) return ` · running for ${formatDuration(project.elapsedMs)}`;
+  return "";
+}
 
 function isActive(project: Project): boolean {
   return project.status === "queued" || project.status === "analyzing";
@@ -162,41 +180,27 @@ export function Home({ onOpen, demo = false }: Props) {
   return (
     <main className="relative isolate min-h-full overflow-hidden bg-night-violet">
       <div className="halo-hero" aria-hidden="true" />
-      <div className="relative mx-auto flex w-full max-w-[1248px] flex-col gap-12 px-8 py-[72px]">
-        <header className="flex flex-col gap-5">
-          <div className="flex items-center justify-between gap-4">
-          <span className="w-fit rounded-full border border-glass-white-10 bg-glass-white-04 px-4 py-1 text-caption uppercase tracking-[2px] text-lilac-beam">
-            Ultraviolet
-          </span>
-          <ThemeSelect />
-          </div>
-          <h1 className="m-0 w-full font-normal">
+      <div className="relative mx-auto flex w-full max-w-[1248px] flex-col gap-8 px-8 py-10">
+        <header className="flex flex-wrap items-center gap-x-10 gap-y-4">
+          <h1 className="m-0 w-full max-w-[400px] shrink-0 font-normal">
             <WarezLogo />
           </h1>
-          <p className="font-mono text-caption uppercase tracking-[3px] text-lilac-beam">
-            ░▒▓█▓▒░ public release ░▒▓█▓▒░ local decompiler · disassembler · hex viewer
-          </p>
-          <p className="max-w-[640px] text-subheading text-ash-lilac">
-            Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
-            control-flow graphs. Your file never leaves this machine.
-          </p>
+          <div className="flex min-w-[280px] flex-1 flex-col gap-3">
+            <div className="flex items-center justify-between gap-4">
+              <span className="w-fit rounded-full border border-glass-white-10 bg-glass-white-04 px-4 py-1 text-caption uppercase tracking-[2px] text-lilac-beam">
+                Ultraviolet
+              </span>
+              <ThemeSelect />
+            </div>
+            <p className="font-mono text-caption uppercase tracking-[3px] text-lilac-beam">
+              ░▒▓█▓▒░ public release ░▒▓█▓▒░ local decompiler · disassembler · hex viewer
+            </p>
+            <p className="max-w-[640px] text-subheading text-ash-lilac">
+              Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
+              control-flow graphs. Your file never leaves this machine.
+            </p>
+          </div>
         </header>
-
-        <section aria-label="Release info" className="font-mono text-caption text-ash-lilac">
-          <p className="text-dim-fog">▄▄▄▓▒░ release info ░▒▓▄▄▄</p>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-dim-fog">NAME......:</dt>
-            <dd>Ultraviolet</dd>
-            <dt className="text-dim-fog">GROUP.....:</dt>
-            <dd>ULTRAViOLET</dd>
-            <dt className="text-dim-fog">TYPE......:</dt>
-            <dd>decompiler + disassembler + hex viewer, in a browser</dd>
-            <dt className="text-dim-fog">FORMAT....:</dt>
-            <dd>one image, one command, no cloud</dd>
-            <dt className="text-dim-fog">ENGINES...:</dt>
-            <dd>rev.ng (default) · Rizin + rz-ghidra · Ghidra</dd>
-          </dl>
-        </section>
 
         {demo ? (
           <section
@@ -225,7 +229,7 @@ export function Home({ onOpen, demo = false }: Props) {
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
             className={[
-              "flex flex-col items-center gap-3 rounded-2xl border border-dashed p-8 text-center transition",
+              "flex flex-col items-center gap-3 rounded-2xl border border-dashed p-5 text-center transition",
               dragging ? "border-horizon-glow bg-horizon-glow/10" : "border-glass-white-10 bg-night-violet",
             ].join(" ")}
           >
@@ -264,12 +268,11 @@ export function Home({ onOpen, demo = false }: Props) {
                 </p>
               </div>
             ) : null}
-            <p className="max-w-[520px] text-caption text-dim-fog">
-              Rizin runs its own disassembly and the Ghidra decompiler. Types, hex view, call graph and
-              names/exports/segments are not available with it.
+            <p data-engine-help className="max-w-[520px] text-caption text-dim-fog">
+              {ENGINE_HELP[engine]}
             </p>
             <p className="text-caption text-dim-fog">
-              The analysis can take from a few minutes to over 30 minutes for large static binaries.
+              Analysis takes from a few minutes to over 30 minutes for large static binaries.
             </p>
             <input
               ref={input}
@@ -312,7 +315,7 @@ export function Home({ onOpen, demo = false }: Props) {
               </h2>
               {active ? (
                 <span className="text-caption text-lilac-beam" role="status">
-                  Analysis in progress — updating every {POLL_INTERVAL_MS / 1000}s
+                  Analysis in progress
                 </span>
               ) : null}
             </div>
@@ -337,14 +340,16 @@ export function Home({ onOpen, demo = false }: Props) {
                           <span className="truncate font-sora text-[calc(18px*var(--uv-ui-scale))] font-bold text-soft-quartz">
                             {project.name}
                           </span>
-                          <span
-                            className={[
-                              "rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px]",
-                              STATUS_CLASS[project.status],
-                            ].join(" ")}
-                          >
-                            {STATUS_LABEL[project.status]}
-                          </span>
+                          {project.status !== "ready" ? (
+                            <span
+                              className={[
+                                "rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px]",
+                                STATUS_CLASS[project.status],
+                              ].join(" ")}
+                            >
+                              {STATUS_LABEL[project.status]}
+                            </span>
+                          ) : null}
                           <span
                             className={[
                               "rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] tracking-[1px]",
@@ -357,8 +362,8 @@ export function Home({ onOpen, demo = false }: Props) {
                           </span>
                         </div>
                         <p className="mt-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">
-                          {formatBytes(project.size)} · {formatDate(project.createdAt)} ·{" "}
-                          {formatDuration(project.elapsedMs)} of {formatLimit(project.timeoutMs)}
+                          {formatBytes(project.size)} · {formatDate(project.createdAt)}
+                          {durationLabel(project)}
                         </p>
                         {project.status === "failed" && project.error ? (
                           <p className="mt-1 text-caption text-danger">{project.error}</p>
@@ -430,6 +435,22 @@ export function Home({ onOpen, demo = false }: Props) {
           </section>
         )}
 
+        <section aria-label="Release info" className="font-mono text-caption text-ash-lilac">
+          <p className="text-dim-fog">▄▄▄▓▒░ release info ░▒▓▄▄▄</p>
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dt className="text-dim-fog">NAME......:</dt>
+            <dd>Ultraviolet</dd>
+            <dt className="text-dim-fog">GROUP.....:</dt>
+            <dd>ULTRAViOLET</dd>
+            <dt className="text-dim-fog">TYPE......:</dt>
+            <dd>decompiler + disassembler + hex viewer, in a browser</dd>
+            <dt className="text-dim-fog">FORMAT....:</dt>
+            <dd>one image, one command, no cloud</dd>
+            <dt className="text-dim-fog">ENGINES...:</dt>
+            <dd>rev.ng (default) · Rizin + rz-ghidra · Ghidra</dd>
+          </dl>
+        </section>
+
         <section aria-label="Greetz" className="font-mono text-caption text-ash-lilac">
           <p className="text-dim-fog">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
           <p className="mt-2 leading-relaxed">
@@ -441,9 +462,9 @@ export function Home({ onOpen, demo = false }: Props) {
           </p>
         </section>
 
-        <footer className="border-t border-glass-white-10 pt-5 text-caption text-dim-fog">
-          <p>
-            <span data-engine-credit="true">Engine:{" "}</span>
+        <footer className="border-t border-glass-white-10 pt-4 text-caption text-dim-fog">
+          <p title="Engine image sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac">
+            <span data-engine-credit="true">Credits:{" "}</span>
             <a
               href="https://github.com/revng/revng"
               target="_blank"
@@ -452,7 +473,7 @@ export function Home({ onOpen, demo = false }: Props) {
             >
               rev.ng
             </a>{" "}
-            (GPLv2) · image sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac
+            (GPLv2) · Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
           </p>
         </footer>
       </div>
