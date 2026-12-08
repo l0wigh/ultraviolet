@@ -91,18 +91,36 @@ export function useEmu(projectId: string) {
    */
   const [generation, setGeneration] = useState(0);
   const seen = useRef<{ generation: number; seq: number }>({ generation: 0, seq: -1 });
+  /**
+   * Numéro d'**arrêt** : change quand l'exécution s'est réellement arrêtée de
+   * nouveau (pas, point d'arrêt, fin de « run to », retour arrière), jamais sur
+   * un simple rafraîchissement de l'état (mêmes `pc` et `steps`). Les vues
+   * s'y accrochent pour recentrer sur le `pc` **une fois par arrêt**, même
+   * quand le `pc` est identique au précédent (pas sur une boucle d'une instruction).
+   */
+  const [stopId, setStopId] = useState(0);
+  const lastStop = useRef<{ status: EmuState["status"]; steps: number; historyDepth: number } | null>(null);
   const applyState = useCallback(
     (next: EmuState | null | undefined) => {
       if (!next) return;
       const current = seen.current;
       if (current.generation === generation && next.seq < current.seq) return;
       seen.current = { generation, seq: next.seq };
+      const before = lastStop.current;
+      lastStop.current = { status: next.status, steps: next.steps, historyDepth: next.historyDepth };
+      if (
+        next.status === "paused" &&
+        (!before || before.status !== "paused" || before.steps !== next.steps || before.historyDepth !== next.historyDepth)
+      ) {
+        setStopId((value) => value + 1);
+      }
       setState(next);
     },
     [generation],
   );
   const newGeneration = useCallback(() => {
     seen.current = { generation: generation + 1, seq: -1 };
+    lastStop.current = null;
     setGeneration((value) => value + 1);
     setState(null);
   }, [generation]);
@@ -345,6 +363,7 @@ export function useEmu(projectId: string) {
   return {
     active,
     state,
+    stopId,
     error,
     errorCode,
     watchpoints,

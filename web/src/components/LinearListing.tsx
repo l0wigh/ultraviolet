@@ -24,6 +24,7 @@ import { branchOutcome } from "../lib/branch-outcome";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
+import { useFollowStop } from "../lib/use-follow-stop";
 import type { RzFunctionInfo, TypeEntry } from "../api/types";
 
 /** Taille des pages du défilement infini (bornes du contrat : 200 / 2000). */
@@ -33,6 +34,8 @@ export const PAGE_BEFORE = 200;
 export interface LinearListingProps {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
+  /** Numéro d'arrêt (`null` hors pause) : recentrage sur `pc` une fois par arrêt. */
+  emuStop?: number | null;
   /** Drapeaux et registres au moment de la pause (`null` hors pause). */
   emuFlags?: { flags: Record<string, number>; regs: Record<string, string> } | null;
   /** Adresses portant un point d'arrêt. */
@@ -94,6 +97,7 @@ const addressValue = (address: string): number => Number.parseInt(address, 16);
 
 export function LinearListing({
   emuPc = null,
+  emuStop,
   emuFlags = null,
   emuBreakpoints = [],
   emuCoverage = [],
@@ -290,21 +294,34 @@ export function LinearListing({
   }, [onEmuCursor, selected]);
 
   /**
-   * Mode Debug : à l'arrêt, le listing défile jusqu'à `pc`. Le calcul se fait
-   * **après** le rendu des lignes (dépendance sur `lines`), avec la même
-   * arithmétique que `g` : `scrollTop` sur le scroller, jamais `scrollIntoView`
-   * (qui déplace la page et laissait la ligne hors de vue).
+   * Mode Debug : à chaque **arrêt**, le listing défile jusqu'à `pc` — et
+   * seulement alors (pas à chaque chargement de page par le défilement infini,
+   * sinon l'utilisateur ne pouvait plus quitter `pc`). Le calcul se fait
+   * **après** le rendu des lignes, avec la même arithmétique que `g` :
+   * `scrollTop` sur le scroller, jamais `scrollIntoView` (qui déplace la page).
+   * Un changement d'adresse de départ (le `g <pc>` du suivi recharge la page)
+   * compte comme un nouvel arrêt : la page fraîche est recentrée elle aussi.
    */
-  useEffect(() => {
-    if (!emuPc) return;
+  const stopKey = emuStop !== undefined ? emuStop : emuPc ? `pc:${emuPc}` : null;
+  useFollowStop(stopKey === null ? null : `${stopKey}|${start}`, () => {
+    if (!emuPc || loading) return false;
     const element = scroller.current;
-    if (!element) return;
+    if (!element) return false;
     const index = lines.findIndex((line) => line.address.toLowerCase() === emuPc.toLowerCase());
-    if (index < 0) return;
+    if (index < 0) return false;
     const height = element.clientHeight || 400;
-    element.scrollTop = Math.max(0, index * ROW_HEIGHT - Math.max(0, (height - ROW_HEIGHT) / 2));
+    // position réelle de la ligne (les en-têtes de fonction/section rendent les
+    // hauteurs inégales : `index * ROW_HEIGHT` tombait à côté) ; arithmétique en repli
+    // le conteneur `data-linear-row` est en `display: contents` : on mesure son premier enfant
+    const rowWrapper = element.querySelector<HTMLElement>(`[data-linear-row="${lines[index].address}"]`);
+    const rowElement = (rowWrapper?.firstElementChild as HTMLElement | null) ?? rowWrapper;
+    const offset = rowElement && rowElement.getBoundingClientRect().height > 0
+      ? rowElement.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop
+      : index * ROW_HEIGHT;
+    element.scrollTop = Math.max(0, offset - Math.max(0, (height - ROW_HEIGHT) / 2));
     setSelected(lines[index].address);
-  }, [emuPc, lines]);
+    return true;
+  });
   /** Explication des mnémoniques (préférence partagée avec les vues ASM). */
   const explain = useExplainPreference();
   /** Éditeur d'assembleur ouvert (Shift+A). */
@@ -320,8 +337,13 @@ export function LinearListing({
   const lowest = useRef(start);
   const highest = useRef(start);
 
+  // `load` est souvent une flèche recréée à chaque rendu du parent : on la lit via une ref
+  // pour que fetchPage reste stable et ne relance pas le chargement (qui remettait le scroll à 0).
+  const loadRef = useRef(load);
+  loadRef.current = load;
   const fetchPage = useCallback(
     async (at: string, options: { before?: number; after?: number }) => {
+      const load = loadRef.current;
       if (!load) return;
       try {
         setError(null);
@@ -338,7 +360,7 @@ export function LinearListing({
         setError(cause instanceof Error ? cause.message : String(cause));
       }
     },
-    [load],
+    [],
   );
 
   // Ouverture / changement d'adresse : une page fraîche, sélection sur place.
@@ -475,7 +497,7 @@ export function LinearListing({
   }, [onCommand, typeEditor]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog" role="status">
         Linear listing at <span className="font-mono text-soft-quartz">{start || "—"}</span> · {lines.length} lines ·
         P create function · U undefine · C disassemble · D data · A string

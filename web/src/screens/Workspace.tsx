@@ -181,7 +181,13 @@ export function Workspace({
     // Un `/at/` désigne toujours une instruction : la vue qui l'affiche est le
     // désassemblage. Sans ça, revenir sur un appel depuis le C d'une fonction
     // (Échap) laissait le C affiché, donc aucune ligne sélectionnée.
-    if (at) setTab("disassembly");
+    // sauf quand c'est le suivi de `pc` qui l'a posé (l'URL se règle après la fin du
+    // suivi) : il garde l'onglet actif, Listing compris
+    const followed =
+      tabRef.current === "listing" &&
+      emuActiveRef.current &&
+      at?.toLowerCase() === emuRef.current?.state?.pc?.toLowerCase();
+    if (at && !followed) setTab("disassembly");
   }, [at]);
   /** Split view : deux vues côte à côte, désactivé par défaut, état mémorisé. */
   /**
@@ -1047,12 +1053,16 @@ export function Workspace({
    * - `pc` hors de toute fonction connue : le Listing prend le relais
    *   (`onEmuPcMissing`, émis par les vues).
    */
-  const lastPc = useRef<string | null>(null);
+  const lastStopHandled = useRef<number | null>(null);
   useEffect(() => {
     const current = emu.state;
     const pc = current?.pc;
-    if (!pc || current?.status !== "paused" || lastPc.current === pc) return;
-    lastPc.current = pc;
+    if (!pc || current?.status !== "paused") return;
+    // une fois par **arrêt** (et non par pc) : un pas sur une boucle d'une
+    // instruction ramène la vue sur pc ; un simple rafraîchissement d'état,
+    // lui, ne bouge rien (l'utilisateur peut défiler librement).
+    if (lastStopHandled.current === emu.stopId) return;
+    lastStopHandled.current = emu.stopId;
     setEmuCursor(pc);
     // Toujours par `g <pc>`, y compris quand le Listing est déjà ouvert : c'est
     // la commande qui met l'URL (`/address/…` ou `/fn/…/at/…`) à jour et qui
@@ -1078,7 +1088,7 @@ export function Workspace({
         keepViewRef.current = Math.max(0, keepViewRef.current - 1);
         followingRef.current = false;
       });
-  }, [emu.state, openListing, runLine, tab]);
+  }, [emu.state, emu.stopId, openListing, runLine, tab]);
 
   /** `pc` introuvable dans les vues ASM : aucune fonction connue ne le porte. */
   /**
@@ -1587,6 +1597,7 @@ export function Workspace({
             {tab === "listing" && listingAddress ? (
               <LinearListing
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
                 emuFlags={
                   emu.active && emu.state?.status === "paused"
                     ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
@@ -1623,6 +1634,7 @@ export function Workspace({
                 graph={graph}
                 onGraphChange={setGraph}
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
                 emuFlags={
                   emu.active && emu.state?.status === "paused"
                     ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
@@ -1731,6 +1743,7 @@ export function Workspace({
                         graph={graph}
                         onGraphChange={setGraph}
                         emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
                 emuFlags={
                   emu.active && emu.state?.status === "paused"
                     ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
@@ -1800,6 +1813,7 @@ export function Workspace({
                 graph={graph}
                 onGraphChange={setGraph}
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
                 emuFlags={
                   emu.active && emu.state?.status === "paused"
                     ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }

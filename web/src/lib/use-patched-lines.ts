@@ -51,5 +51,7 @@ export function usePatchedLines(patches: readonly Patch[]): { spans: ReturnType<
     });
     return () => controller.abort();
   }, [patchedBytes, spans]);
-  return { spans, lines };
+  // identité stable : sinon `instructions`, `lines` et `rows` des vues changent à
+  // chaque rendu et leurs effets de suivi relancent un recentrage sur `pc`
+  return useMemo(() => ({ spans, lines }), [spans, lines]);
 }

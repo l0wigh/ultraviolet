@@ -1,4 +1,5 @@
 import { useCodeMetrics } from "../lib/layout-prefs";
+import { useFollowStop } from "../lib/use-follow-stop";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisasmSource } from "../api/disasm";
 import type { AddressRef, DisasmLine, OperandFormat, ResolveResult } from "../api/types";
@@ -54,6 +55,11 @@ const SCROLL_MARGIN = 3;
 interface Props {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
+  /**
+   * Numéro d'arrêt (`null` hors pause) : la vue ne se recentre sur `pc` qu'une
+   * fois par arrêt, même si `pc` est identique. Absent : un arrêt par valeur de `pc`.
+   */
+  emuStop?: number | null;
   /** Drapeaux et registres au moment de la pause (`null` hors pause). */
   emuFlags?: { flags: Record<string, number>; regs: Record<string, string> } | null;
   emuBreakpoints?: string[];
@@ -138,6 +144,7 @@ export function DisasmView({
   syncAddresses,
   onSelectedAddress,
   emuPc = null,
+  emuStop,
   emuFlags = null,
   emuBreakpoints = [],
   emuCoverage = [],
@@ -535,13 +542,37 @@ export function DisasmView({
   }, [asmEditor]);
 
   /** L'instruction demandée (saut `g`, navigation) est centrée dans la vue. */
+  const centeredRequest = useRef<string | null>(null);
   useEffect(() => {
     if (!requestedAddress) return;
     const wanted = normalizeAddress(requestedAddress);
     if (!wanted) return;
+    // une fois par couple fonction/adresse : un recalcul des lignes (patch,
+    // rafraîchissement) ne doit pas ramener la vue sur l'adresse demandée
+    const key = `${functionId}|${wanted}`;
+    if (centeredRequest.current === key) return;
+    const row = rowElements.current.get(wanted);
+    if (!row) return; // pas encore chargée : on réessaiera au prochain rendu
+    centeredRequest.current = key;
+    if (typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
+  }, [functionId, requestedAddress, rows]);
+
+  /**
+   * Debug : à chaque **arrêt** (et seulement alors), la ligne `pc` est
+   * sélectionnée et amenée à l'écran, même si `pc` est identique au précédent.
+   * Entre deux arrêts l'utilisateur défile librement. En graphe, c'est `AsmGraph`
+   * (`followStop`) qui recentre.
+   */
+  useFollowStop(emuStop !== undefined ? emuStop : emuPc ? `pc:${emuPc}` : null, () => {
+    if (!emuPc) return false;
+    const wanted = normalizeAddress(emuPc);
+    if (!wanted || !indexByAddress.has(wanted)) return false;
+    setSelected(wanted);
+    if (graph) return true;
     const row = rowElements.current.get(wanted);
     if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
-  }, [requestedAddress, rows]);
+    return true;
+  });
 
   /** Touches de correction (P/U/C/A) sur la ligne sélectionnée, hors saisie. */
   useEffect(() => {
@@ -1051,6 +1082,7 @@ export function DisasmView({
             maxChars={(blockLines) => Math.max(...blockLines.map((address) => address.length + 28), 32)}
             selected={selected}
             focusAddress={emuPc ?? selected}
+            followStop={emuStop !== undefined ? emuStop : emuPc ? `pc:${emuPc}` : null}
             takenEdge={graphTakenEdge}
             onSelect={setSelected}
           />

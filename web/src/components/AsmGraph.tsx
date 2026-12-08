@@ -10,6 +10,7 @@ import {
 import type { AsmLine } from "../lib/branch";
 import { buildCfg } from "../lib/cfg";
 import { layoutGraph } from "../lib/graph-layout";
+import { useFollowStop } from "../lib/use-follow-stop";
 
 export interface AsmGraphProps {
   /** Modèle commun, **déjà** passé par l'overlay des patchs. */
@@ -23,6 +24,12 @@ export interface AsmGraphProps {
   selected: string | null;
   /** Bloc à suivre : le `pc` pendant l'émulation, sinon la sélection. */
   focusAddress: string | null;
+  /**
+   * Mode Debug : numéro d'arrêt courant (`null` hors pause). Quand il est fourni,
+   * le graphe ne recentre sur `focusAddress` qu'**une fois par arrêt** ; sans lui
+   * (suivi de la sélection), il recentre comme avant quand le bloc sort de la vue.
+   */
+  followStop?: string | number | null;
   /** Issue du dernier saut (bloc A) : épaissit l'arête qui va être suivie. */
   takenEdge?: { from: string; outcome: "taken" | "not-taken" } | null;
   onSelect: (address: string) => void;
@@ -53,6 +60,7 @@ export function AsmGraph({
   maxChars,
   selected,
   focusAddress,
+  followStop,
   takenEdge = null,
   onSelect,
   metrics,
@@ -181,35 +189,62 @@ export function AsmGraph({
       element.scrollTop = Math.max(0, target.y - 8);
     }
   }, [focusBlock, layout]);
-  useEffect(() => {
+  /** Amène le bloc suivi dans la vue s'il en sort ; `false` tant qu'il n'est pas posé. */
+  const revealFocus = (): boolean => {
     const element = scroller.current;
-    if (!element || !focusBlock) return;
+    if (!element || !focusBlock) return false;
     const placed = layout.blocks.find((block) => block.start === focusBlock);
-    if (!placed) return;
+    if (!placed) return false;
     const left = placed.x * scale;
     const top = placed.y * scale;
     const right = left + placed.width * scale;
     const bottom = top + placed.height * scale;
+    // bloc plus haut que la vue (fonction d'un seul bloc) : centrer le bloc ne montre pas
+    // l'instruction ; on amène la **ligne** voulue au centre
+    if (placed.height * scale > element.clientHeight && focusAddress) {
+      const row = element.querySelector<HTMLElement>(`[data-row="${focusAddress}"]`);
+      if (row) {
+        const box = row.getBoundingClientRect();
+        const frame = element.getBoundingClientRect();
+        if (box.height > 0) {
+          const inView = box.top >= frame.top && box.bottom <= frame.bottom;
+          if (!inView) {
+            element.scrollTop = Math.max(0, element.scrollTop + box.top - frame.top - (element.clientHeight - box.height) / 2);
+          }
+          return true;
+        }
+      }
+    }
     const visible =
       left >= element.scrollLeft &&
       top >= element.scrollTop &&
       right <= element.scrollLeft + element.clientWidth &&
       bottom <= element.scrollTop + element.clientHeight;
-    if (visible) return;
+    if (visible) return true;
     const left2 = Math.max(0, left - (element.clientWidth - placed.width * scale) / 2);
     const top2 = Math.max(0, top - (element.clientHeight - placed.height * scale) / 2);
     if (typeof element.scrollTo !== "function") {
       // jsdom n'implémente pas `scrollTo`
       element.scrollLeft = left2;
       element.scrollTop = top2;
-      return;
+      return true;
     }
     element.scrollTo({
       left: left2,
       top: top2,
       behavior: "auto",
     });
-  }, [focusBlock, layout, scale]);
+    return true;
+  };
+  const revealRef = useRef(revealFocus);
+  revealRef.current = revealFocus;
+  // suivi de la sélection (hors pause du Debug) : à chaque changement de bloc, de graphe ou de zoom
+  useEffect(() => {
+    if (followStop != null) return;
+    revealRef.current();
+  }, [followStop, focusBlock, layout, scale]);
+  // Debug : une seule fois par arrêt, jamais sur un rafraîchissement ni un zoom
+  useFollowStop(followStop ?? null, () => revealRef.current());
 
   const activeEdge = useCallback(
     (kind: string, from: string) => {

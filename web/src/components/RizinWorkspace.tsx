@@ -19,6 +19,7 @@ import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
 import { branchOutcome } from "../lib/branch-outcome";
 import { linearToRz, overlayPatched } from "../lib/patch-overlay";
 import { usePatchedLines } from "../lib/use-patched-lines";
+import { useFollowStop } from "../lib/use-follow-stop";
 import { ResizeHandle } from "./ResizeHandle";
 import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
@@ -103,6 +104,11 @@ const MARGIN = 3;
 export interface RizinWorkspaceProps {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
+  /**
+   * Numéro d'arrêt (`null` hors pause) : la vue ne se recentre sur `pc` qu'une
+   * fois par arrêt, même si `pc` est identique. Absent : un arrêt par valeur de `pc`.
+   */
+  emuStop?: number | null;
   /** Drapeaux et registres au moment de la pause (`null` hors pause). */
   emuFlags?: { flags: Record<string, number>; regs: Record<string, string> } | null;
   /** Adresses portant un point d'arrêt. */
@@ -224,6 +230,7 @@ export function RizinWorkspace({
   onSwitchView,
   displayStore,
   emuPc = null,
+  emuStop,
   emuFlags = null,
   emuBreakpoints = [],
   emuCoverage = [],
@@ -573,6 +580,8 @@ export function RizinWorkspace({
   const scrollVisualIntoView = useCallback(
     (visual: number, height?: number | null) => {
       if (visual < 0) return;
+      // en graphe, le suivi est assuré par `AsmGraph` (géométrie propre, pas de lignes de hauteur fixe)
+      if (graph) return;
       const nodes = typeof document === "undefined"
         ? []
         : [...document.querySelectorAll<HTMLElement>("[data-asm-scroller]")];
@@ -596,9 +605,11 @@ export function RizinWorkspace({
     onEmuCursor?.(selected ?? null);
   }, [onEmuCursor, selected]);
 
-  // la vue suit `pc` : même défilement que `g`
-  useEffect(() => {
-    if (!emuPc) return;
+  // la vue suit `pc` : même défilement que `g`, **une fois par arrêt** (pas à chaque
+  // rendu : l'utilisateur défile librement entre deux arrêts)
+  const stopKey = emuStop !== undefined ? emuStop : emuPc ? `pc:${emuPc}` : null;
+  useFollowStop(stopKey, () => {
+    if (!emuPc) return false;
     const visual = visualIndex.get(emuPc.toLowerCase());
     if (visual === undefined) {
       // `pc` peut désigner un **label de bloc** (première instruction d'une
@@ -620,16 +631,17 @@ export function RizinWorkspace({
         if (wanted >= low && wanted <= high) {
           setSelected(emuPc);
           onEmuCursor?.(emuPc);
-          return;
+          return true;
         }
       }
       if (instructions.length > 0) onEmuPcMissing?.(emuPc);
-      return;
+      return false;
     }
     scrollVisualIntoView(visual);
     setSelected(emuPc);
     onEmuCursor?.(emuPc);
-  }, [emuPc, scrollVisualIntoView, visualIndex]);
+    return true;
+  });
 
   useEffect(() => {
     if (visualSelected < 0) return;
@@ -2067,6 +2079,7 @@ export function RizinWorkspace({
                 }
                 selected={selected}
                 focusAddress={emuPc ?? selected}
+                followStop={stopKey}
                 takenEdge={takenEdge}
                 onSelect={setSelected}
               />
@@ -2141,6 +2154,7 @@ export function RizinWorkspace({
                 }
                 selected={selected}
                 focusAddress={emuPc ?? selected}
+                followStop={stopKey}
                 takenEdge={takenEdge}
                 onSelect={setSelected}
               />
