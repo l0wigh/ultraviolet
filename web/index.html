@@ -40,7 +40,7 @@
           if (!(uiSize >= 11 && uiSize <= 16)) uiSize = 13;
           root.style.setProperty("--uv-code-font", font);
           root.style.setProperty("--uv-code-size", codeSize + "px");
-          root.style.setProperty("--uv-code-row", Math.round((codeSize * 5) / 3) + "px");
+          root.style.setProperty("--uv-code-row", Math.round(codeSize * 2) + "px");
           root.style.setProperty("--uv-ui-size", uiSize + "px");
           root.style.setProperty("--uv-ui-scale", String(Math.round((uiSize / 13) * 10000) / 10000));
         } catch (error) {

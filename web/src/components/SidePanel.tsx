@@ -310,7 +310,7 @@ export function SidePanel({
                 : "Filter segments";
 
   return (
-    <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col border-r border-glass-white-10">
+    <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col">
       <div className="relative min-w-0 shrink-0 border-b border-glass-white-10">
       {tabsOverflow.left ? (
         <button
@@ -318,7 +318,7 @@ export function SidePanel({
           data-tabs-more="left"
           aria-label="Show previous tabs"
           onClick={() => scrollTabs(-1)}
-          className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-start bg-linear-to-r from-night-violet to-transparent pl-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+          className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-start bg-linear-to-r from-island to-transparent pl-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
         >
           ‹
         </button>
@@ -364,7 +364,7 @@ export function SidePanel({
           data-tabs-more="right"
           aria-label="Show more tabs"
           onClick={() => scrollTabs(1)}
-          className="absolute inset-y-0 right-0 z-10 flex w-7 items-center justify-end bg-linear-to-l from-night-violet to-transparent pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+          className="absolute inset-y-0 right-0 z-10 flex w-7 items-center justify-end bg-linear-to-l from-island to-transparent pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
         >
           ›
         </button>
@@ -400,7 +400,7 @@ export function SidePanel({
           onChange={(event) => setQuery(event.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="min-w-0 w-full rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+          className="min-w-0 w-full rounded-lg border border-border bg-well px-3 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
         />
       </div>
 

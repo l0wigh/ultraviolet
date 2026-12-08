@@ -116,15 +116,15 @@ export function ResizeHandle({
       onPointerCancel={endDrag}
       onKeyDown={onKeyDown}
       onDoubleClick={() => (onReset ? onReset() : onChange((min + max) / 2))}
-      className="group relative w-[5px] shrink-0 cursor-col-resize bg-transparent outline-none focus-visible:bg-horizon-glow/40"
+      className="group relative w-[11px] shrink-0 cursor-col-resize bg-transparent outline-none focus-visible:bg-horizon-glow/40"
     >
       <span
         aria-hidden="true"
-        className="absolute inset-y-0 left-0 w-px bg-glass-white-10 group-hover:bg-horizon-glow group-data-[dragging]:bg-horizon-glow"
+        className="absolute inset-y-2 left-1/2 w-px bg-transparent group-hover:bg-iris-bright group-data-[dragging]:bg-iris-bright"
       />
       <span
         aria-hidden="true"
-        className="absolute inset-y-0 -left-1 w-3 group-hover:bg-horizon-glow/20"
+        className="absolute inset-y-0 left-0 w-full rounded group-hover:bg-horizon-glow/10"
       />
     </div>
   );

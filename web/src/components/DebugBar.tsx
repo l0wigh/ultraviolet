@@ -79,7 +79,7 @@ export function DebugBar({
       data-debug-bar
       role="toolbar"
       aria-label="Debug controls"
-      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-2 overflow-x-hidden border-b border-glass-white-10 bg-glass-white-02 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
+      className="flex min-w-0 shrink-0 flex-nowrap items-center gap-2 overflow-x-hidden rounded-xl border border-border bg-island px-3 py-1 text-[calc(11px*var(--uv-ui-scale))]"
     >
       <span className={GROUP} role="group" aria-label="Execution">
         <button type="button" aria-label="Debug continue" title="Continue (F9)" className={BUTTON} style={BUTTON_STYLE} onClick={onContinue} disabled={status === "running" || finished}>

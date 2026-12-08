@@ -95,7 +95,7 @@ it("chaque conteneur structurel a une vraie boîte", () => {
   expect(layoutRule("column")).toMatch(/min-width:\s*0/);
   // la hauteur des lignes visuelles vient de la taille du code (L3)
   expect(layoutRule("row")).toMatch(/height:\s*var\(--uv-code-row\)/);
-  expect(CSS).toMatch(/--uv-code-row:\s*20px/);
+  expect(CSS).toMatch(/--uv-code-row:\s*24px/);
   expect(layoutRule("label")).toMatch(/display:\s*flex/);
 });
 
@@ -104,6 +104,6 @@ it("les lignes visuelles portent l'attribut de mise en page", async () => {
   const blank = view.container.querySelector('[data-visual="blank"]') as HTMLElement;
   const label = view.container.querySelector("[data-block-label]") as HTMLElement;
   expect(blank?.getAttribute("data-asm-layout")).toBe("row");
-  expect(blank?.style.height).toBe("20px");
+  expect(blank?.style.height).toBe("24px");
   expect(label?.getAttribute("data-asm-layout")).toBe("label");
 });

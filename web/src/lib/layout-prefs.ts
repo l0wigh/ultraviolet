@@ -28,7 +28,7 @@ export const UI_SIZE_KEY = "uv.layout.uiSize";
  * (`w-[320px]` avant la PR #48). C'est la **seule** source : l'`<aside>` est en
  * `w-full` et se contente de remplir ce wrapper.
  */
-export const SIDEBAR_WIDTH = 320;
+export const SIDEBAR_WIDTH = 244;
 export const SPLIT_MIN = 0.15;
 export const SPLIT_MAX = 0.85;
 export const CODE_SIZE_MIN = 10;
@@ -40,7 +40,8 @@ export const UI_SIZE_MAX = 16;
 export const DEFAULT_CODE_SIZE = 12;
 export const DEFAULT_UI_SIZE = 13;
 export const DEFAULT_CODE_FONT = "JetBrains Mono";
-export const DEFAULT_SPLIT = 0.5;
+/** C 0.87fr / ASM 1.13fr (design v3 § 4.A). */
+export const DEFAULT_SPLIT = 0.435;
 
 export interface LayoutPrefs {
   sidebarOpen: boolean;
@@ -110,9 +111,9 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Hauteur de ligne du code : 20 px pour 12 px de police (règle du bloc L3). */
+/** Hauteur de ligne du code : 24 px pour 12 px de police (design v3 § 3). */
 export function codeRowHeight(codeSize: number): number {
-  return Math.round((codeSize * 5) / 3);
+  return Math.round(codeSize * 2);
 }
 
 /**

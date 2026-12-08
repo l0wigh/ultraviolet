@@ -197,8 +197,8 @@ describe.each([
     }
   });
 
-  it("garde les flèches de saut conditionnel lisibles (cjump) : ≥ 7:1 en sombre, ≥ 3:1 en clair", () => {
-    const min = name === "sombre" ? 7 : 3;
+  it("garde les flèches de saut conditionnel lisibles (cjump = indigo-curve) : ≥ 4,5:1 en sombre, ≥ 3:1 en clair", () => {
+    const min = name === "sombre" ? 4.5 : 3;
     for (const backdrop of BACKDROPS) {
       const ratio = contrast(resolveToken(theme, "arrow-cjump"), theme[backdrop]);
       expect(ratio, `arrow-cjump sur ${backdrop} (${name})`).toBeGreaterThanOrEqual(min);
@@ -209,8 +209,9 @@ describe.each([
     expect(resolveToken(theme, "arrow-cjump")).not.toBe(resolveToken(theme, "arrow-jump"));
   });
 
-  it("garde le thème clair de cjump identique à horizon-glow (non-régression)", () => {
-    expect(resolveToken(light, "arrow-cjump")).toBe(resolveToken(light, "horizon-glow"));
+  it("garde cjump sur indigo-curve et la boucle sur amber (design v3 § 3)", () => {
+    expect(resolveToken(theme, "arrow-cjump")).toBe(resolveToken(theme, "indigo-curve"));
+    expect(resolveToken(theme, "arrow-loop")).toBe(resolveToken(theme, "amber"));
   });
 
   it("garde le texte d'état lisible sur son propre fond teinté (10 % et 15 %)", () => {

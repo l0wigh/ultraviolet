@@ -46,7 +46,7 @@ export function CalledBy({ index, epochToken, target, label, title = "Called by"
   };
 
   return (
-    <section className="shrink-0 border-t border-glass-white-10">
+    <section className="uv-island shrink-0">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}

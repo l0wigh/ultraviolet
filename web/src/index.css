@@ -58,9 +58,9 @@
      boucle = `warning` et **non** l'ambre des patchs, pour qu'une boucle ne se
      confonde jamais avec un patch ; la flèche liée à la ligne sélectionnée
      passe en accent plein. */
-  --color-arrow-cjump: var(--color-lilac-beam);
+  --color-arrow-cjump: var(--color-indigo-curve);
   --color-arrow-jump: var(--color-ash-lilac);
-  --color-arrow-loop: var(--color-warning);
+  --color-arrow-loop: var(--color-amber);
   --color-arrow-active: var(--color-flare);
 
   /* Issue d'un saut conditionnel en pause : pris (vert) ou non pris (rouge),
@@ -209,9 +209,9 @@ html[data-theme="light"] {
   --color-patch-amber: #8a4b00;
 
   /* Flèches : mêmes familles, valeurs déjà assombries par les tokens ci-dessus */
-  --color-arrow-cjump: var(--color-horizon-glow);
+  --color-arrow-cjump: var(--color-indigo-curve);
   --color-arrow-jump: var(--color-ash-lilac);
-  --color-arrow-loop: var(--color-warning);
+  --color-arrow-loop: var(--color-amber);
   --color-arrow-active: var(--color-flare);
 
   /*
@@ -265,7 +265,7 @@ html[data-theme="light"] {
 :root {
   --uv-code-font: "JetBrains Mono";
   --uv-code-size: 12px;
-  --uv-code-row: 20px;
+  --uv-code-row: 24px;
   --uv-ui-size: 13px;
   /* échelle de l'interface : 1 à 13 px (la taille de référence) */
   --uv-ui-scale: 1;
@@ -415,7 +415,7 @@ html[data-theme="light"] {
 .ptml [data-token="asm.mnemonic"],
 /* --- Assembleur --- */
 .ptml-tokens [data-token="asm.mnemonic"] {
-  color: var(--color-lilac-beam);
+  color: var(--color-t1);
   font-weight: 500;
 }
 
@@ -425,7 +425,7 @@ html[data-theme="light"] {
 /* rev.ng coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
    suffixe doit se lire comme la suite du mnémonique, pas en exposant. */
 .ptml-tokens [data-token="asm.mnemonic-suffix"] {
-  color: var(--color-lilac-beam);
+  color: var(--color-t1);
   font-size: inherit;
   vertical-align: baseline;
   font-weight: inherit;
@@ -433,7 +433,7 @@ html[data-theme="light"] {
 
 .ptml [data-token="asm.register"],
 .ptml-tokens [data-token="asm.register"] {
-  color: var(--color-token-type);
+  color: var(--color-iris-bright);
 }
 
 .ptml [data-token="asm.immediate-value"],
@@ -713,4 +713,45 @@ html[data-theme="light"] {
   box-shadow:
     inset 0 1px 0 var(--color-border-top),
     var(--uv-cluster-shadow);
+}
+
+
+/*
+ * Design v3 § 3 — colonnes de l'assembleur : adresse 66 px, mnémonique 42 px,
+ * opérandes 168 px, puis le commentaire. Les opérandes forment UN seul bloc
+ * contigu (`cmp rsi, 8` : jamais d'espace autour de la virgule en plus du texte
+ * du moteur). Chiffres tabulaires ; ligne active = fond `elevated`, sans liseré.
+ */
+.uv-asm-addr {
+  display: inline-block;
+  min-width: 66px;
+  flex-shrink: 0;
+  color: var(--color-t3);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-asm-body] [data-asm-mnemonic] {
+  display: inline-block;
+  min-width: 42px;
+  margin-right: 8px;
+  color: var(--color-t1);
+}
+
+[data-asm-body] [data-asm-operands] {
+  display: inline-block;
+  min-width: 168px;
+  white-space: pre;
+}
+
+[data-asm-body] {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-asm-comment],
+[data-asm-comment] * {
+  color: var(--color-t3);
+}
+
+[data-row][data-selected="true"] {
+  background-color: var(--color-elevated);
 }

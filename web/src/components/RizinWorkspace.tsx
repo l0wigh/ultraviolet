@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import { WorkIsland } from "./WorkIsland";
+import { HexDiffStrip } from "./HexDiffStrip";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Segmented } from "./Segmented";
 import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
@@ -22,7 +25,7 @@ import { linearToRz, overlayPatched } from "../lib/patch-overlay";
 import { usePatchedLines } from "../lib/use-patched-lines";
 import { useFollowStop } from "../lib/use-follow-stop";
 import { ResizeHandle } from "./ResizeHandle";
-import { SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
+import { DEFAULT_SPLIT, SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, useLayoutPrefs } from "../lib/layout-prefs";
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { PREVIEW_LINES } from "../lib/preview";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
@@ -167,6 +170,8 @@ export interface RizinWorkspaceProps {
   ) => Promise<void>;
   /** Nom du moteur, pour les messages destinés à l'utilisateur. */
   engineLabel?: string;
+  /** En-tête de l'îlot C : bandeau « Fork & regen » / rappel Ghidra, posé par l'espace de travail. */
+  cHeaderExtra?: ReactNode;
   /** Vue graphe tenue par le parent (survit aux changements de fonction). */
   graph?: boolean;
   onGraphChange?: (value: boolean) => void;
@@ -197,6 +202,34 @@ export interface RizinWorkspaceProps {
 }
 
 /**
+ * Design v3 § 3 : mnémonique dans sa colonne (42 px), opérandes en UN bloc
+ * contigu (168 px). Les jetons du moteur ne sont pas retouchés.
+ */
+function splitAsmColumns<T extends { token?: string; text: string }>(
+  tokens: T[],
+  render: (token: T, position: number) => ReactNode,
+): ReactNode {
+  let lead = 0;
+  while (lead < tokens.length && (tokens[lead]!.token ?? "").startsWith("asm.mnemonic")) lead += 1;
+  if (lead === 0) return tokens.map(render);
+  let start = lead;
+  while (start < tokens.length && !tokens[start]!.text.trim()) start += 1;
+  return (
+    <>
+      <span data-asm-mnemonic>
+        {tokens.slice(0, lead).map((token, position) => render(token, position))}
+        {start < tokens.length ? " " : null}
+      </span>
+      {start < tokens.length ? (
+        <span data-asm-operands>
+          {tokens.slice(start).map((token, position) => render(token, start + position))}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * Espace de travail d'un projet **Rizin** : les deux onglets C et Disassembly
  * sont alimentés par `rz/decompile` et `rz/disasm`, avec l'ergonomie du bloc A
  * (sélection au clavier, commentaire `;` aligné, octets, G, appels cliquables)
@@ -218,6 +251,7 @@ export function RizinWorkspace({
   onOpenData,
   onShowCallers,
   engineLabel = "Rizin",
+  cHeaderExtra = null,
   engine = "revng",
   graph: graphProp,
   onGraphChange,
@@ -243,9 +277,9 @@ export function RizinWorkspace({
   onEmuPcMissing,
   onEmuCursor,
 }: RizinWorkspaceProps) {
+  const tab = view;
   /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
   const numbers = useNumberFormats(displayStore ?? serviceDisasmSource);
-  const tab = view;
   /** Options propres à l'ASM : cachées en vue C seule, présentes en ASM et en Split. */
   const asmOptions = split || view !== "c";
   const [disasm, setDisasm] = useState<RzDisasm | null>(null);
@@ -1542,14 +1576,6 @@ export function RizinWorkspace({
     switchView,
   ]);
 
-  const column = useMemo(() => {
-    const longest = instructions.reduce(
-      (max, instruction) => Math.max(max, `${instruction.mnemonic} ${instruction.operands}`.trim().length),
-      0,
-    );
-    return Math.max(48, longest + 4);
-  }, [instructions]);
-
   /** Rend la liste visuelle : instructions, labels de bloc et séparateurs. */
   const renderVisualRows = () =>
     visual.map((row) => {
@@ -1618,7 +1644,7 @@ export function RizinWorkspace({
         onContextMenu={handleRowContextMenu}
         className={[
           "flex w-max min-w-full items-baseline whitespace-pre uv-code",
-          instruction.address === emuPc ? "bg-emu-pc/20" : isSelected ? "bg-ultraviolet-core/30" : "",
+          instruction.address === emuPc ? "bg-emu-pc/20" : isSelected ? "bg-elevated" : "",
           patched ? "uv-patched" : "",
         ]
           .filter(Boolean)
@@ -1631,8 +1657,7 @@ export function RizinWorkspace({
           covered={emuCoverage.includes(instruction.address)}
           onBreakpointMenu={onEmuBreakpointMenu}
         />
-        <span className={isSelected ? "mr-2 inline-block w-[3px] self-stretch bg-lilac-beam" : "mr-2 inline-block w-[3px] self-stretch"} aria-hidden="true" />
-        <span className="shrink-0 text-dim-fog">
+        <span className="uv-asm-addr ml-2">
           {formatIdaAddress(".text", instruction.address, compactAddress)}
         </span>
         {patched ? (
@@ -1643,19 +1668,14 @@ export function RizinWorkspace({
         {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(instruction.bytes)}</span> : null}
         <span
           className="ml-2 shrink-0 whitespace-pre"
-          style={{ minWidth: `${column}ch` }}
           data-asm-body
         >
-          {/* `DisasmView` **retire** le jeton `indentation` du PTML
-              (`lib/disasm.ts`, « Indentation de tête inutile ») : il ne reste
-              qu'une espace résiduelle avant le mnémonique, plus `ml-2`. On rend
-              exactement la même chose, sinon l'écart adresse → mnémonique est
-              plus large en Rizin. */}
-          <span data-token="indentation">{" "}</span>
           {instruction.tokens && instruction.tokens.length > 0 ? (
             // Les jetons du service contiennent déjà mnémonique **et** opérandes :
             // on ne rend rien d'autre (sinon les opérandes apparaissent en double).
-            instruction.tokens.map((token, position) =>
+            splitAsmColumns(
+            instruction.tokens,
+            (token, position) =>
               token.token === "asm.label" && (instruction.targetFunction || /^bb_0x[0-9a-f]+$/i.test(token.text)) ? (
                 <button
                   key={`${position}-${token.text}`}
@@ -1708,12 +1728,14 @@ export function RizinWorkspace({
             )
           ) : (
             <>
-              <span className="text-soft-quartz" data-token="asm.mnemonic">
+              <span data-asm-mnemonic>
+              <span data-token="asm.mnemonic">
                 {instruction.mnemonic}
               </span>
+              {instruction.operands ? " " : null}
+              </span>
               {instruction.operands ? (
-                <>
-                  {" "}
+                <span data-asm-operands>
                   {instruction.targetFunction ? (
                     <button
                       type="button"
@@ -1729,7 +1751,7 @@ export function RizinWorkspace({
                   ) : (
                     <span data-token="asm.operands">{instruction.operands}</span>
                   )}
-                </>
+                </span>
               ) : null}
             </>
           )}
@@ -1918,9 +1940,10 @@ export function RizinWorkspace({
     },
   );
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+  const selectedInstruction = selected ? (instructions.find((item) => item.address === selected) ?? null) : null;
+  const selectedPatch = selected ? patchAt(patches, selected) : null;
+  const toolbar = (
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 text-[calc(11px*var(--uv-ui-scale))] text-t2">
         {asmOptions ? <span>{instructions.length} instructions</span> : null}
         {nav ? (
           <button
@@ -1976,9 +1999,9 @@ export function RizinWorkspace({
         </label>
           </>
         ) : null}
-      </div>
-
-      {(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
+    </div>
+  );
+  const warningsNode = <>{(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
         <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
           <button
             type="button"
@@ -1996,8 +2019,9 @@ export function RizinWorkspace({
             </ul>
           ) : null}
         </div>
-      ) : null}
-
+      ) : null}</>;
+  const statusNodes = (
+    <>
       {notice ? (
         <p role="status" className="shrink-0 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam">
           {notice}
@@ -2031,15 +2055,23 @@ export function RizinWorkspace({
           />
         </div>
       ) : null}
+    </>
+  );
+  const hexStrip = <HexDiffStrip instruction={selectedInstruction} patch={selectedPatch} />;
 
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-[11px]">
       {split ? (
         <div className="split-view min-h-0 flex-1">
-          <section
-            data-split-pane="c"
-            style={{ flexBasis: `${splitRatio * 100}%` }}
-            className="flex min-h-0 min-w-0 flex-col"
-            aria-label="Rizin C"
+          <WorkIsland
+            title="Decompiled C"
+            meta={engineLabel}
+            aside={cHeaderExtra}
+            pane="c"
+            label="Rizin C"
+            basis={`0 0 ${splitRatio * 100}%`}
           >
+            {warningsNode}
             <div
               ref={cScroller}
               data-pane="c"
@@ -2079,7 +2111,7 @@ export function RizinWorkspace({
                 <p className="text-dim-fog">Decompiling…</p>
               )}
             </div>
-          </section>
+          </WorkIsland>
           <ResizeHandle
             label="Resize split"
             value={splitRatio}
@@ -2090,16 +2122,19 @@ export function RizinWorkspace({
               setLayoutPrefs({ split: value });
             }}
             onReset={() => {
-              setSplitRatio(0.5);
-              setLayoutPrefs({ split: 0.5 });
+              setSplitRatio(DEFAULT_SPLIT);
+              setLayoutPrefs({ split: DEFAULT_SPLIT });
             }}
           />
-          <section
-            data-split-pane="asm"
-            style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}
-            className="flex min-h-0 min-w-0 flex-col"
-            aria-label="Rizin disassembly"
+          <WorkIsland
+            title="Disassembly"
+            meta={engineLabel}
+            aside={toolbar}
+            pane="asm"
+            label="Rizin disassembly"
+            basis={`0 0 ${(1 - splitRatio) * 100}%`}
           >
+            {statusNodes}
             {graph ? (
               <AsmGraph
                 lines={asmLines}
@@ -2145,9 +2180,17 @@ export function RizinWorkspace({
               </div>
             </div>
             )}
-          </section>
+            {hexStrip}
+          </WorkIsland>
         </div>
       ) : (
+        <WorkIsland
+          title={tab === "c" ? "Decompiled C" : "Disassembly"}
+          meta={engineLabel}
+          aside={tab === "c" ? cHeaderExtra : toolbar}
+        >
+          {tab === "c" ? warningsNode : null}
+          {statusNodes}
         <div className="min-h-0 flex-1 overflow-hidden">
           {tab === "c" ? (
             <div
@@ -2221,8 +2264,12 @@ export function RizinWorkspace({
             </div>
           )}
         </div>
+          {tab === "c" ? null : hexStrip}
+        </WorkIsland>
       )}
 
+      {/* fenêtres et éditeurs du bas : un seul îlot, absent tant que rien n'est ouvert */}
+      <div className="uv-island shrink-0 empty:hidden">
       {callsTab && nav && indexSource ? (
         <CallsWindow
           functionId={functionId}
@@ -2771,6 +2818,7 @@ export function RizinWorkspace({
           y={preview.preview.y}
         />
       ) : null}
+      </div>
     </div>
   );
 }

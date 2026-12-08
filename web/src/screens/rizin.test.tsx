@@ -343,9 +343,10 @@ it("sépare l'adresse du mnémonique comme rev.ng (une espace, indentation retir
     expect(element).toBeTruthy();
     return element!;
   });
-  const indentation = body.querySelector('[data-token="indentation"]');
-  expect(indentation?.textContent).toBe(" ");
-  expect(body.className).toBe("ml-2 shrink-0 whitespace-pre");
+  // plus de gouttière d'indentation : colonnes fixes (design v3 § 3)
+  expect(body.querySelector('[data-token="indentation"]')).toBeNull();
+  expect(body.querySelector("[data-asm-mnemonic]")).toBeTruthy();
+  expect(body.className).toContain("whitespace-pre");
 });
 
 /** Ouvre le C et rend le span d'une cible (nom de fonction, appel, variable). */

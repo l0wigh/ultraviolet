@@ -18,6 +18,28 @@ const LANE = 10;
 /** Marge de chaque côté de la gouttière. */
 const PAD = 6;
 
+/** Rayon des coins : design v3 § 3 (angles droits arrondis, jamais de courbe en S). */
+const CORNER = 4;
+
+/**
+ * Chemin orthogonal `M … H … Q … V … Q … H …` : deux coins de 4 px tracés avec `Q`
+ * (pas de `C`, pas de `S`). Le rayon se réduit si les deux lignes sont voisines.
+ */
+export function orthogonalPath(width: number, laneX: number, fromY: number, toY: number): string {
+  const dy = toY - fromY;
+  const r = Math.min(CORNER, Math.abs(dy) / 2, Math.max(0, width - laneX));
+  if (r <= 0) return `M ${width} ${fromY} H ${laneX} V ${toY} H ${width - 1}`;
+  const s = dy > 0 ? 1 : -1;
+  return [
+    `M ${width} ${fromY}`,
+    `H ${laneX + r}`,
+    `Q ${laneX} ${fromY} ${laneX} ${fromY + s * r}`,
+    `V ${toY - s * r}`,
+    `Q ${laneX} ${toY} ${laneX + r} ${toY}`,
+    `H ${width - 1}`,
+  ].join(" ");
+}
+
 interface Props {
   lines: AsmLine[];
   /** Adresse de l'instruction sélectionnée (met ses flèches en avant). */
@@ -91,7 +113,7 @@ export function JumpArrowGutter({ lines, selected, rowHeight, onFollow, rowOf, r
             data-arrow-backward={arrow.backward ? "true" : undefined}
             data-arrow-active={active ? "true" : undefined}
             data-arrow-overflow={arrow.overflow ? "true" : undefined}
-            d={`M ${width} ${y(arrow.from)} H ${laneX} V ${y(arrow.to)} H ${width - 1}`}
+            d={orthogonalPath(width, laneX, y(arrow.from), y(arrow.to))}
             fill="none"
             stroke={`var(--color-arrow-${tone})`}
             strokeWidth={active ? 2.5 : 1.5}

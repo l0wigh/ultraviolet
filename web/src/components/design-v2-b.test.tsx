@@ -133,7 +133,7 @@ describe("bandeau moteur du panneau C", () => {
     const { container } = render(<PatchBanner {...base} engine="revng" onFork={onFork} />);
     const banner = container.querySelector("[data-patch-banner]");
     expect(banner?.textContent).toContain(PATCH_BANNER_REVNG);
-    expect(banner?.className).toContain("bg-patch-amber/10");
+    expect(banner?.className).toContain("text-patch-amber");
     fireEvent.click(screen.getByRole("button", { name: "Fork & regen" }));
     expect(onFork).toHaveBeenCalledTimes(1);
   });

@@ -346,7 +346,7 @@ export function CommandBar({
     <section
       aria-label="Command bar"
       data-command-bar={open ? "open" : "closed"}
-      className="shrink-0 border-t border-glass-white-10 bg-night-violet"
+      className="shrink-0"
     >
       <div className="flex items-center gap-2 px-2 py-1">
         <button
@@ -440,7 +440,7 @@ export function CommandBar({
         <ul
           role="listbox"
           aria-label="Command completions"
-          className="max-h-[160px] overflow-y-auto border-t border-glass-white-10 bg-night-violet"
+          className="max-h-[160px] overflow-y-auto border-t border-border bg-dock-bg"
         >
           {items.map((item, index) => (
             <li

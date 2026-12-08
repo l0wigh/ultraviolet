@@ -12,7 +12,9 @@ import { CommandBar } from "../components/CommandBar";
 import { PatchBanner, readBannerDismissed, writeBannerDismissed } from "../components/PatchBanner";
 import { PatchBar } from "../components/PatchBar";
 import type { PatchTarget } from "../lib/patch-target";
+import { WorkIsland } from "../components/WorkIsland";
 import { Segmented } from "../components/Segmented";
+import { BackdropToggle } from "../components/BackdropToggle";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { ThemeSelect } from "../components/ThemeSelect";
 import { SettingsPopover } from "../components/SettingsPopover";
@@ -24,6 +26,7 @@ import { useEmu } from "../lib/use-emu";
 import { emuApi } from "../lib/emu-api";
 import { ResizeHandle } from "../components/ResizeHandle";
 import {
+  DEFAULT_SPLIT,
   SIDEBAR_WIDTH,
   SPLIT_MAX,
   SPLIT_MIN,
@@ -129,6 +132,10 @@ function isEngineFailure(cause: unknown): boolean {
  * (`ArtifactQueue`) : même si deux vues demandaient en même temps, une seule
  * requête part vers le moteur.
  */
+/** Bouton discret des blocs de la barre du haut (design v3 § 4.A). */
+const CLUSTER_BUTTON =
+  "inline-flex h-6 items-center justify-center rounded-md px-2 text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-t2 transition hover:bg-elevated hover:text-t1 disabled:opacity-40";
+
 export function Workspace({
   functions,
   projectId,
@@ -1294,64 +1301,63 @@ export function Workspace({
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-night-violet text-[calc(13px*var(--uv-ui-scale))] leading-[18px]">
+    <div className="relative z-10 flex h-full min-h-0 flex-col gap-[11px] p-3 text-[calc(13px*var(--uv-ui-scale))] leading-[18px] text-t1">
       <header
         data-epoch={status?.epoch ?? ""}
         data-topbar=""
-        className="flex h-12 shrink-0 items-center gap-2 border-b border-glass-white-10 px-3 max-[899px]:h-auto max-[899px]:min-h-12 max-[899px]:flex-wrap max-[899px]:py-1"
+        className="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-[11px] min-[1360px]:grid-cols-[minmax(0,auto)_minmax(200px,1fr)_auto]"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2 max-[899px]:basis-full">
+        {/* Bloc 1 : identité + fil d'Ariane (projet / fonction / adresse / moteur) */}
+        <div data-topbar-block="identity" className="uv-cluster order-1 min-[1360px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
           <button
             type="button"
             onClick={onHome}
-            className="shrink-0 rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
+            className={`${CLUSTER_BUTTON} shrink-0`}
           >
             ← Projects
           </button>
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => window.history.back()}
-              title="Back (Alt+←)"
-              aria-label="Back"
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              onClick={() => window.history.forward()}
-              title="Forward (Alt+→)"
-              aria-label="Forward"
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
-            >
-              →
-            </button>
-          </div>
-          <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam max-[1199px]:hidden">ultraviolet</span>
+          <button
+            type="button"
+            onClick={() => window.history.back()}
+            title="Back (Alt+←)"
+            aria-label="Back"
+            className={`${CLUSTER_BUTTON} shrink-0`}
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            onClick={() => window.history.forward()}
+            title="Forward (Alt+→)"
+            aria-label="Forward"
+            className={`${CLUSTER_BUTTON} shrink-0`}
+          >
+            →
+          </button>
+          <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-iris-soft max-[1199px]:hidden">ultraviolet</span>
           {projectName ? (
             <span
-              className="max-w-[160px] shrink-0 truncate font-mono text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
+              className="max-w-[160px] shrink-0 truncate font-mono text-[calc(12px*var(--uv-ui-scale))] text-t2"
               title={projectName}
             >
               {projectName}
             </span>
           ) : null}
-          <span className="min-w-0 truncate text-[calc(13px*var(--uv-ui-scale))] text-soft-quartz" data-current-function="">
-            <span aria-hidden="true" className="pr-2 text-dim-fog">/</span>
+          <span className="min-w-0 truncate text-[calc(13px*var(--uv-ui-scale))] text-t1" data-current-function="">
+            <span aria-hidden="true" className="pr-2 text-t3">/</span>
             {current?.name ?? "no function"}
           </span>
           {current ? (
-            <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">{current.address}</span>
+            <span className="shrink-0 rounded-md bg-elevated px-[6px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-iris-soft">{current.address}</span>
           ) : null}
           {/* texte discret ; la pastille ne sert qu'aux états anormaux (arrêt, démarrage, démo) */}
-          <span data-engine-label="" className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+          <span data-engine-label="" className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-t3">
             {ENGINE_LABEL[engine]}
           </span>
           {analysis === "full" ? (
             <span
               title="Full analysis: Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes"
-              className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam"
+              className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-iris-soft"
             >
               full
             </span>
@@ -1361,7 +1367,7 @@ export function Workspace({
               role="status"
               className={[
                 "shrink-0 rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))]",
-                engineBadge.tone === "error" ? "border-danger-line/50 text-danger" : "border-horizon-glow/60 text-lilac-beam",
+                engineBadge.tone === "error" ? "border-danger-line/50 text-danger" : "border-horizon-glow/60 text-iris-soft",
               ].join(" ")}
               title={status?.detail ?? ""}
             >
@@ -1370,81 +1376,105 @@ export function Workspace({
           ) : null}
         </div>
 
-        <div className="max-[899px]:flex-none">
-        <Segmented
-          label="View"
-          segments={[
-            {
-              id: "c",
-              label: "C",
-              pressed: tab === "c" && !split,
-              onClick: () => {
-                applySplit(false);
-                setTab("c");
-              },
-            },
-            {
-              id: "disassembly",
-              label: "ASM",
-              title: "Disassembly",
-              pressed: tab === "disassembly" && !split,
-              onClick: () => {
-                applySplit(false);
-                setTab("disassembly");
-              },
-            },
-            {
-              id: "split",
-              label: "Split",
-              title: "Split view (Ctrl+Shift+S)",
-              pressed: split && (tab === "c" || tab === "disassembly"),
-              onClick: () => {
-                if (split && (tab === "c" || tab === "disassembly")) {
-                  applySplit(false);
-                  return;
-                }
-                applySplit(true);
-                if (tab !== "c" && tab !== "disassembly") setTab("c");
-              },
-            },
-            {
-              id: "hex",
-              label: "Hex",
-              pressed: tab === "hex",
-              onClick: () => setTab("hex"),
-            },
-            ...(listingAddress
-              ? [
-                  {
-                    id: "listing",
-                    label: "Listing",
-                    title: `Linear listing at ${listingAddress}`,
-                    pressed: tab === "listing",
-                    onClick: () => setTab("listing"),
-                  },
-                ]
-              : []),
-            {
-              id: "debug",
-              label: "Debug",
-              ariaLabel: "Debug",
-              // une session n'allume pas le segment : la vue courante reste la seule
-              // allumée, la session se lit au point vert
-              live: emu.active,
-              title: emu.active ? "Debug session running (F9)" : "Debug (F9)",
-              onClick: () => {
-                // après `exited` / `faulted`, Debug relance : la boîte se rouvre
-                const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
-                if (!emu.active || finished) emu.openStart();
-                else emu.setDrawerOpen(!emu.drawerOpen);
-              },
-            },
-          ]}
-        />
-        </div>
+        {/* Bloc 2 : lanceur Ctrl P (ouvre la palette existante) */}
+        <button
+          type="button"
+          data-topbar-block="launcher"
+          aria-label="Command palette"
+          title="Command palette (Ctrl+P)"
+          onClick={() => setPaletteOpen(true)}
+          className="uv-cluster order-3 w-full min-w-0 justify-between min-[1360px]:max-w-[350px] min-[1360px]:justify-self-center text-t2 hover:border-iris-bright hover:text-t1 min-[1360px]:order-none"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="shrink-0">
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="M10.5 10.5L14 14" strokeLinecap="round" />
+            </svg>
+            <span className="truncate text-[calc(12px*var(--uv-ui-scale))]">Search symbols, xrefs, or :cmd…</span>
+          </span>
+          <kbd className="shrink-0 rounded border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
+            Ctrl P
+          </kbd>
+        </button>
 
-        <div className="flex shrink-0 items-center justify-end gap-2 text-[calc(12px*var(--uv-ui-scale))] max-[899px]:min-w-0 max-[899px]:flex-1">
-          <span className="pr-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+        <div className="contents min-[1360px]:flex min-[1360px]:min-w-0 min-[1360px]:items-center min-[1360px]:justify-end min-[1360px]:gap-[10px]">
+          {/* Bloc 3 : sélecteur de vue autonome */}
+          <div data-topbar-block="views" className="uv-cluster order-4 justify-self-end min-[1360px]:order-none">
+            <Segmented
+              label="View"
+              segments={[
+                {
+                  id: "c",
+                  label: "C",
+                  pressed: tab === "c" && !split,
+                  onClick: () => {
+                    applySplit(false);
+                    setTab("c");
+                  },
+                },
+                {
+                  id: "disassembly",
+                  label: "ASM",
+                  title: "Disassembly",
+                  pressed: tab === "disassembly" && !split,
+                  onClick: () => {
+                    applySplit(false);
+                    setTab("disassembly");
+                  },
+                },
+                {
+                  id: "split",
+                  label: "Split",
+                  title: "Split view (Ctrl+Shift+S)",
+                  pressed: split && (tab === "c" || tab === "disassembly"),
+                  onClick: () => {
+                    if (split && (tab === "c" || tab === "disassembly")) {
+                      applySplit(false);
+                      return;
+                    }
+                    applySplit(true);
+                    if (tab !== "c" && tab !== "disassembly") setTab("c");
+                  },
+                },
+                {
+                  id: "hex",
+                  label: "Hex",
+                  pressed: tab === "hex",
+                  onClick: () => setTab("hex"),
+                },
+                ...(listingAddress
+                  ? [
+                      {
+                        id: "listing",
+                        label: "Listing",
+                        title: `Linear listing at ${listingAddress}`,
+                        pressed: tab === "listing",
+                        onClick: () => setTab("listing"),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "debug",
+                  label: "Debug",
+                  ariaLabel: "Debug",
+                  // une session n'allume pas le segment : la vue courante reste la seule
+                  // allumée, la session se lit au point vert
+                  live: emu.active,
+                  title: emu.active ? "Debug session running (F9)" : "Debug (F9)",
+                  onClick: () => {
+                    // après `exited` / `faulted`, Debug relance : la boîte se rouvre
+                    const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
+                    if (!emu.active || finished) emu.openStart();
+                    else emu.setDrawerOpen(!emu.drawerOpen);
+                  },
+                },
+              ]}
+            />
+          </div>
+
+          {/* Bloc 4 : actions (annuler/rétablir, fond animé, réglages…) */}
+          <div data-topbar-block="actions" className="uv-cluster order-2 min-w-0 justify-self-end max-w-full min-[1360px]:order-none">
+          <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {editBusy ? "Saving…" : busy ? "Loading…" : ""}
           </span>
           {syncNotice ? (
@@ -1457,82 +1487,73 @@ export function Workspace({
               {historyNotice}
             </span>
           ) : null}
-          <button
-            type="button"
-            aria-label="Command palette"
-            title="Command palette (Ctrl+P)"
-            onClick={() => setPaletteOpen(true)}
-            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
-          >
-            <span className="max-[899px]:hidden">Palette</span>
-            <span aria-hidden="true" className="hidden max-[899px]:inline">⌘</span>{" "}
-            <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Ctrl+P</kbd>
-          </button>
-          <button
-            type="button"
-            aria-label="Explain"
-            aria-pressed={explainOn}
-            title="Explain mnemonics (Shift+E)"
-            onClick={toggleExplainPreference}
-            className={[
-              "shrink-0 rounded-full border px-2 py-[2px] transition",
-              explainOn ? "border-horizon-glow/60 text-lilac-beam" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
-            ].join(" ")}
-          >
-            <span className="max-[899px]:hidden">Explain</span>
-            <span aria-hidden="true" className="hidden max-[899px]:inline">?</span>{" "}
-            <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1199px]:hidden">Shift+E</kbd>
-          </button>
-          <button
-            type="button"
-            onClick={() => void stepHistory("undo")}
-            disabled={!edits?.canUndo || editBusy}
-            aria-label="Undo"
-            title={
-              edits?.canUndo && undoLabel(edits)
-                ? `Undo: ${undoLabel(edits)}`
-                : "Nothing to undo"
-            }
-            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
-          >
-            ↶<span className="max-[899px]:hidden"> Undo</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void stepHistory("redo")}
-            disabled={!edits?.canRedo || editBusy}
-            aria-label="Redo"
-            title={
-              edits?.canRedo && redoLabel(edits)
-                ? `Redo: ${redoLabel(edits)}`
-                : "Nothing to redo"
-            }
-            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
-          >
-            ↷<span className="max-[899px]:hidden"> Redo</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void copy()}
-            disabled={!current || content === null}
-            aria-label="Copy"
-            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
-          >
-            {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
-          </button>
-          <button
-            type="button"
-            aria-label="Toggle sidebar"
-            aria-pressed={layout.sidebarOpen}
-            title="Toggle sidebar (Ctrl+B)"
-            onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
-            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
-          >
-            ▤
-          </button>
-          <ThemeSelect />
-          <SettingsPopover />
-          <span className="shrink-0 text-dim-fog max-[1199px]:hidden">{functions.length.toLocaleString("en-US")} functions</span>
+            <button
+              type="button"
+              aria-label="Explain"
+              aria-pressed={explainOn}
+              title="Explain mnemonics (Shift+E)"
+              onClick={toggleExplainPreference}
+              className={[
+                CLUSTER_BUTTON,
+                "shrink-0",
+                explainOn ? "bg-elevated text-iris-soft" : "",
+              ].join(" ")}
+            >
+              <span className="max-[899px]:hidden">Explain</span>
+              <span aria-hidden="true" className="hidden max-[899px]:inline">?</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void stepHistory("undo")}
+              disabled={!edits?.canUndo || editBusy}
+              aria-label="Undo"
+              title={
+                edits?.canUndo && undoLabel(edits)
+                  ? `Undo: ${undoLabel(edits)}`
+                  : "Nothing to undo"
+              }
+              className={`${CLUSTER_BUTTON} shrink-0`}
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              onClick={() => void stepHistory("redo")}
+              disabled={!edits?.canRedo || editBusy}
+              aria-label="Redo"
+              title={
+                edits?.canRedo && redoLabel(edits)
+                  ? `Redo: ${redoLabel(edits)}`
+                  : "Nothing to redo"
+              }
+              className={`${CLUSTER_BUTTON} shrink-0`}
+            >
+              ↷
+            </button>
+            <button
+              type="button"
+              onClick={() => void copy()}
+              disabled={!current || content === null}
+              aria-label="Copy"
+              className={`${CLUSTER_BUTTON} shrink-0`}
+            >
+              {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
+            </button>
+            <button
+              type="button"
+              aria-label="Toggle sidebar"
+              aria-pressed={layout.sidebarOpen}
+              title="Toggle sidebar (Ctrl+B)"
+              onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
+              className={`${CLUSTER_BUTTON} shrink-0`}
+            >
+              ▤
+            </button>
+            <BackdropToggle />
+            <ThemeSelect />
+            <SettingsPopover />
+            <span className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-t3 max-[1399px]:hidden">{functions.length.toLocaleString("en-US")} functions</span>
+          </div>
         </div>
       </header>
       {emu.active ? (
@@ -1579,7 +1600,7 @@ export function Workspace({
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 gap-[11px]">
         {layout.sidebarOpen ? (
           <>
             <div
@@ -1587,7 +1608,7 @@ export function Workspace({
               style={{ width: SIDEBAR_WIDTH }}
               // aucune largeur concurrente et aucun `overflow-hidden` : le
               // rognage à 280 px coupait 40 px de la barre (onglets, tableau)
-              className="flex min-h-0 shrink-0 flex-col"
+              className="uv-island min-h-0 shrink-0"
             >
         <SidePanel
           engine={engine}
@@ -1646,20 +1667,20 @@ export function Workspace({
             aria-label="Show sidebar"
             title="Show sidebar (Ctrl+B)"
             onClick={() => setLayoutPrefs({ sidebarOpen: true })}
-            className="w-[6px] shrink-0 cursor-pointer border-r border-glass-white-10 hover:bg-horizon-glow/30"
+            className="w-[6px] shrink-0 cursor-pointer rounded-full border border-border bg-island hover:bg-elevated"
           />
         )}
 
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {(tab === "c" && !split) || (split && engine !== "revng" && (tab === "c" || tab === "disassembly")) ? patchBanner : null}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-[11px]">
           {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
               défilement, ce conteneur ne fait que clipper. La garde de rendu
               évite qu'une vue en erreur laisse un écran noir. */}
           <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
             {tab === "listing" && listingAddress ? (
+              <WorkIsland title="Listing" meta={listingAddress}>
               <LinearListing
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
@@ -1695,6 +1716,7 @@ export function Workspace({
                         (await service.getCurrentValue(`/address/${address}`).catch(() => null))?.type ?? ""
                 }
               />
+</WorkIsland>
             ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 graph={graph}
@@ -1733,6 +1755,7 @@ export function Workspace({
                 onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
                 onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
                 engineLabel={ENGINE_LABEL[engine]}
+                cHeaderExtra={patchBanner}
                 engine={engine}
                 onOpenListing={openListing}
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
@@ -1741,6 +1764,7 @@ export function Workspace({
                 onPatchTarget={setPatchTarget}
               />
             ) : tab === "hex" ? (
+              <WorkIsland title="Hex">
               <HexView
                 projectId={projectId}
                 onPatched={() => setReloadTick((tick) => tick + 1)}
@@ -1756,15 +1780,16 @@ export function Workspace({
                 }}
                 onShowStringUses={(target, value) => setCallersOf({ target, name: value, title: "Used by" })}
               />
+</WorkIsland>
             ) : split ? (
-              <div className="split-view h-full min-h-0" aria-label="Split view">
-                <section
-                  data-split-pane="c"
-                  style={{ flexBasis: `${splitRatio * 100}%` }}
-                  className="flex min-h-0 min-w-0 flex-col"
+              <div className="split-view min-h-0 flex-1" aria-label="Split view">
+                <WorkIsland
+                  title="Decompiled C"
+                  meta={ENGINE_LABEL[engine]}
+                  aside={patchBanner}
+                  pane="c"
+                  basis={`0 0 ${splitRatio * 100}%`}
                 >
-                  <p className="px-2 py-[2px] text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">C</p>
-                  {patchBanner}
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.c && current ? (
                       <PtmlView
@@ -1784,7 +1809,7 @@ export function Workspace({
                       <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
                     )}
                   </div>
-                </section>
+                </WorkIsland>
                 <ResizeHandle
                   label="Resize split"
                   value={splitRatio}
@@ -1795,16 +1820,16 @@ export function Workspace({
                     setLayoutPrefs({ split: value });
                   }}
                   onReset={() => {
-                    setSplitRatio(0.5);
-                    setLayoutPrefs({ split: 0.5 });
+                    setSplitRatio(DEFAULT_SPLIT);
+                    setLayoutPrefs({ split: DEFAULT_SPLIT });
                   }}
                 />
-                <section
-                  data-split-pane="asm"
-                  style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}
-                  className="flex min-h-0 min-w-0 flex-col"
+                <WorkIsland
+                  title="Disassembly"
+                  meta={ENGINE_LABEL[engine]}
+                  pane="asm"
+                  basis={`0 0 ${(1 - splitRatio) * 100}%`}
                 >
-                  <p className="px-2 py-[2px] text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">Disassembly</p>
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
                       <DisasmView
@@ -1850,14 +1875,17 @@ export function Workspace({
                       <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
                     )}
                   </div>
-                </section>
+                </WorkIsland>
               </div>
             ) : !current ? (
-              <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">
-                Pick a function on the left. Content is produced by the local engine and sanitised before it is
-                displayed.
-              </p>
+              <WorkIsland title="Workspace">
+                <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">
+                  Pick a function on the left. Content is produced by the local engine and sanitised before it is
+                  displayed.
+                </p>
+              </WorkIsland>
             ) : failure ? (
+              <WorkIsland title="Workspace">
               <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
                 <p role="alert" className="max-w-[520px] text-body text-danger-soft">
                   {failure.message}
@@ -1877,7 +1905,9 @@ export function Workspace({
                   </button>
                 ) : null}
               </div>
+</WorkIsland>
             ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
+              <WorkIsland title="Disassembly" meta={ENGINE_LABEL[engine]}>
               <DisasmView
                 graph={graph}
                 onGraphChange={setGraph}
@@ -1914,7 +1944,9 @@ export function Workspace({
                 onPatchAsm={demo ? undefined : patchAsm}
                 onPatchTarget={setPatchTarget}
               />
+</WorkIsland>
             ) : content && content.tab === tab ? (
+              <WorkIsland title="Decompiled C" meta={ENGINE_LABEL[engine]} aside={tab === "c" ? patchBanner : null}>
               <PtmlView
                 html={content.value}
                 hostRef={panel}
@@ -1930,8 +1962,11 @@ export function Workspace({
                 onLineClick={setCLine}
                 onSanitized={(value) => setReport((previous) => ({ ...previous, ...value }))}
               />
+              </WorkIsland>
             ) : (
-              <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
+              <WorkIsland title="Workspace">
+                <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
+              </WorkIsland>
             )}
           </div>
           </ErrorBoundary>
@@ -1961,6 +1996,8 @@ export function Workspace({
         </section>
       </div>
 
+      {/* Dock du bas : un seul îlot `--dock-bg` (barre de patch + ligne de commande) */}
+      <div data-dock="" className="uv-island shrink-0" style={{ background: "var(--color-dock-bg)" }}>
       <PatchBar target={patchTarget} />
 
       <CommandBar
@@ -1995,6 +2032,7 @@ export function Workspace({
         }}
         busy={commandRunning}
       />
+      </div>
 
       {paletteOpen ? (
         <CommandPalette

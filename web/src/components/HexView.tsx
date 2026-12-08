@@ -386,7 +386,7 @@ export function HexView({
    */
   const valueBytes = selectionStart !== null ? bytesAt(selectionStart, 8) : null;
   const selectedLength = selectionStart !== null ? (selectionEnd ?? 0) - selectionStart + 1 : 0;
-  const currentSection = info ? sectionAt(info.sections, scrollTop) : null;
+  const currentSection = info ? sectionAt(info.sections, Math.floor(scrollTop / ROW_HEIGHT) * ROW_BYTES) : null;
 
   const rows = [];
   for (let row = firstRow; row < lastRow; row += 1) {
@@ -494,7 +494,7 @@ export function HexView({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="flex h-8 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+      <div data-hex-header className="flex h-8 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
         <span className="text-ash-lilac">{info?.format ?? "…"}</span>
         {info ? <span className="truncate">{info.name}</span> : null}
         <span>{size.toLocaleString("en-US")} bytes</span>

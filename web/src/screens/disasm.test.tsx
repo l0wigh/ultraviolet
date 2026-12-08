@@ -170,16 +170,6 @@ it("aligne tous les commentaires sur la même colonne, sans décalage par une in
     expect((view.container.querySelector('[data-row="0x500c"]') as HTMLElement).textContent).toContain("; long one"),
   );
 
-  // toutes les instructions partagent la même largeur minimale (la colonne)
-  const widths = new Set(
-    [...view.container.querySelectorAll("[data-row] > span[style]")].map((span) =>
-      (span as HTMLElement).style.minWidth,
-    ),
-  );
-  expect(widths.size).toBe(1);
-  const column = Number.parseInt([...widths][0].replace("ch", ""), 10);
-  expect(column).toBeGreaterThanOrEqual(48);
-
   // une instruction plus longue que la colonne garde son commentaire juste après elle
   const longRow = view.container.querySelector('[data-row="0x500c"]') as HTMLElement;
   const children = [...longRow.children].map((child) => child.textContent ?? "");

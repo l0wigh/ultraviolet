@@ -258,7 +258,7 @@ describe("cibles de saut dans le désassemblage", () => {
 
     // la cible interne désigne l'instruction de ce bloc : elle est sélectionnée
     const row = view.container.querySelector('[data-row="0x1010"]');
-    expect(row?.className).toContain("bg-ultraviolet-core/30");
+    expect(row?.className).toContain("bg-elevated");
   });
 
   it("une adresse d'instruction saute à l'instruction qui la porte", async () => {
@@ -275,7 +275,7 @@ describe("cibles de saut dans le désassemblage", () => {
 
     await user.click(address);
     const row = view.container.querySelector('[data-row="0x1010"]');
-    expect(row?.className).toContain("bg-ultraviolet-core/30");
+    expect(row?.className).toContain("bg-elevated");
     expect(onSelect).not.toHaveBeenCalled();
   });
 });

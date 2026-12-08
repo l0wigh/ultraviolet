@@ -1,5 +1,5 @@
 /**
- * Bandeau moteur en haut du panneau C, affiché seulement quand le projet a au
+ * Bandeau moteur dans l'en-tête de l'îlot C (design v3 § 4.A), affiché seulement quand le projet a au
  * moins un patch que le C ne reflète pas :
  * - rev.ng : le C n'est pas régénéré à chaud, ambre + « Fork & regen » ;
  * - Ghidra : rappel neutre (le C suit les patchs de données seulement) ;
@@ -57,11 +57,11 @@ export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, o
       role="status"
       data-patch-banner={engine}
       className={[
-        "relative flex shrink-0 items-center gap-3 border-b border-glass-white-10 py-1 pl-3 pr-3 text-[calc(11px*var(--uv-ui-scale))]",
-        revng ? "bg-patch-amber/10 text-soft-quartz" : "bg-glass-white-04 text-ash-lilac",
+        "relative flex min-w-0 items-center gap-2 text-[calc(11px*var(--uv-ui-scale))]",
+        revng ? "text-patch-amber" : "text-t2",
       ].join(" ")}
     >
-      <span>{revng ? PATCH_BANNER_REVNG : PATCH_BANNER_GHIDRA}</span>
+      <span className="min-w-0 truncate" title={revng ? PATCH_BANNER_REVNG : PATCH_BANNER_GHIDRA}>{revng ? PATCH_BANNER_REVNG : PATCH_BANNER_GHIDRA}</span>
       {revng && forkError ? (
         <span role="alert" data-fork-error className="text-danger">
           {forkError}
@@ -73,7 +73,7 @@ export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, o
           onClick={onFork}
           disabled={busy}
           aria-busy={busy}
-          className="ml-auto rounded-full border border-patch-amber/60 px-3 py-[2px] text-patch-amber transition hover:bg-patch-amber/10 disabled:opacity-60"
+          className="shrink-0 rounded-md border border-patch-amber/60 bg-patch-amber/10 px-[10px] py-[2px] font-medium text-patch-amber transition hover:bg-patch-amber/20 disabled:opacity-60"
         >
           {forkPhase === "forking" ? "Forking…" : forkPhase === "analyzing" ? "Analysing…" : "Fork & regen"}
         </button>
@@ -83,7 +83,7 @@ export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, o
         aria-label="Dismiss patch notice"
         title="Dismiss for this session"
         onClick={onDismiss}
-        className={[revng ? "" : "ml-auto", "rounded px-2 text-ash-lilac hover:text-soft-quartz"].join(" ")}
+        className="shrink-0 rounded px-1 text-t2 hover:text-t1"
       >
         ×
       </button>

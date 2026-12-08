@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import { DisasmView } from "../components/DisasmView";
 import type { DisasmSource } from "../api/disasm";
 import type { DisasmLine } from "../api/types";
-import { commentColumn, parseDisasmRows } from "../lib/disasm";
 
 const SMALL = readFileSync(resolve(__dirname, "../test/fixtures/ls-0x404870.disassemble.html"), "utf8");
 const SMALL_LINES = JSON.parse(
@@ -63,10 +62,11 @@ describe("PTML réel — sélection", () => {
       expect(selected[0].getAttribute("data-row")).toBe("0x404870");
     });
 
-    // la barre de sélection est présente et pleine largeur (3 px de lilas)
-    const bar = container.querySelector('[data-selection-bar="true"]');
-    expect(bar?.className).toContain("bg-lilac-beam");
-    expect(bar?.className).toContain("w-[3px]");
+    // design v3 § 3 : ligne active = fond `elevated`, aucun liseré latéral coloré
+    const activeRow = container.querySelector("[data-row][data-selected='true']") as HTMLElement;
+    expect(activeRow.className).toContain("bg-elevated");
+    expect(activeRow.className).not.toMatch(/border-l|border-s/);
+    expect(container.querySelector("[data-selection-bar]")).toBeNull();
 
     // ↓ déplace la sélection sur l'instruction suivante
     const scroller = screen.getByLabelText("Disassembly");
@@ -112,12 +112,9 @@ describe("PTML réel — commentaire natif et commentaire aligné", () => {
     // le commentaire de fin de ligne est là
     expect(row.textContent).toContain("; fixture comment");
 
-    // il est dans la colonne calculée (plus longue instruction + 4, min 48)
-    const rows = parseDisasmRows(SMALL === "" ? "" : BIG, BIG_LINES.lines);
-    const expectedColumn = commentColumn(rows);
-    const instruction = row.querySelector("[style]") as HTMLElement;
-    expect(instruction.style.minWidth).toBe(`${expectedColumn}ch`);
-    expect(expectedColumn).toBeGreaterThanOrEqual(48);
+    // colonnes fixes (design v3 § 3) : mnémonique et opérandes dans leurs blocs
+    expect(row.querySelector("[data-asm-mnemonic]")).toBeTruthy();
+    const instruction = row.querySelector("[data-asm-body]") as HTMLElement;
 
     // le commentaire suit l'instruction dans la même ligne (frère, pas parent)
     const comment = [...row.querySelectorAll("span")].find((span) => span.textContent === "; fixture comment");

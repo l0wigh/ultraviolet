@@ -68,7 +68,7 @@ async function openWorkspace(options: { split?: boolean } = {}) {
 
 describe("préférences", () => {
   it("a des valeurs par défaut et les borne", () => {
-    expect(readLayoutPrefs()).toMatchObject({ sidebarOpen: true, split: 0.5, codeSize: 12, uiSize: 13 });
+    expect(readLayoutPrefs()).toMatchObject({ sidebarOpen: true, split: 0.435, codeSize: 12, uiSize: 13 });
     setLayoutPrefs({ split: 3, codeSize: 99, uiSize: 1 });
     expect(readLayoutPrefs()).toMatchObject({ split: 0.85, codeSize: 20, uiSize: 11 });
   });
@@ -89,9 +89,9 @@ describe("préférences", () => {
   });
 
   it("dérive la hauteur de ligne de la taille du code", () => {
-    expect(codeRowHeight(12)).toBe(20);
-    expect(codeRowHeight(16)).toBe(27);
-    expect(codeRowHeight(10)).toBe(17);
+    expect(codeRowHeight(12)).toBe(24);
+    expect(codeRowHeight(16)).toBe(32);
+    expect(codeRowHeight(10)).toBe(20);
   });
 
   it("applique les variables CSS", () => {
@@ -99,7 +99,7 @@ describe("préférences", () => {
     const style = document.documentElement.style;
     expect(style.getPropertyValue("--uv-code-font")).toBe("IBM Plex Mono");
     expect(style.getPropertyValue("--uv-code-size")).toBe("15px");
-    expect(style.getPropertyValue("--uv-code-row")).toBe("25px");
+    expect(style.getPropertyValue("--uv-code-row")).toBe("30px");
     expect(style.getPropertyValue("--uv-ui-size")).toBe("14px");
   });
 });
@@ -265,7 +265,7 @@ describe("barre latérale", () => {
     const aside = wrapper.querySelector("aside") as HTMLElement;
     // le wrapper donne la largeur, l'aside se contente de la remplir
     expect(wrapper.style.width).toBe(`${SIDEBAR_WIDTH}px`);
-    expect(SIDEBAR_WIDTH).toBe(320);
+    expect(SIDEBAR_WIDTH).toBe(244);
     expect(aside.className).toContain("w-full");
     expect(aside.className).not.toMatch(/w-\[\d+px\]/);
     expect(wrapper.className).not.toMatch(/w-\[\d+px\]/);
@@ -296,7 +296,7 @@ describe("Settings", () => {
 
     fireEvent.change(screen.getByLabelText("Code size"), { target: { value: "16" } });
     expect(window.localStorage.getItem(CODE_SIZE_KEY)).toBe("16");
-    expect(document.documentElement.style.getPropertyValue("--uv-code-row")).toBe("27px");
+    expect(document.documentElement.style.getPropertyValue("--uv-code-row")).toBe("32px");
 
     fireEvent.change(screen.getByLabelText("UI size"), { target: { value: "15" } });
     expect(window.localStorage.getItem(UI_SIZE_KEY)).toBe("15");
@@ -365,9 +365,9 @@ describe("défilement en split à grande taille (L3)", () => {
       const row = asmScroller!.querySelector('[data-row="0x1001846"]') as HTMLElement;
       expect(row.getAttribute("data-selected")).toBe("true");
       const rows = [...asmScroller!.querySelectorAll("[data-row]")];
-      const top = rows.indexOf(row) * 27;
+      const top = rows.indexOf(row) * 32;
       expect(asmScroller!.scrollTop).toBeLessThanOrEqual(top);
-      expect(top + 27).toBeLessThanOrEqual(asmScroller!.scrollTop + 400);
+      expect(top + 32).toBeLessThanOrEqual(asmScroller!.scrollTop + 400);
     });
   });
 });
@@ -394,7 +394,7 @@ describe("défilement à grande taille (L3)", () => {
       const top = index * 27;
       // entièrement dans [scrollTop, scrollTop + clientHeight]
       expect(scroller.scrollTop).toBeLessThanOrEqual(top);
-      expect(top + 27).toBeLessThanOrEqual(scroller.scrollTop + 400);
+      expect(top + 32).toBeLessThanOrEqual(scroller.scrollTop + 400);
     });
   });
 });
@@ -496,9 +496,9 @@ describe("hauteur de ligne dérivée (L3)", () => {
       ).length;
 
     const before = gutterHeight();
-    expect(before).toBe(rows() * 20);
+    expect(before).toBe(rows() * 24);
 
     setLayoutPrefs({ codeSize: 16 });
-    await waitFor(() => expect(gutterHeight()).toBe(rows() * 27));
+    await waitFor(() => expect(gutterHeight()).toBe(rows() * 32));
   });
 });

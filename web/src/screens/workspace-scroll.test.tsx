@@ -66,9 +66,10 @@ describe("défilement du panneau de code", () => {
     const code = container.querySelector(".ptml") as HTMLElement;
     const wrapper = code.parentElement as HTMLElement; // enveloppe de PtmlView (relative)
     const clipper = wrapper.parentElement as HTMLElement; // conteneur du panneau
-    const section = clipper.parentElement as HTMLElement; // onglets + panneau + barre
+    const island = clipper.parentElement as HTMLElement; // îlot de travail
+    const section = island.parentElement as HTMLElement; // onglets + panneau + barre
     const row = section.parentElement as HTMLElement; // aside + section
-    const root = row.parentElement as HTMLElement; // coquille plein écran
+    const root = row.parentElement!.parentElement as HTMLElement; // coquille plein écran (rangée du corps, puis coquille)
 
     expect(has(wrapper, "h-full"), "enveloppe de PtmlView").toBe(true);
     expect(has(wrapper, "min-h-0"), "enveloppe de PtmlView").toBe(true);
@@ -90,7 +91,7 @@ describe("défilement du panneau de code", () => {
     const tabs = container.querySelector("header") as HTMLElement;
 
     expect(has(tabs, "shrink-0")).toBe(true);
-    expect(has(tabs, "h-12")).toBe(true);
+    expect(tabs.hasAttribute("data-topbar")).toBe(true);
     // la barre d'état (epoch, moteur, nombre de fonctions) n'existe plus hors diagnostic
     expect(container.querySelector("footer")).toBeNull();
   });

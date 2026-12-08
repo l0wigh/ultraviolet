@@ -62,7 +62,6 @@ export function DisasmLineRow({
   highlighted = false,
   striped = false,
   showBytes = false,
-  column = 0,
   editingComment = false,
   onOpenData,
   explain = false,
@@ -95,7 +94,7 @@ export function DisasmLineRow({
       onClick={onClick}
       className={[
         "flex w-max min-w-full items-baseline whitespace-pre",
-        emuPc ? "bg-emu-pc/20" : selected ? "bg-ultraviolet-core/30" : highlighted ? "bg-lilac-beam/15" : striped ? "bg-glass-white-02" : "",
+        emuPc ? "bg-emu-pc/20" : selected ? "bg-elevated" : highlighted ? "bg-lilac-beam/15" : striped ? "bg-glass-white-02" : "",
         patched ? "uv-patched" : "",
       ]
         .filter(Boolean)
@@ -108,14 +107,7 @@ export function DisasmLineRow({
         covered={emuCovered}
         onBreakpointMenu={onBreakpointMenu}
       />
-      <span
-        aria-hidden="true"
-        data-selection-bar={selected ? "true" : "false"}
-        className={["mr-2 inline-block w-[3px] shrink-0 self-stretch", selected ? "bg-lilac-beam" : "bg-transparent"].join(
-          " ",
-        )}
-      />
-      <span className="shrink-0 text-dim-fog">
+      <span className="uv-asm-addr ml-2">
         {formatIdaAddress(row.section, row.address, compactAddress)}
       </span>
       {showBytes ? <span className="ml-2 w-[180px] shrink-0 text-ash-lilac/70">{formatBytes(row.bytes)}</span> : null}
@@ -132,7 +124,6 @@ export function DisasmLineRow({
       <span
         data-asm-body
         className="ml-2 shrink-0 whitespace-pre"
-        style={{ minWidth: `${column}ch` }}
         dangerouslySetInnerHTML={{ __html: row.html }}
       />
       {emuPc && emuBranch ? <EmuBranchBadge branch={emuBranch} /> : null}

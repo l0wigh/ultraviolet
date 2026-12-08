@@ -83,7 +83,7 @@ export function DebugDrawer({
     <section
       data-debug-drawer
       aria-label="Debug panels"
-      className="flex shrink-0 flex-col border-t border-glass-white-10 bg-glass-white-02"
+      className="uv-island flex shrink-0 flex-col"
       style={{ height: DEBUG_DRAWER_HEIGHT }}
     >
       <div

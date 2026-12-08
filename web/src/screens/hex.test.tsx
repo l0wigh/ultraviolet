@@ -133,13 +133,13 @@ it("va à une adresse, à un offset décimal et à +n, et refuse une adresse non
 it("saute à une section et affiche la section courante", async () => {
   const { dump, view, user } = await openHex();
 
-  const header = view.container.querySelector(".h-8") as HTMLElement;
+  const header = view.container.querySelector("[data-hex-header]") as HTMLElement;
   expect(header.textContent).toContain(".text");
 
   await user.click(screen.getByRole("button", { name: /\.rodata/ }));
 
   await waitFor(() => expect(dump.textContent).toContain("00000800"));
-  await waitFor(() => expect((view.container.querySelector(".h-8") as HTMLElement).textContent).toContain(".rodata"));
+  await waitFor(() => expect((view.container.querySelector("[data-hex-header]") as HTMLElement).textContent).toContain(".rodata"));
 });
 
 it("ouvre la fonction et les utilisations d'une chaîne depuis le menu contextuel", async () => {

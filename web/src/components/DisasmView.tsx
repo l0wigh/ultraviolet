@@ -6,7 +6,6 @@ import type { DisasmSource } from "../api/disasm";
 import type { AddressRef, DisasmLine, OperandFormat, ResolveResult } from "../api/types";
 import type { FunctionSummary } from "../api/types";
 import {
-  commentColumn,
   lastAddressIn,
   normalizeAddress,
   parseDisasmRows,
@@ -38,6 +37,7 @@ import { serviceNavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable, type EditableAction } from "./PtmlView";
 import { NumberFormatMenu } from "./NumberFormatMenu";
+import { HexDiffStrip } from "./HexDiffStrip";
 import { DisasmLineRow } from "./DisasmLineRow";
 import { branchOutcome } from "../lib/branch-outcome";
 import { linearToDisasmRow, overlayPatched } from "../lib/patch-overlay";
@@ -289,7 +289,6 @@ export function DisasmView({
     () => overlayPatched(baseRows, patchedLines.spans, patchedLines.lines.map(linearToDisasmRow)),
     [baseRows, patchedLines],
   );
-  const column = useMemo(() => commentColumn(rows), [rows]);
   // Issue d'un saut conditionnel sur la ligne `pc`, d'après les drapeaux de la pause
   const emuBranch = useMemo<"taken" | "not-taken" | null>(() => {
     if (!emuPc || !emuFlags) return null;
@@ -1090,7 +1089,6 @@ export function DisasmView({
                   highlighted={Boolean(syncAddresses?.includes(row.address))}
                   striped={false}
                   showBytes={showBytes}
-                  column={column}
                   editingComment={comment?.address === row.address}
                   commentValue={comment?.value ?? ""}
                   commentError={comment?.error ?? null}
@@ -1211,7 +1209,6 @@ export function DisasmView({
                 highlighted={Boolean(syncAddresses?.includes(row.address))}
                 striped={index % 2 !== 0}
                 showBytes={showBytes}
-                column={column}
                 editingComment={editing}
                 commentValue={comment?.value ?? ""}
                 commentError={comment?.error ?? null}
@@ -1329,6 +1326,11 @@ export function DisasmView({
           onClose={() => setNumberMenu(null)}
         />
       ) : null}
+
+      <HexDiffStrip
+        instruction={selectedRow ? { address: selectedRow.address, bytes: selectedRow.bytes } : null}
+        patch={selectedRow ? patchAt(patches, selectedRow.address) : null}
+      />
 
       <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
         <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>

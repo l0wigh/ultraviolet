@@ -427,7 +427,6 @@ it("rend entre l'adresse et le mnémonique exactement ce que rend rev.ng", () =>
   expect(before.trim()).toBe("");
   // et le texte de la ligne commence bien au mnémonique
   expect(first.text.startsWith("endbr64")).toBe(true);
-  // la vue Rizin rend la même chose : une espace avant le mnémonique
-  expect(before.length).toBeGreaterThanOrEqual(1);
-  expect(before.length).toBeLessThanOrEqual(2);
+  // design v3 § 3 : la colonne du mnémonique commence au premier caractère, sans gouttière
+  expect(before.length).toBe(0);
 });

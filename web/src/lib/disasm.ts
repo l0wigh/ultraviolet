@@ -157,6 +157,48 @@ export function instructionReference(element: HTMLElement): string | null {
   return element.getAttribute("data-location-references");
 }
 
+/**
+ * Design v3 § 3 : sépare le mnémonique des opérandes pour que le CSS les pose
+ * dans des colonnes fixes (42 px / 168 px). Les opérandes restent UN bloc
+ * contigu : le texte du moteur n'est pas retouché (`cmp rsi, 8` reste tel quel).
+ * Sans mnémonique de tête (étiquette avant, par exemple), le balisage est
+ * laissé tel quel.
+ */
+function splitColumns(outer: HTMLElement): void {
+  // après `flatten`, l'instruction tient parfois dans un <div> unique sans jeton
+  const only = outer.children.length === 1 ? (outer.children[0] as HTMLElement) : null;
+  const root = only && only.tagName === "DIV" && !only.hasAttribute("data-token") ? only : outer;
+  const isMnemonic = (node: ChildNode) =>
+    node.nodeType === Node.ELEMENT_NODE &&
+    (node as HTMLElement).getAttribute("data-token")?.startsWith("asm.mnemonic") === true;
+  const isPad = (node: ChildNode) =>
+    node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).getAttribute("data-token") === "indentation";
+  // l'indentation de tête (jetons « indentation ») n'a pas sa place dans une colonne
+  for (const node of [...root.childNodes]) {
+    if (isPad(node)) node.remove();
+    else if (!(node.nodeType === Node.TEXT_NODE && !(node.textContent ?? "").trim())) break;
+  }
+  const children = [...root.childNodes];
+  const first = children.findIndex((node) => !(node.nodeType === Node.TEXT_NODE && !(node.textContent ?? "").trim()));
+  if (first === -1 || !isMnemonic(children[first]!)) return;
+  let end = first;
+  while (end < children.length && isMnemonic(children[end]!)) end += 1;
+  const mnemonic = document.createElement("span");
+  mnemonic.setAttribute("data-asm-mnemonic", "");
+  for (const node of children.slice(first, end)) mnemonic.append(node);
+  const operands = document.createElement("span");
+  operands.setAttribute("data-asm-operands", "");
+  const rest = children.slice(end);
+  while (rest.length > 0 && rest[0]!.nodeType === Node.TEXT_NODE && !(rest[0]!.textContent ?? "").trim()) rest.shift()!.remove();
+  const head = rest[0];
+  if (head && head.nodeType === Node.TEXT_NODE) head.textContent = (head.textContent ?? "").replace(/^\s+/, "");
+  for (const node of rest) operands.append(node);
+  // l'espace d'origine reste dans le texte (copier-coller, lecteurs d'écran)
+  if (operands.childNodes.length > 0) mnemonic.append(" ");
+  root.textContent = "";
+  root.append(mnemonic, operands);
+}
+
 export function parseDisasmRows(
   html: string,
   lines: DisasmLine[],
@@ -274,8 +316,10 @@ export function parseDisasmRows(
     if (leading) leading.remove();
 
     flatten(element);
-
+    // le texte « lisible » (mnémonique + opérandes) se lit AVANT la mise en colonnes
     const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+    splitColumns(element);
+
     rows.push({
       location,
       address,

@@ -26,8 +26,8 @@ function AppContent() {
   const { route, navigate } = useRoute();
 
   if (route.name === "home") {
-    // Le fond génératif n'est monté que là où des interstices le laissent voir.
-    // L'espace de travail (lot 2 du design v3) passera en îlots et le montera aussi.
+    // Le fond génératif n'est monté que là où des interstices le laissent voir :
+    // l'accueil et l'espace de travail (îlots opaques).
     return (
       <>
         <GenerativeBackdrop />
@@ -40,6 +40,8 @@ function AppContent() {
   }
 
   return (
+    <>
+    <GenerativeBackdrop />
     <ProjectWorkspace
       key={route.projectId}
       projectId={route.projectId}
@@ -53,6 +55,7 @@ function AppContent() {
         navigate({ name: "workspace", projectId: route.projectId, functionId, at }, { replace: true })
       }
     />
+    </>
   );
 }
 
