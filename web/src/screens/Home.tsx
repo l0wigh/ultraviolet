@@ -89,7 +89,7 @@ export function Home({ onOpen, demo = false }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
-  /** Moteur d'analyse choisi à l'import (`revng` par défaut). */
+  /** Moteur d'analyse choisi à l'import (`rizin` par défaut). */
   const [engine, setEngine] = useState<Engine>("rizin");
   /**
    * Profondeur d'analyse Ghidra : `full` active trois analyseurs de plus
