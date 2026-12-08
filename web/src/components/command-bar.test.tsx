@@ -69,10 +69,10 @@ it("Entrée envoie le bon corps", async () => {
     expect(call).toBeTruthy();
     expect(JSON.parse(String(call!.body))).toEqual({ line: "p 0x10017c0", mode: "uv" });
   });
-  // la ligne exécutée reste dans la sortie
-  await waitFor(() =>
-    expect(screen.getByText("p 0x10017c0", { selector: "[data-command-output] *" })).toBeTruthy(),
-  );
+  // plus de journal en bas du dock : état court seulement, jamais de zone de sortie
+  await waitFor(() => expect(document.querySelector("[data-command-result]")).toBeTruthy());
+  expect(document.querySelector("[data-command-output]")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear output" })).toBeNull();
 });
 
 it("↑ rappelle la commande précédente, et l'historique est par projet", async () => {
@@ -98,10 +98,11 @@ it("une erreur 403 s'affiche avec le message du service", async () => {
   await user.type(input, "!id{Enter}");
 
   await waitFor(() => {
-    const output = document.querySelector("[data-command-output]") as HTMLElement;
+    const output = document.querySelector("[data-rz-output]") as HTMLElement;
     expect(output.textContent).toContain('Command "!id" is not allowed.');
+    expect(output.className).toContain("text-danger");
   });
-  expect(document.querySelector('[data-log-entry="error"]')).toBeTruthy();
+  expect(document.querySelector("[data-command-result='error']")).toBeTruthy();
 });
 
 it("pas de bascule uv/rz sur un projet ghidra, présente sur rizin", async () => {
@@ -257,7 +258,7 @@ it("le focus reste dans la barre après une erreur", async () => {
   const input = await focusBar();
   await user.type(input, "!id{Enter}");
 
-  await waitFor(() => expect(document.querySelector('[data-log-entry="error"]')).toBeTruthy());
+  await waitFor(() => expect(document.querySelector("[data-rz-output]")).toBeTruthy());
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
 });
 

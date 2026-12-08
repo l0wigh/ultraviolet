@@ -54,8 +54,6 @@ import { sanitizePtml } from "../lib/sanitize";
 type Tab = "c" | "disassembly" | "hex" | "listing";
 
 /** Clé de mémorisation du split view. */
-/** Identifiants internes du moteur, jamais affichés tels quels. */
-const INTERNAL_ID = /^\/(function|address|type|rz-var)\//;
 
 export const SPLIT_KEY = "ultraviolet.split";
 
@@ -661,7 +659,11 @@ export function Workspace({
    * `POST /api/uv/command` ; le service décrit les effets, l'UI les applique.
    */
   const runLine = useCallback(
-    async (line: string, mode: "uv" | "rizin" | "rz" = "uv") => {
+    async (line: string, mode: "uv" | "rizin" | "rz" = "uv", fromBar = false) => {
+      /** Depuis le dock, la barre affiche elle-même l'état et la sortie (popup). */
+      const notice = (text: string | null, error = true) => {
+        if (!fromBar) setCommandNotice(text, error);
+      };
       // en session, un `g` demandé par l'utilisateur garde l'onglet actif
       // (Disassembly reste Disassembly) ; hors session on garde la règle du goto
       const userGoto = emuActiveRef.current && /^g\s/i.test(line) && keepViewRef.current === 0;
@@ -669,7 +671,7 @@ export function Workspace({
       if (commandBusy.current) throw new Error("A command is already running.");
       commandBusy.current = true;
       setCommandRunning(true);
-      setCommandNotice(null);
+      notice(null);
       try {
         // en session, `g <adresse>` suit le même chemin que le champ « Jump to
         // address » : `resolve` puis ouverture de la fonction, ce qui garde la
@@ -688,7 +690,7 @@ export function Workspace({
             // une ligne de la fonction résolue : on garde l'onglet actif et la
             // ligne demandée devient la sélection (Ghidra, rev.ng)
             openFunctionAt(resolved.function, resolved.address ?? address);
-            setCommandNotice("OK", false);
+            notice("OK", false);
             return neutral;
           }
           // pas de fonction (rizin sur un binaire strippé : `resolve` rend une
@@ -702,12 +704,8 @@ export function Workspace({
         if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
         // `goto` rend l'identifiant interne de la vue (`/function/0x…:Code_x86_64`)
         // dans `output` : c'est de la navigation (déjà appliquée), pas un message.
-        // résultat court pour le pied : la sortie du service, sinon « OK »
-        // `rz>` : la sortie va dans le tiroir du dock, le résultat court reste « OK »
-        setCommandNotice(
-          mode !== "rz" && result.output && !INTERNAL_ID.test(result.output.trim()) ? result.output : "OK",
-          false,
-        );
+        // résultat court pour le pied ; la sortie elle-même est affichée par le popup de la barre
+        notice("OK", false);
         const navigate = result.effects.navigate;
         // `navigateAddress` (goto) : on ouvre la fonction **et** l'instruction,
         // même si `navigate` porte aussi une adresse de repli
@@ -740,7 +738,7 @@ export function Workspace({
         return result;
       } catch (cause) {
         // 400/403/422 : le message du service suffit, la vue reste utilisable
-        setCommandNotice(cause instanceof Error ? cause.message : String(cause));
+        notice(cause instanceof Error ? cause.message : String(cause));
         throw cause;
       } finally {
         commandBusy.current = false;
@@ -1980,7 +1978,7 @@ export function Workspace({
                 output: "",
                 effects: { reload: false, functionsChanged: false, navigate: null },
               })
-            : runLine
+            : (line, mode) => runLine(line, mode, true)
         }
         focusSignal={commandFocus}
         onReleaseFocus={() => {

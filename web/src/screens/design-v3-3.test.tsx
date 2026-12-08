@@ -154,7 +154,7 @@ describe("sortie rz>", () => {
       return found!;
     });
     expect(JSON.parse(String(call.body))).toEqual({ line: "afl", mode: "rz" });
-    const drawer = await screen.findByRole("region", { name: "rz> output" });
+    const drawer = await screen.findByRole("region", { name: "Command output" });
     expect(drawer.className).toContain("bg-island");
     const pre = drawer.querySelector("[data-rz-output]") as HTMLElement;
     expect(pre.textContent).toContain("0x00401010  second line");
@@ -167,9 +167,9 @@ describe("sortie rz>", () => {
     const { user } = await open("rizin");
     fireEvent.click(modeButton());
     await user.type(input(), "afl{Enter}");
-    await screen.findByRole("region", { name: "rz> output" });
+    await screen.findByRole("region", { name: "Command output" });
     fireEvent.keyDown(input(), { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "rz> output" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Command output" })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(input()));
   });
 
@@ -208,5 +208,52 @@ describe("patch en Split rev.ng", () => {
     await waitFor(() => expect(sent().length).toBe(1));
     fireEvent.click(within(toolbar).getByRole("button", { name: /NOP/ }));
     await waitFor(() => expect(sent().length).toBe(2));
+  });
+});
+
+describe("popup de sortie unique (uv> et rz>)", () => {
+  it("une commande uv> à sortie ouvre le popup, sans zone ni Clear dans le dock", async () => {
+    const { service, user } = await open("rizin");
+    service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: null };
+    service.nextCommandOutput = "0x401000 main\n0x401020 helper";
+    await user.type(input(), "xrefs main{Enter}");
+    const popup = await screen.findByRole("region", { name: "Command output" });
+    expect(popup.getAttribute("data-command-popup")).toBe("");
+    expect(popup.textContent).toContain("uv> xrefs main");
+    expect(popup.textContent).toContain("helper");
+    expect(within(popup).getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(within(popup).getByRole("button", { name: "Close output" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear output" })).toBeNull();
+    expect(document.querySelector("[data-command-output]")).toBeNull();
+    expect(document.querySelector("[data-command-result='ok']")?.textContent).toContain("stdout");
+  });
+
+  it("une commande sans sortie (navigation) n'ouvre pas de popup", async () => {
+    const { service, user } = await open("rizin");
+    service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: "/function/0x1000:Code_x86_64" };
+    await user.type(input(), "g main{Enter}");
+    await waitFor(() => expect(document.querySelector("[data-command-result='ok']")).toBeTruthy());
+    expect(screen.queryByRole("region", { name: "Command output" })).toBeNull();
+  });
+
+  it("Échap ferme, le clic sur l'état rouvre, une nouvelle commande remplace le contenu", async () => {
+    const { user } = await open("rizin");
+    fireEvent.click(modeButton());
+    await user.type(input(), "afl{Enter}");
+    await screen.findByRole("region", { name: "Command output" });
+    fireEvent.keyDown(input(), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Command output" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(input()));
+
+    await user.click(document.querySelector("[data-command-result]") as HTMLElement);
+    const reopened = await screen.findByRole("region", { name: "Command output" });
+    expect(reopened.textContent).toContain("rz> afl");
+
+    await user.type(input(), "px 16{Enter}");
+    await waitFor(() => expect(document.querySelector("[data-rz-output]")?.textContent).toContain("px 16"));
+    expect(document.querySelectorAll("[data-command-popup]")).toHaveLength(1);
+
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Command output" })).toBeNull());
   });
 });

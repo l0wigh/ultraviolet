@@ -168,13 +168,14 @@ describe("barre de commandes : résultat et puces", () => {
 
   it("zone aria-live=polite : vert pour OK, rouge pour une erreur", () => {
     const ok = render(<CommandBar {...props} result={{ text: "OK", error: false }} />);
-    const live = ok.container.querySelector('[aria-live="polite"][data-command-result]') as HTMLElement;
+    const live = ok.container.querySelector("[data-command-result]") as HTMLElement;
+    expect(live.closest('[aria-live="polite"]')).toBeTruthy();
     expect(live.getAttribute("data-command-result")).toBe("ok");
     expect(live.textContent).toContain("OK");
     expect(live.className).toContain("text-success");
     ok.unmount();
     const bad = render(<CommandBar {...props} result={{ text: "Unknown command", error: true }} />);
-    const failed = bad.container.querySelector('[aria-live="polite"]') as HTMLElement;
+    const failed = bad.container.querySelector("[data-command-result]") as HTMLElement;
     expect(failed.getAttribute("data-command-result")).toBe("error");
     expect(failed.className).toContain("text-danger");
   });
