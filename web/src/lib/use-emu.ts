@@ -243,6 +243,15 @@ export function useEmu(projectId: string) {
     await start(lastStart);
   }, [lastStart, run, start]);
 
+  /** Relit l'état tout de suite (ex. après un patch : `patchesStale`). */
+  const refreshState = useCallback(async () => {
+    try {
+      applyState(await emuApi.state(0));
+    } catch {
+      /* session absente : rien à rafraîchir */
+    }
+  }, [applyState]);
+
   const stop = useCallback(async () => {
     await run(async () => {
       await emuApi.stop().catch(() => undefined);
@@ -360,6 +369,7 @@ export function useEmu(projectId: string) {
     closeStart: () => setStartOpen(false),
     start,
     restart,
+    refreshState,
     stop,
     drawerOpen,
     setDrawerOpen,

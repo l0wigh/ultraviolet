@@ -27,6 +27,7 @@ import { commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
 import { patchAt } from "../lib/patch-range";
 import { PatchAsmEditor } from "./PatchAsmEditor";
+import { PatchMenu } from "./PatchMenu";
 import type { Patch } from "../api/types";
 import { CallsWindow } from "./CallsWindow";
 import type { NavSource } from "../api/nav";
@@ -200,6 +201,8 @@ export function DisasmView({
   }, [emuPc, onEmuPcMissing]);
   const [highlight, setHighlight] = useState<{ text: string; kind: string } | null>(null);
   const [activeOperand, setActiveOperand] = useState<string | null>(null);
+  /** Menu « Patch » d'une instruction (clic droit hors immédiat). */
+  const [patchMenu, setPatchMenu] = useState<{ x: number; y: number; address: string } | null>(null);
   /** Menu de format d'un immédiat (clic droit), comme dans IDA. */
   const [numberMenu, setNumberMenu] = useState<
     { literal: NumericLiteral; current: NumberFormat | null; baseKey: string; x: number; y: number } | null
@@ -631,10 +634,17 @@ export function DisasmView({
   /** Clic droit sur un immédiat : menu de format. */
   const openNumberMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
     const token = (event.target as HTMLElement).closest<HTMLElement>("[data-operand-key]");
-    if (!token) return;
-    const text = token.getAttribute("data-operand-text") ?? token.textContent ?? "";
-    const literal = parseLiteral(text);
-    if (!literal) return;
+    const text = token ? (token.getAttribute("data-operand-text") ?? token.textContent ?? "") : "";
+    const literal = token ? parseLiteral(text) : null;
+    if (!token || !literal) {
+      // pas un immédiat : le clic droit sur une instruction ouvre le menu « Patch »
+      const address = (event.target as HTMLElement).closest("[data-row]")?.getAttribute("data-row") ?? null;
+      if (!address || !onCommand) return;
+      event.preventDefault();
+      setSelected(address);
+      setPatchMenu({ x: event.clientX, y: event.clientY, address });
+      return;
+    }
     event.preventDefault();
     const baseKey = token.getAttribute("data-operand-key") ?? "";
     setNumberMenu({
@@ -644,7 +654,7 @@ export function DisasmView({
       x: event.clientX,
       y: event.clientY,
     });
-  }, [display]);
+  }, [display, onCommand]);
 
   /* --- clavier --- */
   useEffect(() => {
@@ -1227,6 +1237,26 @@ export function DisasmView({
         ) : null}
 
       </div>
+
+      {patchMenu && onCommand ? (() => {
+        const row = rows.find((entry) => entry.address === patchMenu.address);
+        const run = (action: "nop" | "invert" | "revert") => (address: string) =>
+          void onCommand(patchCommand(action, address) ?? "").catch(() => undefined);
+        return (
+          <PatchMenu
+            x={patchMenu.x}
+            y={patchMenu.y}
+            address={patchMenu.address}
+            conditional={row ? fromDisasmRow(row).kind === "cjump" : false}
+            patched={patchAt(patches, patchMenu.address) !== null}
+            onAssemble={onPatchAsm ? (address) => setAsmEditor({ address, initial: row?.text ?? "" }) : undefined}
+            onNop={run("nop")}
+            onInvert={run("invert")}
+            onRevert={run("revert")}
+            onClose={() => setPatchMenu(null)}
+          />
+        );
+      })() : null}
 
       {numberMenu ? (
         <NumberFormatMenu

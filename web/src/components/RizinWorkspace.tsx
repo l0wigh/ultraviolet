@@ -32,6 +32,7 @@ import { InlineEditor } from "./InlineEditor";
 import { TypeEditor } from "./TypeEditor";
 import { SignatureEditor } from "./SignatureEditor";
 import { MenuGroups, MenuItem } from "./MenuItem";
+import { patchMenuItems } from "./PatchMenu";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
 import type { RzFunctionInfo, RzTypeInfo, RzOption } from "../api/types";
@@ -744,6 +745,8 @@ export function RizinWorkspace({
     ccOpen: boolean;
     confirmDelete: boolean;
     confirmDeleteType: boolean;
+    /** Ouvert sur une ligne du désassemblage : le groupe « Patch » s'applique. */
+    asmRow?: boolean;
   } | null>(null);
 
   /** Nom de fonction pour « Create function here » (éditeur en place, pas de prompt). */
@@ -876,6 +879,7 @@ export function RizinWorkspace({
         retype: boolean;
         comment: boolean;
         signature: boolean;
+        asmRow?: boolean;
       },
     ) => {
       setEditMenu({
@@ -955,6 +959,7 @@ export function RizinWorkspace({
       retype: false,
       comment: true,
       signature: false,
+      asmRow: true,
     });
   }, [engine]);
 
@@ -2363,6 +2368,28 @@ export function RizinWorkspace({
         const navigation: React.ReactNode[] = [];
         const edition: React.ReactNode[] = [];
         const destructive: React.ReactNode[] = [];
+        const patch: React.ReactNode[] = [];
+
+        if (m.asmRow && onCommand) {
+          const address = m.target.replace("/address/", "");
+          const row = instructions.find((entry) => entry.address.toLowerCase() === address.toLowerCase());
+          patch.push(
+            ...patchMenuItems(
+              {
+                address,
+                conditional: row ? fromRzInstruction(row).kind === "cjump" : false,
+                patched: patchAt(patches, address) !== null,
+                onAssemble: onPatchAsm
+                  ? (target) => setAsmEditor({ address: target, initial: row?.operands ? `${row.mnemonic} ${row.operands}` : (row?.mnemonic ?? "") })
+                  : undefined,
+                onNop: (target) => void onCommand(patchCommand("nop", target) ?? "").catch(() => undefined),
+                onInvert: (target) => void onCommand(patchCommand("invert", target) ?? "").catch(() => undefined),
+                onRevert: (target) => void onCommand(patchCommand("revert", target) ?? "").catch(() => undefined),
+              },
+              close,
+            ),
+          );
+        }
 
         if (m.target.startsWith("/function/") || isAddress) {
           navigation.push(
@@ -2584,6 +2611,7 @@ export function RizinWorkspace({
               groups={[
                 { name: "navigation", items: navigation },
                 { name: "edition", items: edition },
+                { name: "patch", items: patch },
                 { name: "destructive", items: destructive },
               ]}
             />

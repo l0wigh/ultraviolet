@@ -406,6 +406,8 @@ export class FakeService {
   rzDisasmDelayMs = 0;
 
   /** Effets forcés de la prochaine commande (simule un service plus ancien). */
+  /** `output` de la prochaine réponse `nextCommandEffects` (identifiant interne, par ex.). */
+  nextCommandOutput: string | null = null;
   nextCommandEffects: { reload: boolean; functionsChanged: boolean; navigate: string | null; navigateAddress?: string | null } | null =
     null;
 
@@ -919,7 +921,9 @@ export class FakeService {
         if (this.nextCommandEffects) {
           const effects = this.nextCommandEffects;
           this.nextCommandEffects = null;
-          return this.json({ ok: true, command: "goto", output: "", effects });
+          const output = this.nextCommandOutput ?? "";
+          this.nextCommandOutput = null;
+          return this.json({ ok: true, command: "goto", output, effects });
         }
         if (this.nextCommandError) {
           const failure = this.nextCommandError;

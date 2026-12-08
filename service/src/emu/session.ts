@@ -16,7 +16,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { killProcessGroup } from "../engine";
 import { buildAddressMap, isPieElf } from "../engines/address-map";
-import { applyOverlay, type Patch } from "../patches";
+import { applyOverlay, patchSignature, type Patch } from "../patches";
 import type { EmuReply, EmuState } from "./protocol";
 
 /** Sessions simultanées, tous projets confondus (D5). */
@@ -203,6 +203,8 @@ export class EmuSession {
 	readonly sessionId: string;
 	readonly dir: string;
 	readonly base: number;
+	/** Empreinte des patchs du binaire chargé (voir `patchSignature`). */
+	patchSignature = "";
 	#client: DaemonClient;
 	#state: EmuState;
 	#waiters: Waiter[] = [];
@@ -445,6 +447,7 @@ export class EmuManager {
 				stateTimeoutMs: this.#options.stateTimeoutMs,
 				commandTimeoutMs: this.#options.commandTimeoutMs,
 			});
+			session.patchSignature = patchSignature(input.patches);
 			this.#sessions.set(input.projectId, session);
 			return session;
 		} catch (error) {

@@ -171,6 +171,7 @@ import { commandHelp, parseCommand, rewriteRizinWrite, type Command } from "./co
 import {
 	MAX_PATCH_BYTES,
 	applyOverlay,
+	patchSignature,
 	invertJcc,
 	mergePatch,
 	parseHexBytes,
@@ -2973,9 +2974,12 @@ export class UltravioletService {
 	async #emuEnrich(projectId: string, state: EmuState): Promise<EmuState> {
 		const symbols = await this.#emuSymbolTable(projectId);
 		const parsed = Number.parseInt(state.pc.replace(/^0x/i, ""), 16);
+		const session = this.emu().session(projectId);
 		return {
 			...state,
 			pcSymbol: Number.isFinite(parsed) ? pcSymbolFor(symbols, parsed) : null,
+			// binaire émulé ≠ binaire patché actuel : l'interface propose de relancer
+			patchesStale: session ? session.patchSignature !== patchSignature(this.#patchesOf(projectId).patches) : false,
 		};
 	}
 

@@ -7,7 +7,7 @@
  * moteur — donc chaque moteur traverse bien son propre chemin de noms.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DaemonHandle } from "../src/engine";
@@ -45,6 +45,7 @@ interface Ctx {
 	app: ReturnType<typeof createApp>;
 	service: UltravioletService;
 	projectId: string;
+	emuDir: string;
 }
 
 const dirs: string[] = [];
@@ -89,7 +90,7 @@ async function context(engine: "revng" | "rizin" | "ghidra", env: Record<string,
 		return project.status === "ready";
 	});
 	await service.open(body.id);
-	return { harness, app, service, projectId: body.id };
+	return { harness, app, service, projectId: body.id, emuDir };
 }
 
 const post = (ctx: Ctx, path: string, body: unknown): Promise<Response> =>
@@ -299,3 +300,62 @@ describe("to-patch", () => {
 
 // `readFileSync` garde l'import utile si un cas lit un fichier plus tard.
 void readFileSync;
+
+/** Octets qui diffèrent entre le binaire de la session émulée et l'original. */
+function sessionDiff(ctx: Ctx): Array<{ offset: number; value: number }> {
+	const root = join(ctx.emuDir, ctx.projectId);
+	const dirs = readdirSync(root);
+	const bytes = readFileSync(join(root, dirs[dirs.length - 1]!, "sample"));
+	const out: Array<{ offset: number; value: number }> = [];
+	for (let index = 0; index < BINARY.length; index += 1) {
+		if (bytes[index] !== BINARY[index]) out.push({ offset: index, value: bytes[index]! });
+	}
+	return out;
+}
+
+describe("session started after patch → session binary has patched bytes (each patch path)", () => {
+	const paths: Array<[string, Record<string, unknown>, (diff: Array<{ value: number }>) => void]> = [
+		["bytes", { kind: "bytes", address: ADDRESS, bytes: "90" }, (d) => expect(d.map((x) => x.value)).toEqual([0x90])],
+		// `wx <hex> @ <addr>` (barre rizin) est réécrit en patch d'octets : même route.
+		["wx (barre de commande)", { kind: "bytes", address: ADDRESS, bytes: "9090" }, (d) => expect(d.map((x) => x.value)).toEqual([0x90, 0x90])],
+	];
+	for (const [name, body, check] of paths) {
+		test(`patch ${name} avant le démarrage`, async () => {
+			const ctx = await context("revng");
+			const patched = await post(ctx, "/api/uv/patches", body);
+			expect(patched.status).toBe(200);
+			const started = await post(ctx, "/api/uv/emu/start", {});
+			expect(started.status).toBe(200);
+			check(sessionDiff(ctx));
+		});
+	}
+
+	test("emu/to-patch puis nouvelle session", async () => {
+		const ctx = await context("revng");
+		await post(ctx, "/api/uv/emu/start", {});
+		expect(sessionDiff(ctx)).toEqual([]);
+		await post(ctx, "/api/uv/emu/to-patch", { address: "0x404870", size: 4 });
+		await post(ctx, "/api/uv/emu/stop", {});
+		await post(ctx, "/api/uv/emu/start", {});
+		// to-patch écrit les octets courants : même contenu, donc aucun écart, mais le patch existe.
+		const list = (await (await ctx.app.fetch(new Request("http://127.0.0.1/api/uv/patches"))).json()) as { patches: unknown[] };
+		expect(list.patches.length).toBe(1);
+	});
+
+	test("patch during session → stale signal exposed by API", async () => {
+		const ctx = await context("revng");
+		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as { state: { patchesStale?: boolean } };
+		expect(started.state.patchesStale).toBe(false);
+		await post(ctx, "/api/uv/patches", { kind: "bytes", address: ADDRESS, bytes: "90" });
+		const state = (await (await ctx.app.fetch(new Request("http://127.0.0.1/api/uv/emu/state?after=0"))).json()) as {
+			state: { patchesStale?: boolean };
+		};
+		expect(state.state.patchesStale).toBe(true);
+		// Le binaire de la session n'a pas bougé : c'est bien un redémarrage qu'il faut.
+		expect(sessionDiff(ctx)).toEqual([]);
+		await post(ctx, "/api/uv/emu/stop", {});
+		const restarted = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as { state: { patchesStale?: boolean } };
+		expect(restarted.state.patchesStale).toBe(false);
+		expect(sessionDiff(ctx).map((x) => x.value)).toEqual([0x90]);
+	});
+});

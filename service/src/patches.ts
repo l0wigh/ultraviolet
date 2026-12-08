@@ -3,7 +3,7 @@
  * Fonctions pures : aucune E/S ici, sauf le stockage `patches.json` en fin de
  * fichier (lecture/écriture atomique du fichier de patchs d'un projet).
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 export type PatchKind = "bytes" | "asm" | "nop" | "invert" | "merged" | "manual";
@@ -25,6 +25,18 @@ export const MAX_PATCH_BYTES = 4096;
 
 const toHex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 const fromHex = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex, "hex"));
+
+/**
+ * Empreinte du contenu patché (offset + octets écrits, triés) : deux listes qui
+ * donnent le même binaire ont la même empreinte. Sert à dire à l'interface
+ * qu'une session d'émulation exécute un binaire périmé.
+ */
+export function patchSignature(patches: readonly Patch[]): string {
+	const lines = [...patches]
+		.sort((left, right) => left.offset - right.offset)
+		.map((patch) => `${patch.offset}:${patch.patched.toLowerCase()}`);
+	return createHash("sha1").update(lines.join("\n")).digest("hex");
+}
 
 export function parseHexBytes(text: string): Uint8Array | null {
 	const compact = text.replace(/\s+/g, "");

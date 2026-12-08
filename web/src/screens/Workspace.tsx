@@ -54,6 +54,9 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** Clé de mémorisation du split view. */
+/** Identifiants internes du moteur, jamais affichés tels quels. */
+const INTERNAL_ID = /^\/(function|address|type|rz-var)\//;
+
 export const SPLIT_KEY = "ultraviolet.split";
 
 /** Délai avant l'unique nouvelle tentative automatique (moteur indisponible). */
@@ -642,7 +645,9 @@ export function Workspace({
         const result = await service.runCommand(line, mode);
         // `effects.edit` : Undo/Redo à jour sans second appel
         if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
-        if (result.output) setCommandNotice(result.output);
+        // `goto` rend l'identifiant interne de la vue (`/function/0x…:Code_x86_64`)
+        // dans `output` : c'est de la navigation (déjà appliquée), pas un message.
+        if (result.output && !INTERNAL_ID.test(result.output.trim())) setCommandNotice(result.output);
         const navigate = result.effects.navigate;
         // `navigateAddress` (goto) : on ouvre la fonction **et** l'instruction,
         // même si `navigate` porte aussi une adresse de repli
@@ -1009,6 +1014,13 @@ export function Workspace({
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
+  // Un patch change `patches.json`, pas la session en cours : on relit l'état
+  // pour que `patchesStale` s'affiche aussitôt (bannière sous la barre de debug).
+  const refreshEmu = emu.refreshState;
+  useEffect(() => {
+    if (emu.active) void refreshEmu();
+  }, [patches, emu.active, refreshEmu]);
+
   /** Session active, lisible depuis `runLine` (créé une fois). */
   const emuActiveRef = useRef(false);
   emuActiveRef.current = emu.active;
@@ -1352,6 +1364,19 @@ export function Workspace({
             if (target) void emu.runTo(target);
           }}
         />
+      ) : null}
+
+      {emu.active && emu.state?.patchesStale ? (
+        <div role="status" data-emu-stale="" className="flex shrink-0 items-center gap-3 border-b border-warning-line/40 bg-warning-tint/10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-warning-soft">
+          <span>Patches changed since this debug session started: it still runs the previous code.</span>
+          <button
+            type="button"
+            onClick={() => void emu.restart()}
+            className="ml-auto rounded-full border border-warning-line/60 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-warning-strong"
+          >
+            Restart session
+          </button>
+        </div>
       ) : null}
 
       {engineSync === "stale" && patches.length > 0 ? (

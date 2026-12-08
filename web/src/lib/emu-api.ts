@@ -26,6 +26,8 @@ export interface EmuState {
   returnValue?: string | null;
   /** Mode `function` : adresse de chaque tampon d'argument alloué. */
   args?: { address: string; type?: string }[];
+  /** Les patchs ont changé depuis le démarrage : la session exécute l'ancien binaire. */
+  patchesStale?: boolean;
 }
 
 /** Point d'arrêt, tel que `bpSet` l'accepte et `bpList` le rend. */

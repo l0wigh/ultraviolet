@@ -20,6 +20,11 @@ export interface EmuState {
 	historyDepth: number;
 	/** Ajouté par le **service** (pas par le démon) : `main+0x46`. */
 	pcSymbol?: string | null;
+	/**
+	 * Ajouté par le **service** : les patchs du projet ont changé depuis le
+	 * démarrage de la session, qui exécute donc encore l'ancien binaire.
+	 */
+	patchesStale?: boolean;
 }
 
 export interface EmuBreakpoint {

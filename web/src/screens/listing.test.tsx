@@ -257,3 +257,27 @@ it("undo ghidra structurel (sans undo/redo/epoch) ne casse pas l'écran", async 
   // et le repli sur le listing fonctionne malgré la forme inattendue
   await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy());
 });
+
+it("la barre de la vue n'affiche jamais un identifiant interne (/function/…)", async () => {
+  const { service, view, user } = await openDisasm();
+  fireEvent.keyDown(window, { key: "g" });
+  const field = (await screen.findByLabelText("Jump to address or name")) as HTMLInputElement;
+  await user.clear(field);
+  await user.type(field, "0x10017c0{Enter}");
+  await waitFor(() => expect(view.container.querySelector('[data-linear-row="0x10017c0"]')).toBeTruthy());
+
+  // le service répond comme `goto` : l'id de la vue dans `output`
+  service.nextCommandOutput = "/function/0x10017c0:Code_x86_64";
+  service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: null };
+  await user.keyboard("c");
+  await waitFor(() => expect(service.calls.some((call) => call.url === "/api/uv/command")).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  // barre de la vue = la rangée qui porte les onglets et le bouton Split
+  const toolbar = screen.getByRole("button", { name: "Split" }).parentElement as HTMLElement;
+  const leaks = [...toolbar.querySelectorAll<HTMLElement>("*")]
+    .filter((element) => element.children.length === 0)
+    .map((element) => (element.textContent ?? "").trim())
+    .filter((text) => /^\/(function|address|type|rz-var)\//.test(text));
+  expect(leaks).toEqual([]);
+});

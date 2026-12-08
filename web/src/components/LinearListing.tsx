@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MenuGroups, MenuItem } from "./MenuItem";
+import { patchMenuItems } from "./PatchMenu";
 import { useCodeMetrics } from "../lib/layout-prefs";
 import type { LinearLine } from "../api/types";
 import { commandForKey } from "../lib/command-keys";
@@ -133,11 +134,11 @@ export function LinearListing({
     isFunction: boolean;
     confirmDelete: boolean;
     info: RzFunctionInfo | null;
+    disasm: string;
   } | null>(null);
 
   const openFunctionMenu = useCallback(
     (event: React.MouseEvent<HTMLElement>, line: LinearLine) => {
-      if (!onEdit) return;
       event.preventDefault();
       event.stopPropagation();
       setSelected(line.address);
@@ -149,7 +150,9 @@ export function LinearListing({
         isFunction: Boolean(line.function),
         confirmDelete: false,
         info: null,
+        disasm: line.disasm,
       });
+      if (!onEdit) return;
       void service
         .rizinFunctionInfo(`/address/${address}`)
         .then((info) => {
@@ -481,6 +484,26 @@ export function LinearListing({
         const fm = functionMenu;
         const edition: ReactNode[] = [];
         const destructive: ReactNode[] = [];
+        const patch = patchMenuItems(
+          {
+            address: fm.address,
+            conditional: branchKindOf(fm.disasm.trim().split(/\s+/)[0] ?? "") === "cjump",
+            patched: patchAt(patches, fm.address) !== null,
+            onAssemble: onPatchAsm ? (target) => setAsmEditor({ address: target, initial: fm.disasm }) : undefined,
+            onNop: (target) => void onCommand(patchCommand("nop", target) ?? "").catch(() => undefined),
+            onInvert: (target) => void onCommand(patchCommand("invert", target) ?? "").catch(() => undefined),
+            onRevert: (target) => void onCommand(patchCommand("revert", target) ?? "").catch(() => undefined),
+          },
+          () => setFunctionMenu(null),
+        );
+        if (!onEdit) {
+          return (
+            <div role="menu" aria-label="Function" style={{ position: "fixed", left: fm.x, top: fm.y }}
+              className="z-50 min-w-[200px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg">
+              <MenuGroups groups={[{ name: "patch", items: patch }]} />
+            </div>
+          );
+        }
         if (fm.isFunction) {
           destructive.push(
             fm.confirmDelete ? (
@@ -558,6 +581,7 @@ export function LinearListing({
             <MenuGroups
               groups={[
                 { name: "edition", items: edition },
+                { name: "patch", items: patch },
                 { name: "destructive", items: destructive },
               ]}
             />
