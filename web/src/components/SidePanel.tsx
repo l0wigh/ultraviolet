@@ -38,10 +38,6 @@ interface Props {
   index: IndexSource;
   /** Change à chaque epoch : force la relecture des index. */
   epochToken: string | number;
-  /** Fonction ou import : affiche les appelantes. */
-  onCallers: (target: string, name: string) => void;
-  /** Chaîne : affiche ses utilisations (« Used by »). */
-  onStringUses: (target: string, value: string) => void;
   /** Bouton dédié de la ligne : copie la chaîne. */
   onCopyString: (value: string) => void;
   /** Bouton dédié de la ligne : ouvre le hex viewer sur l'octet. */
@@ -87,8 +83,6 @@ export function SidePanel({
   onSelect,
   index,
   epochToken,
-  onCallers,
-  onStringUses,
   onCopyString,
   onShowInHex,
   nav,
@@ -345,7 +339,7 @@ export function SidePanel({
             aria-pressed={tab === entry}
 
             className={[
-              "shrink-0 whitespace-nowrap rounded-[5px] px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
+              "h-[calc(22px*var(--uv-ui-scale))] shrink-0 whitespace-nowrap rounded-[5px] px-2 text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
               tab === entry
                 ? "bg-elevated text-t1"
                 : "text-t2 hover:bg-island-head hover:text-t1",
@@ -400,7 +394,7 @@ export function SidePanel({
           onChange={(event) => setQuery(event.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="min-w-0 w-full rounded-lg border border-border bg-well px-3 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+          className="min-w-0 w-full h-[calc(26px*var(--uv-ui-scale))] rounded-lg border border-border bg-well px-3 py-0 font-mono text-[calc(11.5px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
         />
       </div>
 
@@ -426,7 +420,7 @@ export function SidePanel({
                   aria-selected={item.id === selectedId}
                   aria-current={item.id === selectedId ? "true" : undefined}
                   className={[
-                    "flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] truncate",
+                    "flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(11.5px*var(--uv-ui-scale))] leading-[18px] truncate",
                     item.id === selectedId
                       ? "bg-elevated text-t1"
                       : "text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
@@ -467,14 +461,14 @@ export function SidePanel({
               rowHeight={ROW}
               label="Import list"
               rowKey={(item) => item.id}
-              onActivate={(item) => onCallers(item.id, item.name)}
+              onActivate={(item) => onSelect(item.id)}
               empty="No import matches"
               renderRow={(item) => (
                 <button
                   type="button"
-                  onClick={() => onCallers(item.id, item.name)}
+                  onClick={() => onSelect(item.id)}
                   title={`${item.name}${item.library ? ` — ${item.library}` : ""}`}
-                  className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac truncate hover:bg-glass-white-02 hover:text-soft-quartz"
+                  className="flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(11.5px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac truncate hover:bg-glass-white-02 hover:text-soft-quartz"
                 >
                   <span className="w-[9px] shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">i</span>
                   <span className="truncate">{item.name}</span>
@@ -707,7 +701,7 @@ export function SidePanel({
               rowHeight={ROW}
               label="String list"
               rowKey={(item) => `${item.address}-${item.encoding}`}
-              onActivate={(item) => onStringUses(`/string/${item.address}`, item.value)}
+              onActivate={(item) => onShowInHex(item.fileOffset)}
               empty="No string matches"
               renderRow={(item) => (
                 <div
@@ -736,7 +730,7 @@ export function SidePanel({
                     aria-label="Copy string"
                     title="Copy string"
                     onClick={(event) => {
-                      // le clic sur l'icône ne doit pas ouvrir les utilisations
+                      // le clic sur l'icône ne doit pas activer la ligne
                       event.stopPropagation();
                       onCopyString(item.value);
                     }}

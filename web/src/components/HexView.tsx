@@ -37,7 +37,6 @@ interface Props {
   /** Offset demandé depuis l'onglet Strings (« Show in hex »). */
   initialOffset?: number | null;
   onOpenFunction: (id: string) => void;
-  onShowStringUses: (target: string, value: string) => void;
   /** Appelé après un patch d'octets réussi (rechargement des vues). */
   onPatched?: () => void;
   /** Patchs : les octets de la plage portent `uv-patched` (jamais la ligne). */
@@ -63,7 +62,6 @@ export function HexView({
   functionAddress,
   initialOffset,
   onOpenFunction,
-  onShowStringUses,
   onPatched,
   patches = [],
 }: Props) {
@@ -683,20 +681,6 @@ export function HexView({
                   className="block w-full px-3 py-1 text-left text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
                 >
                   Open function {menu.location.function.name}
-                </button>
-              ) : null}
-              {menu.location?.string ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    const target = menu.location?.string;
-                    setMenu(null);
-                    if (target) onShowStringUses(`/string/${target.address}`, target.value);
-                  }}
-                  className="block w-full px-3 py-1 text-left text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac hover:bg-glass-white-04 hover:text-soft-quartz"
-                >
-                  Show string uses
                 </button>
               ) : null}
               {!menu.location?.function && !menu.location?.string ? (

@@ -221,8 +221,6 @@ describe("règles § 1.4 : ni liseré latéral coloré ni double boîte", () => 
         onSelect={() => {}}
         index={inertIndex}
         epochToken="p1:0"
-        onCallers={() => {}}
-        onStringUses={() => {}}
         onCopyString={() => {}}
         onShowInHex={() => {}}
         nav={nav}

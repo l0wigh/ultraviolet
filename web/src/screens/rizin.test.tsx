@@ -94,12 +94,13 @@ it("envoie engine=revng par défaut et refuse un moteur hors contrat", async () 
 });
 
 it("affiche le badge Rizin et la vue désassemblage Rizin", async () => {
-  const { view } = await openRizin();
+  const { view, user } = await openRizin();
 
   expect(within(view.container).getAllByText("Rizin").length).toBeGreaterThan(0);
   const dump = screen.getByLabelText("Disassembly");
   expect(dump.textContent).toContain("endbr64");
   expect(dump.textContent).toContain("push");
+  await user.click(screen.getByRole("button", { name: "More disassembly options" }));
   expect(screen.getByText(/5 instructions/)).toBeTruthy();
 });
 
@@ -183,10 +184,10 @@ it("garde Strings et les appelants (X) disponibles en Rizin", async () => {
   await user.click(screen.getByRole("button", { name: /^strings/ }));
   await waitFor(() => expect(screen.getByText("total %d")).toBeTruthy());
 
-  // X sur la fonction courante : panneau des appelants
+  // X sur l'instruction courante : panneau Xrefs de Rizin, plus de « Called by »
   await user.click(screen.getByRole("button", { name: "ASM" }));
   await user.keyboard("x");
-  await waitFor(() => expect(screen.getByRole("button", { name: /Called by/ })).toBeTruthy());
+  expect(screen.queryByRole("button", { name: /Called by/ })).toBeNull();
   expect(view.container).toBeTruthy();
 });
 
@@ -786,13 +787,16 @@ it("options propres à l'ASM : cachées en vue C seule, présentes en ASM et en 
   const { user } = await openRizin();
   const asmOnly = () => ({
     graph: screen.queryByLabelText("Graph view"),
-    arrows: screen.queryByLabelText("Show jump arrows"),
     explain: screen.queryByLabelText("Show mnemonic explanations"),
-    bytes: screen.queryByLabelText("Show opcode bytes"),
-    count: screen.queryByText(/\d+ instructions/),
+    more: screen.queryByRole("button", { name: "More disassembly options" }),
   });
   // vue ASM par défaut : tout est là
   expect(Object.values(asmOnly()).every(Boolean)).toBe(true);
+  // flèches, octets et compteur vivent dans le menu « … »
+  await user.click(screen.getByRole("button", { name: "More disassembly options" }));
+  expect(screen.getByLabelText("Show jump arrows")).toBeTruthy();
+  expect(screen.getByLabelText("Show opcode bytes")).toBeTruthy();
+  expect(screen.getByText(/\d+ instructions/)).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "C" }));
   expect(Object.values(asmOnly()).every((element) => element === null)).toBe(true);

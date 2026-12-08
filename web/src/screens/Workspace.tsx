@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { forkAndWait, type ForkPhase } from "../lib/fork-patched";
 import { service, type EditState, type FunctionSummary, type ProjectSource, type SourceStatus } from "../api";
 import { DaemonError } from "../api/daemon";
-import { CalledBy } from "../components/CalledBy";
 import { followIntoView } from "../lib/follow";
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
@@ -15,8 +14,6 @@ import type { PatchTarget } from "../lib/patch-target";
 import { WorkIsland } from "../components/WorkIsland";
 import { Segmented } from "../components/Segmented";
 import { BackdropToggle } from "../components/BackdropToggle";
-import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
-import { ThemeSelect } from "../components/ThemeSelect";
 import { SettingsPopover } from "../components/SettingsPopover";
 import { DebugBar } from "../components/DebugBar";
 import { DebugDrawer, type DebugTab } from "../components/DebugDrawer";
@@ -134,7 +131,7 @@ function isEngineFailure(cause: unknown): boolean {
  */
 /** Bouton discret des blocs de la barre du haut (design v3 § 4.A). */
 const CLUSTER_BUTTON =
-  "inline-flex h-6 items-center justify-center rounded-md px-2 text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-t2 transition hover:bg-elevated hover:text-t1 disabled:opacity-40";
+  "inline-flex h-6 items-center justify-center rounded-md px-[6px] text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-t2 transition hover:bg-elevated hover:text-t1 disabled:opacity-40";
 
 export function Workspace({
   functions,
@@ -165,14 +162,7 @@ export function Workspace({
   useEffect(() => setSplitRatio(layout.split), [layout.split]);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const explainOn = useExplainPreference();
   const [searchOpen, setSearchOpen] = useState(false);
-  /** Appelants ou utilisations demandés depuis un onglet (« Called by » / « Used by »). */
-  const [callersOf, setCallersOf] = useState<{
-    target: string;
-    name: string;
-    title: "Called by" | "Used by";
-  } | null>(null);
   /** Ligne à mettre en évidence après un résultat de recherche. */
   const [focusLine, setFocusLine] = useState<number | null>(null);
   /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
@@ -1304,21 +1294,48 @@ export function Workspace({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  /** Copy et affichage du navigateur : en-tête de l'îlot de code (maquette v3). */
+  const codeTools = (
+    <span data-code-tools="" className="flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        onClick={() => void copy()}
+        disabled={!current || content === null}
+        aria-label="Copy"
+        className="inline-flex h-[22px] items-center rounded-full border border-border px-[9px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+      >
+        {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
+      </button>
+      <button
+        type="button"
+        aria-label="Toggle sidebar"
+        aria-pressed={layout.sidebarOpen}
+        title="Toggle sidebar (Ctrl+B)"
+        onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
+        className="inline-flex h-[22px] w-[26px] items-center justify-center rounded-full border border-border text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
+      >
+        ▤
+      </button>
+    </span>
+  );
+
   return (
-    <div className="relative z-10 flex h-full min-h-0 flex-col gap-[11px] p-3 text-[calc(13px*var(--uv-ui-scale))] leading-[18px] text-t1">
+    <div className="relative z-10 flex h-full min-h-0 flex-col gap-[11px] p-3 text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-t1">
       <header
         data-epoch={status?.epoch ?? ""}
         data-topbar=""
-        className="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-[11px] min-[1360px]:grid-cols-[minmax(0,1fr)_minmax(120px,240px)_minmax(0,auto)]"
+        className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-[11px] min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,350px)_auto]"
       >
-        {/* Bloc 1 : identité + fil d'Ariane (projet / fonction / adresse / moteur) */}
-        <div data-topbar-block="identity" className="uv-cluster order-1 min-[1360px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
+        {/* Bloc 1 : tuile « U » (retour aux projets), précédent / suivant, fil d'Ariane */}
+        <div data-topbar-block="identity" className="uv-cluster order-1 min-[1000px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
           <button
             type="button"
             onClick={onHome}
-            className={`${CLUSTER_BUTTON} shrink-0`}
+            aria-label="Projects"
+            title="Projects"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border border-border bg-elevated text-[calc(12px*var(--uv-ui-scale))] font-bold text-iris-soft transition hover:border-iris-bright"
           >
-            ← Projects
+            U
           </button>
           <button
             type="button"
@@ -1338,7 +1355,6 @@ export function Workspace({
           >
             →
           </button>
-          <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-iris-soft max-[1199px]:hidden">ultraviolet</span>
           {projectName ? (
             <span
               className="min-w-0 max-w-[160px] shrink truncate font-mono text-[calc(12px*var(--uv-ui-scale))] text-t2"
@@ -1347,8 +1363,8 @@ export function Workspace({
               {projectName}
             </span>
           ) : null}
-          <span className="min-w-0 truncate text-[calc(13px*var(--uv-ui-scale))] text-t1" data-current-function="">
-            <span aria-hidden="true" className="pr-2 text-t3">/</span>
+          <span className="min-w-0 truncate text-[calc(12px*var(--uv-ui-scale))] font-semibold text-t1" data-current-function="">
+            <span aria-hidden="true" className="pr-[6px] font-normal text-t3">/</span>
             {current?.name ?? "no function"}
           </span>
           {current ? (
@@ -1387,7 +1403,7 @@ export function Workspace({
           aria-label="Command palette"
           title="Command palette (Ctrl+P)"
           onClick={() => setPaletteOpen(true)}
-          className="uv-cluster order-3 w-full min-w-0 justify-between min-[1360px]:max-w-[350px] min-[1360px]:justify-self-center text-t2 hover:border-iris-bright hover:text-t1 min-[1360px]:order-none"
+          className="uv-cluster order-3 w-full min-w-0 justify-between min-[1000px]:max-w-[350px] min-[1000px]:justify-self-center text-t2 hover:border-iris-bright hover:text-t1 min-[1000px]:order-none"
         >
           <span className="flex min-w-0 items-center gap-2">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="shrink-0">
@@ -1401,9 +1417,9 @@ export function Workspace({
           </kbd>
         </button>
 
-        <div className="contents min-[1360px]:flex min-[1360px]:min-w-0 min-[1360px]:items-center min-[1360px]:justify-end min-[1360px]:gap-[10px]">
+        <div className="contents min-[1000px]:flex min-[1000px]:min-w-0 min-[1000px]:items-center min-[1000px]:justify-end min-[1000px]:gap-[10px]">
           {/* Bloc 3 : sélecteur de vue autonome */}
-          <div data-topbar-block="views" className="uv-cluster order-4 justify-self-end min-[1360px]:order-none">
+          <div data-topbar-block="views" className="uv-cluster order-4 justify-self-end min-[1000px]:order-none">
             <Segmented
               label="View"
               segments={[
@@ -1476,8 +1492,8 @@ export function Workspace({
             />
           </div>
 
-          {/* Bloc 4 : actions (annuler/rétablir, fond animé, réglages…) */}
-          <div data-topbar-block="actions" className="uv-cluster order-2 min-w-0 justify-self-end max-w-full min-[1360px]:order-none">
+          {/* Bloc 4 : annuler / rétablir, fond animé, réglages (thème et compteur y vivent) */}
+          <div data-topbar-block="actions" className="uv-cluster order-2 min-w-0 justify-self-end max-w-full min-[1000px]:order-none">
           <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {editBusy ? "Saving…" : busy ? "Loading…" : ""}
           </span>
@@ -1491,21 +1507,6 @@ export function Workspace({
               {historyNotice}
             </span>
           ) : null}
-            <button
-              type="button"
-              aria-label="Explain"
-              aria-pressed={explainOn}
-              title="Explain mnemonics (Shift+E)"
-              onClick={toggleExplainPreference}
-              className={[
-                CLUSTER_BUTTON,
-                "shrink-0",
-                explainOn ? "bg-elevated text-iris-soft" : "",
-              ].join(" ")}
-            >
-              <span className="max-[899px]:hidden">Explain</span>
-              <span aria-hidden="true" className="hidden max-[899px]:inline">?</span>
-            </button>
             <button
               type="button"
               onClick={() => void stepHistory("undo")}
@@ -1534,29 +1535,8 @@ export function Workspace({
             >
               ↷
             </button>
-            <button
-              type="button"
-              onClick={() => void copy()}
-              disabled={!current || content === null}
-              aria-label="Copy"
-              className={`${CLUSTER_BUTTON} shrink-0`}
-            >
-              {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
-            </button>
-            <button
-              type="button"
-              aria-label="Toggle sidebar"
-              aria-pressed={layout.sidebarOpen}
-              title="Toggle sidebar (Ctrl+B)"
-              onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
-              className={`${CLUSTER_BUTTON} shrink-0`}
-            >
-              ▤
-            </button>
             <BackdropToggle />
-            <ThemeSelect />
-            <SettingsPopover />
-            <span className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-t3 max-[1399px]:hidden">{functions.length.toLocaleString("en-US")} functions</span>
+            <SettingsPopover functionCount={functions.length} />
           </div>
         </div>
       </header>
@@ -1624,17 +1604,12 @@ export function Workspace({
           }}
           index={index}
           epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
-          onCallers={(target, name) => setCallersOf({ target, name, title: "Called by" })}
-          onStringUses={(target, value) => setCallersOf({ target, name: value, title: "Used by" })}
           nav={nav}
           onOpenName={(entry) => {
             if (entry.target.startsWith("/function/") || entry.target.startsWith("/dynamic-function/")) {
               onSelect(entry.target);
               setTab("c");
               return;
-            }
-            if (entry.target.startsWith("/string/")) {
-              setCallersOf({ target: entry.target, name: entry.name, title: "Used by" });
             }
           }}
           onOpenSegment={(entry) => {
@@ -1665,15 +1640,7 @@ export function Workspace({
         />
             </div>
           </>
-        ) : (
-          <button
-            type="button"
-            aria-label="Show sidebar"
-            title="Show sidebar (Ctrl+B)"
-            onClick={() => setLayoutPrefs({ sidebarOpen: true })}
-            className="w-[6px] shrink-0 cursor-pointer rounded-full border border-border bg-island hover:bg-elevated"
-          />
-        )}
+        ) : null}
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-[11px]">
           {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
@@ -1684,7 +1651,7 @@ export function Workspace({
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
                 `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
             {tab === "listing" && listingAddress ? (
-              <WorkIsland title="Listing" meta={listingAddress}>
+              <WorkIsland title="Listing" meta={listingAddress} aside={codeTools}>
               <LinearListing
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                 emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
@@ -1757,9 +1724,9 @@ export function Workspace({
                 onSwitchView={(next) => setTab(next)}
                 requestedAddress={disasmTarget}
                 onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
-                onShowCallers={(id) => setCallersOf({ target: id, name: current?.name ?? "", title: "Called by" })}
                 engineLabel={ENGINE_LABEL[engine]}
                 cHeaderExtra={patchBanner}
+                codeTools={codeTools}
                 engine={engine}
                 onOpenListing={openListing}
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
@@ -1768,7 +1735,7 @@ export function Workspace({
                 onPatchTarget={setPatchTarget}
               />
             ) : tab === "hex" ? (
-              <WorkIsland title="Hex">
+              <WorkIsland title="Hex" aside={codeTools}>
               <HexView
                 projectId={projectId}
                 onPatched={() => setReloadTick((tick) => tick + 1)}
@@ -1782,7 +1749,6 @@ export function Workspace({
                   setFocusLine(null);
                   onSelect(id);
                 }}
-                onShowStringUses={(target, value) => setCallersOf({ target, name: value, title: "Used by" })}
               />
 </WorkIsland>
             ) : split ? (
@@ -1790,7 +1756,7 @@ export function Workspace({
                 <WorkIsland
                   title="Decompiled C"
                   meta={ENGINE_LABEL[engine]}
-                  aside={patchBanner}
+                  aside={<>{patchBanner}{codeTools}</>}
                   pane="c"
                   basis={`0 0 ${splitRatio * 100}%`}
                 >
@@ -1921,7 +1887,7 @@ export function Workspace({
               </div>
 </WorkIsland>
             ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
-              <WorkIsland title="Disassembly" meta={ENGINE_LABEL[engine]}>
+              <WorkIsland title="Disassembly" meta={ENGINE_LABEL[engine]} aside={codeTools}>
               <DisasmView
                 graph={graph}
                 onGraphChange={setGraph}
@@ -1960,7 +1926,7 @@ export function Workspace({
               />
 </WorkIsland>
             ) : content && content.tab === tab ? (
-              <WorkIsland title="Decompiled C" meta={ENGINE_LABEL[engine]} aside={tab === "c" ? patchBanner : null}>
+              <WorkIsland title="Decompiled C" meta={ENGINE_LABEL[engine]} aside={<>{tab === "c" ? patchBanner : null}{codeTools}</>}>
               <PtmlView
                 html={content.value}
                 hostRef={panel}
@@ -1985,20 +1951,6 @@ export function Workspace({
           </div>
           </ErrorBoundary>
 
-          <CalledBy
-            index={index}
-            epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
-            target={callersOf?.target ?? current?.id ?? null}
-            label={callersOf?.name ?? current?.name}
-            title={callersOf?.title ?? "Called by"}
-            onOpen={(id, line) => {
-              // `line` fourni par le service : on ouvre la fonction dessus.
-              // Le panneau reste sur la même cible pour garder le curseur 1/N.
-              setFocusLine(line ?? null);
-              onSelect(id);
-            }}
-          />
-
           {debug ? (
             <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
               <span className="ml-auto shrink-0 font-mono text-dim-fog">
@@ -2012,7 +1964,7 @@ export function Workspace({
 
       {/* Dock du bas : un seul îlot `--dock-bg` (barre de patch + ligne de commande) */}
       {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}
-      <div data-dock="" className="uv-island relative shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible" }}>
+      <div data-dock="" className="uv-island relative min-h-9 shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible" }}>
       <CommandBar
         actions={<PatchBar target={patchTarget} />}
         result={commandResult}

@@ -44,8 +44,6 @@ describe("barre d'onglets de la barre latérale", () => {
         onSelect={() => {}}
         index={inertIndex}
         epochToken="p1:0"
-        onCallers={() => {}}
-        onStringUses={() => {}}
         onCopyString={() => {}}
         onShowInHex={() => {}}
         nav={nav}
@@ -111,8 +109,6 @@ describe("indice de débordement des onglets", () => {
         onSelect={() => {}}
         index={inertIndex}
         epochToken="p1:0"
-        onCallers={() => {}}
-        onStringUses={() => {}}
         onCopyString={() => {}}
         onShowInHex={() => {}}
         nav={nav}

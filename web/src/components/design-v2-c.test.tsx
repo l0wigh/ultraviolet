@@ -72,8 +72,6 @@ describe("roving tabindex : onglets du panneau latéral", () => {
         onSelect={() => {}}
         index={inertIndex}
         epochToken="p1:0"
-        onCallers={() => {}}
-        onStringUses={() => {}}
         onCopyString={() => {}}
         onShowInHex={() => {}}
         nav={nav}

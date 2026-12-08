@@ -140,6 +140,7 @@ describe("aller-retour C → Disassembly → C → Disassembly", () => {
       await user.click(screen.getByRole("button", { name: "ASM" }));
       await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(LINES));
       expect(container.querySelectorAll('[data-token^="c."]').length).toBe(0);
+      await user.click(screen.getByRole("button", { name: "More disassembly options" }));
       expect(container.textContent).toContain(`${LINES} instructions`);
 
       await user.click(screen.getByRole("button", { name: "C" }));

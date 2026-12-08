@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { WorkIsland } from "./WorkIsland";
+import { DisasmTools } from "./DisasmTools";
 import { HexDiffStrip } from "./HexDiffStrip";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Segmented } from "./Segmented";
 import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { renderCLiteral } from "../lib/number-dom";
@@ -172,6 +172,8 @@ export interface RizinWorkspaceProps {
   engineLabel?: string;
   /** En-tête de l'îlot C : bandeau « Fork & regen » / rappel Ghidra, posé par l'espace de travail. */
   cHeaderExtra?: ReactNode;
+  /** Copy et affichage du volet gauche : en-tête de l'îlot de code (maquette v3). */
+  codeTools?: ReactNode;
   /** Vue graphe tenue par le parent (survit aux changements de fonction). */
   graph?: boolean;
   onGraphChange?: (value: boolean) => void;
@@ -187,8 +189,6 @@ export interface RizinWorkspaceProps {
   onPatchAsm?: (address: string, asm: string) => Promise<void>;
   /** Instruction ciblée, publiée pour la barre de patch du pied. */
   onPatchTarget?: (target: PatchTarget | null) => void;
-  /** Cible des appelants (touche X sur la fonction courante). */
-  onShowCallers?: (functionId: string) => void;
   /** Adresse demandée de l'extérieur. */
   requestedAddress?: string | null;
   /** Magasin `/display` (injectable pour les tests). */
@@ -249,9 +249,9 @@ export function RizinWorkspace({
   onBack,
   previewName,
   onOpenData,
-  onShowCallers,
   engineLabel = "Rizin",
   cHeaderExtra = null,
+  codeTools = null,
   engine = "revng",
   graph: graphProp,
   onGraphChange,
@@ -1531,11 +1531,6 @@ export function RizinWorkspace({
           event.preventDefault();
           void editName(event.key.toLowerCase() === "y" ? "retype" : "rename");
           return;
-        case "x":
-        case "X":
-          event.preventDefault();
-          onShowCallers?.(functionId);
-          return;
         case "Tab":
           event.preventDefault();
           void switchView();
@@ -1571,7 +1566,6 @@ export function RizinWorkspace({
     onBack,
     openAddressXrefs,
     registerHighlight,
-    onShowCallers,
     rizin,
     switchView,
   ]);
@@ -1943,63 +1937,22 @@ export function RizinWorkspace({
   const selectedInstruction = selected ? (instructions.find((item) => item.address === selected) ?? null) : null;
   const selectedPatch = selected ? patchAt(patches, selected) : null;
   const toolbar = (
-    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 text-[calc(11px*var(--uv-ui-scale))] text-t2">
-        {asmOptions ? <span>{instructions.length} instructions</span> : null}
-        {nav ? (
-          <button
-            type="button"
-            onClick={() => setCallsTab((open) => (open ? null : "callers"))}
-            aria-pressed={callsTab !== null}
-            className="rounded-full border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
-          >
-            Calls
-          </button>
-        ) : null}
-        {asmOptions ? (
-          <>
-        <div className="ml-auto" title="Graph view (Space)">
-          <Segmented
-            label="Graph view"
-            size="sm"
-            segments={[
-              { id: "linear", label: "Linear", pressed: !graph, onClick: () => setGraph(false) },
-              { id: "cfg", label: "CFG", pressed: graph, onClick: () => setGraph(true) },
-            ]}
-          />
-        </div>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            aria-label="Show jump arrows"
-            checked={showArrows}
-            onChange={(event) => {
-              setShowArrows(event.target.checked);
-              writeArrowsPreference(event.target.checked);
-            }}
-          />
-          Arrows
-        </label>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            aria-label="Show mnemonic explanations"
-            checked={explain}
-            onChange={(event) => setExplainPreference(event.target.checked)}
-          />
-          Explain
-        </label>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            aria-label="Show opcode bytes"
-            checked={showBytes}
-            onChange={(event) => setShowBytes(event.target.checked)}
-          />
-          Show opcode bytes
-        </label>
-          </>
-        ) : null}
-    </div>
+    <DisasmTools
+      instructions={asmOptions ? instructions.length : undefined}
+      onCalls={nav ? () => setCallsTab((open) => (open ? null : "callers")) : undefined}
+      callsOpen={callsTab !== null}
+      graph={asmOptions ? graph : undefined}
+      onGraph={asmOptions ? setGraph : undefined}
+      showArrows={showArrows}
+      onArrows={(value) => {
+        setShowArrows(value);
+        writeArrowsPreference(value);
+      }}
+      explain={explain}
+      onExplain={setExplainPreference}
+      showBytes={showBytes}
+      onBytes={setShowBytes}
+    />
   );
   const warningsNode = <>{(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
         <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
@@ -2066,7 +2019,7 @@ export function RizinWorkspace({
           <WorkIsland
             title="Decompiled C"
             meta={engineLabel}
-            aside={cHeaderExtra}
+            aside={<>{cHeaderExtra}{codeTools}</>}
             pane="c"
             label="Rizin C"
             basis={`0 0 ${splitRatio * 100}%`}
@@ -2154,6 +2107,7 @@ export function RizinWorkspace({
               />
             ) : (
             <div
+              title="↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · N rename · H/R operand · G jump"
               ref={scroller}
               data-pane="asm"
               data-asm-scroller
@@ -2187,7 +2141,7 @@ export function RizinWorkspace({
         <WorkIsland
           title={tab === "c" ? "Decompiled C" : "Disassembly"}
           meta={engineLabel}
-          aside={tab === "c" ? cHeaderExtra : toolbar}
+          aside={tab === "c" ? <>{cHeaderExtra}{codeTools}</> : <>{toolbar}{codeTools}</>}
         >
           {tab === "c" ? warningsNode : null}
           {statusNodes}
@@ -2237,6 +2191,7 @@ export function RizinWorkspace({
               />
             ) : (
             <div
+              title="↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · N rename · H/R operand · G jump"
               ref={scroller}
               data-pane="asm"
               data-asm-scroller
@@ -2791,10 +2746,6 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
-      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-        <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
-        <span className="ml-auto">↑↓ move · ; comment · N rename · G jump · Enter follow · Esc/Alt+← back</span>
-      </footer>
       {numbers.menu ? (
         <NumberFormatMenu
           literal={numbers.menu.literal}

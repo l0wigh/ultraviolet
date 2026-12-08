@@ -213,18 +213,18 @@ describe("ResizeHandle", () => {
 });
 
 describe("barre latérale", () => {
-  it("se ferme par le bouton, ne prend plus de largeur, et se rouvre par la bande", async () => {
+  it("se ferme par le bouton, ne prend plus de largeur, et se rouvre par le même bouton", async () => {
     const { view, user } = await openWorkspace();
     expect(view.container.querySelector("[data-sidebar]")).toBeTruthy();
 
     await user.click(screen.getByLabelText("Toggle sidebar"));
     await waitFor(() => expect(view.container.querySelector("[data-sidebar]")).toBeNull());
     expect(window.localStorage.getItem(SIDEBAR_KEY)).toBe("0");
-    // la bande de 6 px reste cliquable
-    const strip = screen.getByLabelText("Show sidebar");
-    expect(strip.className).toContain("w-[6px]");
+    // fermée : plus rien du navigateur (ni bande, ni colonne, ni bordure)
+    expect(screen.queryByLabelText("Show sidebar")).toBeNull();
+    expect(view.container.querySelector("[data-sidebar-handle]")).toBeNull();
 
-    await user.click(strip);
+    await user.click(screen.getByLabelText("Toggle sidebar"));
     await waitFor(() => expect(view.container.querySelector("[data-sidebar]")).toBeTruthy());
     expect(window.localStorage.getItem(SIDEBAR_KEY)).toBe("1");
   });

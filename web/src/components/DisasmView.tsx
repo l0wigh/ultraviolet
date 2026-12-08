@@ -1,5 +1,5 @@
 import { useCodeMetrics } from "../lib/layout-prefs";
-import { Segmented } from "./Segmented";
+import { DisasmTools } from "./DisasmTools";
 import { useFollowStop } from "../lib/use-follow-stop";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisasmSource } from "../api/disasm";
@@ -934,59 +934,28 @@ export function DisasmView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-8 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-        <span className="font-mono text-ash-lilac">{functionName ?? functionId}</span>
-        <span>{rows.length} instructions</span>
-        <button
-          type="button"
-          onClick={() => {
-            setXrefs(null);
-            setCallsTab((current) => (current ? null : "callers"));
-          }}
-          aria-pressed={Boolean(callsTab)}
-          className="ml-auto rounded-full border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
-        >
-          Calls
-        </button>
-        <div className="ml-2" title="Graph view (Space)">
-          <Segmented
-            label="Graph view"
-            size="sm"
-            segments={[
-              { id: "linear", label: "Linear", pressed: !graph, onClick: () => setGraph(false) },
-              { id: "cfg", label: "CFG", pressed: graph, onClick: () => setGraph(true) },
-            ]}
-          />
-        </div>
-        <label className="ml-2 flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={showArrows}
-            aria-label="Show jump arrows"
-            onChange={(event) => {
-              setShowArrows(event.target.checked);
-              writeArrowsPreference(event.target.checked);
+        <span className="min-w-0 truncate font-mono text-ash-lilac">{functionName ?? functionId}</span>
+        <span className="ml-auto flex min-w-0 shrink-0 justify-end">
+          <DisasmTools
+            instructions={rows.length}
+            onCalls={() => {
+              setXrefs(null);
+              setCallsTab((current) => (current ? null : "callers"));
             }}
+            callsOpen={Boolean(callsTab)}
+            graph={graph}
+            onGraph={setGraph}
+            showArrows={showArrows}
+            onArrows={(value) => {
+              setShowArrows(value);
+              writeArrowsPreference(value);
+            }}
+            explain={explain}
+            onExplain={setExplainPreference}
+            showBytes={showBytes}
+            onBytes={setShowBytes}
           />
-          Arrows
-        </label>
-        <label className="ml-2 flex items-center gap-1">
-          <input
-            type="checkbox"
-            aria-label="Show mnemonic explanations"
-            checked={explain}
-            onChange={(event) => setExplainPreference(event.target.checked)}
-          />
-          Explain
-        </label>
-        <label className="ml-2 flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={showBytes}
-            aria-label="Show opcode bytes"
-            onChange={(event) => setShowBytes(event.target.checked)}
-          />
-          Show opcode bytes
-        </label>
+        </span>
       </div>
 
       {asmEditor && onPatchAsm ? (
@@ -1115,6 +1084,7 @@ export function DisasmView({
           />
         ) : (
         <div
+          title="↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · N rename · H/R operand · G jump"
           ref={scroller}
           onContextMenu={openNumberMenu}
           data-pane="asm"
@@ -1331,13 +1301,6 @@ export function DisasmView({
         instruction={selectedRow ? { address: selectedRow.address, bytes: selectedRow.bytes } : null}
         patch={selectedRow ? patchAt(patches, selectedRow.address) : null}
       />
-
-      <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-        <span className="font-mono text-soft-quartz">{selected ?? "—"}</span>
-        <span className="ml-auto">
-          ↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · H/R operand · G jump
-        </span>
-      </footer>
 
       {preview.preview ? (
         <TargetPreview

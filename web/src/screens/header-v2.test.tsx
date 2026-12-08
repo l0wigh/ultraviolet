@@ -53,7 +53,8 @@ describe("design v2 : barre du haut", () => {
     const group = screen.getByRole("group", { name: "View" });
     const names = Array.from(group.querySelectorAll("button")).map((button) => button.textContent);
     expect(names).toEqual(["C", "ASM", "Split", "Hex", "Debug"]);
-    expect(screen.getByRole("button", { name: "Explain" })).toBeTruthy();
+    // Explain a quitté la barre : il vit dans l'en-tête Disassembly
+    expect(container.querySelector("header")!.querySelector('[aria-label="Show mnemonic explanations"]')).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "ASM" }));
     expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true");

@@ -203,7 +203,7 @@ describe("Ultraviolet identity", () => {
       />,
     );
     const header = container.querySelector("header");
-    expect(header?.textContent).toContain("ultraviolet");
+    expect(header?.querySelector('button[aria-label="Projects"]')?.textContent).toBe("U");
     // Le nom d'ancien produit est écrit avec une classe de caractères : le
     // garde-fou reste aussi large (insensible à la casse), sans réintroduire le
     // littéral dans le dépôt après renommage.

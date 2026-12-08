@@ -260,6 +260,7 @@ it("les raccourcis Ctrl+M et Alt+M ne font plus rien et ne sont pas interceptés
 it("affiche l'option « Show opcode bytes », désactivée par défaut", async () => {
   const { user } = await openDisasm();
 
+  await user.click(screen.getByRole("button", { name: "More disassembly options" }));
   const toggle = screen.getByLabelText("Show opcode bytes") as HTMLInputElement;
   expect(toggle.checked).toBe(false);
   const dump = screen.getByLabelText("Disassembly");

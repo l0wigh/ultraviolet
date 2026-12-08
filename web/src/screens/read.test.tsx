@@ -183,20 +183,14 @@ describe("recherche dans le code Ctrl+Shift+F", () => {
   });
 });
 
-describe("Called by", () => {
-  it("liste les appelantes et permet de les ouvrir", async () => {
-    const { view } = await openWorkspace({
+describe("Called by supprimé", () => {
+  it("l'atelier n'affiche plus de panneau Called by", async () => {
+    await openWorkspace({
       index: { xrefs: { "/function/0x1000:Code_x86_64": [{ function: "/function/0x1020:Code_x86_64", name: "demo_tail", count: 4 }] } },
     });
-    const user = userEvent.setup();
-
-    const section = await screen.findByRole("button", { name: /Called by/ });
-    await waitFor(() => expect(screen.getByText("4×")).toBeTruthy());
-    expect(within(section.closest("section") as HTMLElement).getByText("demo_tail")).toBeTruthy();
-
-    await user.click(within(section.closest("section") as HTMLElement).getByText("demo_tail"));
-    await waitFor(() => expect(view.container.querySelector("header")?.textContent).toContain("demo_tail"));
-    expect(section).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("button", { name: /Called by/ })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/called by/i);
   });
 });
 

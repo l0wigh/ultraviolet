@@ -167,9 +167,8 @@ it("ouvre la fonction et les utilisations d'une chaîne depuis le menu contextue
   await user.click(screen.getByRole("button", { name: "Hex" }));
   await waitFor(() => expect(screen.getByLabelText("Hex dump")).toBeTruthy());
   fireEvent.contextMenu((await screen.findByLabelText("Hex dump")).querySelector('[data-byte="516"]')!);
-  const uses = await screen.findByRole("menuitem", { name: /Show string uses/ });
-  await user.click(uses);
-  await waitFor(() => expect(screen.getByRole("button", { name: /Used by/ })).toBeTruthy());
+  await screen.findByRole("menu");
+  expect(screen.queryByRole("menuitem", { name: /Show string uses/ })).toBeNull();
 });
 
 it("ferme le menu contextuel au clic extérieur", async () => {
@@ -270,7 +269,7 @@ it("isole la vue hexadécimale par projet", async () => {
   await waitFor(() => expect(dumpA.textContent).toContain("00000000"));
 
   // retour à l'accueil puis ouverture du projet B
-  await user.click(screen.getByRole("button", { name: /← Projects/ }));
+  await user.click(screen.getByRole("button", { name: "Projects" }));
   await waitFor(() => expect(screen.getByText("beta.bin")).toBeTruthy());
   await user.click(within(screen.getByText("beta.bin").closest("li") as HTMLElement).getByRole("button", { name: "Open" }));
 

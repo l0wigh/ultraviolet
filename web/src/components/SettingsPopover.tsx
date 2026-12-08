@@ -9,6 +9,7 @@
  * reste.
  */
 import { useEffect, useRef, useState } from "react";
+import { ThemeSelect } from "./ThemeSelect";
 import {
   CODE_SIZE_MAX,
   CODE_SIZE_MIN,
@@ -31,7 +32,7 @@ export const CODE_FONTS = [
   "ui-monospace",
 ] as const;
 
-export function SettingsPopover() {
+export function SettingsPopover({ functionCount }: { functionCount?: number } = {}) {
   const prefs = useLayoutPrefs();
   const [open, setOpen] = useState(false);
   /**
@@ -96,7 +97,7 @@ export function SettingsPopover() {
             return !value;
           });
         }}
-        className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[var(--uv-ui-size)] text-ash-lilac transition hover:text-soft-quartz"
+        className="inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-md text-[calc(13px*var(--uv-ui-scale))] text-t2 transition hover:bg-elevated hover:text-t1"
         title="Settings"
       >
         ⚙
@@ -184,6 +185,11 @@ export function SettingsPopover() {
             </span>
           </label>
 
+          <div className="flex items-center justify-between gap-2">
+            <span aria-hidden="true" className="text-dim-fog">Theme</span>
+            <ThemeSelect />
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -199,6 +205,11 @@ export function SettingsPopover() {
           <p className="text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {DEFAULT_CODE_FONT} {DEFAULT_CODE_SIZE} px · UI {DEFAULT_UI_SIZE} px by default.
           </p>
+          {functionCount !== undefined ? (
+            <p data-function-count="" className="text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+              {functionCount.toLocaleString("en-US")} functions
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>
