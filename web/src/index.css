@@ -14,8 +14,8 @@
   --color-void-plum: #0c0616;
   --color-soft-quartz: #ffffff;
   --color-muted-steel: #d2d0dd;
-  --color-ash-lilac: #9b96b0;
-  --color-dim-fog: #85808c;
+  --color-ash-lilac: #a5a0ba;
+  --color-dim-fog: #948ea3;
   --color-ultraviolet-core: #713dff;
   /* Accent des flèches du saut sélectionné : magenta UV, réservé à cet usage */
   --color-flare: #ff4fd8;
@@ -166,11 +166,11 @@ html[data-theme="light"] {
   --color-soft-quartz: #1a1030;
   --color-muted-steel: #241738;
   --color-ash-lilac: #4a3a63;
-  --color-dim-fog: #5d4d78;
+  --color-dim-fog: #5a4a75;
 
   /* Accents : la marque ne change pas, le texte accent s'assombrit pour lire */
   --color-ultraviolet-core: #713dff;
-  --color-flare: #c2188f;
+  --color-flare: #a6147a;
   --color-lilac-beam: #4b2a9e;
   --color-horizon-glow: #5a34d8;
 

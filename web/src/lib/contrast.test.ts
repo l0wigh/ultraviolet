@@ -244,14 +244,14 @@ describe.each([
 });
 
 describe("thème sombre : identité inchangée", () => {
-  it("garde exactement les valeurs d'avant (aucun pixel ne bouge)", () => {
+  it("garde les valeurs du thème sombre (seuls ash-lilac et dim-fog ont été éclaircis, design v2)", () => {
     expect(dark).toMatchObject({
       "night-violet": "#0a0118",
       "void-plum": "#0c0616",
       "soft-quartz": "#ffffff",
       "muted-steel": "#d2d0dd",
-      "ash-lilac": "#9b96b0",
-      "dim-fog": "#85808c",
+      "ash-lilac": "#a5a0ba",
+      "dim-fog": "#948ea3",
       "ultraviolet-core": "#713dff",
       "lilac-beam": "#b7a4fb",
       "horizon-glow": "#8562ff",
