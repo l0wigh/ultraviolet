@@ -90,7 +90,7 @@ export function Home({ onOpen, demo = false }: Props) {
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   /** Moteur d'analyse choisi à l'import (`revng` par défaut). */
-  const [engine, setEngine] = useState<Engine>("revng");
+  const [engine, setEngine] = useState<Engine>("rizin");
   /**
    * Profondeur d'analyse Ghidra : `full` active trois analyseurs de plus
    * (~7 % de temps, 3,5× plus de paramètres trouvés) — coché par défaut.

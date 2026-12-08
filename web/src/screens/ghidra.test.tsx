@@ -49,7 +49,7 @@ it("propose Ghidra à l'import et l'envoie au service", async () => {
   const view = render(<App />);
   const user = userEvent.setup();
 
-  expect(await pressedEngine()).toBe("rev.ng");
+  expect(await pressedEngine()).toBe("Rizin + rz-ghidra");
   await pickEngine(user, "ghidra");
   expect(await pressedEngine()).toBe("Ghidra");
 

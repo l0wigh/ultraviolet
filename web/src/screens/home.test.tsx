@@ -63,12 +63,21 @@ describe("Home — liste des projets", () => {
     expect(row.textContent).toMatch(/running for \d+s/);
   });
 
+  it("le moteur par défaut est Rizin", async () => {
+    install();
+    const { container } = render(<Home onOpen={() => {}} />);
+    const help = () => container.querySelector("[data-engine-help]")!.textContent ?? "";
+    expect(help()).toMatch(/Rizin/);
+    const engines = screen.getByRole("group", { name: "Analysis engine" });
+    expect(within(engines).getByRole("button", { name: "Rizin + rz-ghidra" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("le texte d'aide suit le moteur choisi", async () => {
     install();
     const user = userEvent.setup();
     const { container } = render(<Home onOpen={() => {}} />);
     const help = () => container.querySelector("[data-engine-help]")!.textContent ?? "";
-    expect(help()).toMatch(/Default engine/);
+    expect(help()).toMatch(/Rizin/);
     const engines = screen.getByRole("group", { name: "Analysis engine" });
     await user.click(within(engines).getByRole("button", { name: "Rizin + rz-ghidra" }));
     expect(help()).toMatch(/Rizin/);

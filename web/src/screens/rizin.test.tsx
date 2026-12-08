@@ -63,7 +63,7 @@ it("choisit le moteur à l'import et l'envoie dans le formulaire", async () => {
   const view = render(<App />);
   const user = userEvent.setup();
 
-  expect(await pressedEngine()).toBe("rev.ng");
+  expect(await pressedEngine()).toBe("Rizin + rz-ghidra");
   await pickEngine(user, "rizin");
 
   const file = new File(["MZ"], "sample-pe.exe", { type: "application/octet-stream" });
@@ -78,7 +78,7 @@ it("choisit le moteur à l'import et l'envoie dans le formulaire", async () => {
   });
 });
 
-it("envoie engine=revng par défaut et refuse un moteur hors contrat", async () => {
+it("envoie engine=rizin par défaut et refuse un moteur hors contrat", async () => {
   fake = new FakeService({ projects: [], functionCount: 2 }).install();
   window.location.hash = "#/";
   const view = render(<App />);
@@ -89,7 +89,7 @@ it("envoie engine=revng par défaut et refuse un moteur hors contrat", async () 
   await waitFor(() => {
     const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
     expect(call).toBeTruthy();
-    expect((call!.body as FormData).get("engine")).toBe("revng");
+    expect((call!.body as FormData).get("engine")).toBe("rizin");
   });
 });
 
@@ -263,7 +263,7 @@ describe("avenant 1", () => {
     window.location.hash = "#/";
     render(<App />);
 
-      expect(await pressedEngine()).toBe("rev.ng");
+      expect(await pressedEngine()).toBe("Rizin + rz-ghidra");
     const group = screen.getByRole("group", { name: "Analysis engine" });
     expect(within(group).getByText("rev.ng")).toBeTruthy();
     expect(within(group).getByText("Rizin + rz-ghidra")).toBeTruthy();
