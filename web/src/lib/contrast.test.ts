@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { DENSITY, WAREZ_LOGO_COMPACT, warezCells } from "../components/WarezLogo";
 
 /** Le CSS livré, lu sur disque : les teintes testées sont celles de l'appli. */
 // Vitest tourne depuis la racine du paquet `web`
@@ -325,7 +326,8 @@ describe("thème clair : identité conservée", () => {
 const ISLAND_TEXT = ["t1", "t2", "iris-bright", "iris-soft", "mint", "amber", "indigo-curve", "flare"];
 const ISLAND_BACKS = ["island", "island-head", "well", "elevated"];
 // le logo ASCII : dégradé iris-soft → iris-bright, ░▒▓█ rendus par opacité
-const LOGO_DENSITY = { "█": 1, "▓": 0.85, "▒": 0.68, "░": 0.5 } as const;
+// (valeurs lues sur le composant : le test suit le logo livré)
+const LOGO_DENSITY = DENSITY;
 
 /** Contraste d'une teinte à une opacité donnée posée sur un fond. */
 function contrastAt(front: string, opacity: number, back: string): number {
@@ -360,20 +362,51 @@ describe.each([
     expect(contrast(theme["iris-bright"], theme["island"])).toBeGreaterThanOrEqual(3);
   });
 
-  it("logo ASCII : les deux extrémités du dégradé ≥ 4,5:1 contre island", () => {
+  it("logo ASCII : les traits (█, demi-blocs) ≥ 7:1 contre island, aux deux extrémités du dégradé", () => {
+    expect(LOGO_DENSITY["█"]).toBe(1);
     for (const stop of ["iris-soft", "iris-bright"]) {
       const ratio = contrast(theme[stop], theme["island"]);
-      expect(ratio, `${stop} sur island`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio, `${stop} sur island`).toBeGreaterThanOrEqual(7);
     }
   });
 
-  it("logo ASCII : █ et ▓ (le corps des lettres) ≥ 4,5:1 contre island", () => {
+  it("logo ASCII : ▓ (trait) ≥ 4,5:1 contre island ; ▓ ≈ 0,8", () => {
+    expect(LOGO_DENSITY["▓"]).toBeGreaterThanOrEqual(0.75);
     for (const stop of ["iris-soft", "iris-bright"]) {
-      for (const glyph of ["█", "▓"] as const) {
-        const ratio = contrastAt(theme[stop], LOGO_DENSITY[glyph], theme["island"]);
-        expect(ratio, `${glyph} ${stop} sur island`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastAt(theme[stop], LOGO_DENSITY["▓"], theme["island"]), `▓ ${stop}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("logo ASCII : l'ombrage reste nettement en retrait (▒ ≤ 0,35, ░ ≤ 0,2)", () => {
+    expect(LOGO_DENSITY["▒"]).toBeLessThanOrEqual(0.35);
+    expect(LOGO_DENSITY["░"]).toBeLessThanOrEqual(0.2);
+  });
+
+  it("logo ASCII : trait vs ombrage ░ et ▒ (couleur composée) ≥ 3:1 — c'est ce qui fait lire les lettres", () => {
+    const failures: string[] = [];
+    for (const stop of ["iris-soft", "iris-bright"]) {
+      for (const glyph of ["░", "▒"] as const) {
+        // l'ombrage vu par l'œil : le même iris à faible opacité sur l'îlot
+        const front = toRgb(theme[stop]);
+        const back = toRgb(theme["island"]);
+        const alpha = LOGO_DENSITY[glyph];
+        const shade = {
+          r: front.r * alpha + back.r * (1 - alpha),
+          g: front.g * alpha + back.g * (1 - alpha),
+          b: front.b * alpha + back.b * (1 - alpha),
+        };
+        const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0");
+        const ratio = contrast(theme[stop], `#${hex(shade.r)}${hex(shade.g)}${hex(shade.b)}`);
+        if (ratio < 3) failures.push(`trait ${stop} vs ${glyph} = ${ratio.toFixed(2)}:1`);
       }
     }
+    expect(failures, `thème ${name}`).toEqual([]);
+  });
+
+  it("logo compact : même lettrage ULTRA / VIOLET que le logo complet, sans bandeau ni frise", () => {
+    expect(WAREZ_LOGO_COMPACT).not.toMatch(/presents|▀▄▀▄/);
+    expect(warezCells(WAREZ_LOGO_COMPACT).some((cell) => cell.glyph === "█")).toBe(true);
+    expect(WAREZ_LOGO_COMPACT.split("\n").length).toBeGreaterThanOrEqual(17);
   });
 
   it("bouton plein uv-solid : texte blanc ≥ 4,5:1, état survol compris", () => {

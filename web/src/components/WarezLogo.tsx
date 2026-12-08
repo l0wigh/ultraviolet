@@ -40,22 +40,29 @@ export const WAREZ_LOGO = `       ·∙·░▒▓█▓▒░·∙·  ▄▄▄
 ▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄`;
 
 /**
- * Version compacte du lettrage (maquette design v3) : les deux mots seuls, sans
- * bandeau ni frise. Plus grande à largeur égale, donc plus lisible dans l'îlot
+ * Version compacte : exactement les lignes ULTRA / VIOLET du logo complet (même
+ * lettrage, ombrage compris), sans bandeau « presents » ni frise, retirées de
+ * leur marge. Plus grande à largeur égale, donc plus lisible dans l'îlot
  * d'identité de l'accueil.
  */
 export const WAREZ_LOGO_COMPACT = [
-  " █    ██  ██▓  ▄▄▄█████▓ ██▀███   ▄▄▄     ",
-  " ██  ▓██▒▓██▒  ▓  ██▒ ▓▒▓██ ▒ ██▒▒████▄   ",
-  "▓██  ▒██░▒██░  ▒ ▓██░ ▒░▓██ ░▄█ ▒▒██  ▀█▄ ",
-  "▓▓█  ░██░▒██░  ░ ▓██▓ ░ ▒██▀▀█▄  ░██▄▄▄▄██",
-  "▒▒█████▓ ░██████▒▒██▒ ░ ░██▓ ▒██▒ ▓█   ▓██▒",
-  "░▒▓▒ ▒ ▒ ░ ▒░▓  ░▒ ░░   ░ ▒▓ ░▒▓░ ▒▒   ▓▒█░",
-  "██▒   █▓ ██▓ ▒█████   ██▓    ▓█████▄▄▄█████▓",
+  "  █    ██  ██▓  ▄▄▄█████▓ ██▀███   ▄▄▄",
+  "  ██  ▓██▒▓██▒  ▓  ██▒ ▓▒▓██ ▒ ██▒▒████▄",
+  " ▓██  ▒██░▒██░  ▒ ▓██░ ▒░▓██ ░▄█ ▒▒██  ▀█▄",
+  " ▓▓█  ░██░▒██░  ░ ▓██▓ ░ ▒██▀▀█▄  ░██▄▄▄▄██",
+  " ▒▒█████▓ ░██████▒▒██▒ ░ ░██▓ ▒██▒ ▓█   ▓██▒",
+  " ░▒▓▒ ▒ ▒ ░ ▒░▓  ░▒ ░░   ░ ▒▓ ░▒▓░ ▒▒   ▓▒█░",
+  " ░░▒░ ░ ░ ░ ░ ▒  ░  ░      ░▒ ░ ▒░  ▒   ▒▒ ░",
+  "  ░░░ ░ ░   ░ ░   ░        ░░   ░   ░   ▒",
+  "    ░         ░  ░          ░           ░  ░",
+  " ██▒   █▓ ██▓ ▒█████   ██▓    ▓█████▄▄▄█████▓",
   "▓██░   █▒▓██▒▒██▒  ██▒▓██▒    ▓█   ▀▓  ██▒ ▓▒",
-  "▓██  █▒░▒██▒▒██░  ██▒▒██░    ▒███  ▒ ▓██░ ▒░",
-  " ▒▀█░  ░██░░ ████▓▒░░██████▒░▒████▒ ▒██▒ ░  ",
-  "  ░░   ▒ ░░ ░ ░ ▒    ░ ░      ░    ░     uv!",
+  " ▓██  █▒░▒██▒▒██░  ██▒▒██░    ▒███  ▒ ▓██░ ▒░",
+  "  ▒██ █░░░██░▒██   ██░▒██░    ▒▓█  ▄░ ▓██▓ ░",
+  "   ▒▀█░  ░██░░ ████▓▒░░██████▒░▒████▒ ▒██▒ ░",
+  "   ░ ▐░  ░▓  ░ ▒░▒░▒░ ░ ▒░▓  ░░░ ▒░ ░ ▒ ░░",
+  "   ░ ░░   ▒ ░  ░ ▒ ▒░ ░ ░ ▒  ░ ░ ░  ░   ░",
+  "     ░░   ▒ ░░ ░ ░ ▒    ░ ░      ░    ░   uv!",
 ].join("\n");
 
 /** Largeur d'une cellule, en unités du `viewBox`. */
@@ -64,11 +71,12 @@ export const CELL_W = 10;
 export const CELL_H = 18;
 
 /**
- * Opacité de remplissage des densités (`█` plein → `░` le plus clair). Plancher
- * relevé en design v3 (0,26 → 0,5) : même le `░` doit rester net sur l'îlot
- * (mesuré par le test de contraste du logo).
+ * Opacité de remplissage. Ce qui fait lire « ULTRA VIOLET », c'est l'écart entre
+ * les traits (`█` et demi-blocs à 1, `▓` à 0,8) et l'ombrage (`▒` 0,35, `░` 0,2) :
+ * on garde l'ombrage nettement en retrait. Mesuré par contrast.test.ts
+ * (traits ≥ 7:1 sur l'îlot, traits ≥ 3:1 contre l'ombrage composé).
  */
-export const DENSITY: Record<string, number> = { "█": 1, "▓": 0.85, "▒": 0.68, "░": 0.5 };
+export const DENSITY: Record<string, number> = { "█": 1, "▓": 0.8, "▒": 0.35, "░": 0.2 };
 
 /** Demi-cellules : moitié basse/haute, ou gauche/droite. */
 type Side = "bottom" | "top" | "left" | "right";
@@ -156,7 +164,7 @@ export function WarezLogo({ variant = "full" }: { variant?: WarezVariant }) {
             x2="0"
             y2={VIEW_BOX.height}
           >
-            {/* iris-soft → iris-bright : les deux ≥ 4,5:1 sur --island, en sombre et en clair */}
+            {/* iris-soft → iris-bright : traits ≥ 7:1 sur --island, en sombre et en clair */}
             <stop offset="0%" stopColor="var(--color-iris-soft)" />
             <stop offset="100%" stopColor="var(--color-iris-bright)" />
           </linearGradient>
@@ -184,6 +192,7 @@ export function WarezLogo({ variant = "full" }: { variant?: WarezVariant }) {
               key={key}
               className="uv-warez-cell"
               data-cell={cell.kind}
+              shapeRendering="crispEdges"
               data-glyph={cell.glyph}
               fill={`url(#${gradientId})`}
               opacity={cell.kind === "density" ? cell.opacity : 1}

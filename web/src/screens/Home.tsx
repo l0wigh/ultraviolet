@@ -309,11 +309,11 @@ export function Home({ onOpen, demo = false }: Props) {
         <div className="grid flex-1 grid-cols-1 gap-[11px] min-[900px]:min-h-[620px] min-[900px]:grid-cols-[0.95fr_1.05fr]">
           {/* Colonne gauche : identité + nouvelle analyse */}
           <div className="flex min-h-0 flex-col gap-[11px]">
-            <section className="uv-island flex-row flex-wrap items-center gap-x-6 gap-y-3 px-[18px] py-4" aria-label="Identity">
-              <h1 className="m-0 w-[280px] max-w-full shrink-0 font-normal">
+            <section className="uv-island gap-3 px-[18px] py-4" aria-label="Identity">
+              <h1 className="m-0 w-full max-w-[480px] min-w-[300px] font-normal">
                 <WarezLogo variant="compact" />
               </h1>
-              <div className="flex min-w-[200px] flex-[1_1_200px] flex-col gap-[6px]">
+              <div className="flex flex-col gap-[6px]">
                 <p
                   data-tagline-part=""
                   className="m-0 whitespace-nowrap font-mono text-[calc(11px*var(--uv-ui-scale))] tracking-[0.06em] text-iris-soft"

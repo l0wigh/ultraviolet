@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createBackdropEngine, type BackdropTheme } from "../lib/backdrop-engine";
 import { prefersReducedMotion, useBackdropPaused } from "../lib/backdrop-pref";
 
@@ -16,6 +16,7 @@ function currentTheme(): BackdropTheme {
 export function GenerativeBackdrop() {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [paused] = useBackdropPaused();
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
     const element = canvas.current;
@@ -26,6 +27,7 @@ export function GenerativeBackdrop() {
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const sync = () => {
       const animate = !paused && !prefersReducedMotion() && !document.hidden;
+      setRunning(animate);
       if (animate) engine.start();
       else {
         engine.stop();
@@ -53,7 +55,7 @@ export function GenerativeBackdrop() {
     <canvas
       ref={canvas}
       data-generative-backdrop=""
-      data-running={paused || prefersReducedMotion() ? "false" : "true"}
+      data-running={running ? "true" : "false"}
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 block h-full w-full"
     />
