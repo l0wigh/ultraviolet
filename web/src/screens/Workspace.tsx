@@ -1292,7 +1292,7 @@ export function Workspace({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  /** Copy et affichage du navigateur : en-tête de l'îlot de code (maquette v3). */
+  /** Copy du code : en-tête de l'îlot de code (maquette v3). */
   const codeTools = (
     <span data-code-tools="" className="flex shrink-0 items-center gap-1">
       <button
@@ -1304,16 +1304,6 @@ export function Workspace({
       >
         {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
       </button>
-      <button
-        type="button"
-        aria-label="Toggle sidebar"
-        aria-pressed={layout.sidebarOpen}
-        title="Toggle sidebar (Ctrl+B)"
-        onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
-        className="inline-flex h-[22px] w-[26px] items-center justify-center rounded-full border border-border text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
-      >
-        ▤
-      </button>
     </span>
   );
 
@@ -1324,7 +1314,7 @@ export function Workspace({
         data-topbar=""
         className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-[11px] min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,24vw)_minmax(0,1fr)]"
       >
-        {/* Bloc 1 : tuile « U » (retour aux projets), précédent / suivant, fil d'Ariane */}
+        {/* Bloc 1 : tuile « U », bascule du navigateur, précédent / suivant, fil d'Ariane */}
         <div data-topbar-block="identity" className="uv-cluster order-1 min-[1000px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
           <button
             type="button"
@@ -1334,6 +1324,20 @@ export function Workspace({
             className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border border-border bg-elevated text-[calc(12px*var(--uv-ui-scale))] font-bold text-iris-soft transition hover:border-iris-bright"
           >
             U
+          </button>
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            aria-pressed={layout.sidebarOpen}
+            title="Toggle sidebar (Ctrl+B)"
+            onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
+            className={[
+              CLUSTER_BUTTON,
+              "shrink-0",
+              layout.sidebarOpen ? "bg-elevated text-iris-soft" : "",
+            ].join(" ")}
+          >
+            ≡
           </button>
           <button
             type="button"

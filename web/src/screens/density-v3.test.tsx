@@ -46,18 +46,20 @@ describe("densité de l'atelier", () => {
     expect(header.textContent).not.toContain("← Projects");
   });
 
-  it("Explain, Copy, bascule du navigateur, thème et compteur ont quitté la barre", async () => {
+  it("Explain, Copy, thème et compteur ont quitté la barre, la bascule du navigateur y entre", async () => {
     const { container } = renderWorkspace();
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
     const header = container.querySelector("header")!;
     expect(header.querySelector('[aria-label="Copy"]')).toBeNull();
-    expect(header.querySelector('[aria-label="Toggle sidebar"]')).toBeNull();
     expect(header.querySelector('[aria-label="Explain"]')).toBeNull();
     expect(header.querySelector("select")).toBeNull();
     expect(header.textContent).not.toMatch(/\d+ functions/);
-    // Copy et ≡ sont dans l'en-tête de l'îlot de code
+    // la bascule ≡ vit dans le cluster gauche de la barre ; Copy reste dans l'îlot
+    const identity = container.querySelector('[data-topbar-block="identity"]')!;
+    expect(identity.querySelector('[aria-label="Toggle sidebar"]')).toBeTruthy();
     expect(container.querySelector("[data-code-tools] [aria-label='Copy']")).toBeTruthy();
-    expect(container.querySelector("[data-code-tools] [aria-label='Toggle sidebar']")).toBeTruthy();
+    expect(container.querySelector("[data-code-tools] [aria-label='Toggle sidebar']")).toBeNull();
+    expect(container.querySelectorAll('[aria-label="Toggle sidebar"]')).toHaveLength(1);
   });
 
   it("le thème et le compteur de fonctions vivent dans les réglages", async () => {
