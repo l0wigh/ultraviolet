@@ -47,7 +47,7 @@ async function openDisasm() {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
   return { service, view, user };
 }

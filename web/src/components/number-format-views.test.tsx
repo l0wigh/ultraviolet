@@ -219,7 +219,7 @@ describe("désassemblage Rizin", () => {
     const store = makeStore();
     const { container } = renderRizin(store);
     const toggle = await waitFor(() => {
-      const button = screen.getAllByRole("button").find((candidate) => candidate.textContent?.trim() === "Disassembly");
+      const button = screen.getAllByRole("button").find((candidate) => candidate.textContent?.trim() === "ASM");
       expect(button).toBeTruthy();
       return button!;
     });

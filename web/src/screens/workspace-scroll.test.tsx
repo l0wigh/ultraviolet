@@ -86,10 +86,11 @@ describe("défilement du panneau de code", () => {
     const { container } = renderWorkspace();
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
 
-    const tabs = container.querySelector("section > div") as HTMLElement;
+    // design v2 : une seule barre de 48 px (navigation + onglets de vue)
+    const tabs = container.querySelector("header") as HTMLElement;
 
     expect(has(tabs, "shrink-0")).toBe(true);
-    expect(has(tabs, "h-9")).toBe(true);
+    expect(has(tabs, "h-12")).toBe(true);
     // la barre d'état (epoch, moteur, nombre de fonctions) n'existe plus hors diagnostic
     expect(container.querySelector("footer")).toBeNull();
   });

@@ -175,8 +175,8 @@ describe("onglet mémorisé", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
-    expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "ASM" }));
+    expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true");
 
     rerender(
       <Workspace
@@ -194,7 +194,7 @@ describe("onglet mémorisé", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "C" }).getAttribute("aria-pressed")).toBe("false");
   });
 });
@@ -232,7 +232,7 @@ describe("cibles de saut dans le désassemblage", () => {
     const user = userEvent.setup();
     const { view, onSelect } = renderAsm();
 
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(view.container.querySelector('[data-location-references^="/function/"]')).toBeTruthy());
 
     // un clic sélectionne, Entrée suit la cible (comme dans IDA)
@@ -246,7 +246,7 @@ describe("cibles de saut dans le désassemblage", () => {
     const user = userEvent.setup();
     const { view } = renderAsm();
 
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     const jump = await waitFor(() => {
       const element = view.container.querySelector('[data-location-references^="/basic-block/"]');
       expect(element).toBeTruthy();
@@ -265,7 +265,7 @@ describe("cibles de saut dans le désassemblage", () => {
     const user = userEvent.setup();
     const { view, onSelect } = renderAsm();
 
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     const address = await waitFor(() => {
       // le mnémonique de la première instruction (les adresses sont dans leur colonne)
       const element = view.container.querySelector('[data-row="0x1010"] [data-token="asm.mnemonic"]');
@@ -329,7 +329,7 @@ describe("aucune requête de graphe", () => {
 
     await user.click(await screen.findByRole("button", { name: "Open" }));
     await waitFor(() => expect(document.querySelector(".ptml")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(document.querySelector(".ptml")).toBeTruthy());
 
     const artifacts = service.calls

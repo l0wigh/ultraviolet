@@ -64,7 +64,7 @@ async function openWorkspace(
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
   return { view, user };
 }

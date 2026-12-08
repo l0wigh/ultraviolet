@@ -345,7 +345,7 @@ describe("défilement en split à grande taille (L3)", () => {
     const { view, user } = await openWorkspace({ split: true });
     setLayoutPrefs({ codeSize: 16 });
     // le volet ASM du split charge le désassemblage comme l'onglet
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(view.container.querySelector('[data-pane="asm"] [data-row]')).toBeTruthy());
 
     const scrollers = [...view.container.querySelectorAll('[data-pane="asm"][data-asm-scroller]')] as HTMLElement[];
@@ -376,7 +376,7 @@ describe("défilement à grande taille (L3)", () => {
   it("g amène la ligne ciblée dans le viewport du scroller à 16 px", async () => {
     const { view, user } = await openWorkspace();
     setLayoutPrefs({ codeSize: 16 });
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(view.container.querySelector('[data-row="0x1001846"]')).toBeTruthy());
 
     const scroller = view.container.querySelector('[data-pane="asm"]') as HTMLElement;
@@ -402,7 +402,7 @@ describe("défilement à grande taille (L3)", () => {
 describe("taille de l'interface", () => {
   it("pose l'échelle et agrandit les textes de l'UI sans toucher au code", async () => {
     const { view, user } = await openWorkspace();
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
 
     const tab = () => view.container.querySelector("[data-sidebar] button");
@@ -427,7 +427,7 @@ describe("taille de l'interface", () => {
 
   it("une ligne .uv-code garde sa taille quand l'UI grandit", async () => {
     const { view, user } = await openWorkspace();
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
     const before = document.documentElement.style.getPropertyValue("--uv-code-size");
     setLayoutPrefs({ uiSize: 16 });
@@ -460,7 +460,7 @@ describe("popover Settings", () => {
   it("les lignes de code suivent la taille du code (labels, xrefs, commentaires)", async () => {
     const { view, user } = await openWorkspace();
     setLayoutPrefs({ codeSize: 16, split: 0.5 });
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await user.click(screen.getByLabelText("Show mnemonic explanations"));
     (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
     fireEvent.keyDown(window, { key: "g" });
@@ -485,7 +485,7 @@ describe("popover Settings", () => {
 describe("hauteur de ligne dérivée (L3)", () => {
   it("la gouttière et les lignes suivent la taille du code", async () => {
     const { view, user } = await openWorkspace();
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(view.container.querySelector("svg[data-jump-arrows]")).toBeTruthy());
 
     const gutterHeight = () =>

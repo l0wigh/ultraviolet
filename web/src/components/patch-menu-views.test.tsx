@@ -148,7 +148,7 @@ for (const engine of ["rizin", "ghidra"] as const) {
         />,
       );
       const toggle = await waitFor(() => {
-        const button = screen.getAllByRole("button").find((candidate) => candidate.textContent?.trim() === "Disassembly");
+        const button = screen.getAllByRole("button").find((candidate) => candidate.textContent?.trim() === "ASM");
         expect(button).toBeTruthy();
         return button!;
       });

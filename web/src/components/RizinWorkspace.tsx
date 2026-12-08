@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Segmented } from "./Segmented";
 import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
 import { NumberFormatMenu } from "./NumberFormatMenu";
 import { renderCLiteral } from "../lib/number-dom";
@@ -1901,15 +1902,16 @@ export function RizinWorkspace({
         ) : null}
         {asmOptions ? (
           <>
-        <label className="ml-auto flex items-center gap-1" title="Graph view (Space)">
-          <input
-            type="checkbox"
-            aria-label="Graph view"
-            checked={graph}
-            onChange={(event) => setGraph(event.target.checked)}
+        <div className="ml-auto" title="Graph view (Space)">
+          <Segmented
+            label="Graph view"
+            size="sm"
+            segments={[
+              { id: "linear", label: "Linear", pressed: !graph, onClick: () => setGraph(false) },
+              { id: "cfg", label: "CFG", pressed: graph, onClick: () => setGraph(true) },
+            ]}
           />
-          Graph
-        </label>
+        </div>
         <label className="flex items-center gap-1">
           <input
             type="checkbox"

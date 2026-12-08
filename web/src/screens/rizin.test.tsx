@@ -41,7 +41,7 @@ async function openRizin(options: FakeServiceOptions = {}) {
   const user = userEvent.setup();
   // la barre unique démarre sur le C : on passe au désassemblage pour les tests de lignes
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
   return { service: fake, view, user };
 }
@@ -159,7 +159,7 @@ it("Tab bascule entre les deux vues à la position correspondante", async () => 
   // C → Disassembly : la première instruction de la ligne est sélectionnée
   await user.keyboard("{Tab}");
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true"),
+    expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true"),
   );
   await waitFor(() =>
     expect(view.container.querySelector("[data-row][data-selected='true']")?.getAttribute("data-row")).toBe("0x1000"),
@@ -174,7 +174,7 @@ it("garde Strings et les appelants (X) disponibles en Rizin", async () => {
   await waitFor(() => expect(screen.getByText("total %d")).toBeTruthy());
 
   // X sur la fonction courante : panneau des appelants
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await user.keyboard("x");
   await waitFor(() => expect(screen.getByRole("button", { name: /Called by/ })).toBeTruthy());
   expect(view.container).toBeTruthy();
@@ -205,7 +205,7 @@ describe("avenant 1", () => {
   it("n'affiche qu'une seule barre d'onglets en Rizin", async () => {
     const { view } = await openRizin();
     expect(screen.getAllByRole("button", { name: "C" })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Disassembly" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "ASM" })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Hex" })).toHaveLength(1);
     expect((screen.getByRole("button", { name: "Hex" }) as HTMLButtonElement).disabled).toBe(false);
     expect(view.container).toBeTruthy();

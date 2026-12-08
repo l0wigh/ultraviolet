@@ -416,11 +416,12 @@ export function SidePanel({
                   onClick={() => onSelect(item.id)}
                   title={`${item.name} — ${item.address}`}
                   aria-selected={item.id === selectedId}
+                  aria-current={item.id === selectedId ? "true" : undefined}
                   className={[
-                    "flex h-full w-full items-center gap-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] truncate",
+                    "flex h-full w-full items-center gap-2 border-l-2 px-3 text-left font-mono text-[calc(13px*var(--uv-ui-scale))] leading-[18px] truncate",
                     item.id === selectedId
-                      ? "bg-glass-white-04 text-soft-quartz halo-active"
-                      : "text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
+                      ? "border-horizon-glow bg-glass-white-04 text-soft-quartz halo-active"
+                      : "border-transparent text-ash-lilac hover:bg-glass-white-02 hover:text-soft-quartz",
                   ].join(" ")}
                 >
                   <span className="w-[9px] shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
@@ -438,6 +439,9 @@ export function SidePanel({
                   {item.relayOf ? (
                     <span className="ml-2 shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{relaySuffix(item.relayOf)}</span>
                   ) : null}
+                  <span data-function-address="" className="ml-auto shrink-0 pl-2 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+                    {item.address}
+                  </span>
                 </button>
               )}
             />

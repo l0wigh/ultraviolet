@@ -107,7 +107,7 @@ it("changer de fonction remet le défilement du C en haut", async () => {
 
 it("garde le défilement du désassemblage après une édition", async () => {
   const { service, view, user } = await openProject("ghidra");
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   const pane = await waitFor(() => {
     const element = view.container.querySelector('[data-pane="asm"]') as HTMLElement | null;
     expect(element).toBeTruthy();

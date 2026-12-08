@@ -47,7 +47,7 @@ describe.skipIf(!BASE)("workspace against the real engine daemon", () => {
     expect(container.querySelector(".ptml script")).toBeNull();
 
     // asm réel
-    await userEvent.click(screen.getByRole("button", { name: "Disassembly" }));
+    await userEvent.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(container.querySelector('[data-token="asm.mnemonic"]')).toBeTruthy(), { timeout: 30_000 });
 
     console.log(`[ui] real C+asm rendered: ${container.querySelectorAll("[data-token]").length} tokens`);

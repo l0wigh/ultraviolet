@@ -167,7 +167,7 @@ it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
 
   const row = view.container.querySelector("[data-row]") as HTMLElement;
@@ -310,7 +310,7 @@ it("formate une constante du C en décimal et le garde après remontage", async 
 
 it("formate un opérande immédiat du désassemblage en décimal", async () => {
   const { view, user } = await openGhidraC();
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   const selector = '[data-token="asm.immediate-value"]';
 
   const token = await waitFor(() => {

@@ -78,7 +78,7 @@ it("rev.ng : g sur une instruction au milieu de la fonction la sélectionne et l
     { "0x5004": { kind: "instruction", function: "/function/0x1000:Code_x86_64", address: "0x5004" } },
   );
   // chez rev.ng le champ de saut vit dans la vue Disassembly
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
   const calls: unknown[] = [];
   const original = Element.prototype.scrollIntoView;
@@ -92,7 +92,7 @@ it("rev.ng : g sur une instruction au milieu de la fonction la sélectionne et l
     Element.prototype.scrollIntoView = original;
   }
   // l'onglet Disassembly est actif et l'instruction est centrée
-  expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true");
 
   const centred = calls.find(
     (call) =>
@@ -119,7 +119,7 @@ it("g sur le début de la fonction ouvre toujours le C", async () => {
 it("rev.ng : la ligne patchée est marquée dans le désassemblage de la fonction", async () => {
   // le désassemblage rev.ng simulé vit à 0x5000… : le patch vise une de ces lignes
   const { view, user } = await openProject("revng", [{ ...patch, address: "0x5004", offset: 0x5004 }]);
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   const marked = await waitFor(() => {
     const element = view.container.querySelector('[data-row="0x5004"][data-uv-patched="true"]') as HTMLElement | null;
     expect(element).toBeTruthy();
@@ -164,7 +164,7 @@ it("barre de commandes : navigateAddress sélectionne l'instruction dans le dés
   await waitFor(() =>
     expect(view.container.querySelector('[data-row="0x1001846"][data-selected="true"]')).toBeTruthy(),
   );
-  expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 it("barre de commandes : sans navigateAddress, le comportement d'avant est conservé", async () => {
@@ -206,7 +206,7 @@ it("rev.ng : g vers une instruction d'une autre fonction bascule sur son désass
       "0x5010": { kind: "instruction", function: "/function/0x1010:Code_x86_64", address: "0x5010" },
     },
   );
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
 
   await goto(user, "0x5010");

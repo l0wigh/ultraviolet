@@ -74,7 +74,7 @@ async function openAsm() {
   );
   const user = userEvent.setup();
   // onglet Disassembly
-  await user.click(await screen.findByRole("button", { name: "Disassembly" }));
+  await user.click(await screen.findByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector("[data-asm-scroller]")).toBeTruthy());
   return { view, user };
 }
@@ -87,7 +87,7 @@ it("par défaut : vue linéaire, aucun graphe", async () => {
 
 it("la case Graph view affiche un bloc par bloc de base", async () => {
   const { view, user } = await openAsm();
-  await user.click(screen.getByRole("checkbox", { name: "Graph view" }));
+  await user.click(screen.getByRole("button", { name: "CFG" }));
 
   const graph = await waitFor(() => {
     const element = view.container.querySelector("[data-asm-graph]");
@@ -122,7 +122,7 @@ it("Espace bascule, mais pas depuis un champ de saisie", async () => {
 
 it("le mode n'est pas mémorisé : un remontage repart en vue linéaire", async () => {
   const first = await openAsm();
-  await first.user.click(screen.getByRole("checkbox", { name: "Graph view" }));
+  await first.user.click(screen.getByRole("button", { name: "CFG" }));
   await waitFor(() => expect(first.view.container.querySelector("[data-asm-graph]")).toBeTruthy());
   first.view.unmount();
 

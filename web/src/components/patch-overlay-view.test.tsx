@@ -56,7 +56,7 @@ it("la vue de fonction affiche le code patché (je au lieu de jne)", async () =>
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => {
     const body = view.container.querySelector('[data-row="0x1001846"] [data-asm-body]');
     expect(body?.textContent ?? "").toContain("je");

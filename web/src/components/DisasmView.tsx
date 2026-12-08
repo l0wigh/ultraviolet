@@ -1,4 +1,5 @@
 import { useCodeMetrics } from "../lib/layout-prefs";
+import { Segmented } from "./Segmented";
 import { useFollowStop } from "../lib/use-follow-stop";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisasmSource } from "../api/disasm";
@@ -920,15 +921,16 @@ export function DisasmView({
         >
           Calls
         </button>
-        <label className="ml-2 flex items-center gap-1" title="Graph view (Space)">
-          <input
-            type="checkbox"
-            aria-label="Graph view"
-            checked={graph}
-            onChange={(event) => setGraph(event.target.checked)}
+        <div className="ml-2" title="Graph view (Space)">
+          <Segmented
+            label="Graph view"
+            size="sm"
+            segments={[
+              { id: "linear", label: "Linear", pressed: !graph, onClick: () => setGraph(false) },
+              { id: "cfg", label: "CFG", pressed: graph, onClick: () => setGraph(true) },
+            ]}
           />
-          Graph
-        </label>
+        </div>
         <label className="ml-2 flex items-center gap-1">
           <input
             type="checkbox"

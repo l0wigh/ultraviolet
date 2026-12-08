@@ -49,7 +49,7 @@ async function openAsm(extra: unknown[] = [STRING_REF]) {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-row="0x1001846"]')).toBeTruthy());
   return { view, user };
 }

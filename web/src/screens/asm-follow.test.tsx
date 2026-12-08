@@ -44,7 +44,7 @@ async function openAsm(engine: "rizin" | "ghidra") {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   const pane = await waitFor(() => {
     const element = view.container.querySelector('[data-pane="asm"]') as HTMLElement | null;
     expect(element).toBeTruthy();
@@ -173,7 +173,7 @@ async function openRevng(extra = REVNG_JUMPS) {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-row="0x5000"]')).toBeTruthy(), { timeout: 5000 });
   return { service, view, user };
 }

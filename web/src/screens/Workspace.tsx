@@ -8,6 +8,8 @@ import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
+import { Segmented } from "../components/Segmented";
+import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { ThemeSelect } from "../components/ThemeSelect";
 import { SettingsPopover } from "../components/SettingsPopover";
 import { DebugBar } from "../components/DebugBar";
@@ -46,12 +48,6 @@ import { buildSyncMap, nearestCLine, type SyncMap } from "../lib/sync";
 import { sanitizePtml } from "../lib/sanitize";
 
 type Tab = "c" | "disassembly" | "hex" | "listing";
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "c", label: "C" },
-  { id: "disassembly", label: "Disassembly" },
-  { id: "hex", label: "Hex" },
-];
 
 /** Clé de mémorisation du split view. */
 /** Identifiants internes du moteur, jamais affichés tels quels. */
@@ -158,6 +154,7 @@ export function Workspace({
   useEffect(() => setSplitRatio(layout.split), [layout.split]);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const explainOn = useExplainPreference();
   const [searchOpen, setSearchOpen] = useState(false);
   /** Appelants ou utilisations demandés depuis un onglet (« Called by » / « Used by »). */
   const [callersOf, setCallersOf] = useState<{
@@ -1242,100 +1239,72 @@ export function Workspace({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-night-violet text-[calc(13px*var(--uv-ui-scale))] leading-[18px]">
-      <header data-epoch={status?.epoch ?? ""} className="flex h-11 shrink-0 items-center gap-3 border-b border-glass-white-10 px-3">
-        <button
-          type="button"
-          onClick={onHome}
-          className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
-        >
-          ← Projects
-        </button>
-        <div className="flex items-center gap-1">
+      <header
+        data-epoch={status?.epoch ?? ""}
+        data-topbar=""
+        className="flex h-12 shrink-0 items-center gap-2 border-b border-glass-white-10 px-3 max-[899px]:h-auto max-[899px]:min-h-12 max-[899px]:flex-wrap max-[899px]:py-1"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-[899px]:basis-full">
           <button
             type="button"
-            onClick={() => window.history.back()}
-            title="Back (Alt+←)"
-            aria-label="Back"
-            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
+            onClick={onHome}
+            className="shrink-0 rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
           >
-            ←
+            ← Projects
           </button>
-          <button
-            type="button"
-            onClick={() => window.history.forward()}
-            title="Forward (Alt+→)"
-            aria-label="Forward"
-            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
-          >
-            →
-          </button>
-        </div>
-        <span className="font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam">ultraviolet</span>
-        {projectName ? (
-          <>
-            <span className="h-4 w-px bg-glass-white-10" aria-hidden="true" />
-            <span className="max-w-[220px] truncate text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac" title={projectName}>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => window.history.back()}
+              title="Back (Alt+←)"
+              aria-label="Back"
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              onClick={() => window.history.forward()}
+              title="Forward (Alt+→)"
+              aria-label="Forward"
+              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz"
+            >
+              →
+            </button>
+          </div>
+          <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam max-[1199px]:hidden">ultraviolet</span>
+          {projectName ? (
+            <span
+              className="max-w-[160px] shrink-0 truncate font-mono text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
+              title={projectName}
+            >
               {projectName}
             </span>
-          </>
-        ) : null}
-        <span className="h-4 w-px bg-glass-white-10" aria-hidden="true" />
-        <span
-          className={[
-            "rounded-full border px-2 py-[1px] text-[calc(10px*var(--uv-ui-scale))] tracking-[1px]",
-            engine === "revng" ? "border-glass-white-10 text-dim-fog" : "border-lilac-beam/60 text-lilac-beam",
-          ].join(" ")}
-        >
-          {ENGINE_LABEL[engine]}
-        </span>
-        {analysis === "full" ? (
-          <span
-            title="Full analysis: Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes"
-            className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-[calc(10px*var(--uv-ui-scale))] tracking-[1px] text-lilac-beam"
-          >
-            full
+          ) : null}
+          <span className="min-w-0 truncate text-[calc(13px*var(--uv-ui-scale))] text-soft-quartz" data-current-function="">
+            <span aria-hidden="true" className="pr-2 text-dim-fog">/</span>
+            {current?.name ?? "no function"}
           </span>
-        ) : null}
-        <span className="truncate text-[calc(13px*var(--uv-ui-scale))] text-soft-quartz">{current?.name ?? "no function"}</span>
-        {current ? <span className="font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">{current.address}</span> : null}
-        <div className="ml-auto flex items-center gap-2 text-[calc(12px*var(--uv-ui-scale))]">
-          <button
-            type="button"
-            aria-label="Toggle sidebar"
-            aria-pressed={layout.sidebarOpen}
-            title="Toggle sidebar (Ctrl+B)"
-            onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
-            className="rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
-          >
-            ▤
-          </button>
-          <button
-            type="button"
-            aria-label="Debug"
-            aria-pressed={emu.active}
-            title="Debug (F9)"
-            onClick={() => {
-              // après `exited` / `faulted`, Debug relance : la boîte se rouvre
-              const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
-              if (!emu.active || finished) emu.openStart();
-              else emu.setDrawerOpen(!emu.drawerOpen);
-            }}
-            className={[
-              "rounded-full border px-2 py-[2px] transition",
-              emu.active ? "border-emu-pc/60 text-emu-pc" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
-            ].join(" ")}
-          >
-            Debug
-          </button>
-          <ThemeSelect />
-          <SettingsPopover />
-          <span className="text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
-          {/* l'état normal ne s'affiche pas : seulement démarrage, panne ou mode démo */}
+          {current ? (
+            <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">{current.address}</span>
+          ) : null}
+          {/* texte discret ; la pastille ne sert qu'aux états anormaux (arrêt, démarrage, démo) */}
+          <span data-engine-label="" className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+            {ENGINE_LABEL[engine]}
+          </span>
+          {analysis === "full" ? (
+            <span
+              title="Full analysis: Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes"
+              className="shrink-0 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam"
+            >
+              full
+            </span>
+          ) : null}
           {engineBadge ? (
             <span
               role="status"
               className={[
-                "rounded-full border px-2 py-[1px]",
+                "shrink-0 rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))]",
                 engineBadge.tone === "error" ? "border-danger-line/50 text-danger" : "border-horizon-glow/60 text-lilac-beam",
               ].join(" ")}
               title={status?.detail ?? ""}
@@ -1343,6 +1312,173 @@ export function Workspace({
               {engineBadge.text}
             </span>
           ) : null}
+        </div>
+
+        <Segmented
+          label="View"
+          segments={[
+            {
+              id: "c",
+              label: "C",
+              pressed: tab === "c" && !split,
+              onClick: () => {
+                applySplit(false);
+                setTab("c");
+              },
+            },
+            {
+              id: "disassembly",
+              label: "ASM",
+              title: "Disassembly",
+              pressed: tab === "disassembly" && !split,
+              onClick: () => {
+                applySplit(false);
+                setTab("disassembly");
+              },
+            },
+            {
+              id: "split",
+              label: "Split",
+              title: "Split view (Ctrl+Shift+S)",
+              pressed: split && (tab === "c" || tab === "disassembly"),
+              onClick: () => {
+                if (split && (tab === "c" || tab === "disassembly")) {
+                  applySplit(false);
+                  return;
+                }
+                applySplit(true);
+                if (tab !== "c" && tab !== "disassembly") setTab("c");
+              },
+            },
+            {
+              id: "hex",
+              label: "Hex",
+              pressed: tab === "hex",
+              onClick: () => setTab("hex"),
+            },
+            ...(listingAddress
+              ? [
+                  {
+                    id: "listing",
+                    label: "Listing",
+                    title: `Linear listing at ${listingAddress}`,
+                    pressed: tab === "listing",
+                    onClick: () => setTab("listing"),
+                  },
+                ]
+              : []),
+            {
+              id: "debug",
+              label: "Debug",
+              ariaLabel: "Debug",
+              title: "Debug (F9)",
+              pressed: emu.active,
+              onClick: () => {
+                // après `exited` / `faulted`, Debug relance : la boîte se rouvre
+                const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
+                if (!emu.active || finished) emu.openStart();
+                else emu.setDrawerOpen(!emu.drawerOpen);
+              },
+            },
+          ]}
+        />
+
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-[calc(12px*var(--uv-ui-scale))] max-[899px]:basis-full max-[899px]:flex-wrap">
+          <span className="pr-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
+            {editBusy ? "Saving…" : busy ? "Loading…" : ""}
+          </span>
+          {commandNotice ? (
+            <span
+              role="status"
+              data-command-notice=""
+              className="min-w-0 max-w-[220px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac"
+              title={commandNotice}
+            >
+              {commandNotice}
+            </span>
+          ) : null}
+          {syncNotice ? (
+            <span role="status" className="min-w-0 max-w-[200px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam" title={syncNotice}>
+              {syncNotice}
+            </span>
+          ) : null}
+          {historyNotice ? (
+            <span role="alert" className="pr-1 text-[calc(11px*var(--uv-ui-scale))] text-danger" title={historyNotice}>
+              {historyNotice}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Command palette"
+            title="Command palette (Ctrl+P)"
+            onClick={() => setPaletteOpen(true)}
+            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
+          >
+            Palette <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">Ctrl+P</kbd>
+          </button>
+          <button
+            type="button"
+            aria-label="Explain"
+            aria-pressed={explainOn}
+            title="Explain mnemonics (Shift+E)"
+            onClick={toggleExplainPreference}
+            className={[
+              "shrink-0 rounded-full border px-2 py-[2px] transition",
+              explainOn ? "border-horizon-glow/60 text-lilac-beam" : "border-glass-white-10 text-ash-lilac hover:text-soft-quartz",
+            ].join(" ")}
+          >
+            Explain <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">Shift+E</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={() => void stepHistory("undo")}
+            disabled={!edits?.canUndo || editBusy}
+            aria-label="Undo"
+            title={
+              edits?.canUndo && undoLabel(edits)
+                ? `Undo: ${undoLabel(edits)}`
+                : "Nothing to undo"
+            }
+            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+          >
+            ↶ Undo
+          </button>
+          <button
+            type="button"
+            onClick={() => void stepHistory("redo")}
+            disabled={!edits?.canRedo || editBusy}
+            aria-label="Redo"
+            title={
+              edits?.canRedo && redoLabel(edits)
+                ? `Redo: ${redoLabel(edits)}`
+                : "Nothing to redo"
+            }
+            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+          >
+            ↷ Redo
+          </button>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            disabled={!current || content === null}
+            aria-label="Copy"
+            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+          >
+            {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
+          </button>
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            aria-pressed={layout.sidebarOpen}
+            title="Toggle sidebar (Ctrl+B)"
+            onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
+            className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
+          >
+            ▤
+          </button>
+          <ThemeSelect />
+          <SettingsPopover />
+          <span className="shrink-0 text-dim-fog">{functions.length.toLocaleString("en-US")} functions</span>
         </div>
       </header>
       {emu.active ? (
@@ -1477,116 +1613,6 @@ export function Workspace({
         )}
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-glass-white-10 px-2">
-            {TABS.map((entry) => {
-              // parité Rizin : les onglets C / Disassembly / Hex sont tous actifs
-              const unavailable = false;
-              return (
-              <button
-                key={entry.id}
-                type="button"
-                onClick={() => !unavailable && setTab(entry.id)}
-                aria-pressed={tab === entry.id}
-                disabled={unavailable}
-                title={unavailable ? "Not available with the Rizin engine" : undefined}
-                className={[
-                  "rounded-full px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] transition",
-                  tab === entry.id
-                    ? "bg-glass-white-04 text-soft-quartz halo-active"
-                    : "text-ash-lilac hover:text-soft-quartz",
-                ].join(" ")}
-              >
-                {entry.label}
-              </button>
-              );
-            })}
-            {listingAddress ? (
-              <button
-                type="button"
-                onClick={() => setTab("listing")}
-                aria-pressed={tab === "listing"}
-                title={`Linear listing at ${listingAddress}`}
-                className={[
-                  "rounded-full px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] transition",
-                  tab === "listing"
-                    ? "bg-glass-white-04 text-soft-quartz halo-active"
-                    : "text-ash-lilac hover:text-soft-quartz",
-                ].join(" ")}
-              >
-                Listing
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => applySplit(!split)}
-              aria-pressed={split}
-              title="Split view (Ctrl+Shift+S)"
-              className="ml-auto rounded-full border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
-            >
-              Split
-            </button>
-            <span className="pr-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-              {editBusy ? "Saving…" : busy ? "Loading…" : ""}
-            </span>
-            {commandNotice ? (
-              <span
-                role="status"
-                data-command-notice=""
-                className="max-w-[280px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac"
-                title={commandNotice}
-              >
-                {commandNotice}
-              </span>
-            ) : null}
-            {syncNotice ? (
-              <span role="status" className="max-w-[260px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam" title={syncNotice}>
-                {syncNotice}
-              </span>
-            ) : null}
-            {historyNotice ? (
-              <span role="alert" className="pr-1 text-[calc(11px*var(--uv-ui-scale))] text-danger" title={historyNotice}>
-                {historyNotice}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => void stepHistory("undo")}
-              disabled={!edits?.canUndo || editBusy}
-              aria-label="Undo"
-              title={
-                edits?.canUndo && undoLabel(edits)
-                  ? `Undo: ${undoLabel(edits)}`
-                  : "Nothing to undo"
-              }
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
-            >
-              ↶ Undo
-            </button>
-            <button
-              type="button"
-              onClick={() => void stepHistory("redo")}
-              disabled={!edits?.canRedo || editBusy}
-              aria-label="Redo"
-              title={
-                edits?.canRedo && redoLabel(edits)
-                  ? `Redo: ${redoLabel(edits)}`
-                  : "Nothing to redo"
-              }
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
-            >
-              ↷ Redo
-            </button>
-            <button
-              type="button"
-              onClick={() => void copy()}
-              disabled={!current || content === null}
-              aria-label="Copy"
-              className="rounded-full border border-glass-white-10 px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
-            >
-              {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
-            </button>
-          </div>
-
           {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
               défilement, ce conteneur ne fait que clipper. La garde de rendu
               évite qu'une vue en erreur laisse un écran noir. */}

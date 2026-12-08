@@ -79,11 +79,11 @@ describe("une seule requête d'artefact en vol", () => {
     render(<Harness />);
 
     // rafale : les deux onglets, puis deux autres fonctions
-    for (const name of ["Disassembly", "C", "Disassembly", "C"]) {
+    for (const name of ["ASM", "C", "ASM", "C"]) {
       await user.click(screen.getByRole("button", { name }));
     }
     await user.click(screen.getByRole("option", { name: /demo_helper/ }));
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await user.click(screen.getByRole("option", { name: /demo_tail/ }));
 
     await waitFor(() => expect(fake.artifactInFlight).toBe(0), { timeout: 5000 });
@@ -100,7 +100,7 @@ describe("une seule requête d'artefact en vol", () => {
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
     expect(fake.artifactCalls).toBe(1); // C à l'ouverture, seul artefact demandé
 
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(fake.artifactCalls).toBe(2));
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
 
@@ -110,7 +110,7 @@ describe("une seule requête d'artefact en vol", () => {
     expect(fake.artifactCalls).toBe(2);
 
     // retour au désassemblage : en cache aussi
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
     expect(fake.artifactCalls).toBe(2);
   });

@@ -39,7 +39,7 @@ async function openDisasm(options: FakeServiceOptions = {}) {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-row="0x5000"]')).toBeTruthy(), { timeout: 5000 });
   return { service: fake, view, user };
 }
@@ -244,7 +244,7 @@ it("H et R changent l'affichage de l'opérande immédiat et le persistent", asyn
   // persistance : on change de fonction puis on revient, l'affichage revient du service
   await user.click(view.container.querySelector('[data-row="0x5000"] [data-token="asm.mnemonic"]') as HTMLElement);
   await user.click(screen.getByRole("button", { name: "C" }));
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() =>
     expect(
       view.container.querySelector('[data-row="0x5004"] [data-token="asm.immediate-value"]')?.textContent,
@@ -308,7 +308,7 @@ it("Entrée suit la cible d'un appel", async () => {
   await user.click(view.container.querySelector('[data-row="0x5014"] [data-token="asm.mnemonic"]') as HTMLElement);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(window.location.hash).toContain(encodeURIComponent("/function/0x1010")));
-  expect(within(view.container).getByRole("button", { name: "Disassembly" })).toBeTruthy();
+  expect(within(view.container).getByRole("button", { name: "ASM" })).toBeTruthy();
 });
 
 it("la croix ferme le panneau Xrefs et rend le focus à la vue", async () => {

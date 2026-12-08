@@ -94,7 +94,7 @@ it("Tab depuis Disassembly ouvre le C sur la ligne de l'instruction", async () =
   await waitFor(() => expect(view.container.textContent ?? "").toContain("WARNING: Variable defined"));
 
   // 2. retour au désassemblage : la sélection est sur la première instruction
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   const rows = await waitFor(() => {
     const found = view.container.querySelectorAll("[data-row]");
     expect(found.length).toBeGreaterThan(0);
@@ -261,7 +261,7 @@ it("sur la fixture réelle, chaque instruction affiche exactement mnémonique + 
     />,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
 
   const rows = await waitFor(() => {
     const found = view.container.querySelectorAll("[data-row]");
@@ -304,7 +304,7 @@ it("le clic sur la cible d'un appel navigue toujours", async () => {
     />,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
 
   const target = await waitFor(() => {
     const element = view.container.querySelector('[data-row] [data-asm-body] button') as HTMLElement | null;
@@ -387,7 +387,7 @@ it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async 
     />,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
 
   const jump = await waitFor(() => {
     const element = [...view.container.querySelectorAll("[data-asm-body] button")].find(
@@ -405,7 +405,7 @@ it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async 
 
 it("espace l'adresse et l'instruction comme la vue rev.ng (8 px mesurés)", async () => {
   const { view, user } = renderRizin();
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   const body = await waitFor(() => {
     const element = view.container.querySelector("[data-asm-body]") as HTMLElement | null;
     expect(element).toBeTruthy();

@@ -244,7 +244,7 @@ describe("Tab hors split", () => {
     const { container } = renderWorkspace();
 
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await selectRow(user, container, withLineAddress);
 
     await user.keyboard("{Tab}");
@@ -277,7 +277,7 @@ describe("Tab hors split", () => {
 
     await user.keyboard("{Tab}");
     await waitFor(
-      () => expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true"),
+      () => expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true"),
       { timeout: 30_000 },
     );
     await waitFor(
@@ -295,7 +295,7 @@ describe("Tab hors split", () => {
     const { container } = renderWorkspace();
 
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await selectRow(user, container, withoutLine);
 
     const expected = nearestCLine(map, withoutLine);

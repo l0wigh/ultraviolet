@@ -62,7 +62,7 @@ async function openWorkspace(options: { switchFunction?: boolean; listing?: bool
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
   // les lignes ASM (marqueur pc, pastilles) vivent dans l'onglet Disassembly
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
   return { view, user };
 }
@@ -291,7 +291,7 @@ describe("points d'arrêt (point 4)", () => {
     view.unmount();
     const again = render(<App />);
     await waitFor(() => expect(again.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
     await waitFor(() => expect(again.container.querySelector("[data-row]")).toBeTruthy(), { timeout: 5000 });
     await startSession(user);
 
@@ -387,7 +387,7 @@ describe("suivi de pc par onglet (point 3)", () => {
     await startSession(user);
     fireEvent.keyDown(window, { key: "F9" });
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Disassembly" }).getAttribute("aria-pressed")).toBe("true"),
+      expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true"),
     );
   });
 });

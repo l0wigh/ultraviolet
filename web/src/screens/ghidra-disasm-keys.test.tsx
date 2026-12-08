@@ -30,7 +30,7 @@ async function open() {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
   const selected = () => view.container.querySelector("[data-row][data-selected='true']")?.getAttribute("data-row");
   return { service, view, user, selected };
@@ -165,7 +165,7 @@ it("Entrée suit la référence active, pas la première (3 refs, 2 fonctions)",
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Disassembly" }));
+  await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector("[data-row]")).toBeTruthy());
 
   await user.keyboard("x");

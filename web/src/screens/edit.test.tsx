@@ -63,7 +63,7 @@ async function waitPanel(view: ReturnType<typeof render>) {
 
 /** Noms affichés dans la liste latérale (le préfixe est le type de fonction). */
 function listNames(): string[] {
-  return screen.getAllByRole("option").map((option) => (option.textContent ?? "").replace(/^[ƒti]/, "").trim());
+  return screen.getAllByRole("option").map((option) => (option.textContent ?? "").replace(/^[ƒti]/, "").replace(/\s*0x[0-9a-f]+$/i, "").trim());
 }
 
 function editCalls(service: FakeService) {

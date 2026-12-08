@@ -40,7 +40,7 @@ const PREFIXES = [
 /** Suffixes de classes qui ne sont **pas** des couleurs (utilitaires Tailwind). */
 const NON_COLOUR = new Set([
   // côtés / axes / positions
-  "b", "t", "l", "r", "x", "y", "s", "e", "0", "2", "4", "8", "x-2", "y-2",
+  "l-2", "b", "t", "l", "r", "x", "y", "s", "e", "0", "2", "4", "8", "x-2", "y-2",
   "left", "right", "center", "justify", "start", "end", "top", "bottom",
   // tailles de police et de texte
   "xs", "sm", "base", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl", "8xl", "9xl",

@@ -137,7 +137,7 @@ describe("aller-retour C → Disassembly → C → Disassembly", () => {
     expect(container.querySelectorAll('[data-token^="c."]').length).toBeGreaterThan(0);
 
     for (let tour = 0; tour < 2; tour += 1) {
-      await user.click(screen.getByRole("button", { name: "Disassembly" }));
+      await user.click(screen.getByRole("button", { name: "ASM" }));
       await waitFor(() => expect(container.querySelectorAll("[data-row]").length).toBe(LINES));
       expect(container.querySelectorAll('[data-token^="c."]').length).toBe(0);
       expect(container.textContent).toContain(`${LINES} instructions`);
@@ -183,7 +183,7 @@ describe("fenêtre de rendu pendant le chargement", () => {
     );
 
     await waitFor(() => expect(container.querySelectorAll('[data-token^="c."]').length).toBeGreaterThan(0));
-    await user.click(screen.getByRole("button", { name: "Disassembly" }));
+    await user.click(screen.getByRole("button", { name: "ASM" }));
 
     // pendant l'attente : ni lignes, ni jetons de C
     await waitFor(() => expect(container.textContent).toContain("Loading"));
