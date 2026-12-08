@@ -107,6 +107,28 @@ export function SidePanel({
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
   const tabsRef = useRef<HTMLDivElement | null>(null);
+  /** Onglets cachés par le défilement horizontal, de chaque côté (indice discret). */
+  const [tabsOverflow, setTabsOverflow] = useState({ left: false, right: false });
+  const measureTabs = useCallback(() => {
+    const bar = tabsRef.current;
+    if (!bar) return;
+    const left = bar.scrollLeft > 1;
+    const right = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1;
+    setTabsOverflow((current) => (current.left === left && current.right === right ? current : { left, right }));
+  }, []);
+  // les compteurs changent la largeur des onglets : on remesure à chaque rendu (état gardé, pas de boucle)
+  useEffect(measureTabs);
+  useEffect(() => {
+    const bar = tabsRef.current;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measureTabs);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [measureTabs]);
+  const scrollTabs = (direction: -1 | 1) => {
+    const bar = tabsRef.current;
+    if (bar) bar.scrollBy?.({ left: direction * Math.max(80, bar.clientWidth * 0.6), behavior: "smooth" });
+  };
   // une seule ligne, défilement horizontal : l'onglet actif reste visible
   useEffect(() => {
     const active = tabsRef.current?.querySelector('[aria-pressed="true"]') as HTMLElement | null;
@@ -286,10 +308,23 @@ export function SidePanel({
 
   return (
     <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col border-r border-glass-white-10">
+      <div className="relative min-w-0 shrink-0 border-b border-glass-white-10">
+      {tabsOverflow.left ? (
+        <button
+          type="button"
+          data-tabs-more="left"
+          aria-label="Show previous tabs"
+          onClick={() => scrollTabs(-1)}
+          className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-start bg-linear-to-r from-night-violet to-transparent pl-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+        >
+          ‹
+        </button>
+      ) : null}
       <div
         ref={tabsRef}
         data-side-tabs
-        className="side-tabs side-tabs-row min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1"
+        onScroll={measureTabs}
+        className="side-tabs side-tabs-row min-w-0 max-w-full px-2 py-1"
       >
         {(["functions", "imports", "strings", "names", "exports", "segments", "patches"] as SideTab[]).map((entry) => (
           <button
@@ -314,6 +349,18 @@ export function SidePanel({
             ) : null}
           </button>
         ))}
+      </div>
+      {tabsOverflow.right ? (
+        <button
+          type="button"
+          data-tabs-more="right"
+          aria-label="Show more tabs"
+          onClick={() => scrollTabs(1)}
+          className="absolute inset-y-0 right-0 z-10 flex w-7 items-center justify-end bg-linear-to-l from-night-violet to-transparent pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+        >
+          ›
+        </button>
+      ) : null}
       </div>
 
       {tab === "functions" || tab === "names" ? (

@@ -9,7 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SidePanel } from "../components/SidePanel";
 import { inertIndex } from "../test/inert-index";
@@ -98,5 +98,81 @@ describe("barre d'onglets de la barre latérale", () => {
     document.body.appendChild(probe);
     expect(probe.scrollWidth).toBe(0);
     probe.remove();
+  });
+});
+
+
+describe("indice de débordement des onglets", () => {
+  function renderPanel() {
+    return render(
+      <SidePanel
+        functions={[]}
+        selectedId={null}
+        onSelect={() => {}}
+        index={inertIndex}
+        epochToken="p1:0"
+        onCallers={() => {}}
+        onStringUses={() => {}}
+        onCopyString={() => {}}
+        onShowInHex={() => {}}
+        nav={nav}
+        onOpenName={() => {}}
+        onOpenSegment={() => {}}
+        loadingFunctions={false}
+        errorFunctions={null}
+      />,
+    );
+  }
+
+  /** jsdom ne mesure rien : on impose les mesures de la barre d'onglets. */
+  function fakeLayout(scrollWidth: number, clientWidth: number) {
+    const proto = HTMLElement.prototype;
+    const original = {
+      scrollWidth: Object.getOwnPropertyDescriptor(proto, "scrollWidth"),
+      clientWidth: Object.getOwnPropertyDescriptor(proto, "clientWidth"),
+    };
+    const define = (name: "scrollWidth" | "clientWidth", value: number) =>
+      Object.defineProperty(proto, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.hasAttribute("data-side-tabs") ? value : 0;
+        },
+      });
+    define("scrollWidth", scrollWidth);
+    define("clientWidth", clientWidth);
+    return () => {
+      for (const name of ["scrollWidth", "clientWidth"] as const) {
+        if (original[name]) Object.defineProperty(proto, name, original[name]!);
+        else delete (proto as unknown as Record<string, unknown>)[name];
+      }
+    };
+  }
+
+  it("apparaît quand les onglets débordent, des deux côtés selon le défilement", async () => {
+    const restore = fakeLayout(440, 300);
+    try {
+      const { container } = renderPanel();
+      await waitFor(() => expect(container.querySelector('[data-tabs-more="right"]')).toBeTruthy());
+      expect(container.querySelector('[data-tabs-more="left"]')).toBeNull();
+
+      const bar = container.querySelector("[data-side-tabs]") as HTMLElement;
+      bar.scrollLeft = 140;
+      fireEvent.scroll(bar);
+      await waitFor(() => expect(container.querySelector('[data-tabs-more="right"]')).toBeNull());
+      expect(container.querySelector('[data-tabs-more="left"]')).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  it("n'apparaît pas quand tout tient", async () => {
+    const restore = fakeLayout(300, 300);
+    try {
+      const { container } = renderPanel();
+      await waitFor(() => expect(container.querySelector("[data-side-tabs]")).toBeTruthy());
+      expect(container.querySelector("[data-tabs-more]")).toBeNull();
+    } finally {
+      restore();
+    }
   });
 });

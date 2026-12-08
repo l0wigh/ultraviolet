@@ -192,8 +192,9 @@ export function Home({ onOpen, demo = false }: Props) {
               </span>
               <ThemeSelect />
             </div>
-            <p className="font-mono text-caption uppercase tracking-[3px] text-lilac-beam">
-              ░▒▓█▓▒░ public release ░▒▓█▓▒░ local decompiler · disassembler · hex viewer
+            <p className="flex flex-col gap-1 font-mono text-caption uppercase tracking-[3px] text-lilac-beam">
+              <span data-tagline-part className="whitespace-nowrap">░▒▓█▓▒░ public release ░▒▓█▓▒░</span>
+              <span data-tagline-part className="whitespace-nowrap">local decompiler · disassembler · hex viewer</span>
             </p>
             <p className="max-w-[640px] text-subheading text-ash-lilac">
               Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and

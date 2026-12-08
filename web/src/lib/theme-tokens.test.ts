@@ -52,6 +52,8 @@ const NON_COLOUR = new Set([
   "solid", "dashed", "dotted", "double", "hidden", "collapse", "separate", "none",
   "underline", "overline", "line-through", "no-underline", "offset", "spacing",
   "inherit", "current", "transparent", "full", "auto", "fit", "min", "max",
+  // direction d'un dégradé (le départ `from-night-violet` reste contrôlé)
+  "linear-to-r", "linear-to-l",
 ]);
 
 /** Mots-clés et valeurs autorisés sans token (Tailwind ou CSS). */
