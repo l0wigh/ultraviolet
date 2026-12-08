@@ -306,17 +306,7 @@ export function SidePanel({
   return (
     <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col">
       <div className="relative min-w-0 shrink-0 border-b border-glass-white-10">
-      {tabsOverflow.left ? (
-        <button
-          type="button"
-          data-tabs-more="left"
-          aria-label="Show previous tabs"
-          onClick={() => scrollTabs(-1)}
-          className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-start bg-linear-to-r from-island to-transparent pl-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
-        >
-          ‹
-        </button>
-      ) : null}
+      <div className="relative mx-2 my-1 min-w-0 max-w-full rounded-lg border border-border bg-well p-[4px]">
       <div
         ref={(node) => {
           tabsRef.current = node;
@@ -325,7 +315,7 @@ export function SidePanel({
         onKeyDown={roving.onKeyDown}
         data-side-tabs
         onScroll={measureTabs}
-        className="side-tabs side-tabs-row mx-2 my-1 min-w-0 max-w-full rounded-lg border border-border bg-well p-[3px]"
+        className="side-tabs side-tabs-row h-[calc(22px*var(--uv-ui-scale))] min-w-0 max-w-full items-center"
       >
         {SIDE_TABS.map((entry, index) => (
           <button
@@ -339,7 +329,7 @@ export function SidePanel({
             aria-pressed={tab === entry}
 
             className={[
-              "h-[calc(22px*var(--uv-ui-scale))] shrink-0 whitespace-nowrap rounded-[5px] px-2 text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
+              "h-[calc(22px*var(--uv-ui-scale))] shrink-0 whitespace-nowrap rounded-[6px] px-2 text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
               tab === entry
                 ? "bg-elevated text-t1"
                 : "text-t2 hover:bg-island-head hover:text-t1",
@@ -352,17 +342,33 @@ export function SidePanel({
           </button>
         ))}
       </div>
+      {tabsOverflow.left ? (
+        <button
+          type="button"
+          data-tabs-more="left"
+          aria-label="Scroll tabs left"
+          onClick={() => scrollTabs(-1)}
+          className="absolute bottom-[4px] left-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-[6px] bg-linear-to-r from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M10 3 5 8l5 5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      ) : null}
       {tabsOverflow.right ? (
         <button
           type="button"
           data-tabs-more="right"
-          aria-label="Show more tabs"
+          aria-label="Scroll tabs right"
           onClick={() => scrollTabs(1)}
-          className="absolute inset-y-0 right-0 z-10 flex w-7 items-center justify-end bg-linear-to-l from-island to-transparent pr-1 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+          className="absolute bottom-[4px] right-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-[6px] bg-linear-to-l from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
         >
-          ›
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M6 3l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       ) : null}
+      </div>
       </div>
 
       {tab === "functions" || tab === "names" ? (

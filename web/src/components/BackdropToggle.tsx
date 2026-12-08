@@ -14,7 +14,7 @@ export function BackdropToggle() {
       aria-label="Animated background"
       title={paused ? "Resume the animated background" : "Pause the animated background"}
       className={[
-        "inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-md hover:text-t1",
+        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:text-t1",
         paused ? "text-t2 hover:bg-elevated" : "bg-elevated text-iris-soft",
       ].join(" ")}
     >

@@ -97,10 +97,13 @@ export function SettingsPopover({ functionCount }: { functionCount?: number } = 
             return !value;
           });
         }}
-        className="inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-md text-[calc(13px*var(--uv-ui-scale))] text-t2 transition hover:bg-elevated hover:text-t1"
+        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-t2 transition hover:bg-elevated hover:text-t1"
         title="Settings"
       >
-        ⚙
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.1" />
+          <path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1" strokeLinecap="round" />
+        </svg>
       </button>
 
       {open ? (

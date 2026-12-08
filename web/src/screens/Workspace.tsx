@@ -129,7 +129,7 @@ function isEngineFailure(cause: unknown): boolean {
  */
 /** Bouton discret des blocs de la barre du haut (design v3 § 4.A). */
 const CLUSTER_BUTTON =
-  "inline-flex h-6 items-center justify-center rounded-md px-[6px] text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-t2 transition hover:bg-elevated hover:text-t1 disabled:opacity-40";
+  "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md px-0 text-t2 transition hover:bg-elevated hover:text-t1 disabled:opacity-40";
 
 export function Workspace({
   functions,
@@ -1333,29 +1333,34 @@ export function Workspace({
             onClick={() => setLayoutPrefs({ sidebarOpen: !layout.sidebarOpen })}
             className={[
               CLUSTER_BUTTON,
-              "shrink-0",
               layout.sidebarOpen ? "bg-elevated text-iris-soft" : "",
             ].join(" ")}
           >
-            ≡
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" strokeLinecap="round" />
+            </svg>
           </button>
           <button
             type="button"
             onClick={() => window.history.back()}
             title="Back (Alt+←)"
             aria-label="Back"
-            className={`${CLUSTER_BUTTON} shrink-0`}
+            className={CLUSTER_BUTTON}
           >
-            ←
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M12.5 8h-9M7 4.5 3.5 8 7 11.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
           <button
             type="button"
             onClick={() => window.history.forward()}
             title="Forward (Alt+→)"
             aria-label="Forward"
-            className={`${CLUSTER_BUTTON} shrink-0`}
+            className={CLUSTER_BUTTON}
           >
-            →
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
           {projectName ? (
             <span
@@ -1520,9 +1525,11 @@ export function Workspace({
                   ? `Undo: ${undoLabel(edits)}`
                   : "Nothing to undo"
               }
-              className={`${CLUSTER_BUTTON} shrink-0`}
+              className={CLUSTER_BUTTON}
             >
-              ↶
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M4 6h6.5a3.5 3.5 0 1 1 0 7H8M4 6l2.5-2.5M4 6l2.5 2.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </button>
             <button
               type="button"
@@ -1534,9 +1541,11 @@ export function Workspace({
                   ? `Redo: ${redoLabel(edits)}`
                   : "Nothing to redo"
               }
-              className={`${CLUSTER_BUTTON} shrink-0`}
+              className={CLUSTER_BUTTON}
             >
-              ↷
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M12 6H5.5a3.5 3.5 0 1 0 0 7H8M12 6 9.5 3.5M12 6 9.5 8.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </button>
             <BackdropToggle />
             <SettingsPopover functionCount={functions.length} />
