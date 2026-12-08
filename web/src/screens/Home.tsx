@@ -225,8 +225,8 @@ export function Home({ onOpen, demo = false }: Props) {
     "inline-flex h-[26px] items-center rounded-md border border-border bg-well px-[10px] text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-t2 transition hover:border-iris-bright hover:text-t1 disabled:opacity-50";
 
   return (
-    <main className="relative z-10 h-full overflow-y-auto text-t1">
-      <div className="flex min-h-full flex-col gap-[11px] p-3">
+    <main className="relative z-10 h-full overflow-hidden text-t1">
+      <div className="flex h-full min-h-0 flex-col gap-[11px] p-3">
         {/* 1. Barre du haut : trois blocs opaques */}
         <header className="grid grid-cols-[1fr_auto] items-center gap-3 min-[900px]:grid-cols-[1fr_auto_1fr]">
           <div className="uv-cluster justify-self-start">
@@ -306,24 +306,28 @@ export function Home({ onOpen, demo = false }: Props) {
         ) : null}
 
         {/* 2. Grille asymétrique d'îlots */}
-        <div className="grid flex-1 grid-cols-1 gap-[11px] min-[900px]:min-h-[620px] min-[900px]:grid-cols-[0.95fr_1.05fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-[11px] min-[900px]:grid-cols-[0.95fr_1.05fr]">
           {/* Colonne gauche : identité + nouvelle analyse */}
           <div className="flex min-h-0 flex-col gap-[11px]">
             <section className="uv-island gap-3 px-[18px] py-4" aria-label="Identity">
-              <h1 className="m-0 w-full max-w-[480px] min-w-[300px] font-normal">
-                <WarezLogo variant="compact" />
-              </h1>
-              <div className="flex flex-col gap-[6px]">
-                <p
-                  data-tagline-part=""
-                  className="m-0 whitespace-nowrap font-mono text-[calc(11px*var(--uv-ui-scale))] tracking-[0.06em] text-iris-soft"
-                >
-                  ░▒▓█▓▒░ public release ░▒▓█▓▒░
-                </p>
-                <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] leading-[1.5] text-t2">
-                  Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
-                  control-flow graphs. Your file never leaves this machine.
-                </p>
+              {/* Logo et texte côte à côte dès 1100 px : le logo réduit garde la
+                  page dans la fenêtre, sans rogner l'accroche à sa droite. */}
+              <div className="flex flex-col gap-3 min-[1100px]:flex-row min-[1100px]:items-center min-[1100px]:gap-4">
+                <h1 className="m-0 w-full max-w-[420px] font-normal min-[1100px]:w-[clamp(340px,26vw,380px)] min-[1100px]:shrink-0">
+                  <WarezLogo variant="compact" />
+                </h1>
+                <div className="flex min-w-0 flex-col gap-[6px]">
+                  <p
+                    data-tagline-part=""
+                    className="m-0 font-mono text-[calc(11px*var(--uv-ui-scale))] tracking-[0.06em] text-iris-soft"
+                  >
+                    ░▒▓█▓▒░ public release ░▒▓█▓▒░
+                  </p>
+                  <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] leading-[1.5] text-t2">
+                    Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
+                    control-flow graphs. Your file never leaves this machine.
+                  </p>
+                </div>
               </div>
             </section>
 
