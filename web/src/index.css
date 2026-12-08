@@ -628,3 +628,12 @@ html[data-theme="light"] {
 ::highlight(ultraviolet-sync-line) {
   background-color: color-mix(in oklab, var(--color-ultraviolet-core) 30%, transparent);
 }
+
+/* Mode contraste forcé : le dégradé du logo disparaît (les couleurs de l'auteur
+   sont remplacées), on lui donne la couleur système du texte. Les densités
+   ░▒▓ gardent leur opacité pour que le lettrage reste lisible. */
+@media (forced-colors: active) {
+  .uv-warez-cell {
+    fill: CanvasText;
+  }
+}

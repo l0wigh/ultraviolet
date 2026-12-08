@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forkAndWait, type ForkPhase } from "../lib/fork-patched";
 import { service, type EditState, type FunctionSummary, type ProjectSource, type SourceStatus } from "../api";
 import { DaemonError } from "../api/daemon";
 import { CalledBy } from "../components/CalledBy";
@@ -295,10 +296,32 @@ export function Workspace({
   /** Bandeau « patch pas dans le C » fermé pour la session (par projet et moteur). */
   const [bannerDismissed, setBannerDismissed] = useState(() => readBannerDismissed(projectId, engine));
   useEffect(() => setBannerDismissed(readBannerDismissed(projectId, engine)), [projectId, engine]);
+  /** Fork & regen : état affiché par le bandeau (un seul fork à la fois). */
+  const [forkPhase, setForkPhase] = useState<ForkPhase>("idle");
+  const [forkError, setForkError] = useState<string | null>(null);
+  const forkRunning = useRef(false);
+  const forkAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => forkAbort.current?.abort(), []);
   const forkPatched = useCallback(async () => {
-    const fork = await service.forkPatched();
-    window.location.hash = `#/project/${fork.id}`;
-  }, []);
+    if (forkRunning.current) return;
+    forkRunning.current = true;
+    setForkError(null);
+    const controller = new AbortController();
+    forkAbort.current = controller;
+    try {
+      const id = await forkAndWait(service, setForkPhase, controller.signal);
+      window.location.hash = `#/project/${id}`;
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setForkError(message);
+      // visible aussi quand le bandeau est fermé (bouton Fork du panneau latéral)
+      setCommandNotice(`Fork failed: ${message}`);
+    } finally {
+      forkRunning.current = false;
+      if (!controller.signal.aborted) setForkPhase("idle");
+    }
+  }, [setCommandNotice]);
   const patchBanner = (
     <PatchBanner
       engine={engine}
@@ -309,7 +332,9 @@ export function Workspace({
         writeBannerDismissed(projectId, engine);
         setBannerDismissed(true);
       }}
-      onFork={() => void forkPatched().catch(() => undefined)}
+      onFork={() => void forkPatched()}
+      forkPhase={forkPhase}
+      forkError={forkError}
     />
   );
   /** Position de défilement à restaurer après un rechargement (top **et** left). */
@@ -1607,10 +1632,7 @@ export function Workspace({
           exportDifHref={service.patchExportUrl("dif")}
           onForkPatched={
             engine === "revng"
-              ? async () => {
-                  const fork = await service.forkPatched();
-                  window.location.hash = `#/project/${fork.id}`;
-                }
+              ? forkPatched
               : undefined
           }
           loadingFunctions={loading}

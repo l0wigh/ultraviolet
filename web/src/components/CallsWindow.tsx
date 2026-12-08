@@ -3,6 +3,7 @@ import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import type { CalleeEntry, CallNode } from "../api/types";
 import { focusIsEditable } from "./PtmlView";
+import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
 interface Props {
   /** Fonction courante : racine des appels sortants et des appelants. */
@@ -237,17 +238,25 @@ export function CallsWindow({
     return () => window.removeEventListener("keydown", onKey);
   }, [activate, active, onClose, rows.length, toggle]);
 
+  const roving = useRovingTabindex(tab === "callers" ? 0 : 1, 2);
   return (
     <aside
       ref={panel}
       aria-label="Calls"
       className="flex w-[340px] shrink-0 flex-col border-l border-glass-white-10"
     >
-      <div className="flex items-center gap-1 border-b border-glass-white-10 px-2 py-1">
-        {(["callers", "callees"] as const).map((entry) => (
+      <div
+        ref={roving.ref}
+        onKeyDown={roving.onKeyDown}
+        role="group"
+        aria-label="Calls direction"
+        className="flex items-center gap-1 border-b border-glass-white-10 px-2 py-1"
+      >
+        {(["callers", "callees"] as const).map((entry, index) => (
           <button
             key={entry}
             type="button"
+            {...roving.itemProps(index)}
             onClick={() => {
               setTab(entry);
               setCursor(0);

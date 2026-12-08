@@ -138,6 +138,7 @@ export function WarezLogo() {
             return (
               <text
                 key={key}
+                className="uv-warez-cell"
                 data-cell="text"
                 x={cell.column * CELL_W}
                 y={cell.row * CELL_H + CELL_H * 0.78}
@@ -152,6 +153,7 @@ export function WarezLogo() {
           return (
             <rect
               key={key}
+              className="uv-warez-cell"
               data-cell={cell.kind}
               data-glyph={cell.glyph}
               fill="url(#uv-warez-gradient)"

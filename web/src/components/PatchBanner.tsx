@@ -5,6 +5,7 @@
  * - Ghidra : rappel neutre (le C suit les patchs de données seulement) ;
  * - Rizin : aucun bandeau.
  */
+import type { ForkPhase } from "../lib/fork-patched";
 import type { Engine } from "../api/types";
 
 export const PATCH_BANNER_REVNG = "This patch is not in the C yet (rev.ng rebuilds separately).";
@@ -39,11 +40,16 @@ interface Props {
   dismissed: boolean;
   onDismiss: () => void;
   onFork: () => void;
+  /** Fork & regen en cours (`forking` : création, `analyzing` : attente du projet prêt). */
+  forkPhase?: ForkPhase;
+  /** Échec du fork ou de son analyse. */
+  forkError?: string | null;
 }
 
-export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, onFork }: Props) {
+export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, onFork, forkPhase = "idle", forkError = null }: Props) {
   if (dismissed || patchCount === 0) return null;
   const revng = engine === "revng";
+  const busy = forkPhase !== "idle";
   if (revng && !stale) return null;
   if (!revng && engine !== "ghidra") return null;
   return (
@@ -57,13 +63,20 @@ export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, o
     >
       <span aria-hidden="true" className={["absolute inset-y-0 left-0 w-[3px]", revng ? "bg-patch-amber" : "bg-glass-white-10"].join(" ")} />
       <span>{revng ? PATCH_BANNER_REVNG : PATCH_BANNER_GHIDRA}</span>
+      {revng && forkError ? (
+        <span role="alert" data-fork-error className="text-danger">
+          {forkError}
+        </span>
+      ) : null}
       {revng ? (
         <button
           type="button"
           onClick={onFork}
-          className="ml-auto rounded-full border border-patch-amber/60 px-3 py-[2px] text-patch-amber transition hover:bg-patch-amber/10"
+          disabled={busy}
+          aria-busy={busy}
+          className="ml-auto rounded-full border border-patch-amber/60 px-3 py-[2px] text-patch-amber transition hover:bg-patch-amber/10 disabled:opacity-60"
         >
-          Fork &amp; regen
+          {forkPhase === "forking" ? "Forking…" : forkPhase === "analyzing" ? "Analysing…" : "Fork & regen"}
         </button>
       ) : null}
       <button

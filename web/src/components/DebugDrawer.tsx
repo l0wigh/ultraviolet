@@ -13,6 +13,7 @@ import { MemoryPanel } from "./MemoryPanel";
 import { RegistersPanel } from "./RegistersPanel";
 import { StackPanel } from "./StackPanel";
 import { TracePanel } from "./TracePanel";
+import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
 export type DebugTab = "registers" | "stack" | "memory" | "console" | "breakpoints" | "trace";
 
@@ -74,6 +75,10 @@ export function DebugDrawer({
   onNotice,
   symbols,
 }: Props) {
+  const roving = useRovingTabindex(
+    TABS.findIndex((entry) => entry.id === tab),
+    TABS.length,
+  );
   return (
     <section
       data-debug-drawer
@@ -81,12 +86,19 @@ export function DebugDrawer({
       className="flex shrink-0 flex-col border-t border-glass-white-10 bg-glass-white-02"
       style={{ height: DEBUG_DRAWER_HEIGHT }}
     >
-      <div className="side-tabs flex-wrap min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1">
-        {TABS.map((entry) => (
+      <div
+        ref={roving.ref}
+        onKeyDown={roving.onKeyDown}
+        role="tablist"
+        aria-label="Debug panels"
+        className="side-tabs flex-wrap min-w-0 max-w-full shrink-0 border-b border-glass-white-10 px-2 py-1"
+      >
+        {TABS.map((entry, index) => (
           <button
             key={entry.id}
             type="button"
             role="tab"
+            {...roving.itemProps(index)}
             data-debug-tab={entry.id}
             aria-selected={tab === entry.id}
             className={[

@@ -22,18 +22,27 @@ interface Props {
   size?: "sm" | "md";
 }
 
+import { useRovingTabindex } from "../lib/use-roving-tabindex";
+
 export function Segmented({ label, segments, size = "md" }: Props) {
   const text = size === "sm" ? "text-[calc(11px*var(--uv-ui-scale))]" : "text-[calc(12px*var(--uv-ui-scale))]";
+  const roving = useRovingTabindex(
+    segments.findIndex((segment) => segment.pressed),
+    segments.length,
+  );
   return (
     <div
+      ref={roving.ref}
+      onKeyDown={roving.onKeyDown}
       role="group"
       aria-label={label}
       className="flex shrink-0 items-center gap-[2px] rounded-full border border-glass-white-10 bg-glass-white-04 p-[2px]"
     >
-      {segments.map((segment) => (
+      {segments.map((segment, index) => (
         <button
           key={segment.id}
           type="button"
+          {...roving.itemProps(index)}
           onClick={segment.onClick}
           aria-pressed={segment.pressed}
           aria-label={segment.ariaLabel}

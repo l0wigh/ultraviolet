@@ -17,8 +17,10 @@ import { useIndex } from "../lib/useIndex";
 import { service } from "../api/service";
 import { InlineEditor } from "./InlineEditor";
 import { VirtualList } from "./VirtualList";
+import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
 export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches";
+const SIDE_TABS: SideTab[] = ["functions", "imports", "strings", "names", "exports", "segments", "patches"];
 
 /** Clé de mémorisation de la case « Show PLT stubs ». */
 export const SHOW_STUBS_KEY = "ultraviolet.showPltStubs";
@@ -125,6 +127,7 @@ export function SidePanel({
     observer.observe(bar);
     return () => observer.disconnect();
   }, [measureTabs]);
+  const roving = useRovingTabindex(SIDE_TABS.indexOf(tab), SIDE_TABS.length);
   const scrollTabs = (direction: -1 | 1) => {
     const bar = tabsRef.current;
     if (bar) bar.scrollBy?.({ left: direction * Math.max(80, bar.clientWidth * 0.6), behavior: "smooth" });
@@ -321,15 +324,20 @@ export function SidePanel({
         </button>
       ) : null}
       <div
-        ref={tabsRef}
+        ref={(node) => {
+          tabsRef.current = node;
+          roving.ref.current = node;
+        }}
+        onKeyDown={roving.onKeyDown}
         data-side-tabs
         onScroll={measureTabs}
         className="side-tabs side-tabs-row min-w-0 max-w-full px-2 py-1"
       >
-        {(["functions", "imports", "strings", "names", "exports", "segments", "patches"] as SideTab[]).map((entry) => (
+        {SIDE_TABS.map((entry, index) => (
           <button
             key={entry}
             type="button"
+            {...roving.itemProps(index)}
             onClick={() => {
               setTab(entry);
               setQuery("");

@@ -56,7 +56,7 @@ function isActive(project: Project): boolean {
 /**
  * Accueil : les projets importés et l'import d'un binaire.
  *
- * Densité de la charte (grands titres Sora, champ de lumière, cartes vitrées).
+ * Densité de la charte (grands titres Sora, champ de lumière, colonnes simples séparées par un filet).
  * Le suivi d'une analyse se fait toutes les 2 s et s'arrête dès qu'il n'y a plus
  * rien en cours ; la durée affichée vient du service (`elapsedMs`), jamais d'un
  * chronomètre local qui finirait par diverger.
@@ -206,7 +206,7 @@ export function Home({ onOpen, demo = false }: Props) {
         {demo ? (
           <section
             role="status"
-            className="flex flex-wrap items-center gap-4 rounded-2xl border border-horizon-glow/50 bg-glass-white-04 p-5"
+            className="flex flex-wrap items-center gap-4 border-t border-glass-white-10 pt-5"
           >
             <p className="text-body text-ash-lilac">
               <strong className="text-soft-quartz">Demo mode.</strong> Bundled samples only — importing and analysing
@@ -230,8 +230,8 @@ export function Home({ onOpen, demo = false }: Props) {
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
             className={[
-              "flex flex-col items-center gap-3 rounded-2xl border border-dashed p-5 text-center transition",
-              dragging ? "border-horizon-glow bg-horizon-glow/10" : "border-glass-white-10 bg-night-violet",
+              "flex flex-col items-center gap-3 border-t pt-5 text-center transition",
+              dragging ? "border-horizon-glow bg-horizon-glow/10" : "border-glass-white-10",
             ].join(" ")}
           >
             <p className="text-body text-soft-quartz">
@@ -324,17 +324,17 @@ export function Home({ onOpen, demo = false }: Props) {
             {loading ? (
               <p className="text-body text-dim-fog">Loading projects…</p>
             ) : projects.length === 0 ? (
-              <p className="rounded-2xl border border-glass-white-10 bg-night-violet p-6 text-body text-ash-lilac">
+              <p className="border-t border-glass-white-10 pt-6 text-body text-ash-lilac">
                 No projects yet. Import a binary to start an analysis.
               </p>
             ) : (
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col">
                 {projects.map((project) => {
                   const busyRow = busy === project.id;
                   return (
                     <li
                       key={project.id}
-                      className="flex flex-wrap items-center gap-4 rounded-2xl border border-glass-white-10 bg-night-violet p-5"
+                      className="flex flex-wrap items-center gap-4 border-t border-glass-white-10 py-5"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
