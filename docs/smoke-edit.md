@@ -70,7 +70,7 @@ Extrait du rendu d'un appelant après renommage :
 Conclusion honnête : le renommage **propage bien** aux appelants directs ; le
 fichier `0x406fe0` continue de citer `bit_parity` parce que `ls` contient
 plusieurs fonctions de ce nom (le doublon que rev.ng accepte, cf.
-`docs/EDIT-NOTES.md` §4).
+`docs/archive/EDIT-NOTES.md` §4).
 
 ## 3. Undo / redo et pile redo vidée
 
@@ -167,9 +167,9 @@ $ curl -sS -X POST http://127.0.0.1:7798/api/uv/edits/undo
 ## 7. Ce que le smoke n'a pas couvert
 
 - **Aucun test sur `hello`** : `init` complet > 30 min et 1,8 Go de RAM
-  (mesuré au spike, `spike/NOTES.md` §6) ; en mode `--no-initial-auto-analysis`
+  (mesuré au spike, `docs/archive/spike/NOTES.md` §6) ; en mode `--no-initial-auto-analysis`
   il s'initialise en 1 797 ms mais son modèle ne fait que **183 octets**, sans
-  aucune fonction. Mesures dans `docs/EDIT-NOTES.md` §5 bis.
+  aucune fonction. Mesures dans `docs/archive/EDIT-NOTES.md` §5 bis.
 - **Variables locales** : `ls` n'en a aucune (`LocalVariables` absent du
   modèle). Le service les rejette en `422 unsupported-target`, sans invention de
   chemin.

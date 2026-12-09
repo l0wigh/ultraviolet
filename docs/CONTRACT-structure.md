@@ -63,7 +63,7 @@ d'historique.
 (réouverture `-process -noanalysis`, jamais une réanalyse), comme un renommage de
 globale ou de segment.
 
-## Limites connues (mesurées en B0, `docs/STEP-UP-SPIKES.md`)
+## Limites connues (mesurées en B0, `docs/archive/STEP-UP-SPIKES.md`)
 
 1. **Ghidra — désassemblage obligatoire avant création.** Une adresse qui porte
    une **donnée** (cas de `main` de `revchall` : `lea rdi,[0x10017c0]` produit une

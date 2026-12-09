@@ -21,7 +21,7 @@ Tout cela doit tenir sur un binaire de plusieurs milliers de fonctions.
 - Les données viennent de rev.ng si le moteur les fournit (analyse `detect-c-strings`, artefact
   `render-svg-call-graph`, fonctions dynamiques du modèle…). Sinon, le service les calcule
   lui-même (lecture du binaire, références `data-location-references` du PTML). Le choix se fait
-  sur preuve et il est documenté dans `docs/READ-NOTES.md`.
+  sur preuve et il est documenté dans `docs/archive/READ-NOTES.md`.
 
 ## Routes (projet actif uniquement ; sinon `409 no-active-project`)
 Les erreurs gardent la même forme : `{"error":{"code","message"}}`, avec un message en anglais.
@@ -114,7 +114,7 @@ type SearchHit = {
 ## Avenant du 2026-11-26 — utilisations des chaînes (demande de Thomas)
 Thomas veut sauter vers les utilisations d'une chaîne comme pour un import.
 - `xrefs?target=/string/<address>` : le service détermine les fonctions qui utilisent la chaîne. La source
-  est prouvée et documentée dans `READ-NOTES.md` (référence PTML si rev.ng en émet une, sinon adresse
+  est prouvée et documentée dans `docs/archive/READ-NOTES.md` (référence PTML si rev.ng en émet une, sinon adresse
   référencée par une instruction, sinon littéral C retrouvé dans le code indexé). Une chaîne sans
   utilisation connue renvoie `callers: []`.
 - `lines` est renseigné quand le service sait où, dans le C, apparaît la référence. Ce champ s'applique

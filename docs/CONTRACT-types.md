@@ -66,7 +66,7 @@ type TypeEntry = {
   après application, **annule le diff** et répond
   `409 {"error":{"code":"type-ignored","message":"rev.ng kept the inferred type int32_t for this variable."}}`.
   Aucune édition ne « réussit » sans effet visible. Mesuré sur `sample-vm` : 7 refus et 5 succès sur 12
-  combinaisons variable × type (`docs/smoke-types.md` §3).
+  combinaisons variable × type (`docs/archive/smoke-types.md` §3).
 - **`409 shared-location`** (avenant du 2026-11-26) : avant d'appliquer un `rename` ou un `retype` sur
   `/local-variable/…`, le service compte les variables de la fonction qui partagent la même `Location`.
   S'il y en a plus d'une, il **n'applique rien** et répond

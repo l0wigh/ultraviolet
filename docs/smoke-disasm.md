@@ -67,7 +67,7 @@ sans q        → 400 invalid-request
          {"kind":"data","function":"/function/0x40bb00:Code_x86_64","address":"0x40bc2e","text":"lea r8, [rip + offset_to(0x4199a2)]"},
          {"kind":"data","function":"/function/0x40bb00:Code_x86_64","address":"0x40bfd0","text":"lea r8, [rip + offset_to(0x4199a2)]"}]}
 
-// 0x41a080 → {"refs":[]}   (atteinte par table de pointeurs : hors périmètre, READ-NOTES §5)
+// 0x41a080 → {"refs":[]}   (atteinte par table de pointeurs : hors périmètre, `docs/archive/READ-NOTES.md` §5)
 // adresse invalide zzz → 400 invalid-address
 ```
 

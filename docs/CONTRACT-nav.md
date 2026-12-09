@@ -44,7 +44,7 @@ type SegmentEntry = {
 
 ### Règles
 - **Tout vient de sources prouvées** (PTML du désassemblage, modèle, en-têtes du binaire). Rien n'est inventé. Une donnée
-  non disponible est omise et documentée dans `READ-NOTES.md`.
+  non disponible est omise et documentée dans `docs/archive/READ-NOTES.md`.
 - `xrefs/from` et `callgraph` reposent sur l'index de lecture : réutilise les données déjà indexées pour les xrefs
   entrants. Pas de nouveau passage complet sur le moteur si on peut l'éviter. Si le format de l'index change,
   incrémente `INDEX_FORMAT_VERSION`.
