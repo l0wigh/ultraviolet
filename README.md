@@ -24,7 +24,7 @@
                      ░                                                  uv!
 ▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄
 
-      ░▒▓█▓▒░  PUBLIC RELEASE  ░▒▓█▓▒░  rev.ng / Rizin / Ghidra  ░▒▓█▓▒░
+      ░▒▓█▓▒░  PUBLIC RELEASE  ░▒▓█▓▒░  Rizin / Ghidra  ░▒▓█▓▒░
         local decompiler · disassembler · hex viewer · 127.0.0.1:7777
 
                           ▄▄▄▓▒░ RELEASE iNFO ░▒▓▄▄▄
@@ -37,7 +37,7 @@
    SiZE......: 1 image
    FORMAT....: Docker
    ARCH......: x86 / x86-64 (patching)
-   ENGINES...: rev.ng (default) | Rizin + rz-ghidra | Ghidra
+   ENGINES...: Rizin + rz-ghidra (default) | Ghidra
    SUPPLIER..: the UV crew
    CRACKER...: nobody. there is nothing to crack (no DRM, no key)
    PROTECTION: none -- your binary never leaves the box
@@ -50,15 +50,15 @@
                          ▄▄▄▓▒░ RELEASE NOTES ░▒▓▄▄▄
                          ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-   ▸ three engines, one per project, chosen at import, kept for life
+   ▸ two engines, one per project, chosen at import, kept for life
    ▸ full Ghidra analysis at import (analyzeHeadless, one pass)
    ▸ rename, retype, comment, P/U/C/A, undo / redo
-   ▸ patch bytes on the three engines; the original file is never touched
+   ▸ patch bytes on both engines; the original file is never touched
    ▸ command bar: uv mode and a whitelisted rizin mode, with completion
    ▸ IDA-style ASM: follow jumps, labels, xrefs, hover preview
    ▸ x64dbg-style mnemonic explanations (Shift+E)
    ▸ theme: system / light / dark
-   ▸ emulation: step, breakpoints, registers, memory, on all 3 engines
+   ▸ emulation: step, breakpoints, registers, memory, on both engines
    ▸ layout: sidebar toggle, resizable split, code and UI fonts, remembered
 
                             ▄▄▄▓▒░ FEATURES ░▒▓▄▄▄
@@ -86,7 +86,7 @@
    2. From the repository root:      ./ultraviolet start
       (first run builds the image: a few minutes, go make coffee)
    3. Open http://127.0.0.1:7777 and import a binary.
-   4. Pick the engine at import. rev.ng is the default. Done.
+   4. Pick the engine at import. Rizin is the default. Done.
 
                             ▄▄▄▓▒░ KEYBOARD ░▒▓▄▄▄
                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -125,13 +125,12 @@
                              ▄▄▄▓▒░ GREETZ ░▒▓▄▄▄
                              ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-   rev.ng · Rizin · rz-ghidra · Ghidra · PARADOX · RAZOR 1911 · FAIRLIGHT ·
+   Rizin · rz-ghidra · Ghidra · PARADOX · RAZOR 1911 · FAIRLIGHT ·
      CORE · every crew that ever shipped a release with a proper header ·
                      everyone who reads a NFO to the end
 
    CREDITS & LICENSES
-   rev.ng............ the decompiler engine doing the heavy lifting (GPLv2)
-   Rizin............. the second engine host (LGPLv3)
+   Rizin............. the engine host (LGPLv3)
    rz-ghidra......... Ghidra decompiler integration for Rizin (LGPLv3)
    Ghidra............ the decompiler and headless analysis (Apache 2.0)
    React, Vite, Tailwind, DOMPurify, YAML.... the plumbing (MIT)
@@ -169,8 +168,8 @@ Docker is the only requirement. From the repository root:
 ```
 
 Then open http://127.0.0.1:7777, import a binary and choose its engine:
-rev.ng (default), Rizin (Ghidra decompiler via rz-ghidra), or Ghidra (full
-analysis at import). A project keeps its engine for life.
+Rizin (default, Ghidra decompiler via rz-ghidra) or Ghidra (full analysis
+at import). A project keeps its engine for life.
 
 ## Requirements
 
@@ -241,7 +240,7 @@ macOS and Windows: Docker Desktop.
 
 Ultraviolet embeds an emulator: Qiling 1.4.6 on Unicorn 2.1.4, in its own
 virtualenv (`/opt/uv-emu`), never the Python of the service. The same
-emulator serves the three engines (rev.ng, Rizin, Ghidra). It runs x86 and
+emulator serves both engines (Rizin, Ghidra). It runs x86 and
 x86-64 code, ELF and PE.
 
 ### Starting a session
@@ -355,7 +354,7 @@ emu set <reg> <value> emu x <addr> [n]
 ## Command bar
 
 `:` opens the bar. Its prompt shows the mode: `uv>` (the common language of
-the three engines) or `rz>` (a raw rizin command, under a whitelist, rizin
+both engines) or `rz>` (a raw rizin command, under a whitelist, rizin
 projects only). `Ctrl+.` switches between them. `Tab` completes the first
 word, `↑` `↓` pick a suggestion or the history, `Esc` closes.
 
@@ -389,12 +388,8 @@ separate `<name>.patched` file, or an IDA-compatible `.dif`.
 
 | Engine | Listing and hex | C and ASM after a patch |
 |---|---|---|
-| rev.ng | yes | `stale` banner, fix it with **Fork patched project** |
 | Rizin | yes | the C follows the patch, rebuild is fast |
 | Ghidra | yes | the C follows data patches, not flow changes |
-
-The rev.ng fork takes about 9 s on the revchall test binary: it writes a
-new project with the patches applied.
 
 Keys: `Shift+J` invert a conditional jump, `Shift+N` nop, `Shift+A` assemble
 an instruction in the editor (it previews the overwritten instructions),
@@ -403,13 +398,12 @@ are x86 and x86-64 only.
 
 ## Engines
 
-| | rev.ng | Rizin | Ghidra |
-|---|---|---|---|
-| Engine | rev.ng, default | rizin + rz-ghidra | Ghidra `analyzeHeadless` |
-| Analysis | at import | at import | full analysis, one pass at import |
+| | Rizin | Ghidra |
+|---|---|---|
+| Engine | rizin + rz-ghidra | Ghidra `analyzeHeadless` |
+| Analysis | at import | full analysis, one pass at import |
 
-Rev.ng sometimes ignores a local-variable retype: the edit is then refused
-with an explicit error, never kept silently. On Rizin, a function prototype
+On Rizin, a function prototype
 or return type cannot be retyped (the edit is refused), and only stack
 variables can be renamed or retyped.
 
@@ -467,5 +461,5 @@ cd service && bun test       # no engine required, fake daemons
 
 ## Licenses
 
-See the GREETZ section of the NFO above: rev.ng (GPLv2), Rizin (LGPLv3),
+See the GREETZ section of the NFO above: Rizin (LGPLv3),
 rz-ghidra (LGPLv3), Ghidra (Apache 2.0), and MIT for the rest.
