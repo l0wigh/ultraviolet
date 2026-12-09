@@ -128,6 +128,9 @@ describe("redémarrage du service", () => {
 			createdAt: "2026-11-25T10:00:00.000Z",
 			startedAt: "2026-11-25T10:00:01.000Z",
 			timeoutMs: 60_000,
+			// Projet rizin : sans `engine`, il passerait pour un projet d'un
+			// moteur retiré et l'erreur testée serait « Engine removed ».
+			engine: "rizin",
 		});
 
 		// 3. « Redémarrage » : nouvelle instance sur le même état.
