@@ -241,12 +241,6 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				);
 			}
 
-			// --- relais moteur : préfixe retiré, query conservée
-			if (path === "/api/uv/engine" || path.startsWith("/api/uv/engine/")) {
-				const rest = path.slice("/api/uv/engine".length) || "/";
-				return service.relay(`${rest}${url.search}`, request);
-			}
-
 			// --- API du service
 			// --- émulation (contrat `docs/CONTRACT-emu.md`)
 			if (path === "/api/uv/emu" || path.startsWith("/api/uv/emu/")) {
