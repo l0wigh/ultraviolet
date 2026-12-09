@@ -4264,22 +4264,8 @@ export class UltravioletService {
 			const raw = await this.#rzJson<Array<Record<string, unknown>>>(active, `axtj @ 0x${wanted.toString(16)}`);
 			return json({ epoch: 0, engine: "rizin", target, callers: namedCallers(raw, model.functions) });
 		}
-		const epoch = await this.#currentEpoch(activeId);
-		if (epoch instanceof Response) return epoch;
-		// `/string/<address>` : utilisations d'une chaîne, calculées pendant la
-		// construction de l'index (aucune requête au moteur ici).
-		if (target.startsWith("/string/")) {
-			const uses = this.#indexer.read<Record<string, XrefEntry[]>>(activeId, "string-uses.json", epoch);
-			if (uses === null) return this.#indexPending(activeId, epoch);
-			const address = parseAddress(target.slice("/string/".length));
-			if (address === null) return apiError("invalid-target", "target must be /string/<address>", 400);
-			const key = `0x${address.toString(16)}`;
-			return json({ epoch, target, callers: uses[key] ?? [] });
-		}
-
-		const xrefs = this.#indexer.read<Record<string, XrefEntry[]>>(activeId, "xrefs.json", epoch);
-		if (xrefs === null) return this.#indexPending(activeId, epoch);
-		return json({ epoch, target, callers: xrefs[target] ?? [] });
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return json({ epoch: 0, target, callers: [] });
 	}
 
 	/** `GET /api/uv/search?q=<texte>&limit=200` */
@@ -4306,36 +4292,8 @@ export class UltravioletService {
 			return json({ epoch: 0, engine: "rizin", q: wanted, results, truncated: results.length >= limit });
 		}
 
-		const epoch = await this.#currentEpoch(activeId);
-		if (epoch instanceof Response) return epoch;
-		const code = this.#indexer.read<Record<string, { name: string; lines: string[] }>>(
-			activeId,
-			"code.json",
-			epoch,
-		);
-		if (code === null) return this.#indexPending(activeId, epoch);
-
-		const needle = wanted.toLowerCase();
-		const results: SearchHit[] = [];
-		let truncated = false;
-		for (const [location, entry] of Object.entries(code)) {
-			for (let index = 0; index < entry.lines.length; index += 1) {
-				const line = entry.lines[index]!;
-				if (!line.toLowerCase().includes(needle)) continue;
-				if (results.length >= limit) {
-					truncated = true;
-					break;
-				}
-				results.push({
-					function: location,
-					name: entry.name,
-					line: index + 1,
-					text: line.trim().slice(0, SEARCH_LINE_LENGTH),
-				});
-			}
-			if (truncated) break;
-		}
-		return json({ epoch, query: wanted, results, truncated });
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return json({ epoch: 0, query: wanted, results: [], truncated: false });
 	}
 
 	/** Réponse 202 : l'index de cette epoch se construit encore. */
@@ -7101,8 +7059,8 @@ export class UltravioletService {
 		project.startedAt = new Date().toISOString();
 		this.#store.put(project);
 
-		// Projet Rizin : même cycle de vie que rev.ng (`analyzing` → `ready`),
-		// analyse complète en arrière-plan puis cache de lecture sur le volume.
+		// Deux moteurs : rizin (analyse complète en arrière-plan puis cache de
+		// lecture sur le volume) et ghidra (`model.json` sur le volume).
 		const handle =
 			project.engine === "rizin"
 				? this.#rizinStarter
@@ -7113,15 +7071,7 @@ export class UltravioletService {
 							timeoutMs: project.timeoutMs,
 						})
 					: this.#startRizinPreload(project)
-				: project.engine === "ghidra"
-					? this.#startGhidraAnalysis(project)
-				: this.#analysisStarter({
-					binaryPath: `${this.#projectsDir}/${id}/${project.name}`,
-					cwd: `${this.#projectsDir}/${id}`,
-					cacheDir: this.#cacheDir,
-					timeoutMs: project.timeoutMs,
-					revngBin: this.#revngBin,
-				});
+				: this.#startGhidraAnalysis(project);
 		this.#current = { id, handle };
 
 		void handle.done.then((outcome) => {
@@ -7257,16 +7207,14 @@ export class UltravioletService {
 		await daemon.stop();
 	}
 
-	/** Arrêt propre : daemon tué, analyse en cours annulée. */
+	/** Arrêt propre : analyse en cours annulée, moteurs arrêtés. */
 	async shutdown(): Promise<void> {
-		this.#indexer.cancel();
 		// Moteurs Rizin : aucun processus ne doit survivre à l'arrêt du service.
 		await this.#rizin?.stopAll();
 		if (this.#current) {
 			this.#current.handle.cancel();
 			await this.#current.handle.done;
 		}
-		await this.#stopDaemon();
 	}
 
 	get activeProjectId(): string | null {
