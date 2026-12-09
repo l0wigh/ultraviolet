@@ -2485,18 +2485,9 @@ export class UltravioletService {
 			return apiError("project-not-ready", `Project is ${project.status}; only a ready project can be opened`, 409);
 		}
 
-		// Ouvrir le projet déjà actif ne veut pas dire que le daemon tourne encore :
-		// il a pu planter (c'est arrivé en usage réel). On vérifie donc l'état
-		// réel du processus avant de répondre « déjà ouvert ».
-		if (this.#activeProjectId === id && this.#daemonServes(id)) {
-			return json({ engineBase: "/api/uv/engine" });
-		}
-
-		// Changement de projet : la construction d'index en cours est abandonnée
-		// et le moteur du projet quitté est arrêté (un processus rizin ne doit pas
-		// survivre à la fermeture de son projet).
+		// Changement de projet : le moteur du projet quitté est arrêté (un
+		// processus rizin ne doit pas survivre à la fermeture de son projet).
 		if (this.#activeProjectId !== id) {
-			this.#indexer.cancel();
 			const previous = this.#activeProjectId;
 			if (previous) await this.closeProjectEngine(previous);
 		}
