@@ -370,7 +370,7 @@ export function SidePanel({
   return (
     <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col">
       <div className="@container min-w-0 shrink-0 border-b border-glass-white-10">
-        <div className="mx-2 my-1 min-w-0 max-w-full rounded-lg border border-border bg-well p-[2px]">
+        <div className="mx-2 my-1 min-w-0 max-w-full rounded-lg p-[3px]">
           <div
             ref={roving.ref}
             onKeyDown={roving.onKeyDown}

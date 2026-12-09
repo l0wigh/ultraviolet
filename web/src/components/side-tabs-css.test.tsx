@@ -75,6 +75,19 @@ describe("rail d'onglets de la barre latérale", () => {
     expect(tabs[0]!.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("le conteneur du rail n'a ni fond ni contour", async () => {
+    const { container } = renderPanel();
+    const rail = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>("[data-side-tabs]");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    const frame = rail.parentElement as HTMLElement;
+    const classes = [...frame.classList];
+    expect(classes).not.toContain("border");
+    expect(classes.filter((name) => name.startsWith("bg-"))).toEqual([]);
+  });
+
   it("une seule ligne : ni retour à la ligne, ni défilement, ni chevron", async () => {
     const { container } = renderPanel();
     await waitFor(() => expect(container.querySelector("[data-side-tabs]")).toBeTruthy());
