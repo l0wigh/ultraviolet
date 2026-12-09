@@ -674,7 +674,6 @@ export class UltravioletService {
 		if (queuedAt >= 0) this.#queue.splice(queuedAt, 1);
 
 		if (this.#activeProjectId === id) {
-			await this.#stopDaemon();
 			await this.closeProjectEngine(id);
 			this.#activeProjectId = null;
 		} else {
@@ -2548,18 +2547,7 @@ export class UltravioletService {
 			this.#activeProjectId = id;
 			return json({ engine: "ghidra" });
 		}
-		this.#activeProjectId = id;
-		// `open` est explicite : on attend le démarrage en cours plutôt que de
-		// répondre « réessaie », et on n'en lance jamais un second.
-		const restarted = await this.#ensureDaemon(id, "wait");
-		if (!restarted.ok) {
-			this.#activeProjectId = null;
-			return apiError(restarted.code, restarted.message, 503);
-		}
-		// L'index de lecture démarre avec l'ouverture (contrat).
-		const epoch = await this.#withEngineLock(() => this.#engineEpoch());
-		if (typeof epoch === "number") this.#indexer.schedule(id, epoch);
-		return json({ engineBase: "/api/uv/engine" });
+		return apiError("invalid-engine", "This project has no engine.", 409);
 	}
 
 	// ---------------------------------------------------------------- relais
@@ -2741,28 +2729,13 @@ export class UltravioletService {
 			return json({ epoch: 0, state: "ready", done: total, total });
 		}
 
-		// Réponse immédiate tant qu'un état existe pour ce projet : `status` est
-		// interrogé en boucle par l'interface pendant l'indexation, il ne doit
-		// jamais attendre un lot du moteur.
-		const known = this.#indexer.status(activeId);
-		if (known && known.state === "building") return json(known);
-		if (known && known.state === "failed") return json(known);
-		if (known && known.state === "ready" && this.#indexer.has(activeId, known.epoch)) return json(known);
-		// Index absent, incomplet ou d'un format antérieur (migration d'image,
-		// volume restauré, /data nettoyé) : on abandonne l'état en mémoire et on
-		// reconstruit — l'état renvoyé ne dit jamais « ready » à ce moment-là.
-		if (known) this.#indexer.cancel();
-
-		const epoch = await this.#currentEpoch(activeId);
-		if (epoch instanceof Response) return epoch;
-		this.#indexer.schedule(activeId, epoch);
-		const status: IndexStatus = this.#indexer.status(activeId) ?? {
-			epoch,
-			state: "building",
-			done: 0,
-			total: 0,
-		};
-		return json(status.state === "ready" && !this.#indexer.has(activeId, status.epoch) ? { epoch, state: "building", done: 0, total: 0 } : status);
+	// Le moteur retiré servait cet index ; rizin et ghidra répondent
+	// directement (branches ci-dessus), donc il n'y a plus rien à construire.
+	return apiError(
+		"not-implemented-for-engine",
+		"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
+		501,
+	);
 	}
 
 	/** `GET /api/uv/index/functions` — immédiat, depuis le modèle. */
@@ -2800,16 +2773,12 @@ export class UltravioletService {
 				return apiError("engine-down", `The rizin engine is not answering: ${(error as Error).message}`, 503);
 			}
 		}
-		const snapshot = await this.#modelSnapshot();
-		if (snapshot instanceof Response) return snapshot;
-		// Relais PLT : l'index les connaît (`relays.json`), le modèle non. Lu
-		// sans exiger que l'index soit prêt : la route reste servie depuis le
-		// modèle, `relayOf` est simplement absent tant que l'index se construit.
-		const relays = activeId
-			? this.#indexer.readLatest<Record<string, { address: string; importTarget: string }>>(activeId, "relays.json")
-			: null;
-		const relayMap = relayMapFrom(relays);
-		return json({ epoch: snapshot.epoch, functions: annotateRelays(snapshot.functions, relayMap) });
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
+			501,
+		);
 	}
 
 	/** `GET /api/uv/index/imports` — immédiat, depuis le modèle. */
@@ -2830,9 +2799,12 @@ export class UltravioletService {
 				imports: model.imports.map((entry) => ({ id: `/dynamic-function/${entry.name}`, name: entry.name })),
 			});
 		}
-		const snapshot = await this.#modelSnapshot();
-		if (snapshot instanceof Response) return snapshot;
-		return json({ epoch: snapshot.epoch, imports: snapshot.imports });
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
+			501,
+		);
 	}
 
 	/** `GET /api/uv/index/strings` — 202 tant que l'index n'est pas prêt. */
@@ -2875,13 +2847,12 @@ export class UltravioletService {
 			);
 			return json({ epoch: 0, engine: "rizin", strings: withRefCounts(strings, await this.#rzStringRefCounts(active)) });
 		}
-		const epoch = await this.#currentEpoch(activeId);
-		if (epoch instanceof Response) return epoch;
-
-		const strings = this.#indexer.read<StringEntry[]>(activeId, "strings.json", epoch);
-		if (strings === null) return this.#indexPending(activeId, epoch);
-		const index = this.#indexer.read<Record<string, AddressRef[]>>(activeId, "address-xrefs.json", epoch);
-		return json({ epoch, strings: index === null ? strings : withRefCounts(strings, countRefsByIndexMap(index)) });
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
+			501,
+		);
 	}
 
 	/**
