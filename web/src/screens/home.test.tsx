@@ -91,7 +91,9 @@ describe("Home — liste des projets", () => {
     const { container } = render(<Home onOpen={() => {}} />);
     await screen.findByText("ls");
     const text = container.textContent ?? "";
-    expect(text.indexOf("Choose a binary")).toBeLessThan(text.indexOf("release info"));
+    const importAt = text.indexOf("Import a binary…");
+    expect(importAt).toBeGreaterThan(-1);
+    expect(importAt).toBeLessThan(text.indexOf("release info"));
     expect(text.indexOf("Projects")).toBeLessThan(text.indexOf("release info"));
     expect(text.indexOf("release info")).toBeLessThan(text.indexOf("greetz"));
   });
@@ -102,6 +104,27 @@ describe("Home — liste des projets", () => {
 
     expect(await screen.findByText("Failed")).toBeTruthy();
     expect(screen.getByText("Analysis timed out after 30 min")).toBeTruthy();
+  });
+});
+
+describe("Home — accueil compact (1024×600)", () => {
+  const NARROW = "max-[1099px]";
+
+  it("Identity passe en ligne avec un logo réduit sous 1100 px, quelle que soit la hauteur", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    const identity = screen.getByLabelText("Identity");
+    const row = identity.querySelector("h1")!.parentElement!;
+    expect(row.className).toContain(`${NARROW}:flex-row`);
+    expect(row.className).not.toContain("max-height");
+    expect(identity.querySelector("h1")!.className).toContain(`${NARROW}:w-[170px]`);
+  });
+
+  it("Projects et Release NFO se serrent sur écran court", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    expect(screen.getByLabelText("Projects").className).toContain("min-h-[200px]");
+    expect(screen.getByLabelText("Release NFO and credits").className).toContain("[@media(max-height:700px)]:gap-1");
   });
 });
 
@@ -121,7 +144,7 @@ describe("Home — import", () => {
     expect(await screen.findByText("Analyzing")).toBeTruthy();
   });
 
-  it("importe par glisser-déposer", async () => {
+  it("un dépôt de fichier sur la carte ne lance aucun import", async () => {
     const service = install();
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
@@ -130,8 +153,46 @@ describe("Home — import", () => {
       dataTransfer: { files: [new File(["ELF"], "dropme", { type: "application/octet-stream" })] },
     });
 
-    await waitFor(() => expect(screen.getByText(/Imported dropme/i)).toBeTruthy());
-    expect(service.calls.some((call) => call.method === "POST")).toBe(true);
+    expect(service.calls.some((call) => call.method === "POST")).toBe(false);
+    expect(screen.queryByText(/Imported dropme/i)).toBeNull();
+  });
+
+  it("« Import a binary… » est le premier bouton de la carte, avant le choix du moteur", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+
+    const card = screen.getByLabelText("Import a binary");
+    const buttons = within(card).getAllByRole("button");
+    expect(buttons[0].textContent).toBe("Import a binary…");
+    const engine = within(card).getByRole("button", { name: /Rizin/ });
+    expect(buttons[0].compareDocumentPosition(engine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("au clavier, l'input fichier caché est sauté : Import a binary… est le seul point d'entrée", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    const input = screen.getByLabelText("Binary file");
+    const card = screen.getByLabelText("Import a binary");
+    const button = within(card).getByRole("button", { name: "Import a binary…" });
+    const user = userEvent.setup();
+
+    within(card).getByRole("button", { name: "Open demo" }).focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(button);
+
+    await user.tab({ shift: true });
+    expect(document.activeElement).not.toBe(input);
+    expect(input.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("le bouton « Import a binary… » ouvre le sélecteur de fichier", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    const click = vi.spyOn(screen.getByLabelText("Binary file"), "click");
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Import a binary…" }));
+
+    expect(click).toHaveBeenCalledTimes(1);
   });
 
   it("affiche clairement l'erreur 413", async () => {
