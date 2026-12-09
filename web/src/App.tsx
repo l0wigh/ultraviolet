@@ -3,7 +3,7 @@ import { Home } from "./screens/Home";
 import { Workspace } from "./screens/Workspace";
 import { useFunctions } from "./lib/useFunctions";
 import { useRoute } from "./lib/useRoute";
-import { isDemoMode, service, type Project } from "./api";
+import { service, type Project } from "./api";
 import { serviceIndexSource } from "./api/indexSource";
 import { serviceFunctionsSource } from "./api/functions";
 import { ErrorBoundary } from "./components/ErrorBoundary";

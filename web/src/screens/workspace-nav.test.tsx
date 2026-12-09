@@ -13,25 +13,6 @@ import { FakeService } from "../test/fake-service";
 import type { FunctionSummary, ProjectSource } from "../api";
 import type { DisasmSource } from "../api/disasm";
 
-const ASM_HTML = [
-  '<div data-scope="asm.function">',
-  '<div data-scope="asm.basic-block">',
-  '<span data-location-definition="/basic-block/0x1000/0x1010" data-token="asm.label">bb_0x1010</span>',
-  '<div data-scope="asm.instruction" data-action-context-location="/instruction/0x1000:Code_x86_64/0x1000:Code_x86_64/0x1010:Code_x86_64">',
-  '<span data-token="indentation">  </span>',
-  '<span data-token="asm.instruction-address">1010</span>',
-  '<span data-token="asm.mnemonic">je </span>',
-  '<span data-location-references="/basic-block/0x1000/0x1010">bb_0x1010</span>',
-  "</div>",
-  '<div data-scope="asm.instruction" data-action-context-location="/instruction/0x1000:Code_x86_64/0x1000:Code_x86_64/0x1020:Code_x86_64">',
-  '<span data-token="asm.instruction-address">1020</span>',
-  '<span data-token="asm.mnemonic">call </span>',
-  '<span data-location-references="/function/0x2000:Code_x86_64">demo_helper</span>',
-  "</div>",
-  "</div>",
-  "</div>",
-].join("");
-
 const fakeDisasm: DisasmSource = {
   lines: async (functionId) => ({
     epoch: 0,

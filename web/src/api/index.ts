@@ -22,13 +22,3 @@ export type {
   TypeEntry,
   TypesPayload,
 } from "./types";
-
-/**
- * Démo explicite : `?demo=1`.
- * Conservé tant que `<Home demo={isDemoMode()}>` existe dans `App.tsx`
- * (retrait par dev-frontend).
- */
-export function isDemoMode(): boolean {
-  const param = new URLSearchParams(window.location.search).get("demo");
-  return param === "1" || param === "true";
-}

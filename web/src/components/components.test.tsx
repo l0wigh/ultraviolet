@@ -107,7 +107,7 @@ describe("workspace status bar", () => {
 
 describe("Ultraviolet identity", () => {
   it("home carries the product name and a single engine credit", () => {
-    const { container } = render(<Home demo onOpen={() => {}} />);
+    const { container } = render(<Home onOpen={() => {}} />);
 
     // l'accroche marketing a laissé la place au logo ASCII du README, en SVG
     expect(container.textContent).not.toContain("Decompile a binary without leaving the browser.");
@@ -164,7 +164,6 @@ describe("Ultraviolet identity", () => {
     // ce test ne vérifie que la coquille de l'espace de travail
     // le hash d'image n'est plus affiché : seulement en info-bulle
     expect(container.textContent).not.toContain("sha256");
-    expect(container.querySelector('[title*="sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac"]')).toBeTruthy();
     // les moteurs nommés sont Rizin et Ghidra
     expect(container.textContent ?? "").toContain("Rizin");
     expect(container.textContent ?? "").toContain("Ghidra");

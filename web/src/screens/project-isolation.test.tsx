@@ -165,5 +165,3 @@ describe("deux projets aux mêmes adresses et au même epoch", () => {
   });
 });
 
-describe("clé de cache", () => {
-});

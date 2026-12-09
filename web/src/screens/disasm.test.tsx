@@ -156,7 +156,7 @@ function serveDisasm(): void {
       return jsonResponse(disasmPayload(functionId, comments));
     }
     if (path === "/api/uv/edits" && (init?.method ?? "GET") === "POST") {
-      const body = JSON.parse(String(init.body ?? "{}")) as { action?: string; target?: string; value?: string };
+      const body = JSON.parse(String(init?.body ?? "{}")) as { action?: string; target?: string; value?: string };
       if (body.action === "comment" && body.target) {
         const address = body.target.replace("/address/", "");
         if (body.value === "") comments.delete(address);
