@@ -45,7 +45,7 @@ function matchesFilter(project: Project, filter: ProjectFilter): boolean {
 /** Ce que chaque moteur apporte, vérifié dans le code et le README. */
 export const ENGINE_HELP: Record<Engine, string> = {
   revng:
-    "Default engine. Decompiled C, disassembly and hex view. After patching bytes, fork the patched project to refresh the C.",
+    "Decompiled C, disassembly and hex view. After patching bytes, fork the patched project to refresh the C.",
   rizin:
     "Disassembly with Rizin, C from the Ghidra decompiler. Rename, retype and comment from the right-click menu; the C follows patches.",
   ghidra:
@@ -304,8 +304,8 @@ export function Home({ onOpen, demo = false }: Props) {
             <section className="uv-island gap-3 px-[18px] py-4" aria-label="Identity">
               {/* Logo et texte côte à côte dès 1100 px : le logo réduit garde la
                   page dans la fenêtre, sans rogner l'accroche à sa droite. */}
-              <div className="flex flex-col gap-3 min-[1100px]:flex-row min-[1100px]:items-center min-[1100px]:gap-4">
-                <h1 className="m-0 w-full max-w-[420px] font-normal min-[1100px]:w-[clamp(340px,26vw,380px)] min-[1100px]:shrink-0">
+              <div className="flex flex-col gap-3 min-[1100px]:flex-row min-[1100px]:items-center min-[1100px]:gap-4 [@media(max-height:700px)_and_(max-width:1099px)]:flex-row [@media(max-height:700px)_and_(max-width:1099px)]:items-center [@media(max-height:700px)_and_(max-width:1099px)]:gap-4">
+                <h1 className="m-0 w-full max-w-[420px] font-normal min-[1100px]:w-[clamp(340px,26vw,380px)] min-[1100px]:shrink-0 [@media(max-height:700px)_and_(max-width:1099px)]:w-[170px] [@media(max-height:700px)_and_(max-width:1099px)]:shrink-0">
                   <WarezLogo variant="compact" />
                 </h1>
                 <div className="flex min-w-0 flex-col gap-[6px]">
@@ -361,6 +361,7 @@ export function Home({ onOpen, demo = false }: Props) {
                     ref={input}
                     type="file"
                     aria-label="Binary file"
+                    tabIndex={-1}
                     className="sr-only"
                     onChange={onPick}
                     disabled={uploading}
@@ -436,7 +437,7 @@ export function Home({ onOpen, demo = false }: Props) {
 
           {/* Colonne droite : projets + release NFO */}
           <div className="flex min-h-0 flex-col gap-[11px]">
-            <section className="uv-island min-h-[240px] flex-1" aria-label="Projects">
+            <section className="uv-island min-h-[200px] flex-1" aria-label="Projects">
               <div className="uv-island-head">
                 <h2 className="m-0 flex items-center gap-2 text-[calc(12px*var(--uv-ui-scale))] font-medium text-t1">
                   Projects
@@ -571,7 +572,7 @@ export function Home({ onOpen, demo = false }: Props) {
 
             <section
               aria-label="Release NFO and credits"
-              className="uv-island gap-2 px-[14px] py-3 font-mono text-[calc(11px*var(--uv-ui-scale))] leading-[1.55] text-t2"
+              className="uv-island gap-2 px-[14px] py-3 [@media(max-height:700px)]:gap-1 [@media(max-height:700px)]:py-2 font-mono text-[calc(11px*var(--uv-ui-scale))] leading-[1.55] text-t2"
             >
               <p data-nfo-title="" className="m-0 text-t1">▄▄▄▓▒░ release info ░▒▓▄▄▄</p>
               <dl className="m-0 grid grid-cols-[82px_1fr] gap-x-[10px] gap-y-[2px]">

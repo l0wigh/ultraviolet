@@ -91,7 +91,9 @@ describe("Home — liste des projets", () => {
     const { container } = render(<Home onOpen={() => {}} />);
     await screen.findByText("ls");
     const text = container.textContent ?? "";
-    expect(text.indexOf("Choose a binary")).toBeLessThan(text.indexOf("release info"));
+    const importAt = text.indexOf("Import a binary…");
+    expect(importAt).toBeGreaterThan(-1);
+    expect(importAt).toBeLessThan(text.indexOf("release info"));
     expect(text.indexOf("Projects")).toBeLessThan(text.indexOf("release info"));
     expect(text.indexOf("release info")).toBeLessThan(text.indexOf("greetz"));
   });
@@ -102,6 +104,26 @@ describe("Home — liste des projets", () => {
 
     expect(await screen.findByText("Failed")).toBeTruthy();
     expect(screen.getByText("Analysis timed out after 30 min")).toBeTruthy();
+  });
+});
+
+describe("Home — accueil compact (1024×600)", () => {
+  const SHORT = "[@media(max-height:700px)_and_(max-width:1099px)]";
+
+  it("Identity passe en ligne avec un logo réduit sur écran court et étroit", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    const identity = screen.getByLabelText("Identity");
+    const row = identity.querySelector("h1")!.parentElement!;
+    expect(row.className).toContain(`${SHORT}:flex-row`);
+    expect(identity.querySelector("h1")!.className).toContain(`${SHORT}:w-[170px]`);
+  });
+
+  it("Projects et Release NFO se serrent sur écran court", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    expect(screen.getByLabelText("Projects").className).toContain("min-h-[200px]");
+    expect(screen.getByLabelText("Release NFO and credits").className).toContain("[@media(max-height:700px)]:gap-1");
   });
 });
 
@@ -119,13 +141,6 @@ describe("Home — import", () => {
     expect((upload!.body as FormData).get("file")).toBeInstanceOf(File);
     // le service passe le projet en `analyzing` dès la première lecture
     expect(await screen.findByText("Analyzing")).toBeTruthy();
-  });
-
-  it("n'a plus de zone de dépôt", async () => {
-    const { container } = render(<Home onOpen={() => {}} />);
-    await screen.findByText(/No projects yet/i);
-    expect(container.querySelector("[data-dropzone]")).toBeNull();
-    expect(screen.queryByText(/Drop a binary here/i)).toBeNull();
   });
 
   it("un dépôt de fichier sur la carte ne lance aucun import", async () => {
@@ -150,6 +165,23 @@ describe("Home — import", () => {
     expect(buttons[0].textContent).toBe("Import a binary…");
     const engine = within(card).getByRole("button", { name: /Rizin/ });
     expect(buttons[0].compareDocumentPosition(engine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("au clavier, l'input fichier caché est sauté : Import a binary… est le seul point d'entrée", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    const input = screen.getByLabelText("Binary file");
+    const card = screen.getByLabelText("Import a binary");
+    const button = within(card).getByRole("button", { name: "Import a binary…" });
+    const user = userEvent.setup();
+
+    within(card).getByRole("button", { name: "Open demo" }).focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(button);
+
+    await user.tab({ shift: true });
+    expect(document.activeElement).not.toBe(input);
+    expect(input.getAttribute("tabindex")).toBe("-1");
   });
 
   it("le bouton « Import a binary… » ouvre le sélecteur de fichier", async () => {
