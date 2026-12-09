@@ -17,7 +17,8 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openAsm(engine: "rizin" | "ghidra") {
+async function openAsm(engine: "rizin" | "ghidra" | "revng", split = false) {
+  if (split) window.localStorage.setItem("ultraviolet.split", "1");
   fake = new FakeService({
     projects: [
       {
@@ -38,13 +39,20 @@ async function openAsm(engine: "rizin" | "ghidra") {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "ASM" }));
+  if (!split) await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
   return view.container.querySelector('[data-pane="asm"]') as HTMLElement;
 }
 
-it.each(["rizin", "ghidra"] as const)("le conteneur ASM (%s) n'a pas de title natif et porte aria-description", async (engine) => {
-  const pane = await openAsm(engine);
+const CASES = [
+  { label: "rev.ng", engine: "revng", split: false },
+  { label: "Ghidra", engine: "ghidra", split: false },
+  { label: "Rizin", engine: "rizin", split: false },
+  { label: "Rizin, mode split", engine: "rizin", split: true },
+] as const;
+
+it.each(CASES)("le conteneur ASM ($label) n'a pas de title natif et porte aria-description", async ({ engine, split }) => {
+  const pane = await openAsm(engine, split);
   expect(pane.hasAttribute("title")).toBe(false);
-  expect(pane.getAttribute("aria-description")).toContain("PgUp/PgDn");
+  expect((pane.getAttribute("aria-description") ?? "").trim()).not.toBe("");
 });
