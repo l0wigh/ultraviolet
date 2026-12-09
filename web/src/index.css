@@ -86,7 +86,7 @@
      Surfaces 100 % opaques : aucun flou, aucune transparence derrière le texte. */
   --color-shell: #05020c;
   --color-island: #0f0a1b;
-  --color-island-head: #140e24;
+  --color-island-head: #21173b;
   --color-well: #090612;
   --color-elevated: #1b1330;
   --color-dock-bg: #120c21;
@@ -239,7 +239,7 @@ html[data-theme="light"] {
      génératif reste visible dans les interstices ; les ombres sont violettes. */
   --color-shell: #e3d9f5;
   --color-island: #fbf9ff;
-  --color-island-head: #f1eafc;
+  --color-island-head: #fdfcff;
   --color-well: #ece4fa;
   --color-elevated: #ffffff;
   --color-dock-bg: #f4effd;
@@ -683,9 +683,7 @@ html[data-theme="light"] {
   border-radius: 12px;
   border: 1px solid var(--color-border);
   background: var(--color-island);
-  box-shadow:
-    inset 0 1px 0 var(--color-border-top),
-    var(--uv-island-shadow);
+  box-shadow: var(--uv-island-shadow);
 }
 
 @utility uv-island-head {
@@ -710,9 +708,7 @@ html[data-theme="light"] {
   border-radius: 9px;
   border: 1px solid var(--color-border);
   background: var(--color-island);
-  box-shadow:
-    inset 0 1px 0 var(--color-border-top),
-    var(--uv-cluster-shadow);
+  box-shadow: var(--uv-cluster-shadow);
 }
 
 
