@@ -398,7 +398,8 @@ export function SidePanel({
                   title={name}
                   data-side-tab={entry}
                   className={[
-                    "inline-flex h-full shrink-0 items-center justify-center gap-[3px] whitespace-nowrap rounded-md text-[calc(10.5px*var(--uv-ui-scale))] font-medium transition",
+                    "inline-flex h-full items-center justify-center gap-[3px] whitespace-nowrap rounded-md text-[calc(10.5px*var(--uv-ui-scale))] font-medium transition",
+                    active ? "min-w-0 shrink" : labelled ? "shrink-0 @min-[310px]:min-w-0 @min-[310px]:shrink" : "shrink-0",
                     active
                       ? "bg-elevated px-[6px] text-t1 shadow-[inset_0_0_0_1px_var(--color-border-top)]"
                       : labelled
@@ -407,10 +408,10 @@ export function SidePanel({
                   ].join(" ")}
                 >
                   <TabIcon tab={entry} className={active ? "hidden @min-[310px]:block" : labelled ? "@min-[310px]:hidden" : ""} />
-                  <span className={active ? "" : labelled ? "hidden @min-[310px]:inline" : "hidden"}>
+                  <span className={active ? "min-w-0 truncate" : labelled ? "hidden min-w-0 truncate @min-[310px]:inline" : "hidden"}>
                     {label}
                   </span>
-                  {active && hasCount ? <span className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-iris-soft">{count}</span> : null}
+                  {active && hasCount ? <span data-tab-count className="min-w-0 shrink-[100] overflow-hidden font-mono text-[calc(10px*var(--uv-ui-scale))] text-iris-soft">{count}</span> : null}
                 </button>
               );
             })}

@@ -115,6 +115,31 @@ describe("rail d'onglets de la barre latérale", () => {
     expect(labels("segments").className).toBe("hidden");
   });
 
+  it("l'onglet actif peut rétrécir : libellé en ellipse, compteur sacrifié en premier, icônes jamais rognées", async () => {
+    const { container } = renderPanel();
+    await waitFor(() => expect(container.querySelector("[data-side-tabs]")).toBeTruthy());
+    const active = container.querySelector('[aria-pressed="true"]') as HTMLElement;
+    // l'actif rétrécit (min-w-0 + shrink) et son libellé passe en ellipse
+    expect(active.className).toContain("min-w-0");
+    expect(active.className).toContain("shrink");
+    expect(active.className).not.toContain("shrink-0");
+    const label = active.querySelector("span") as HTMLElement;
+    expect(label.className).toContain("truncate");
+    expect(label.className).toContain("min-w-0");
+    // le compteur cède en premier : il se rétracte bien plus vite que le libellé
+    const count = active.querySelector("[data-tab-count]") as HTMLElement | null;
+    if (count) {
+      expect(count.className).toContain("shrink-[100]");
+      expect(count.className).toContain("overflow-hidden");
+    }
+    // les onglets à icône seule ne rétrécissent jamais : l'icône reste entière
+    const iconOnly = container.querySelector('[data-side-tab="segments"]') as HTMLElement;
+    expect(iconOnly.className).toContain("shrink-0");
+    expect(iconOnly.querySelector("svg")!.getAttribute("class")).toContain("shrink-0");
+    // le titre garde le nom complet quand le libellé est tronqué
+    expect(active.getAttribute("title")).toMatch(/^Functions/);
+  });
+
   it("changer d'onglet déplace aria-pressed et vide le filtre", async () => {
     const { container } = renderPanel();
     await waitFor(() => expect(container.querySelector("[data-side-tabs]")).toBeTruthy());
