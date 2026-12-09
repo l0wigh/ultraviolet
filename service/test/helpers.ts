@@ -240,3 +240,114 @@ export function makeRichHarness(options: ServiceOptions & { fake?: FakeKind } = 
 	const dir = mkdtempSync(join(tmpdir(), "uv-rizin-rich-"));
 	return makeHarness({ ...options, rizinBin: writeFakeRizinRich(dir) });
 }
+
+/**
+ * Faux rizin **avec état** : les fonctions créées, renommées et supprimées par
+ * le service (`af`, `afn`, `af-`) se voient ensuite dans `afij` et `aflj`. Un
+ * faux statique ne permet pas de tester les commandes qui modifient l'analyse
+ * (`p`, `delfunc`, `undo`) : leurs effets seraient invérifiables.
+ *
+ * Écrit en Bun (pas en shell) parce qu'il doit tenir une carte de fonctions et
+ * répondre en JSON au protocole pipe (`\\0` après chaque commande).
+ */
+export function writeFakeRizinStateful(
+	dir: string,
+	initial: Array<{ offset: number; name: string; size: number }> = [],
+): string {
+	const path = join(dir, "rizin-stateful.ts");
+	writeFileSync(
+		path,
+		`#!/usr/bin/env bun
+const INITIAL = ${JSON.stringify(initial)};
+const ISJ = JSON.stringify([
+	{ name: ".text", vaddr: 0x400000, paddr: 0, size: 0x1000, vsize: 0x1000, perm: "r-x" },
+]);
+const emis = (text: string) => process.stdout.write(text + "\\u0000");
+const args = process.argv.slice(2);
+const last = args[args.length - 1] ?? "";
+if (last !== "") await Bun.write(last + ".pid", String(process.pid));
+
+const functions = new Map<number, { name: string; size: number }>();
+for (const entry of INITIAL) functions.set(entry.offset, { name: entry.name, size: entry.size });
+emis(""); // marqueur de démarrage de rizin -q0
+
+const aflj = () =>
+	JSON.stringify(
+		[...functions.entries()]
+			.sort((left, right) => left[0] - right[0])
+			.map(([offset, entry]) => ({ offset, name: entry.name, size: entry.size })),
+	);
+
+function handle(raw: string): void {
+	const line = raw.trim();
+	const parts = line.split(/\\s+/);
+	const cmd = parts[0] ?? "";
+	const atIndex = parts.indexOf("@");
+	let at: number | null = null;
+	if (atIndex >= 0 && parts[atIndex + 1]) {
+		const match = /^0x([0-9a-f]+)$/i.exec(parts[atIndex + 1]!);
+		if (match) at = Number.parseInt(match[1]!, 16);
+	}
+	switch (cmd) {
+		case "ij":
+			return emis(JSON.stringify({ core: { file: "b", size: 32 }, bin: { baddr: 0x400000 } }));
+		case "iSj":
+			return emis(ISJ);
+		case "iSSj":
+			return emis("[]");
+		case "izj":
+			return emis("[]");
+		case "aflj":
+			return emis(aflj());
+		case "afij": {
+			const entry = at === null ? undefined : functions.get(at);
+			return emis(entry ? JSON.stringify([{ offset: at, name: entry.name, size: entry.size }]) : "");
+		}
+		case "af":
+			if (at !== null && !functions.has(at)) functions.set(at, { name: "fcn." + at.toString(16), size: 1 });
+			return emis("");
+		case "afn": {
+			const name = parts[1] ?? "";
+			if (at !== null) functions.set(at, { name, size: functions.get(at)?.size ?? 1 });
+			return emis("");
+		}
+		case "af-":
+			if (at !== null) functions.delete(at);
+			return emis("");
+		case "pdj":
+			return emis(JSON.stringify([{ offset: at ?? 0, size: 1, bytes: "90", disasm: "nop", opcode: "nop" }]));
+		case "drpj":
+			return emis(JSON.stringify({ alias_info: [], reg_info: [{ name: "rax" }] }));
+		case "arj":
+			return emis(JSON.stringify({ rax: 0, rip: 0 }));
+		case "Cs.":
+		case "Cd.":
+		case "pi":
+		case "wx":
+		case "Ps":
+		case "Po":
+		case "aa":
+		case "aaa":
+		case "afn*":
+			return emis("");
+		default:
+			return emis(cmd.endsWith("j") ? "[]" : "");
+	}
+}
+
+const decoder = new TextDecoder();
+let buffer = "";
+for await (const chunk of Bun.stdin.stream()) {
+	buffer += decoder.decode(chunk);
+	let index = buffer.indexOf("\\n");
+	while (index >= 0) {
+		handle(buffer.slice(0, index));
+		buffer = buffer.slice(index + 1);
+		index = buffer.indexOf("\\n");
+	}
+}
+`,
+	);
+	chmodSync(path, 0o755);
+	return path;
+}
