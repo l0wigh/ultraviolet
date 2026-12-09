@@ -48,3 +48,23 @@ describe("route avec instruction", () => {
     expect(parseRoute("#/project/p")).toEqual({ name: "workspace", projectId: "p", functionId: null, at: null });
   });
 });
+
+describe("contrat /at/ (adresses hexadécimales seulement)", () => {
+  const fn = "/function/0x401020:Code_x86_64";
+
+  it("routeToHash n'écrit pas un /at/ qui n'est pas une adresse", () => {
+    const hash = routeToHash({ name: "workspace", projectId: "abc", functionId: fn, at: "sub__slen" });
+    expect(hash).toBe("#/project/abc/fn/%2Ffunction%2F0x401020%3ACode_x86_64");
+    expect(hash).not.toContain("/at/");
+  });
+
+  it("un hash invalide ne produit pas de projet fantôme", () => {
+    const route = parseRoute("#/project/abc/fn/%2Ffunction%2F0x401020%3ACode_x86_64/at/sub__slen");
+    expect(route.name).toBe("home");
+  });
+
+  it("le projectId ne contient jamais de /", () => {
+    const route = parseRoute("#/project/abc/fn/f/at/0x10");
+    expect(route).toEqual({ name: "workspace", projectId: "abc", functionId: "f", at: "0x10" });
+  });
+});

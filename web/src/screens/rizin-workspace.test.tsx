@@ -430,3 +430,69 @@ it("rend entre l'adresse et le mnémonique exactement ce que rend rev.ng", () =>
   // design v3 § 3 : la colonne du mnémonique commence au premier caractère, sans gouttière
   expect(before.length).toBe(0);
 });
+
+function renderWithCalls(instructions: unknown[]) {
+  const onSelect = vi.fn();
+  const source: RizinSource = { ...rizin, disasm: async () => ({ ...DISASM_HEAD, instructions }) as never };
+  const view = render(
+    <Workspace
+      projectId="p1"
+      engine="rizin"
+      index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
+      rizin={source}
+      functions={[...functions, { id: CALLEE, name: "sub__slen", address: "0x401020" } as unknown as FunctionSummary]}
+      selectedId={FUNCTION_ID}
+      source={{} as unknown as ProjectSource}
+      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      loading={false}
+      error={null}
+      onSelect={onSelect}
+      onHome={() => {}}
+    />,
+  );
+  return { view, onSelect, user: userEvent.setup() };
+}
+
+const CALLEE = "/function/0x401020:Code_x86_64";
+
+it("clic sur le nom d'une fonction appelée : ouvre la fonction sans /at/<nom>", async () => {
+  const { onSelect, user } = renderWithCalls([
+    {
+      address: "0x404d4c",
+      bytes: "e8affbffff",
+      mnemonic: "call",
+      operands: "sub__slen",
+      tokens: [
+        { text: "call", token: "asm.mnemonic" },
+        { text: " ", token: "" },
+        { text: "sub__slen", token: "asm.label" },
+      ],
+      kind: "call",
+      target: "0x401020",
+      targetFunction: CALLEE,
+    },
+  ]);
+  await user.click(screen.getByRole("button", { name: "ASM" }));
+  await user.click(await screen.findByRole("button", { name: "sub__slen" }));
+
+  expect(onSelect).toHaveBeenCalledWith(CALLEE, null);
+  expect(onSelect.mock.calls.some((call) => call[1] === "sub__slen")).toBe(false);
+});
+
+it("une cible qui n'est pas une adresse n'arrive jamais dans /at/", async () => {
+  const { onSelect, user } = renderWithCalls([
+    {
+      address: "0x404d4c",
+      bytes: "e8affbffff",
+      mnemonic: "call",
+      operands: "sub__slen",
+      kind: "call",
+      target: "sub__slen",
+      targetFunction: CALLEE,
+    },
+  ]);
+  await user.click(screen.getByRole("button", { name: "ASM" }));
+  await user.click(await screen.findByRole("button", { name: "sub__slen" }));
+
+  expect(onSelect).toHaveBeenCalledWith(CALLEE, null);
+});

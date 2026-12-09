@@ -30,7 +30,7 @@ export const DEMO_PROJECT_ID = "demo";
 
 export function parseRoute(hash: string): Route {
   const clean = hash.replace(/^#\/?/, "");
-  const project = /^project\/(.+?)(?:\/fn\/([^/]+))?(?:\/at\/(0x[0-9a-f]+))?$/i.exec(clean);
+  const project = /^project\/([^/]+)(?:\/fn\/([^/]+))?(?:\/at\/(0x[0-9a-f]+))?$/i.exec(clean);
   if (project) {
     return {
       name: "workspace",
@@ -56,7 +56,8 @@ export function routeToHash(route: Route): string {
   const base =
     route.projectId === DEMO_PROJECT_ID ? "#/demo" : `#/project/${encodeURIComponent(route.projectId)}`;
   const withFunction = route.functionId ? `${base}/fn/${encodeURIComponent(route.functionId)}` : base;
-  return route.functionId && route.at ? `${withFunction}/at/${route.at.toLowerCase()}` : withFunction;
+  const at = route.at?.toLowerCase();
+  return route.functionId && at && /^0x[0-9a-f]+$/.test(at) ? `${withFunction}/at/${at}` : withFunction;
 }
 
 export interface NavigateOptions {
