@@ -1,18 +1,16 @@
 /**
- * Routes de patching (P1) — sur le faux daemon rev.ng : la couche commune, le
- * Hex, l'export, le `.dif` et le fork ne dépendent d'aucun moteur.
+ * Routes de patching (P1) — sur un projet **rizin** avec le faux moteur
+ * complet : la couche commune, le Hex, l'export et le `.dif` ne dépendent
+ * d'aucun moteur réel.
  *
  * Les chemins qui ont besoin de rizin (`invert`, `nop`, `asm`) sont prouvés sur
- * le conteneur (7779) et dans la PR : le service n'expose pas d'injection de
- * moteur rizin.
+ * le conteneur (7779) et dans la PR.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DaemonHandle } from "../src/engine";
-import { initialState, startFakeDaemon } from "./fake-model-daemon";
-import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 interface Context {
 	harness: Harness;
@@ -38,29 +36,18 @@ const OFFSET = 0x4870;
 const ORIGINAL_HEX = Buffer.from(BINARY.slice(OFFSET, OFFSET + 2)).toString("hex");
 
 async function setup(): Promise<Context> {
-	const daemon = startFakeDaemon(initialState());
-	const handle: DaemonHandle = {
-		pid: 4343,
-		exited: new Promise<number>(() => undefined),
-		logPath: "/tmp/uv-patches-routes.log",
-		stop: async () => undefined,
-	};
-	const harness = makeHarness({
-		fake: "succeeding",
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => handle,
-		daemonWaiter: async () => true,
-	});
+	// Faux rizin complet : `overwritten` et le listing linéaire ont besoin de
+	// `iSj`/`pdj`, que le faux minimal laissait sans réponse (20 s d'attente).
+	const harness = makeRichHarness({ fake: "succeeding" });
 	const { createApp } = await import("../src/app");
 	const app = createApp(harness.service, `${harness.dir}/web`);
-	const response = await harness.service.create(uploadRequest(BINARY, "sample"));
+	const response = await harness.service.create(uploadRequest(BINARY, "sample", "rizin"));
 	const { id } = (await response.json()) as { id: string };
 	await waitFor(async () => JSON.parse(await (await harness.service.get(id)).text()).status === "ready");
 	await harness.service.open(id);
 
 	cleanups.push(async () => {
 		await harness.service.shutdown();
-		daemon.stop();
 		rmSync(harness.dir, { recursive: true, force: true });
 	});
 	return { harness, app, projectId: id };
@@ -85,7 +72,10 @@ describe("liste et hex", () => {
 		const context = await setup();
 		const response = await get(context, "/api/uv/patches");
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ patches: [], engineSync: "stale" });
+		const body = (await response.json()) as { patches: unknown[] };
+		// `engineSync` disparaît avec le moteur (le champ ne valait `stale` que
+		// pour lui) : on n'affirme plus que sur la liste.
+		expect(body.patches).toEqual([]);
 	});
 
 	test("le Hex superpose un patches.json écrit à la main", async () => {
@@ -128,8 +118,11 @@ describe("POST", () => {
 			dryRun: true,
 		});
 		expect(response.status).toBe(200);
+		// `overwritten` vient du listing linéaire : le faux rizin répond à `pdj`
+		// par une instruction `nop` à cette adresse (avant, le pipe ne répondait
+		// rien et le champ restait vide).
 		expect(await response.json()).toEqual({
-			preview: { address: ADDRESS, original: ORIGINAL_HEX, patched: "7420", size: 2, overwritten: [] },
+			preview: { address: ADDRESS, original: ORIGINAL_HEX, patched: "7420", size: 2, overwritten: ["nop"] },
 		});
 		const list = (await (await get(context, "/api/uv/patches")).json()) as { patches: unknown[] };
 		expect(list.patches).toHaveLength(0);
@@ -141,11 +134,9 @@ describe("POST", () => {
 		expect(response.status).toBe(200);
 		const body = (await response.json()) as {
 			patch: { offset: number; original: string; patched: string; kind: string };
-			engineSync: string;
 			effects: { reload: boolean; functionsChanged: boolean };
 		};
 		expect(body.patch).toMatchObject({ offset: OFFSET, original: ORIGINAL_HEX, patched: "7420", kind: "bytes" });
-		expect(body.engineSync).toBe("stale");
 		expect(body.effects.reload).toBe(true);
 		// Un patch ne change pas l'analyse : la revue de P1 avait relevé que ce
 		// champ restait à `true` en dur.
@@ -223,24 +214,5 @@ describe("export et .dif", () => {
 		expect(text.startsWith("This difference file has been created by Ultraviolet\nsample\n")).toBe(true);
 		expect(text).toContain(`${(OFFSET + 0).toString(16).toUpperCase().padStart(8, "0")}: `);
 		expect(text.trim().split("\n")).toHaveLength(4);
-	});
-});
-
-describe("fork", () => {
-	test("le nouveau projet contient les octets patchés, sans patches.json", async () => {
-		const context = await setup();
-		await post(context, "/api/uv/patches", { kind: "bytes", address: ADDRESS, bytes: "7420" });
-		const response = await post(context, "/api/uv/patches/fork", { name: "sample-fork" });
-		expect(response.status).toBe(201);
-		const created = (await response.json()) as { id: string; name: string; engine: string };
-		expect(created.name).toBe("sample-fork");
-		expect(created.engine).toBe("rizin");
-		await waitFor(async () => JSON.parse(await (await context.harness.service.get(created.id)).text()).status === "ready");
-		await context.harness.service.open(created.id);
-
-		const bytes = await get(context, "/api/uv/binary/bytes?offset=18544&length=2");
-		expect([...new Uint8Array(await bytes.arrayBuffer())]).toEqual([0x74, 0x20]);
-		const list = (await (await get(context, "/api/uv/patches")).json()) as { patches: unknown[] };
-		expect(list.patches).toHaveLength(0);
 	});
 });

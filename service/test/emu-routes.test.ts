@@ -10,13 +10,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DaemonHandle } from "../src/engine";
 import { createApp } from "../src/app";
-import { initialState, startFakeDaemon } from "./fake-model-daemon";
 import type { EmuSymbol } from "../src/emu/names";
-import { symbolsFromGhidra, symbolsFromRevng, symbolsFromRizin } from "../src/emu/names";
+import { symbolsFromGhidra, symbolsFromRizin } from "../src/emu/names";
 import type { UltravioletService } from "../src/service";
-import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness, makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 const FAKE = join(import.meta.dir, "fake-emu-daemon.ts");
 const BUN = process.execPath;
@@ -27,17 +25,14 @@ const BINARY = new Uint8Array(readFileSync("/bin/ls"));
 const ADDRESS = "0x404870";
 
 /** Index factice, dans la forme native de chaque moteur. */
-const symbolsFor = (engine: "revng" | "rizin" | "ghidra"): EmuSymbol[] => {
+const symbolsFor = (engine: "rizin" | "ghidra"): EmuSymbol[] => {
 	if (engine === "rizin") {
 		return symbolsFromRizin([
 			{ address: 0x404870, name: "main", size: 0x200 },
 			{ address: 0x404a80, name: "helper", size: 0x40 },
 		]);
 	}
-	if (engine === "ghidra") {
-		return symbolsFromGhidra([{ entry: "00404870", name: "main", size: 0x200 }], (address) => address);
-	}
-	return symbolsFromRevng([{ address: "0x404870", name: "main", size: 0x200 }]);
+	return symbolsFromGhidra([{ entry: "00404870", name: "main", size: 0x200 }], (address) => address);
 };
 
 interface Ctx {
@@ -51,24 +46,14 @@ interface Ctx {
 const dirs: string[] = [];
 const cleanups: Array<() => void> = [];
 
-async function context(engine: "revng" | "rizin" | "ghidra", env: Record<string, string> = {}): Promise<Ctx> {
+async function context(engine: "rizin" | "ghidra", env: Record<string, string> = {}): Promise<Ctx> {
 	Object.assign(process.env, env);
 	const emuDir = mkdtempSync(join(tmpdir(), "uv-emu-routes-"));
 	dirs.push(emuDir);
-	// Faux daemon rev.ng réel : c'est lui qui permet à `open` d'aboutir.
-	const daemon = startFakeDaemon(initialState());
-	cleanups.push(() => daemon.stop());
-	const handle: DaemonHandle = {
-		pid: 4242,
-		exited: new Promise<number>(() => undefined),
-		logPath: join(emuDir, "daemon.log"),
-		stop: async () => undefined,
-	};
-	const harness = makeHarness({
+	// Faux rizin complet : les patchs passent par le listing linéaire (`iSj`,
+	// `pdj`), que le faux minimal ne savait pas alimenter.
+	const harness = makeRichHarness({
 		fake: "succeeding",
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => handle,
-		daemonWaiter: async () => true,
 		emuDir,
 		emu: {
 			python: BUN,
@@ -81,8 +66,8 @@ async function context(engine: "revng" | "rizin" | "ghidra", env: Record<string,
 	});
 	const service = harness.service;
 	const app = createApp(service, join(harness.dir, "web"));
-	// Le projet est créé sur **revng** : seuls rizin et ghidra ont un moteur
-	// qu'on ne peut pas monter en E2 ; leur table de noms est injectée.
+	// Projet **rizin** explicite ; sa table de noms est injectée par moteur, sans
+	// moteur réel derrière.
 	const created = await service.create(uploadRequest(BINARY, "sample", "rizin"));
 	const body = (await created.json()) as { id: string };
 	await waitFor(async () => {
@@ -144,7 +129,7 @@ describe("cycle de vie par les routes", () => {
 
 describe("pas à pas et points d'arrêt", () => {
 	test("step, regSet, bpSet, cont asynchrone puis long-poll", async () => {
-		const ctx = await context("revng", { FAKE_EMU_CONT_MS: "60" });
+		const ctx = await context("rizin", { FAKE_EMU_CONT_MS: "60" });
 		await post(ctx, "/api/uv/emu/start", {});
 
 		const stepped = (await (await post(ctx, "/api/uv/emu/step", {})).json()) as { state: { pc: string } };
@@ -246,16 +231,7 @@ describe("mémoire, pile, sortie, cartes", () => {
 });
 
 describe("pcSymbol", () => {
-	test("bout en bout sur le moteur revng : main+0xa", async () => {
-		const ctx = await context("revng", { FAKE_EMU_ENTRY: "0x40487a" });
-		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as {
-			state: { pc: string; pcSymbol?: string | null };
-		};
-		expect(started.state.pc).toBe("0x40487a");
-		expect(started.state.pcSymbol).toBe("main+0xa");
-	});
-
-	/**
+/**
 	 * rizin et ghidra : la route reçoit la table produite par **leur** adaptateur
 	 * (`symbolsFromRizin` / `symbolsFromGhidra`), les deux étant éprouvés sur la
 	 * forme native de leur index dans `emu-names.test.ts`. Leur câblage moteur

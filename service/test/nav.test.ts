@@ -1,11 +1,10 @@
 /**
  * Navigation (docs/CONTRACT-nav.md) : xrefs sortants, arbre d'appels, noms,
  * exports, segments. Les fonctions pures sont testées sur des données
- * fabriquées, les routes sur le harnais (faux daemon).
+ * fabriquées, les routes sur le harnais (faux moteur rizin).
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
-import type { DaemonHandle } from "../src/engine";
 import {
 	buildNames,
 	buildSegments,
@@ -17,8 +16,7 @@ import {
 } from "../src/nav";
 import type { AddressRef, StringEntry } from "../src/read-index";
 import { createApp } from "../src/app";
-import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
-import { startReadDaemon, type ReadDaemon } from "./fake-read-daemon";
+import { fakeRizinRichBin, makeRichHarness, uploadRequest, waitFor } from "./helpers";
 
 const functions: NavFunction[] = [
 	{ id: "0x1000:Code_x86_64", address: "0x1000", name: "main" },
@@ -167,74 +165,42 @@ async function setup() {
 async function buildService(): Promise<{
 	app: ReturnType<typeof createApp>;
 	service: InstanceType<typeof import("../src/service").UltravioletService>;
-	daemon: ReadDaemon;
 }> {
-	const daemon = startReadDaemon();
-	const harness = makeHarness({ fake: "succeeding" });
+	// Projet **rizin** : les routes de navigation lisent le modèle du moteur,
+	// sans index différé (celui du moteur retiré n'est plus alimenté).
+	const harness = makeRichHarness({ fake: "succeeding" });
 	const { UltravioletService } = await import("../src/service");
 	const service = new UltravioletService({
-		...fakeRizinWiring(),
-		revngBin: harness.engine.paths.succeeding,
+		...fakeRizinRichBin(),
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,
 		cacheDir: harness.cacheDir,
 		stateFile: harness.stateFile,
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => ({
-			pid: 4242,
-			exited: new Promise<number>(() => undefined),
-			logPath: "/tmp/uv-nav-test.log",
-			stop: async () => undefined,
-		}),
-		daemonWaiter: async () => true,
 	});
 	const app = createApp(service, `${harness.dir}/web`);
 	cleanups.push(async () => {
 		await service.shutdown();
-		daemon.stop();
 		rmSync(harness.dir, { recursive: true, force: true });
 	});
 	const bytes = new Uint8Array(4096);
 	bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0], 0);
-	const created = await service.create(uploadRequest(bytes, "fixture.bin"));
+	const created = await service.create(uploadRequest(bytes, "fixture.bin", "rizin"));
 	const { id } = (await created.json()) as { id: string };
 	await waitFor(async () => {
 		const body = (await (await service.get(id)).text()) as string;
 		return (JSON.parse(body) as { status: string }).status === "ready";
 	});
 	await service.open(id);
-	await waitFor(async () => {
-		const body = (await (await service.indexStatus()).json()) as { state: string };
-		return body.state === "ready";
-	}, 15_000);
-	return { app, service, daemon };
+	return { app, service };
 }
 
 describe("routes de navigation", () => {
 	test("sans projet actif : 409 sur les cinq routes", async () => {
-		const daemon = startReadDaemon();
-		const harness = makeHarness({ fake: "succeeding" });
-		const { UltravioletService } = await import("../src/service");
-		const service = new UltravioletService({
-		...fakeRizinWiring(),
-			revngBin: harness.engine.paths.succeeding,
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-			engineBase: `http://127.0.0.1:${daemon.port}`,
-			daemonStarter: (): DaemonHandle => ({
-				pid: 1,
-				exited: new Promise<number>(() => undefined),
-				logPath: "/tmp/uv-nav-none.log",
-				stop: async () => undefined,
-			}),
-			daemonWaiter: async () => true,
-		});
+		const harness = makeRichHarness({ fake: "succeeding" });
+		const service = harness.service;
 		const app = createApp(service, `${harness.dir}/web`);
 		cleanups.push(async () => {
 			await service.shutdown();
-			daemon.stop();
 			rmSync(harness.dir, { recursive: true, force: true });
 		});
 		for (const path of [

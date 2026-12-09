@@ -1,21 +1,22 @@
 /**
- * `POST /api/uv/command` — langage `uv` (tous moteurs) et refus du mode `rizin`
- * sur un projet non-rizin. Le faux daemon applique réellement les diffs : les
- * assertions portent sur l'effet, pas seulement sur le code HTTP.
+ * `POST /api/uv/command` — langage `uv` (tous moteurs), refus du mode `rizin`
+ * et du préfixe `rz` sur un projet non-rizin.
+ *
+ * Le moteur est un **faux rizin avec état** : les fonctions créées, renommées
+ * et supprimées par les commandes se voient ensuite dans `afij`/`aflj`, comme
+ * avec un vrai moteur. Les assertions portent donc sur l'effet observable
+ * (la navigation qui suit), pas seulement sur le code HTTP.
  *
  * Le mode `rizin` **exécuté** (200, sortie, journal, undo) est prouvé sur le
- * conteneur (7779) : le service n'expose pas d'injection de moteur rizin, un faux
- * `rizin` complet serait un second moteur à maintenir.
+ * conteneur (7779).
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import type { DaemonHandle } from "../src/engine";
-import { initialState, startFakeDaemon, type FakeModelState } from "./fake-model-daemon";
-import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
 
 interface Context {
-	harness: Harness;
-	state: FakeModelState;
 	app: ReturnType<typeof import("../src/app").createApp>;
 }
 
@@ -24,40 +25,91 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
+/** Fonction que le faux moteur connaît : `strlen_2`, à l'adresse de `/bin/ls`. */
+const STRLEN = { offset: 0x404870, name: "strlen_2", size: 0x1d0 };
+
 async function setup(): Promise<Context> {
-	const state = initialState();
-	const daemon = startFakeDaemon(state);
-	const handle: DaemonHandle = {
-		pid: 4243,
-		exited: new Promise<number>(() => undefined),
-		logPath: "/tmp/uv-command-route.log",
-		stop: async () => undefined,
-	};
-	const harness = makeHarness({
-		fake: "succeeding",
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => handle,
-		daemonWaiter: async () => true,
+	// Faux rizin **avec état**, dans un service monté pour ce fichier.
+	const harness = makeHarness({ fake: "succeeding" });
+	await harness.service.shutdown();
+	const { UltravioletService } = await import("../src/service");
+	const service = new UltravioletService({
+		rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-command-state-")), [STRLEN]),
+		analysisTimeoutMs: 5_000,
+		projectsDir: harness.projectsDir,
+		cacheDir: harness.cacheDir,
+		stateFile: harness.stateFile,
 	});
 	const { createApp } = await import("../src/app");
-	const app = createApp(harness.service, `${harness.dir}/web`);
-	const response = await harness.service.create(uploadRequest(new Uint8Array([4, 5, 6]), "cmd"));
+	const app = createApp(service, `${harness.dir}/web`);
+	const response = await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "cmd", "rizin"));
 	const { id } = (await response.json()) as { id: string };
-	await waitFor(async () => JSON.parse(await (await harness.service.get(id)).text()).status === "ready");
-	await harness.service.open(id);
-	// `goto` s'appuie sur l'index (résolution) : on attend qu'il soit prêt, comme
-	// le fait l'interface avant la première commande.
-	await waitFor(async () => {
-		const status = await (await app.fetch(new Request("http://127.0.0.1:7777/api/uv/index/status"))).json() as { state?: string };
-		return status.state === "ready";
-	});
+	await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
+	await service.open(id);
 
 	cleanups.push(async () => {
-		await harness.service.shutdown();
-		daemon.stop();
+		await service.shutdown();
 		rmSync(harness.dir, { recursive: true, force: true });
 	});
-	return { harness, state, app };
+	return { app };
+}
+
+/**
+ * Projet **ghidra** semé sur disque (seul moteur non-rizin qui reste), pour les
+ * refus « pas rizin ». Aucun Ghidra n'est lancé : le modèle suffit.
+ */
+async function setupGhidra(): Promise<Context> {
+	const dir = mkdtempSync(join(tmpdir(), "uv-command-ghidra-"));
+	const projectsDir = join(dir, "projects");
+	mkdirSync(join(projectsDir, "p1", "ghidra"), { recursive: true });
+	writeFileSync(join(projectsDir, "p1", "ls"), readFileSync("/bin/ls"));
+	writeFileSync(
+		join(projectsDir, "p1", "ghidra", "model.json"),
+		JSON.stringify({
+			modelVersion: 10,
+			program: "ls",
+			imageBase: "0x100000",
+			functions: [],
+			imports: [],
+			exports: [],
+			segments: [{ name: ".text", start: "00101000", end: "00110000", size: 0xf000, r: true, w: false, x: true }],
+			names: [],
+			globals: [],
+			strings: [],
+		}),
+	);
+	writeFileSync(
+		join(dir, "state.json"),
+		JSON.stringify({
+			version: 1,
+			projects: [
+				{
+					id: "p1",
+					name: "ls",
+					size: 151336,
+					sha256: "0".repeat(64),
+					status: "ready",
+					createdAt: new Date().toISOString(),
+					timeoutMs: 1800000,
+					engine: "ghidra",
+					analysis: "full",
+				},
+			],
+		}),
+	);
+	const { UltravioletService } = await import("../src/service");
+	const service = new UltravioletService({
+		projectsDir,
+		cacheDir: join(dir, "cache"),
+		stateFile: join(dir, "state.json"),
+	});
+	cleanups.push(async () => {
+		await service.shutdown();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	expect((await service.open("p1")).status).toBe(200);
+	const { createApp } = await import("../src/app");
+	return { app: createApp(service, join(dir, "web")) };
 }
 
 interface CommandBody {
@@ -127,35 +179,39 @@ describe("langage uv", () => {
 		expect(body.effects?.navigate).toBe("/address/0x1000");
 	});
 
+	// Les trois tests qui suivent modifient l'analyse : l'effet est vérifié par la
+	// commande suivante (`g`), qui interroge le moteur — pas par un état interne.
 	test("p crée une fonction et se positionne dessus", async () => {
 		const context = await setup();
-		expect(context.state.functions.has("0x401000:Code_x86_64")).toBe(false);
+		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/address/0x401000");
 		const { status, body } = await run(context, "p 0x401000 free_fn");
 		expect(status).toBe(200);
 		expect(body.command).toBe("create-function");
 		expect(body.effects?.functionsChanged).toBe(true);
 		expect(body.effects?.reload).toBe(true);
-		expect(context.state.functions.has("0x401000:Code_x86_64")).toBe(true);
+		// La fonction existe désormais : `g` la trouve.
+		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/function/0x401000:Code_x86_64");
 	});
 
 	test("delfunc retire la fonction", async () => {
 		const context = await setup();
 		await run(context, "p 0x401000");
+		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/function/0x401000:Code_x86_64");
 		const { status, body } = await run(context, "delfunc 0x401000");
 		expect(status).toBe(200);
 		expect(body.command).toBe("delete-function");
-		expect(context.state.functions.has("0x401000:Code_x86_64")).toBe(false);
+		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/address/0x401000");
 	});
 
 	test("undo défait la création faite par la barre", async () => {
 		const context = await setup();
 		await run(context, "p 0x401000");
-		expect(context.state.functions.has("0x401000:Code_x86_64")).toBe(true);
+		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/function/0x401000:Code_x86_64");
 		const { status, body } = await run(context, "undo");
 		expect(status).toBe(200);
 		expect(body.command).toBe("undo");
 		expect(body.effects?.reload).toBe(true);
-		expect(context.state.functions.has("0x401000:Code_x86_64")).toBe(false);
+		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/address/0x401000");
 	});
 
 	test("help liste les commandes, help p donne son usage", async () => {
@@ -184,15 +240,16 @@ describe("langage uv", () => {
 });
 
 describe("mode rizin sur un projet non-rizin", () => {
+	// Depuis le retrait du moteur, le seul moteur non-rizin est ghidra.
 	test("répond 422 unsupported-for-engine", async () => {
-		const context = await setup();
+		const context = await setupGhidra();
 		const { status, body } = await run(context, "pdg @ 0x404870", "rizin");
 		expect(status).toBe(422);
 		expect(body.error?.code).toBe("unsupported-for-engine");
 	});
 
 	test("le préfixe rz suit la même règle", async () => {
-		const context = await setup();
+		const context = await setupGhidra();
 		const { status, body } = await run(context, "rz af @ 0x401000");
 		expect(status).toBe(422);
 		expect(body.error?.code).toBe("unsupported-for-engine");

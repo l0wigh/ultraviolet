@@ -4,7 +4,9 @@
  * `pdfj`/`pdgj` de `main` (extraits) et `izj`. Aucune valeur inventée.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createApp } from "../src/app";
 import { buildAddressMap } from "../src/engines/address-map";
 import { readWholeFile } from "../src/binary";
@@ -116,7 +118,7 @@ describe("rz/decompile : pdgj réel de main", () => {
 		}
 	});
 
-	test("les spans de coloration portent les jetons C de rev.ng", () => {
+	test("les spans de coloration portent les jetons C attendus", () => {
 		const kinds = new Set((decompileFull.spans ?? []).map((span) => span.token));
 		expect(kinds.has("c.comment")).toBe(true);
 		expect(kinds.has("c.variable") || kinds.has("c.constant")).toBe(true);
@@ -138,7 +140,7 @@ describe("rz/decompile : pdgj réel de main", () => {
 });
 
 describe("index/strings et xrefs : izj réel", () => {
-	test("les chaînes sortent au format rev.ng, adresses dans notre espace", () => {
+	test("les chaînes sortent au format du contrat, adresses dans notre espace", () => {
 		const path = "/bin/ls";
 		if (!existsSync(path)) throw new Error(`binaire de test absent : ${path}`);
 		// `ls` : le delta est mesuré (0x400000) — `izj` est déjà rebasé, on ne
@@ -179,59 +181,11 @@ describe("index/strings et xrefs : izj réel", () => {
 });
 
 describe("routes Rizin : moteur et garde-fous", () => {
-	test("rz/* sur un projet revng → 409 wrong-engine", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		const { UltravioletService } = await import("../src/service");
-		const service = new UltravioletService({
-		...fakeRizinWiring(),
-			revngBin: harness.engine.paths.succeeding,
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-			daemonStarter: () => ({
-				pid: 4242,
-				exited: new Promise<number>(() => undefined),
-				logPath: `${harness.dir}/revng.log`,
-				stop: async () => undefined,
-			}),
-			daemonWaiter: async () => true,
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		try {
-			const bytes = new Uint8Array(2048);
-			bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0], 0);
-			const created = (await (await service.create(uploadRequest(bytes, "a.bin"))).json()) as { id: string };
-			await waitFor(async () => {
-				const body = (await (await service.get(created.id)).text()) as string;
-				return (JSON.parse(body) as { status: string }).status === "ready";
-			});
-			await service.open(created.id);
-			for (const path of ["/api/uv/rz/disasm?function=0x404d10", "/api/uv/rz/decompile?function=0x404d10"]) {
-				const response = await app.fetch(new Request(`http://127.0.0.1:7777${path}`));
-				expect(response.status).toBe(409);
-				expect(((await response.json()) as { error: { code: string } }).error.code).toBe("wrong-engine");
-			}
-			const rename = await app.fetch(
-				new Request("http://127.0.0.1:7777/api/uv/rz/rename", {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ function: "0x404d10", name: "x" }),
-				}),
-			);
-			expect(rename.status).toBe(409);
-		} finally {
-			await service.shutdown().catch(() => undefined);
-			rmSync(harness.dir, { recursive: true, force: true });
-		}
-	}, 30_000);
-
 	test("engine est explicite sur les projets antérieurs au champ", async () => {
 		const harness = makeHarness({ fake: "succeeding" });
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
 		...fakeRizinWiring(),
-			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 5_000,
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,

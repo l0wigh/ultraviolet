@@ -1,4 +1,4 @@
-import { fakeRizinWiring } from "./helpers";
+import { fakeRizinRichWiring } from "./helpers";
 /**
  * Patching sur **ghidra** (P2) — contrat `docs/CONTRACT-patch.md`.
  *
@@ -101,8 +101,9 @@ function ghidraHarness(failure: string | null = null): { service: UltravioletSer
 	);
 	process.env.UV_GHIDRA_ANALYZE = fakeAnalyze(dir, failure);
 	const service = new UltravioletService({
-		...fakeRizinWiring(),
-		revngBin: "/bin/true",
+		// Faux rizin complet : le listing linéaire (`pdj`) répond, sinon `overwritten`
+		// attend 20 s par commande.
+		...fakeRizinRichWiring(),
 		projectsDir,
 		cacheDir: join(dir, "cache"),
 		stateFile: join(dir, "state.json"),
@@ -120,7 +121,7 @@ const post = (service: UltravioletService, body: unknown) =>
 	);
 
 describe("patch-bytes sur ghidra", () => {
-	test("écrit l'intent exact et répond engineSync live", async () => {
+	test("écrit l'intent exact et répond reload", async () => {
 		const { service, dir } = ghidraHarness();
 		const opened = await service.open("p1");
 		expect(opened.status).toBe(200);
@@ -129,11 +130,9 @@ describe("patch-bytes sur ghidra", () => {
 		expect(response.status).toBe(200);
 		const body = (await response.json()) as {
 			patch: { patched: string; original: string };
-			engineSync: string;
 			effects: { reload: boolean; functionsChanged: boolean };
 		};
 		expect(body.patch.patched).toBe("744b");
-		expect(body.engineSync).toBe("live");
 		expect(body.effects.reload).toBe(true);
 		// Un patch ne change pas l'analyse : le champ doit rester faux.
 		expect(body.effects.functionsChanged).toBe(false);

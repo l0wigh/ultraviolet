@@ -4,8 +4,9 @@
  * le conteneur rizin (voir docs/CONTRACT-command.md, « Smoke »).
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import type { DaemonHandle } from "../src/engine";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	guardRizinRaw,
 	RZ_MAX_LENGTH,
@@ -13,7 +14,6 @@ import {
 	RZ_READONLY_COMMANDS,
 	truncateRzOutput,
 } from "../src/command/rizin-raw";
-import { initialState, startFakeDaemon } from "./fake-model-daemon";
 import { makeHarness, uploadRequest, waitFor } from "./helpers";
 
 const ok = (line: string) => {
@@ -159,32 +159,77 @@ describe("route POST /api/uv/command mode rz", () => {
 	});
 
 	async function setup() {
-		const state = initialState();
-		const daemon = startFakeDaemon(state);
-		const handle: DaemonHandle = {
-			pid: 4244,
-			exited: new Promise<number>(() => undefined),
-			logPath: "/tmp/uv-rz-route.log",
-			stop: async () => undefined,
-		};
-		const harness = makeHarness({
-			fake: "succeeding",
-			engineBase: `http://127.0.0.1:${daemon.port}`,
-			daemonStarter: (): DaemonHandle => handle,
-			daemonWaiter: async () => true,
-		});
+		const harness = makeHarness({ fake: "succeeding" });
 		const { createApp } = await import("../src/app");
 		const app = createApp(harness.service, `${harness.dir}/web`);
-		const response = await harness.service.create(uploadRequest(new Uint8Array([4, 5, 6]), "rz"));
+		const response = await harness.service.create(uploadRequest(new Uint8Array([4, 5, 6]), "rz", "rizin"));
 		const { id } = (await response.json()) as { id: string };
 		await waitFor(async () => JSON.parse(await (await harness.service.get(id)).text()).status === "ready");
 		await harness.service.open(id);
 		cleanups.push(async () => {
 			await harness.service.shutdown();
-			daemon.stop();
 			rmSync(harness.dir, { recursive: true, force: true });
 		});
 		return app;
+	}
+
+	/**
+	 * Projet **ghidra** : depuis le retrait du moteur, c'est le seul moteur qui
+	 * n'est pas rizin — donc le seul cas « hors rizin » à couvrir. Modèle semé sur
+	 * le disque, sans lancer Ghidra (comme `patch-ghidra.test.ts`).
+	 */
+	async function setupGhidra() {
+		const dir = mkdtempSync(join(tmpdir(), "uv-rz-ghidra-"));
+		const projectsDir = join(dir, "projects");
+		mkdirSync(join(projectsDir, "p1", "ghidra"), { recursive: true });
+		writeFileSync(join(projectsDir, "p1", "ls"), readFileSync("/bin/ls"));
+		writeFileSync(
+			join(projectsDir, "p1", "ghidra", "model.json"),
+			JSON.stringify({
+				modelVersion: 10,
+				program: "ls",
+				imageBase: "0x100000",
+				functions: [],
+				imports: [],
+				exports: [],
+				segments: [{ name: ".text", start: "00101000", end: "00110000", size: 0xf000, r: true, w: false, x: true }],
+				names: [],
+				globals: [],
+				strings: [],
+			}),
+		);
+		writeFileSync(
+			join(dir, "state.json"),
+			JSON.stringify({
+				version: 1,
+				projects: [
+					{
+						id: "p1",
+						name: "ls",
+						size: 151336,
+						sha256: "0".repeat(64),
+						status: "ready",
+						createdAt: new Date().toISOString(),
+						timeoutMs: 1800000,
+						engine: "ghidra",
+						analysis: "full",
+					},
+				],
+			}),
+		);
+		const { UltravioletService } = await import("../src/service");
+		const service = new UltravioletService({
+			projectsDir,
+			cacheDir: join(dir, "cache"),
+			stateFile: join(dir, "state.json"),
+		});
+		cleanups.push(async () => {
+			await service.shutdown();
+			rmSync(dir, { recursive: true, force: true });
+		});
+		expect((await service.open("p1")).status).toBe(200);
+		const { createApp } = await import("../src/app");
+		return createApp(service, join(dir, "web"));
 	}
 
 	const post = (app: Awaited<ReturnType<typeof setup>>, body: unknown) =>
@@ -196,8 +241,8 @@ describe("route POST /api/uv/command mode rz", () => {
 			}),
 		);
 
-	test("hors rizin : 422 unsupported-for-engine", async () => {
-		const app = await setup();
+	test("hors rizin (ghidra) : 422 unsupported-for-engine", async () => {
+		const app = await setupGhidra();
 		const response = await post(app, { line: "afl", mode: "rz" });
 		expect(response.status).toBe(422);
 		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("unsupported-for-engine");

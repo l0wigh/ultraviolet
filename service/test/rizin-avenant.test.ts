@@ -1,20 +1,20 @@
 /**
  * Avenant 1 (`briefs/ultraviolet-rizin-read-avenant-1.md`) : vocabulaire de
- * coloration de rev.ng (`c.*` et `asm.*`) et préchargement côté service.
+ * coloration PTML (`c.*` et `asm.*`) et préchargement côté service.
  *
  * Les fixtures sont **réelles** : `pdfj` complet de `main` de `ls` (1 538
  * instructions), `pdgj` (140 premières lignes), `izj`, et le profil de registres
  * de Rizin (`drpj` + clés d'`arj`).
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import {
 	formatDecompile,
 	formatDisassembly,
 	tokenizeInstruction,
 	type RzNameContext,
 } from "../src/engines/rizin-format";
-import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinRichBin } from "./helpers";
 
 const fixtures = `${import.meta.dir}/fixtures`;
 const pdfjFull = (await Bun.file(`${fixtures}/pdfj-main-full.json`).json()) as Array<Record<string, unknown>>;
@@ -50,7 +50,7 @@ describe("assembleur : tokens (avenant 1)", () => {
 		expect(checked).toBe(1538);
 	});
 
-	test("les jetons couvrent le vocabulaire asm.* de rev.ng", () => {
+	test("les jetons couvrent le vocabulaire asm.* du format", () => {
 		const kinds = new Map<string, number>();
 		for (const instruction of disasm.instructions) {
 			for (const token of instruction.tokens ?? []) {
@@ -193,33 +193,10 @@ describe("noms de chaînes : str.X → str_X", () => {
 describe("préchargement à l'import (avenant 1)", () => {
 	test("queued → analyzing → ready, cache de lecture écrit, index servis sans moteur", async () => {
 		const harness = makeHarness({ fake: "succeeding" });
-		const fakeRizin = `${harness.dir}/rizin-preload`;
-		const script = `#!/usr/bin/env bash
-for dernier in "$@"; do :; done
-printf "%s" "$$" > "\${dernier}.pid"
-printf '\\0'
-while IFS= read -r line; do
-  case "$line" in
-    ij) printf '%s\\0' '{"core":{"file":"b","size":32},"bin":{"baddr":4194304}}' ;;
-    aa|aaa|Po*|Ps*|afn*|CC*) printf 'ok\\0' ;;
-    drpj) printf '%s\\0' '{"alias_info":[],"reg_info":[{"name":"rax"}]}' ;;
-    arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
-    aflj) printf '%s\\0' '[{"offset":4195088,"name":"main","size":48}]' ;;
-    izj) printf '%s\\0' '[{"vaddr":4195016,"string":"BONJOUR","size":7,"section":".dynstr","type":"ascii"}]' ;;
-    axlj) printf '%s\\0' '[]' ;;
-    *) printf '\\0' ;;
-  esac
-done
-`;
-		writeFileSync(fakeRizin, script);
-		const { chmodSync } = await import("node:fs");
-		chmodSync(fakeRizin, 0o755);
-		process.env.UV_RIZIN_BINARY = fakeRizin;
-
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
-		...fakeRizinWiring(),
-			revngBin: harness.engine.paths.succeeding,
+		// Seul le binaire est factice : le préchargement (cache de lecture) est celui du service.
+			...fakeRizinRichBin(),
 			analysisTimeoutMs: 30_000,
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
