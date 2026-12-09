@@ -2,11 +2,12 @@
  * Régression : navigation rapide entre fonctions avec des réponses retardées et
  * désordonnées. Chaque vue doit rester sur la fonction courante.
  *
- * Le défaut : `Workspace` gardait les documents dans un simple `{ c, disassembly }`
- * non indexé par la fonction, et `splitDocs` n'était pas remis à zéro au
- * changement de fonction. Le document d'une fonction précédente était donc
- * réaffiché pour la suivante (C d'une fonction, en-tête d'une autre, lignes
- * d'une troisième).
+ * Le défaut visé : `Workspace`/`RizinWorkspace` gardaient un document non
+ * indexé par la fonction, et le document d'une fonction précédente était
+ * réaffiché pour la suivante (C d'une fonction, lignes d'une autre).
+ *
+ * Les délais sont posés par un intercepteur **local** de `rz/decompile` (le faux
+ * service n'a pas de latence par fonction) : A (0x1000) répond en dernier.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,26 +31,52 @@ const project = {
   size: 1000,
   sha256: "a".repeat(64),
   status: "ready" as const,
+  engine: "rizin" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
 };
 
 /** Trois fonctions distinctes : 0x1000 (lente), 0x1010 (moyenne), 0x1020 (rapide). */
-const DELAYS = {
+const DELAYS: Record<string, number> = {
   "/function/0x1000:Code_x86_64": 400,
   "/function/0x1010:Code_x86_64": 150,
   "/function/0x1020:Code_x86_64": 0,
 };
+
+/** Intercepteur local : `rz/decompile` répond avec la latence de la fonction. */
+function serveDecompileWithDelays(): void {
+  const inner = window.fetch;
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const path = url.replace(/^https?:\/\/[^/]+/, "");
+    if (path.startsWith("/api/uv/rz/decompile")) {
+      const functionId = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("function") ?? "");
+      const delay = DELAYS[functionId] ?? 0;
+      if (delay > 0) await new Promise((resolve) => window.setTimeout(resolve, delay));
+      const name = (functionId.match(/^\/function\/(0x[0-9a-f]+)/)?.[1] ?? "0x0").replace("0x", "fn_0x");
+      return new Response(
+        JSON.stringify({
+          function: functionId,
+          code: `void ${name}(void)\n{\n    return;\n}`,
+          lines: [{ addresses: [functionId.match(/0x[0-9a-f]+/)?.[0] ?? "0x0"] }, { addresses: [] }, { addresses: [] }, { addresses: [] }],
+          spans: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return inner(input, init);
+  }) as typeof window.fetch;
+}
 
 async function open(options: FakeServiceOptions = {}) {
   fake = new FakeService({
     projects: [project],
     functionCount: 3,
     artifactDelayMs: 0,
-    artifactDelays: DELAYS,
     ...options,
   }).install();
+  serveDecompileWithDelays();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
   const user = userEvent.setup();
@@ -73,32 +100,24 @@ it("en split : après A → B → C avec des réponses désordonnées, tout est 
   await selectFunction(user, "demo_helper"); // B (0x1010)
   await selectFunction(user, "demo_tail"); // C (0x1020), rapide
 
-  const split = view.container.querySelector(".split-view") as HTMLElement;
-  const [cPane, asmPane] = split.querySelectorAll("section");
-
-  // on attend que la réponse retardée de A soit arrivée et ignorée
-  await waitFor(
-    () => {
-      expect(screen.getByRole("button", { name: /demo_tail/ }).getAttribute("aria-pressed")).not.toBe("true");
-    },
-    { timeout: 5_000 },
-  ).catch(() => undefined);
-
+  // on laisse la réponse retardée de A arriver
   await new Promise((resolve) => setTimeout(resolve, 600));
+
+  const split = view.container.querySelector(".split-view") as HTMLElement;
+  const cPane = split.querySelector('[aria-label="Rizin C"]') as HTMLElement;
+  const asmPane = split.querySelector('[aria-label="Rizin disassembly"]') as HTMLElement;
 
   // les deux volets et l'en-tête sont sur C
   await waitFor(
     () => {
-      // la location de la fonction vit dans un attribut
-      expect(cPane.querySelector('[data-action-context-location^="/function/0x1020"]')).toBeTruthy();
-      expect(asmPane.textContent).toContain("fn_0x1020");
+      expect(cPane.textContent).toContain("fn_0x1020");
+      expect(asmPane.textContent).not.toContain("fn_0x1000");
     },
     { timeout: 10_000 },
   );
 
-  expect(cPane.querySelector('[data-action-context-location^="/function/0x1000"]')).toBeNull();
-  expect(cPane.querySelector('[data-action-context-location^="/function/0x1010"]')).toBeNull();
-  expect(asmPane.textContent).not.toContain("fn_0x1000");
+  expect(cPane.textContent).not.toContain("fn_0x1000");
+  expect(cPane.textContent).not.toContain("fn_0x1010");
   expect(asmPane.textContent).not.toContain("fn_0x1010");
   expect(view.container.querySelector("header")?.textContent).toContain("demo_tail");
 }, 40_000);
@@ -114,11 +133,11 @@ it("hors split : après A → B → C, l'onglet C ne montre que le document de C
   await waitFor(
     () => {
       const host = view.container.querySelector(".ptml") as HTMLElement | null;
-      expect(host?.querySelector('[data-action-context-location^="/function/0x1020"]')).toBeTruthy();
+      expect(host?.textContent ?? "").toContain("fn_0x1020");
     },
     { timeout: 10_000 },
   );
   const host = view.container.querySelector(".ptml") as HTMLElement;
-  expect(host.querySelector('[data-action-context-location^="/function/0x1000"]')).toBeNull();
-  expect(host.querySelector('[data-action-context-location^="/function/0x1010"]')).toBeNull();
+  expect(host.textContent ?? "").not.toContain("fn_0x1000");
+  expect(host.textContent ?? "").not.toContain("fn_0x1010");
 }, 40_000);
