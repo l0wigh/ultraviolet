@@ -6,7 +6,7 @@ node_modules
 web/dist
 **/dist
 
-# Le spike (binaires de test, caches rev.ng, échantillons volumineux) n'entre pas
+# Le spike (binaires de test, caches d'analyse, échantillons volumineux) n'entre pas
 # dans l'image : il ne sert qu'au développement et aux mesures.
 spike
 docs/smoke-bloc1.md
