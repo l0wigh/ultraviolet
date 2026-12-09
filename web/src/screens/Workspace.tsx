@@ -111,12 +111,12 @@ interface Failure {
   retriable: boolean;
 }
 
-/** Panne du moteur : 502 (erreur interne) ou 503 (redémarrage / indisponible). */
 /** Une adresse `0x…` ou rien : un nom de fonction ne doit jamais devenir un `/at/`. */
 function hexAddress(value: string | null | undefined): string | null {
   return value && /0x[0-9a-f]/i.test(value) ? normalizeAddress(value) : null;
 }
 
+/** Panne du moteur : 502 (erreur interne) ou 503 (redémarrage / indisponible). */
 function isEngineFailure(cause: unknown): boolean {
   if (cause instanceof DaemonError) return cause.status === 502 || cause.status === 503;
   const text = cause instanceof Error ? cause.message : String(cause);
