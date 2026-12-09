@@ -1,8 +1,8 @@
 /**
  * Noms des adresses émulées (E2.4) — un adaptateur par moteur.
  *
- * Chaque test part de la **forme réelle** de l'index du moteur : `functions.json`
- * pour rev.ng, `aflj` parsé pour rizin, `model.json` pour ghidra (dont les
+ * Chaque test part de la **forme réelle** de l'index du moteur : `aflj` parsé
+ * pour rizin, `model.json` pour ghidra (dont les
  * adresses sont rebasées comme partout ailleurs).
  */
 import { describe, expect, test } from "bun:test";
@@ -11,36 +11,8 @@ import {
 	pointerSymbol,
 	symbolAt,
 	symbolsFromGhidra,
-	symbolsFromRevng,
 	symbolsFromRizin,
 } from "../src/emu/names";
-
-describe("rev.ng : functions.json", () => {
-	const symbols = symbolsFromRevng([
-		{ address: "0x10017c0", name: "main", size: 0x1d2 },
-		{ address: "0x1001780", name: "_start" },
-		{ address: "0x1001a50", name: "strlen" },
-	]);
-
-	test("pcSymbol donne nom + décalage", () => {
-		expect(pcSymbolFor(symbols, 0x1001806)).toBe("main+0x46");
-	});
-
-	test("pcSymbol sur le point d'entrée ne met pas de décalage", () => {
-		expect(pcSymbolFor(symbols, 0x10017c0)).toBe("main");
-	});
-
-	test("une adresse hors fonction n'a pas de nom", () => {
-		expect(pcSymbolFor(symbols, 0x1000636)).toBeNull();
-	});
-
-	test("`size` borne la fonction ; sans taille, la suivante la borne", () => {
-		// `_start` n'a pas de taille : bornée par `main`.
-		expect(symbolAt(symbols, 0x10017b0)?.name).toBe("_start");
-		// `main` a une taille : 0x10017c0 + 0x1d2 = 0x1001992.
-		expect(symbolAt(symbols, 0x1001992)?.name).toBeUndefined();
-	});
-});
 
 describe("rizin : aflj parsé", () => {
 	const symbols = symbolsFromRizin([

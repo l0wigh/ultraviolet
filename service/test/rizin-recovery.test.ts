@@ -149,20 +149,10 @@ describe("arrêt du moteur au changement de projet", () => {
 		const harness = makeHarness({ fake: "succeeding" });
 		const service = new UltravioletService({
 		...fakeRizinWiring(),
-			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 60_000,
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
 			stateFile: harness.stateFile,
-			// rev.ng n'est pas le sujet : un daemon simulé suffit à prouver que
-			// l'ouverture d'un projet rev.ng arrête bien le processus rizin.
-			daemonStarter: () => ({
-				pid: 4242,
-				exited: new Promise<number>(() => undefined),
-				logPath: join(harness.dir, "revng.log"),
-				stop: async () => undefined,
-			}),
-			daemonWaiter: async () => true,
 		});
 		dirs.push(harness.dir);
 		try {

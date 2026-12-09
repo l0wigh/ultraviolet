@@ -10,10 +10,8 @@ import { join } from "node:path";
 import { createApp } from "../src/app";
 import { parseCommand } from "../src/command/parse";
 import { completeUv } from "../src/command/complete";
-import { pcSymbolFor, PC_SYMBOL_FALLBACK, symbolsFromRevng } from "../src/emu/names";
+import { pcSymbolFor, PC_SYMBOL_FALLBACK, symbolsFromRizin } from "../src/emu/names";
 import { parseValue } from "../src/emu/values";
-import type { DaemonHandle } from "../src/engine";
-import { initialState, startFakeDaemon } from "./fake-model-daemon";
 import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 const FAKE = join(import.meta.dir, "fake-emu-daemon.ts");
@@ -34,19 +32,8 @@ afterEach(() => {
 async function context(env: Record<string, string> = {}): Promise<Ctx> {
 	Object.assign(process.env, env);
 	const dir = mkdtempSync(join(tmpdir(), "uv-emu-e45-"));
-	const daemon = startFakeDaemon(initialState());
-	cleanups.push(() => daemon.stop());
-	const handle: DaemonHandle = {
-		pid: 4242,
-		exited: new Promise<number>(() => undefined),
-		logPath: join(dir, "daemon.log"),
-		stop: async () => undefined,
-	};
 	const harness = makeHarness({
 		fake: "succeeding",
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => handle,
-		daemonWaiter: async () => true,
 		emuDir: dir,
 		emu: {
 			python: BUN,
@@ -55,7 +42,7 @@ async function context(env: Record<string, string> = {}): Promise<Ctx> {
 			commandTimeoutMs: 5_000,
 			stateTimeoutMs: 150,
 		},
-		emuSymbols: async () => symbolsFromRevng([{ address: "0x10017c0", name: "main", size: 0x200 }]),
+		emuSymbols: async () => symbolsFromRizin([{ address: 0x10017c0, name: "main", size: 0x200 }]),
 	});
 	const service = harness.service;
 	const app = createApp(service, join(harness.dir, "web"));
@@ -406,7 +393,7 @@ describe("trace et couverture", () => {
 
 // ------------------------------------------------------------- pcSymbol de repli
 describe("pcSymbol de repli", () => {
-	const symbols = symbolsFromRevng([{ address: "0x10017c0", name: "main", size: 0x40 }]);
+	const symbols = symbolsFromRizin([{ address: 0x10017c0, name: "main", size: 0x40 }]);
 
 	test("dans la fonction : nom + décalage", () => {
 		expect(pcSymbolFor(symbols, 0x10017d0)).toBe("main+0x10");

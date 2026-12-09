@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { formatTimeout } from "../src/engine";
+import { formatTimeout } from "../src/process";
 import { isAlive, makeHarness, projectJson, readPids, uploadRequest, waitFor, type Harness } from "./helpers";
 
 const harnesses: Harness[] = [];

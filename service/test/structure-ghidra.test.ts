@@ -106,7 +106,6 @@ function ghidraHarness(): { service: UltravioletService; dir: string; analyze: s
 	process.env.UV_GHIDRA_ANALYZE = analyze;
 	const service = new UltravioletService({
 		...fakeRizinWiring(),
-		revngBin: "/bin/true",
 		projectsDir,
 		cacheDir: join(dir, "cache"),
 		stateFile: join(dir, "state.json"),

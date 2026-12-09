@@ -32,7 +32,7 @@
 ## Tests (`bun run test` : 232 pass, 6 skip, 32 fichiers)
 
 `web/src/lib/c-line.test.ts`, sur la **fixture réelle** `ls` `0x404d10`
-(1 327 lignes, PTML rev.ng), avec rectangles simulés :
+(1 327 lignes, PTML de l'ancien moteur), avec rectangles simulés :
 
 - le texte du `Range` est exactement celui de la ligne attendue — ligne 40 :
   `*((generic64_t *) &segment_3.bss + 154UL) = 0x8000000000000000UL;` — et pour

@@ -16,8 +16,6 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app";
-import type { DaemonHandle } from "../src/engine";
-import { initialState, startFakeDaemon } from "./fake-model-daemon";
 import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 const FAKE = join(import.meta.dir, "fake-emu-daemon.ts");
@@ -40,19 +38,8 @@ async function context(env: Record<string, string> = {}): Promise<Ctx> {
 	// Le démon factice « retarde » toujours sur le service.
 	Object.assign(process.env, { FAKE_EMU_SEQ_LAG: "1" });
 	const dir = mkdtempSync(join(tmpdir(), "uv-emu-seq-"));
-	const daemon = startFakeDaemon(initialState());
-	cleanups.push(() => daemon.stop());
-	const handle: DaemonHandle = {
-		pid: 4242,
-		exited: new Promise<number>(() => undefined),
-		logPath: join(dir, "daemon.log"),
-		stop: async () => undefined,
-	};
 	const harness = makeHarness({
 		fake: "succeeding",
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => handle,
-		daemonWaiter: async () => true,
 		emuDir: dir,
 		emu: {
 			python: BUN,

@@ -131,7 +131,6 @@ function harness(
 	const engines: string[] = [];
 	const service = new UltravioletService({
 		...fakeRizinWiring(),
-		revngBin: "/bin/true",
 		projectsDir,
 		cacheDir: join(dir, "cache"),
 		stateFile: join(dir, "state.json"),

@@ -6,7 +6,7 @@
  *  - `open` ferme le moteur du projet précédent avant d'ouvrir le suivant ;
  *  - l'état survit au redémarrage (`store`).
  */
-import { countRefsByIndexMap, countRizinRefs, RefCountCache, withRefCounts } from "./string-refs";
+import { countRizinRefs, RefCountCache, withRefCounts } from "./string-refs";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -2465,12 +2465,8 @@ export class UltravioletService {
 				return apiError("engine-down", `The rizin engine is not answering: ${(error as Error).message}`, 503);
 			}
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/index/imports` — immédiat, depuis le modèle. */
@@ -2491,12 +2487,8 @@ export class UltravioletService {
 				imports: model.imports.map((entry) => ({ id: `/dynamic-function/${entry.name}`, name: entry.name })),
 			});
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/index/strings` — 202 tant que l'index n'est pas prêt. */
@@ -2539,12 +2531,8 @@ export class UltravioletService {
 			);
 			return json({ epoch: 0, engine: "rizin", strings: withRefCounts(strings, await this.#rzStringRefCounts(active)) });
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/**
@@ -3613,14 +3601,8 @@ export class UltravioletService {
 		const format = detectFormat(bytes);
 		const sections = parseSections(bytes);
 
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		void sections;
-		void format;
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/**
@@ -3749,14 +3731,8 @@ export class UltravioletService {
 		if (addressParam === null && offsetParam === null) {
 			return apiError("invalid-range", "address or offset is required.", 400);
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		void addressParam;
-		void offsetParam;
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/xrefs?target=<location>` */
@@ -3803,8 +3779,8 @@ export class UltravioletService {
 			const raw = await this.#rzJson<Array<Record<string, unknown>>>(active, `axtj @ 0x${wanted.toString(16)}`);
 			return json({ epoch: 0, engine: "rizin", target, callers: namedCallers(raw, model.functions) });
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return json({ epoch: 0, target, callers: [] });
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/search?q=<texte>&limit=200` */
@@ -3831,8 +3807,8 @@ export class UltravioletService {
 			return json({ epoch: 0, engine: "rizin", q: wanted, results, truncated: results.length >= limit });
 		}
 
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return json({ epoch: 0, query: wanted, results: [], truncated: false });
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** Type tel que le C l'écrit dans la déclaration de `name`, ou `null`. */
@@ -3857,12 +3833,8 @@ export class UltravioletService {
 			return json(ghidraEditState(this.#history.load(activeId)));
 		}
 
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `POST /api/uv/edits` — applique une intention (rename / comment). */
@@ -4027,12 +3999,8 @@ export class UltravioletService {
 			return json(this.#rzEditState(activeId));
 		}
 
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/**
@@ -4580,13 +4548,8 @@ export class UltravioletService {
 			return json(this.#rzEditState(activeId));
 		}
 
-		// Moteur retiré : rizin et ghidra ont répondu plus haut (journal par
-		// moteur, rejeu au curseur).
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 
@@ -4650,12 +4613,8 @@ export class UltravioletService {
 				indirectSites,
 			});
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/callgraph?function=&direction=&depth=` — arbre d'appels. */
@@ -4754,12 +4713,8 @@ export class UltravioletService {
 				root: await build(rootId, entry.name, depthParam, new Set()),
 			});
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/rz/disasm?function=` — désassemblage au format du contrat. */
@@ -4960,12 +4915,8 @@ export class UltravioletService {
 			const model = await this.#rzModel(active);
 			return json({ epoch: 0, engine: "rizin", names: buildRizinNames(model) });
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/index/exports` — peut être vide (c'est le cas de `ls`). */
@@ -5029,12 +4980,8 @@ export class UltravioletService {
 				})),
 			});
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/disasm/lines?function=` — instructions, octets réels, commentaires. */
@@ -5211,12 +5158,8 @@ export class UltravioletService {
 			});
 			return json({ epoch: 0, engine: "ghidra", function: disasm.function, lines });
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/resolve?q=` — adresse ou nom vers fonction / instruction / donnée. */
@@ -5235,12 +5178,8 @@ export class UltravioletService {
 			const model = await this.#rzModel(active);
 			return json({ engine: "rizin", ...resolveRizinModel(model, query) });
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return apiError(
-			"not-implemented-for-engine",
-			"This route is served directly by the rizin and ghidra engines.",
-			501,
-		);
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	/** `GET /api/uv/xrefs/address?address=` — références call / jump / data. */
@@ -5283,8 +5222,8 @@ export class UltravioletService {
 			const refs = ghidraAddressRefs(context.model, context.map, parsed);
 			return json({ epoch: 0, engine: "ghidra", address: `0x${parsed.toString(16)}`, refs });
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
-		return json({ epoch: 0, address: `0x${parsed.toString(16)}`, refs: [] });
+		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
 	#rzStoredOptions(projectId: string): Record<string, boolean | number> {

@@ -13,16 +13,6 @@ export function countRizinRefs(raw: Array<Record<string, unknown>>): RefCounts {
 	return counts;
 }
 
-/** référence : l'index `address-xrefs.json` (clé = adresse visée) contient déjà les sites. */
-export function countRefsByIndexMap(index: Record<string, AddressRef[]>): RefCounts {
-	const counts: RefCounts = new Map();
-	for (const [key, refs] of Object.entries(index)) {
-		const address = parseAddress(key);
-		if (address !== null) counts.set(address, refs.length);
-	}
-	return counts;
-}
-
 /** Sans comptes (échec ou calcul en cours), les chaînes restent sans `refs`. */
 export function withRefCounts(strings: StringEntry[], counts: RefCounts | null): StringEntry[] {
 	if (counts === null) return strings;

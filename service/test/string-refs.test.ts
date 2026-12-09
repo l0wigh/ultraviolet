@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { countRefsByIndexMap, countRizinRefs, RefCountCache, withRefCounts } from "../src/string-refs";
+import { countRizinRefs, RefCountCache, withRefCounts } from "../src/string-refs";
 import type { AddressRef, StringEntry } from "../src/read-index";
 
 const string = (address: string, value: string): StringEntry => ({
@@ -30,12 +30,6 @@ describe("comptage des références de chaînes", () => {
 		expect(out.map((entry) => entry.refs)).toEqual([2, 1, 0]);
 	});
 
-	test("rev.ng : l'index address-xrefs sert directement de source", () => {
-		const ref = (address: string): AddressRef => ({ kind: "data", target: "0x498004", function: "", address, text: "" });
-		const counts = countRefsByIndexMap({ "0x498004": [ref("0x1"), ref("0x2"), ref("0x3")], "0x498010": [] });
-		expect(counts.get(0x498004)).toBe(3);
-		expect(counts.get(0x498010)).toBe(0);
-	});
 
 	test("adresse illisible : refs absent, jamais 0", () => {
 		const out = withRefCounts([string("pas-une-adresse", "x"), string("0x498004", "usage")], new Map([[0x498004, 2]]));

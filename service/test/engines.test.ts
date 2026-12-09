@@ -9,7 +9,6 @@ import { buildAddressMap, isPieElf, parseLoadSegments } from "../src/engines/add
 import { functionAddress, functionLocation } from "../src/engines/engine";
 import { createApp } from "../src/app";
 import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
-import type { DaemonHandle } from "../src/engine";
 
 /** ELF64 PIE minimal : deux PT_LOAD, le premier à vaddr 0, `.text` à l'offset 0x200. */
 function pie(count = 2, firstVaddr = 0): Uint8Array {
@@ -116,18 +115,10 @@ async function setup() {
 	const { UltravioletService } = await import("../src/service");
 	const service = new UltravioletService({
 		...fakeRizinWiring(),
-		revngBin: harness.engine.paths.succeeding,
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,
 		cacheDir: harness.cacheDir,
 		stateFile: harness.stateFile,
-		daemonStarter: (): DaemonHandle => ({
-			pid: 31337,
-			exited: new Promise<number>(() => undefined),
-			logPath: "/tmp/uv-rizin-test.log",
-			stop: async () => undefined,
-		}),
-		daemonWaiter: async () => true,
 	});
 	const app = createApp(service, `${harness.dir}/web`);
 	cleanups.push(async () => {
