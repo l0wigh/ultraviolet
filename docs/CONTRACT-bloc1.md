@@ -13,16 +13,29 @@ l'interface. Elle se lance avec une seule commande `docker run`, et un script `u
 vérifie que Docker est là, démarre l'image et ouvre le navigateur.
 
 ## Image
-- Base : l'image Ghidra amont, épinglée par digest ; Rizin et rz-ghidra y sont copiés
-  (binaire, `/usr/lib/rizin`, `librz*`, `/usr/share/rizin`). Voir `Dockerfile`.
+- Base : l'image Ghidra amont `blacktop/ghidra` **12.2**, épinglée par digest
+  (`FROM ghidra-runtime`). C'est la base finale : le décompilateur de Ghidra est lié à
+  une glibc récente, une base plus ancienne ne peut pas l'exécuter.
+- Rizin **0.9.1** et rz-ghidra, copiés depuis l'image `rizin/rizin` épinglée par digest :
+  binaire `/usr/bin/rizin` (`UV_RIZIN_BINARY`), `librz*`, `/usr/lib/rizin`,
+  `/usr/share/rizin` (sans ces données, `afc`/`avgt` et les structs typés n'ont aucun effet).
+- Ghidra : `UV_GHIDRA_HOME=/ghidra`, `UV_GHIDRA_ANALYZE=/ghidra/support/analyzeHeadless`,
+  `UV_GHIDRA_SCRIPTS=/app/ghidra-scripts` (le service appelle `analyzeHeadless`
+  directement, sans shell).
+- Émulateur : venv Python isolé `/opt/uv-emu` (`UV_EMU_PYTHON=/opt/uv-emu/bin/python`),
+  jamais le Python d'un moteur.
 - Bun installé dans l'image ; l'interface est construite (`bun install && bun run build` dans `web/`)
   et son `dist/` est servi par le service.
+- Versions exposées par `GET /api/uv/health` : `UV_RIZIN_VERSION=0.9.1`, `UV_GHIDRA_VERSION=12.2`.
 - Le service écoute sur `0.0.0.0:7777` DANS le conteneur ; publication **uniquement** sur
   `127.0.0.1:${UV_PORT:-7777}` côté hôte.
 - Données persistantes : volume `ultraviolet-data` monté sur `/data`
-  (`/data/projects/<id>/` = projet + caches du projet, tout vit sous `/data`).
+  (`/data/projects/<id>/` = projet + caches du projet, tout vit sous `/data`), service
+  lancé sous un utilisateur non root.
 - Aucun moteur n'écoute sur le réseau : le service pilote des processus locaux
   (un `rizin -q0` par projet rizin, `analyzeHeadless` pour l'analyse Ghidra).
+- Pas de dossier `docker/` : l'image n'embarque plus de digest de moteur, seulement le
+  présent contrat (`/app/docs/CONTRACT-bloc1.md`).
 
 ## Service HTTP (Bun + TypeScript), même origine que l'interface
 Toutes les réponses d'erreur ont la forme `{"error": {"code": "<slug>", "message": "<texte anglais>"}}`.
@@ -38,9 +51,10 @@ Toutes les réponses d'erreur ont la forme `{"error": {"code": "<slug>", "messag
 | DELETE | `/api/uv/projects/:id` | supprime le projet et son cache → `204` |
 | POST | `/api/uv/projects/:id/open` | rend ce projet actif (démarre le moteur de ce projet) ; `409 project-not-ready` si le projet n'est pas `ready`, `409 engine-removed` s'il vient d'un moteur retiré |
 
-`{"engineBase": "/api/uv/engine"}` reste renvoyé par `POST /open` comme champ
-historique de l'interface ; **aucune route `/api/uv/engine/*` n'existe plus**
-(elles répondent `404 not-found`).
+Les routes du relais moteur (`/api/uv/engine` et `/api/uv/engine/*`) ont été
+supprimées : elles répondent `404 not-found` comme toute route inconnue, et le champ
+`engineBase` de `POST /open` disparaît avec elles. `POST /api/uv/patches/fork` est
+supprimée de la même façon.
 
 ```ts
 type Project = {

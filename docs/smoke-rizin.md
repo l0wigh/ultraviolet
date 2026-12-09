@@ -243,7 +243,7 @@ service appelle `RizinEngine.stopAll()` (SIGTERM puis SIGKILL au-delà de 3 s).
 
 ```console
 1) projet rizin ouvert → rizin : 157 /usr/bin/rizin -q0 /data/projects/f2dc8ed6a4/ls
-2) open ancien → {"engineBase":"/api/uv/engine"}
+2) open ancien → {"engineBase":"/api/uv/engine"}   # réponse d'alors ; ce champ a disparu depuis
    rizin après bascule : AUCUN
 3) réouverture rizin → {"engine":"rizin"}
    rizin après réouverture : 198 /usr/bin/rizin -q0 /data/projects/f2dc8ed6a4/ls
