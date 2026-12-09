@@ -6,14 +6,91 @@
  * sur le vrai rev.ng** (docs/READ-NOTES.md §5).
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import type { DaemonHandle } from "../src/engine";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseDisassembly } from "../src/read-index";
 import { createApp } from "../src/app";
-import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
-import { startReadDaemon, type ReadDaemon } from "./fake-read-daemon";
+import { fakeRizinRichBin, makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 const FN = "0x1000:Code_x86_64";
+
+/**
+ * `disasm/lines` et `display` sont servis pour **ghidra** (le relais du moteur
+ * retiré les servait pour lui). Projet ghidra semé sur le disque, sans lancer
+ * Ghidra : le modèle suffit, comme dans `patch-ghidra.test.ts`.
+ */
+const GHIDRA_MODEL = {
+	modelVersion: 10,
+	program: "ls",
+	imageBase: "0x100000",
+	functions: [
+		{
+			entry: "00106e80",
+			name: "main",
+			size: 0x40,
+			c: "undefined8 main(void)\n{\n}\n",
+			signature: "undefined8 main(void)",
+			returnType: "undefined8",
+			comment: "",
+			params: [],
+			locals: [],
+			highvars: [],
+			tokens: [],
+			warnings: [],
+		},
+	],
+	imports: [],
+	exports: [],
+	segments: [{ name: ".text", start: "00101000", end: "00110000", size: 0xf000, r: true, w: false, x: true }],
+	names: [],
+	globals: [],
+	strings: [],
+};
+
+async function setupGhidra(): Promise<{
+	app: ReturnType<typeof createApp>;
+	service: import("../src/service").UltravioletService;
+	dir: string;
+}> {
+	const dir = mkdtempSync(join(tmpdir(), "uv-disasm-ghidra-"));
+	const projectsDir = join(dir, "projects");
+	mkdirSync(join(projectsDir, "p1", "ghidra"), { recursive: true });
+	writeFileSync(join(projectsDir, "p1", "ls"), readFileSync("/bin/ls"));
+	writeFileSync(join(projectsDir, "p1", "ghidra", "model.json"), JSON.stringify(GHIDRA_MODEL));
+	writeFileSync(
+		join(dir, "state.json"),
+		JSON.stringify({
+			version: 1,
+			projects: [
+				{
+					id: "p1",
+					name: "ls",
+					size: 151336,
+					sha256: "0".repeat(64),
+					status: "ready",
+					createdAt: new Date().toISOString(),
+					timeoutMs: 1800000,
+					engine: "ghidra",
+					analysis: "full",
+				},
+			],
+		}),
+	);
+	const { UltravioletService } = await import("../src/service");
+	const service = new UltravioletService({
+		projectsDir,
+		cacheDir: join(dir, "cache"),
+		stateFile: join(dir, "state.json"),
+	});
+	cleanups.push(async () => {
+		await service.shutdown();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	const opened = await service.open("p1");
+	expect(opened.status).toBe(200);
+	return { app: createApp(service, join(dir, "web")), service, dir };
+}
 
 /** PTML de désassemblage minimal : deux instructions, un appel, un saut, une donnée. */
 const page = [
@@ -82,7 +159,6 @@ describe("lecture d'une page de désassemblage", () => {
 
 interface Context {
 	harness: Harness;
-	daemon: ReadDaemon;
 	app: ReturnType<typeof createApp>;
 	projectId: string;
 }
@@ -93,32 +169,24 @@ afterEach(async () => {
 });
 
 async function setup(): Promise<Context> {
-	const daemon = startReadDaemon();
-	const harness = makeHarness({ fake: "succeeding" });
+	// Projet **rizin** : les routes du désassembleur lisent le moteur et son
+	// cache de lecture, sans index différé.
+	const harness = makeRichHarness({ fake: "succeeding" });
 	const service = new (await import("../src/service")).UltravioletService({
-		revngBin: harness.engine.paths.succeeding,
+		...fakeRizinRichBin(),
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,
 		cacheDir: harness.cacheDir,
 		stateFile: harness.stateFile,
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => ({
-			pid: 7777,
-			exited: new Promise<number>(() => undefined),
-			logPath: "/tmp/uv-disasm-test.log",
-			stop: async () => undefined,
-		}),
-		daemonWaiter: async () => true,
 	});
 	const context: Context = {
 		harness: { ...harness, service },
-		daemon,
 		app: createApp(service, `${harness.dir}/web`),
 		projectId: "",
 	};
 	const bytes = new Uint8Array(4096);
 	bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0], 0);
-	const response = await service.create(uploadRequest(bytes, "fixture.bin"));
+	const response = await service.create(uploadRequest(bytes, "fixture.bin", "rizin"));
 	const { id } = (await response.json()) as { id: string };
 	await waitFor(async () => {
 		const body = await (await service.get(id)).text();
@@ -126,13 +194,8 @@ async function setup(): Promise<Context> {
 	});
 	context.projectId = id;
 	await service.open(id);
-	await waitFor(async () => {
-		const body = (await (await service.indexStatus()).json()) as { state: string };
-		return body.state === "ready";
-	}, 15_000);
 	cleanups.push(async () => {
 		await service.shutdown();
-		daemon.stop();
 		rmSync(harness.dir, { recursive: true, force: true });
 	});
 	return context;
@@ -143,27 +206,11 @@ const call = (context: Context, path: string, init?: RequestInit) =>
 
 describe("routes du désassembleur", () => {
 	test("aucun projet actif : 409 sur les cinq routes", async () => {
-		const daemon = startReadDaemon();
-		const harness = makeHarness({ fake: "succeeding" });
-		const service = new (await import("../src/service")).UltravioletService({
-			revngBin: harness.engine.paths.succeeding,
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-			engineBase: `http://127.0.0.1:${daemon.port}`,
-			daemonStarter: (): DaemonHandle => ({
-				pid: 1,
-				exited: new Promise<number>(() => undefined),
-				logPath: "/tmp/uv-disasm-none.log",
-				stop: async () => undefined,
-			}),
-			daemonWaiter: async () => true,
-		});
+		const harness = makeRichHarness({ fake: "succeeding" });
+		const service = harness.service;
 		const app = createApp(service, `${harness.dir}/web`);
 		cleanups.push(async () => {
 			await service.shutdown();
-			daemon.stop();
 			rmSync(harness.dir, { recursive: true, force: true });
 		});
 		for (const path of [
@@ -179,12 +226,14 @@ describe("routes du désassembleur", () => {
 		}
 	});
 
-	test("disasm/lines : fonction inconnue → 404, sans fonction → 400", async () => {
-		const context = await setup();
-		const unknown = await call(context, "/api/uv/disasm/lines?function=0xdead:Code_x86_64");
+	test("disasm/lines (ghidra) : fonction inconnue → 404, sans fonction → 400", async () => {
+		const { app } = await setupGhidra();
+		const unknown = await app.fetch(
+			new Request("http://127.0.0.1:7777/api/uv/disasm/lines?function=/function/0xdead:Code_x86_64"),
+		);
 		expect(unknown.status).toBe(404);
 		expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe("unknown-function");
-		expect((await call(context, "/api/uv/disasm/lines")).status).toBe(400);
+		expect((await app.fetch(new Request("http://127.0.0.1:7777/api/uv/disasm/lines"))).status).toBe(400);
 	});
 
 	test("resolve : adresse, nom et inconnu", async () => {
@@ -216,24 +265,26 @@ describe("routes du désassembleur", () => {
 		}
 	});
 
-	test("display : PUT puis GET, format null retire la clé", async () => {
-		const context = await setup();
-		const put = await call(context, "/api/uv/display", {
+	test("display (ghidra) : PUT puis GET, format null retire la clé", async () => {
+		const { app } = await setupGhidra();
+		const call = (path: string, init?: RequestInit) =>
+			app.fetch(new Request(`http://127.0.0.1:7777${path}`, init));
+		const put = await call("/api/uv/display", {
 			method: "PUT",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ key: "0x1000#1", format: "dec" }),
 		});
 		expect(put.status).toBe(200);
 		expect(((await put.json()) as { operands: Record<string, string> }).operands["0x1000#1"]).toBe("dec");
-		const state = (await (await call(context, "/api/uv/display")).json()) as { operands: Record<string, string> };
+		const state = (await (await call("/api/uv/display")).json()) as { operands: Record<string, string> };
 		expect(state.operands["0x1000#1"]).toBe("dec");
-		const cleared = await call(context, "/api/uv/display", {
+		const cleared = await call("/api/uv/display", {
 			method: "PUT",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ key: "0x1000#1", format: null }),
 		});
 		expect(((await cleared.json()) as { operands: Record<string, string> }).operands["0x1000#1"]).toBeUndefined();
-		const invalid = await call(context, "/api/uv/display", {
+		const invalid = await call("/api/uv/display", {
 			method: "PUT",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ key: "k", format: "binaire" }),

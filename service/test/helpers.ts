@@ -198,13 +198,15 @@ export function writeFakeRizinRich(
 printf "%s" "$$" > "\${dernier}.pid"
 printf '\\0'
 while IFS= read -r line; do
-  case "$line" in
+  # Première commande de la ligne : \`axtj @ 0x…\` doit tomber sur \`axtj\`.
+  cmd=\${line%% *}
+  case "$cmd" in
     ij) printf '%s\\0' '{"core":{"file":"b","size":32},"bin":{"baddr":4194304}}' ;;
     iSj) printf '%s\\0' '${iSj}' ;;
     iSSj) printf '%s\\0' '${iSSj}' ;;
-    pdj*) printf '%s\\0' '[{"offset":4212848,"size":1,"bytes":"90","disasm":"nop","opcode":"nop"}]' ;;
-    wx*) printf 'ok\\0' ;;
-    aa|aaa|Po*|Ps*|afn*|CC*) printf 'ok\\0' ;;
+    pdj) printf '%s\\0' '[{"offset":4212848,"size":1,"bytes":"90","disasm":"nop","opcode":"nop"}]' ;;
+    wx) printf 'ok\\0' ;;
+    aa|aaa|Po|Ps|afn|CC) printf 'ok\\0' ;;
     drpj) printf '%s\\0' '{"alias_info":[],"reg_info":[{"name":"rax"}]}' ;;
     arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
     aflj) printf '%s\\0' '${aflj}' ;;
