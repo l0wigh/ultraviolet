@@ -53,7 +53,7 @@ import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
-import { focusIsEditable } from "./PtmlView";
+import { focusIsEditable } from "../lib/focus";
 
 /** Adresse d'une location de fonction (`/function/0x401000:Code_x86_64` → `0x401000`). */
 function functionAddress(id: string): string {

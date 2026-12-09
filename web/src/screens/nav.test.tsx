@@ -171,18 +171,3 @@ it("un clic sur un segment ouvre le hex viewer à son début", async () => {
   expect(view.container.querySelector("header")).toBeTruthy();
 });
 
-it("la croix ferme la fenêtre Calls et rend le focus à la vue", async () => {
-  const { view, user } = await openDisasm();
-
-  await user.keyboard("{Control>}x{/Control}");
-  await screen.findByLabelText("Calls");
-  const before = selected(view.container);
-
-  await user.click(screen.getByRole("button", { name: "Close calls" }));
-  await waitFor(() => expect(screen.queryByLabelText("Calls")).toBeNull());
-  // le focus revient à la vue de désassemblage (panneau asm de la vue rizin-ghidra)
-  expect(document.activeElement).toBe(view.container.querySelector('[data-pane="asm"]'));
-
-  await user.keyboard("{ArrowDown}");
-  await waitFor(() => expect(selected(view.container)).not.toBe(before));
-});

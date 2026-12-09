@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import type { CalleeEntry, CallNode } from "../api/types";
-import { focusIsEditable } from "./PtmlView";
+import { focusIsEditable } from "../lib/focus";
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
 interface Props {

@@ -1,7 +1,7 @@
 /**
  * Éditeur en ligne (renommage, changement de type, commentaire).
  *
- * Extrait tel quel de `PtmlView` : même balisage, mêmes libellés, mêmes
+ * Extrait du composant de vue PTML retiré : même balisage, mêmes libellés, mêmes
  * classes, mêmes raccourcis (Entrée valide, Échap annule, Ctrl+Entrée pour un
  * commentaire). Le rendu l'ancien moteur est servi par ce composant, et les moteurs
  * rizin/ghidra s'en servent aussi pour leurs cibles d'édition.
