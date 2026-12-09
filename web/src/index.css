@@ -327,7 +327,7 @@ html[data-theme="light"] {
   }
 }
 
-/* Coloration syntaxique PTML — mappée sur les `data-token` RÉELS de rev.ng.
+/* Coloration syntaxique PTML — mappée sur les `data-token` RÉELS du service.
    Inventaire relevé sur le binaire `ls` (258 fonctions) :
      C   : c.punctuation, c.function_parameter, c.type, c.operator, c.keyword,
            c.function, c.field, c.variable, c.comment, c.macro, c.constant,
@@ -338,7 +338,7 @@ html[data-theme="light"] {
    Palette dérivée du violet, une seule teinte douce (#8fd4c1) pour les types
    afin de garder la lecture calme sur de longues listes. */
 .ptml [data-token],
-/* Coloration syntaxique PTML — mappée sur les `data-token` RÉELS de rev.ng.
+/* Coloration syntaxique PTML — mappée sur les `data-token` RÉELS du service.
    Inventaire relevé sur le binaire `ls` (258 fonctions) :
      C   : c.punctuation, c.function_parameter, c.type, c.operator, c.keyword,
            c.function, c.field, c.variable, c.comment, c.macro, c.constant,
@@ -422,10 +422,10 @@ html[data-theme="light"] {
   font-weight: 500;
 }
 
-/* rev.ng coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
+/* le PTML coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
    suffixe doit se lire comme la suite du mnémonique, pas en exposant. */
 .ptml [data-token="asm.mnemonic-suffix"],
-/* rev.ng coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
+/* le PTML coupe le mnémonique en deux jetons (« j » + « e » pour je) : le
    suffixe doit se lire comme la suite du mnémonique, pas en exposant. */
 .ptml-tokens [data-token="asm.mnemonic-suffix"] {
   color: var(--color-t1);

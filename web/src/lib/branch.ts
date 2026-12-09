@@ -1,7 +1,7 @@
 /**
  * Modèle de ligne ASM commun aux trois moteurs : type de saut et cible.
  *
- * rizin et ghidra fournissent `kind`/`target` (`RzInstruction`) ; rev.ng ne
+ * rizin et ghidra fournissent `kind`/`target` (`RzInstruction`) ; le PTML ne
  * donne que le texte et la référence PTML, d'où la dérivation par mnémonique.
  * Les bibliothèques des blocs V2 (flèches) et V3 (blocs) travaillent sur ce
  * modèle, jamais sur les deux formats natifs.
@@ -52,9 +52,9 @@ export function fromRzInstruction<T extends RzLineInput>(instruction: T): AsmLin
   };
 }
 
-/** Adaptateur rev.ng : type déduit du premier mot du texte, cible de `reference`. */
+/** Adaptateur PTML : type déduit du premier mot du texte, cible de `reference`. */
 export function fromDisasmRow(row: { address: string; text: string; reference: string | null }): AsmLine {
-  // rev.ng préfixe le texte par le helper (`fn_…  jne 0x…`) : on cherche le
+  // le PTML préfixe le texte par le helper (`fn_…  jne 0x…`) : on cherche le
   // mnémonique de branchement dans la ligne au lieu de prendre le premier mot.
   const words = row.text.trim().split(/\s+/);
   const mnemonic = words.find((word) => /^(call|jmp|j[a-z]+|retn?|retf)$/i.test(word)) ?? words[0] ?? "";

@@ -8,7 +8,7 @@
  *  - les alias de condition (`jnz`/`jne`, `jae`/`jnb`/`jnc`…) partagent la même
  *    description, et `setcc`/`cmovcc` reprennent la condition correspondante ;
  *  - le texte vient de trois moteurs : Ghidra écrit en MAJUSCULES, rizin en
- *    minuscules, rev.ng préfixe la ligne par un helper (`fn_0x…:Code_x86_64`).
+ *    minuscules, le PTML préfixe la ligne par un helper (`fn_0x…:Code_x86_64`).
  */
 
 export interface MnemonicExplanation {
@@ -327,7 +327,7 @@ function normalizeWord(word: string): string {
 
 /**
  * Explique un mnémonique, éventuellement accompagné de préfixes et précédé du
- * helper de rev.ng (`fn_0x10017c0:Code_x86_64  jne 0x…`).
+ * helper du PTML (`fn_0x10017c0:Code_x86_64  jne 0x…`).
  * `null` si le mnémonique est inconnu (on ne devine pas).
  */
 export function explainMnemonic(text: string): MnemonicExplanation | null {
