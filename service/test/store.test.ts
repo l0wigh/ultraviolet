@@ -106,7 +106,6 @@ describe("redémarrage du service", () => {
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
 			stateFile,
-			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 5_000,
 		});
 		const ok = await first.create(uploadRequest(new Uint8Array([2]), "ok"));
@@ -139,7 +138,6 @@ describe("redémarrage du service", () => {
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
 			stateFile,
-			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 5_000,
 		});
 		const after = await projectJson(restarted, okId);

@@ -137,7 +137,6 @@ describe("cache de lecture : version de format", () => {
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
 		...fakeRizinRichBin({ aflj: AFLJ }),
-			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 30_000,
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,

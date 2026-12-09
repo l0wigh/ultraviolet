@@ -1,6 +1,6 @@
 /**
  * Avenant 1 (`briefs/ultraviolet-rizin-read-avenant-1.md`) : vocabulaire de
- * coloration de rev.ng (`c.*` et `asm.*`) et préchargement côté service.
+ * coloration PTML (`c.*` et `asm.*`) et préchargement côté service.
  *
  * Les fixtures sont **réelles** : `pdfj` complet de `main` de `ls` (1 538
  * instructions), `pdgj` (140 premières lignes), `izj`, et le profil de registres
@@ -50,7 +50,7 @@ describe("assembleur : tokens (avenant 1)", () => {
 		expect(checked).toBe(1538);
 	});
 
-	test("les jetons couvrent le vocabulaire asm.* de rev.ng", () => {
+	test("les jetons couvrent le vocabulaire asm.* du format", () => {
 		const kinds = new Map<string, number>();
 		for (const instruction of disasm.instructions) {
 			for (const token of instruction.tokens ?? []) {
@@ -197,7 +197,6 @@ describe("préchargement à l'import (avenant 1)", () => {
 		const service = new UltravioletService({
 		// Seul le binaire est factice : le préchargement (cache de lecture) est celui du service.
 			...fakeRizinRichBin(),
-			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 30_000,
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,

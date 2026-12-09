@@ -2,8 +2,8 @@
  * Désassembleur (docs/CONTRACT-disasm.md) : lecture des instructions et des
  * références d'une page de désassemblage, et routes du service.
  *
- * Les sources de références assertées ici sont celles qui ont été **prouvées
- * sur le vrai rev.ng** (docs/READ-NOTES.md §5).
+ * Les sources de références assertées ici sont celles du format PTML que le
+ * service sert pour rizin et ghidra.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
