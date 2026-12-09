@@ -50,7 +50,7 @@ vide retire la surbrillance.
   commencent à la même colonne : la colonne de début est la longueur de l'instruction la plus longue de la fonction,
   plus 4 caractères, avec au minimum 48 caractères. Une instruction plus longue que la colonne pousse son propre
   commentaire juste après elle, sans décaler les autres. Couleur atténuée, police monospace.
-- Le commentaire de rev.ng (rendu natif du PTML) n'est **plus affiché en double** : c'est l'interface qui l'affiche,
+- Le commentaire natif du moteur (rendu PTML) n'est **plus affiché en double** : c'est l'interface qui l'affiche,
   à partir de la valeur du service.
 - Persistance, undo et redo : inchangés (`/api/uv/edits`, action `comment` sur `/instruction/…`).
 
@@ -86,14 +86,14 @@ type AddressRef = {
 };
 ```
 - `display`, opérandes : clé `"<adresse instruction>#<index opérande>"`. Affichage seulement, stocké par projet dans
-  `/data/projects/<id>/display.json`. Il ne passe pas par rev.ng, n'entre pas dans l'undo et l'interface fait le rendu.
+  `/data/projects/<id>/display.json`. Il ne passe pas par le moteur, n'entre pas dans l'undo et l'interface fait le rendu.
 - **Marque-pages : fonction retirée le 2026-11-26 sur décision de Thomas** (`/api/uv/bookmarks`, `Bookmark`,
   `bookmarks.json`, raccourcis Ctrl+M et Alt+M). Ce qui suit ne concerne plus que `display`.
 - `xrefs/address` : construit dans l'index de lecture (incrémenter `INDEX_FORMAT_VERSION`) à partir des cibles
   `offset_to(…)` et des cibles de saut ou d'appel du PTML de désassemblage. Les adresses qui tombent **au milieu**
   d'une instruction ou d'une donnée sont rattachées à son début. Rien n'est inventé : si une source n'est pas prouvée,
   elle est exclue et documentée.
-- L'interface garde le PTML rev.ng pour le rendu des instructions (couleurs, actions) et y **ajoute** colonne
+- L'interface garde le PTML du moteur pour le rendu des instructions (couleurs, actions) et y **ajoute** colonne
   d'adresses, octets et commentaires grâce à `lines`, en faisant correspondre l'adresse à l'attribut d'instruction du
   PTML.
 
@@ -112,7 +112,7 @@ type InlineRef = {
 
 Porté par :
 - `GET /api/uv/rz/disasm?function=` → sur chaque `RzInstruction` (rizin **et** ghidra) ;
-- `GET /api/uv/disasm/lines?function=` → sur chaque `DisasmLine` (les trois moteurs).
+- `GET /api/uv/disasm/lines?function=` → sur chaque `DisasmLine` (rizin et ghidra).
 
 Règles :
 - **une seule** `ref` par instruction : la **première** opérande d'adresse qui se résout, dans l'ordre
@@ -129,12 +129,11 @@ Sources par moteur :
 |---|---|---|---|
 | rizin | `izj` du modèle, **déjà en cache** (`/index/strings`) — `izj` n'est jamais relancé par fonction | `isj`, mis en cache une fois par génération | `aflj` du modèle |
 | ghidra | `strings` du modèle (`ExportModel`) | `names` + `globals` du modèle | `functions` du modèle |
-| rev.ng | `strings.json` de l'index | `names.json` de l'index | `functions.json` de l'index |
 
-**Limite rev.ng**, mesurée : la référence vient de l'index de lecture, et elle n'existe que si
-l'adresse de l'opérande est dans **notre** espace. Sur `/bin/ls`, le PTML écrit
+**Limite mesurée** : une référence ne se résout que si l'adresse de l'opérande est dans **notre**
+espace d'adresses. Sur `/bin/ls`, le désassemblage écrit
 `lea rdi, [rip + offset_to(0x41d0c2)]` et l'adresse est la bonne : `main` porte 69 `ref`
-(chaînes comprises). Sur `revchall`, le PTML écrit `offset_to(0x1002996)` pour la chaîne située à
+(chaînes comprises). Sur `revchall`, il écrit `offset_to(0x1002996)` pour la chaîne située à
 `0x1000636` — un autre espace — donc **aucune** `ref` ne se résout sur ce binaire. Le service ne
 rebase pas ce champ à l'aveugle et ne relance pas de désassemblage : `ref` reste absent, ce qui est
 le comportement prévu par le contrat. Une fonction nommée seulement par son adresse ne produit pas
@@ -171,7 +170,7 @@ de `ref` de type `function` (le texte répéterait `address`).
 - `Line` a **la même forme** que les lignes de `/api/uv/disasm/lines` (`address`, `section`,
   `bytes`, `comment?`), plus `disasm` (texte rendu par rizin), `function` (id de la fonction qui
   contient la ligne, `null` si aucune) et `kind` (`code`, `data` ou `undefined`).
-- **Valable pour les trois moteurs** : rizin désassemble autour de l'adresse dans un processus
+- **Valable pour les deux moteurs** : rizin désassemble autour de l'adresse dans un processus
   `-q0` **sans analyse** (donc les adresses hors fonction sont visibles), et les noms/fonctions
   viennent de l'index du moteur actif — la même source que `/api/uv/index/names`. Les adresses
   citées dans `disasm` sont **superposées** avec ces noms (`call 0x1001a10` → `call printf`).

@@ -14,7 +14,7 @@ binaire `/bin/ls`, index prêt en ~102 s.
   LOAD  0x01ffd0 0x020fd0 0x020fd0 0x0012a8 0x002570 RW  0x1000
 ```
 
-Service (adresses dans l'espace rev.ng, base `0x400000`) :
+Service (adresses dans son espace rebasé, base `0x400000`) :
 
 | début | fin | fichier | virtuel | perms | fonctions | readelf |
 |---|---|---|---|---|---|---|
@@ -90,7 +90,7 @@ Correction qui reste à faire : construire `xrefs.json` depuis la même source q
 
 ## 6. PE Windows
 
-`find / -name "*.exe" -size -5M` dans l'image rev.ng : **aucun `.exe`**. Le
+`find / -name "*.exe" -size -5M` dans l'image d'alors : **aucun `.exe`**. Le
 parcours PE (`parsePeExports`) est donc **non testé** sur un vrai binaire, et je
 n'ai rien installé. `sample-pe.exe` n'a pas été utilisé, comme demandé.
 
@@ -148,7 +148,7 @@ sont plus ceux de la première section rencontrée.
 
 ## PE hors analyse : `parsePeSections` / `parsePeExports` sur `sample-pe.exe`
 
-Script `bun` local (aucun conteneur, **aucune analyse rev.ng**, fichier ni commité
+Script `bun` local (aucun conteneur, **aucune analyse**, fichier ni commité
 ni importé) :
 
 ```console
@@ -173,7 +173,7 @@ tailles affichées par `objdump` sont les tailles **virtual** (`0x1adc8c` pour
 n'exporte rien (0 entrée), donc la table d'export n'est exercée que par le test
 sur en-tête fabriqué.
 
-**L'analyse rev.ng d'un PE reste non testée** : aucun `.exe` dans l'image et rien
+**L'analyse d'un PE par le service reste non testée** : aucun `.exe` dans l'image et rien
 d'installé.
 
 ## Défaut trouvé dans la sortie de ce renvoi : clés `/function//function/…`
@@ -312,7 +312,7 @@ GOT d'un import. Prouvé sur le désassemblage de `0x404670` (`free_2`, section
 ```
 
 Ce `jmp` ne porte **aucune** `data-location-references` (attribut vide dans le
-PTML) : rev.ng ne relie pas le saut à `/dynamic-function/free`. La preuve vient
+PTML) : l'ancien moteur ne reliait pas le saut à `/dynamic-function/free`. La preuve vient
 donc de la relocation ELF de la cellule visée :
 
 ```console

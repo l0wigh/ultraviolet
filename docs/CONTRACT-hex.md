@@ -10,7 +10,7 @@ avec les sections, et on passe dans les deux sens entre le hex et le reste de l'
 chaînes). **Lecture seule** : aucune édition d'octets dans ce bloc.
 
 ## Principe
-- Le service a déjà le binaire importé (`/data/projects/<id>/<nom>`) et le modèle rev.ng
+- Le service a déjà le binaire importé (`/data/projects/<id>/<nom>`) et le modèle du binaire
   (`Segments` : adresse virtuelle, offset de fichier, tailles). Les offsets des chaînes sont déjà
   justes : je les ai vérifiés, 20 sur 20.
 - Les octets sont lus **directement dans le fichier**, sans passer par le moteur. Ces requêtes
@@ -34,7 +34,7 @@ type BinaryInfo = {
   sha256: string;
   format: string;            // "ELF64", "PE32+"… tel que le service le détermine
   sections: Section[];       // triées par offset ; vide si inconnues
-  segments: Segment[];       // depuis le modèle rev.ng
+  segments: Segment[];       // depuis le modèle du binaire
 };
 
 type Section = {

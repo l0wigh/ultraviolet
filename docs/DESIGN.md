@@ -1,7 +1,7 @@
 > **Note d'implémentation (design v2, lots A à C).** Ce document est la source de design fournie, reprise telle quelle sauf trois points tranchés à l'implémentation :
 > - le mode de commande bi-mode `uv>` / `rz>` (§ 4.D, § 5.3 et § 5.4) est **écarté** : la barre de commande reste mono-mode (`uv>`), avec puces `g`, `x`, `help` et résultat inline en `aria-live="polite"` ;
 > - la **barre de patch** est conservée **en plus** du menu contextuel (clic droit), qui garde les mêmes actions et les mêmes règles ;
-> - le « bandeau moteur » est implémenté comme `PatchBanner` (rev.ng ambre avec *Fork & regen*, Ghidra en rappel neutre, Rizin sans bandeau) et remplace l'ancienne alerte générique.
+> - le « bandeau moteur » est implémenté comme `PatchBanner` (Ghidra en rappel neutre, Rizin sans bandeau) et remplace l'ancienne alerte générique.
 
 # Ultraviolet - Design System & Modernisation UI
 
@@ -62,7 +62,7 @@ Il remplace l'ancien fichier `docs/DESIGN.md` du dépôt (issu d'une référence
 Le Deck a été pensé comme une maquette fonctionnelle de `Workspace.tsx`, organisée en quatre zones fixes pour éviter les empilements de barres et les sauts de mise en page.
 
 ### A. Barre d'outils unique (`.deck-toolbar`)
-- **À gauche** : sélecteur segmenté d'architecture/moteur (`rev.ng`, `Rizin + rz-ghidra`, `Ghidra`).
+- **À gauche** : sélecteur segmenté d'architecture/moteur (`Rizin + rz-ghidra`, `Ghidra`).
 - **À droite** : accès directs par raccourci affiché (`Palette Ctrl+P`, `Shift+E · Explain`) + sélecteur de vue (`Split C / ASM`, `Hex & Patch`, `Debug / Emu`).
 - **Pourquoi** : regroupe le contexte moteur, les aides de lecture et le changement de mode sur une seule ligne de `48px` environ, sans menu secondaire inutile.
 
@@ -82,7 +82,6 @@ Le Deck a été pensé comme une maquette fonctionnelle de `Workspace.tsx`, orga
 5. **Gouttière Debug fixe (`3.5ch`)** : réserve l'espace pour le point d'arrêt (`●` / `○`) et le pointeur `▶` pour que le texte ASM ne décale jamais d'un pixel pendant le pas-à-pas (`F8` / `Shift+F7`).
 6. **Bandeau moteur contextuel (`.engine-notice`)** : affiché en haut du panneau C uniquement après un patch, avec le comportement exact du moteur :
    - **Rizin** : rafraîchissement direct du C sans bannière bloquante.
-   - **rev.ng** : bandeau ambre discret proposant l'action `Fork & regen`.
    - **Ghidra** : rappel que le C suit les patchs de données tandis que le patch d'instruction reste visible en ASM et Hex.
 
 ### D. Pied du Deck : barre de patch + barre de commande bi-mode
@@ -95,8 +94,8 @@ Le Deck a été pensé comme une maquette fonctionnelle de `Workspace.tsx`, orga
 
 En comparant ce Deck au code actuel dans `web/src/`, voici les chantiers à prioriser :
 
-1. **Unifier l'en-tête de `Workspace.tsx`** : condenser les contrôles dispersés dans une barre unique segmentée (onglets de vue + `Shift+E` + `Ctrl+P`) sur le modèle de `.deck-toolbar`, et réserver le badge moteur aux seuls états non nominaux (arrêté, démarrage, mode démo).
-2. **Ancrer le bandeau contextuel `.engine-notice` dans le panneau C** : remplacer les alertes génériques par ce bandeau ambre inline qui reflète la mécanique réelle de chaque moteur (fork `rev.ng`, live `Rizin`, data-only `Ghidra`).
+1. **Unifier l'en-tête de `Workspace.tsx`** : condenser les contrôles dispersés dans une barre unique segmentée (onglets de vue + `Shift+E` + `Ctrl+P`) sur le modèle de `.deck-toolbar`, et réserver le badge moteur aux seuls états non nominaux (arrêté, démarrage).
+2. **Ancrer le bandeau contextuel `.engine-notice` dans le panneau C** : remplacer les alertes génériques par ce bandeau inline qui reflète la mécanique réelle de chaque moteur (live `Rizin`, data-only `Ghidra`).
 3. **Docker la barre de patch et la `CommandBar` en pied de workspace** : réunir les raccourcis de patch sur l'instruction sélectionnée dans deux rails bas compacts (le menu contextuel est conservé).
 4. **Alimenter la `CommandBar` avec le statut inline** : afficher le résultat court (ou le blocage liste blanche) directement sur la droite de la barre de commande, annoncé via `aria-live="polite"`.
 5. **Mettre à jour les contrastes thème clair et la navigation clavier dans `web/src/index.css`** :

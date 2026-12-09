@@ -1,5 +1,5 @@
 # Caches et artefacts de travail du spike : jamais versionnés.
-# Les projets rev.ng (revng.yml + caches) sont régénérables et volumineux.
+# Les projets générés (modèle + caches) sont régénérables et volumineux.
 projects/
 # Les mesures brutes restent versionnées en .txt / .csv ; les logs techniques non.
 measures/*.log

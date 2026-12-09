@@ -13,4 +13,4 @@ Image jetable (service + dist du lot), projet Rizin `provebin` (ELF x86-64, 16 K
 | `e asm.arch=arm` | 403 | `forbidden-command` : caractère `=` refusé |
 | ``pd 5 @ `!id` `` | 403 | `forbidden-command` : caractère `` ` `` refusé |
 
-Sur un projet rev.ng : `mode:"rz"` répond 422 `unsupported-for-engine` ("The rz> mode is only available for rizin projects.") et l'interface n'affiche aucune bascule uv/rz (invite `uv>` simple).
+Sur un projet ghidra : `mode:"rz"` répond 422 `unsupported-for-engine` ("The rz> mode is only available for rizin projects.") et l'interface n'affiche aucune bascule uv/rz (invite `uv>` simple).

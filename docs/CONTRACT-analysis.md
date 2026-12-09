@@ -18,7 +18,7 @@ curl -F "file=@./ls" -F "engine=ghidra" -F "analysis=full" \
 - `"default"` : analyse Ghidra telle quelle, **exactement comme avant** ce champ.
 - `"full"` : analyseurs supplémentaires activés **avant** l'analyse (voir § Analyseurs).
 - Valeur inconnue → `400 invalid-analysis` (`analysis must be "default" or "full"`).
-- Le champ est **ignoré** sur `revng` et `rizin` (§ Choix) : le projet reste `default`.
+- Le champ est **ignoré** sur `rizin` (§ Choix) : le projet reste `default`.
 - Aucune migration : les projets existants n'ont pas le champ et restent `default`,
   sans ré-analyse.
 
@@ -69,7 +69,7 @@ au délai des projets `default`.
 
 ## Choix : option ignorée hors ghidra
 
-Sur `revng` et `rizin`, le champ est **accepté mais ignoré** (aucune erreur, aucune
+Sur `rizin`, le champ est **accepté mais ignoré** (aucune erreur, aucune
 persistance). Justification : `analysis` décrit un réglage d'analyse ghidra ; un
 client qui envoie le même formulaire quel que soit le moteur ne doit pas être
 cassé, et la réponse `analysis: "default"` dit explicitement que rien n'a été

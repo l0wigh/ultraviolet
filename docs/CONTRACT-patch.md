@@ -15,18 +15,17 @@ type Patch = {
   source: string;        // texte saisi : hex, assembleur, "nop", "invert"
   at: string;            // ISO 8601
 };
-type PatchList = { patches: Patch[]; engineSync: "live" | "stale" };   // stale = rev.ng
+type PatchList = { patches: Patch[] };
 
 ## Routes
 | Méthode | Route | Corps / réponse |
 |---|---|---|
 | GET | /api/uv/patches | PatchList, triée par adresse |
-| POST | /api/uv/patches | voir ci-dessous → `200 { patch, patches, engineSync, effects:{reload:true, functionsChanged:boolean} }` |
+| POST | /api/uv/patches | voir ci-dessous → `200 { patch, patches, effects:{reload:true, functionsChanged:boolean} }` |
 | DELETE | /api/uv/patches/<id> | revert d'un patch → même réponse que POST, `patch` = celui retiré |
-| DELETE | /api/uv/patches | revert de tous → `{ patches: [], engineSync, effects }` |
+| DELETE | /api/uv/patches | revert de tous → `{ patches: [], effects }` |
 | GET | /api/uv/patches/export | `application/octet-stream`, `content-disposition: attachment; filename="<nom>.patched"` |
 | GET | /api/uv/patches/export?format=dif | `text/plain`, format `.dif` d'IDA (ci-dessous) |
-| POST | /api/uv/patches/fork | `{ name? }` → `201 { id, name, engine }` : nouveau projet, même moteur, octets patchés |
 
 `kind: "manual"` (bloc E) est réservé aux patchs créés depuis la **mémoire
 émulée** (`POST /api/uv/emu/to-patch`) : ils portent `source: "emu"` et passent
@@ -76,7 +75,6 @@ pour ne jamais laisser une instruction coupée.
 |---|---|---|---|
 | rizin | ✔ | ✔ à chaud (`wx` seul suffit au C ; rebuild pour l'index) | rebuild 50 ms (revchall), 790–870 ms (`/bin/ls`) |
 | Ghidra | ✔ | ✔ (patch-bytes + ré-export) — mais **le C ne suit pas un patch de flux** (cible d'échec partagée, P0.3) | ~10,2 s par aller-retour (mesuré) |
-| rev.ng | ✔ | ✘ → `engineSync:"stale"`, bandeau + fork | import complet : 9,4 s (revchall) |
 
 ## Mesures de P0 (source : `docs/PATCH-SPIKES.md`)
 
@@ -87,7 +85,6 @@ pour ne jamais laisser une instruction coupée.
 | `wx` + `pdg` | après `wx` dans la session, le C de rizin reflète le patch **sans** `af-`/`af` | le rebuild ne sert qu'à l'index ; il reste fait après chaque patch pour la réapplication au démarrage |
 | rebuild | 50 ms (revchall), 790–870 ms (`/bin/ls`) | utilisable à chaque patch |
 | Ghidra | `setBytes` OK sur un bloc adossé au fichier ; le C suit une **donnée** (`0xc` → `0xd`) mais **pas** un saut | l'aperçu C n'est pas promis pour `invert`/`nop` ; la preuve Ghidra (P2) portera sur le Listing, le Hex et l'export |
-| fork rev.ng | **9,4 s** pour revchall | opération lente à annoncer dans l'interface |
 
 **Recette de référence** (revchall, adresses de l'espace du service, offsets de fichier `0x846` et
 `0x922`) :

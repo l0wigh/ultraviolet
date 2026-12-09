@@ -5,7 +5,7 @@ agents ; tout écart passe par le superviseur. Les contrats précédents (`CONTR
 etc.) restent valables : ce bloc les **étend** sans rien casser.
 
 Thomas travaille au clavier, à la manière d'IDA. Il sera absent pendant ce bloc : livrer quelque chose de **complet,
-testé sur le vrai rev.ng**, sans demi-mesure.
+testé sur les vrais moteurs**, sans demi-mesure.
 
 ## Hors périmètre
 Vue en graphe, synchronisation entre l'assembleur et le C (bloc B), définition manuelle de code ou de données,
@@ -44,7 +44,7 @@ type SegmentEntry = {
 
 ### Règles
 - **Tout vient de sources prouvées** (PTML du désassemblage, modèle, en-têtes du binaire). Rien n'est inventé. Une donnée
-  non disponible est omise et documentée dans `READ-NOTES.md`.
+  non disponible est omise et documentée dans `docs/archive/READ-NOTES.md`.
 - `xrefs/from` et `callgraph` reposent sur l'index de lecture : réutilise les données déjà indexées pour les xrefs
   entrants. Pas de nouveau passage complet sur le moteur si on peut l'éviter. Si le format de l'index change,
   incrémente `INDEX_FORMAT_VERSION`.

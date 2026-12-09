@@ -3,22 +3,39 @@
 Rédigé par le superviseur le 2026-11-25. Ce document fait foi pour les deux agents.
 Un changement de contrat passe par le superviseur, jamais en direct d'un côté seulement.
 
+Mise à jour 2026-12 : l'ancien moteur a été retiré. Les moteurs disponibles sont
+**Rizin** (défaut) et **Ghidra** ; les détails par domaine sont dans
+`docs/CONTRACT-read.md`, `CONTRACT-disasm.md`, `CONTRACT-hex.md`, etc.
+
 ## Livrable visé (décision de Thomas)
-Une seule image Docker `ultraviolet:local` qui contient le moteur rev.ng, le service local et
+Une seule image Docker `ultraviolet:local` qui contient les moteurs (Rizin, Ghidra), le service local et
 l'interface. Elle se lance avec une seule commande `docker run`, et un script `ultraviolet start|stop|update`
 vérifie que Docker est là, démarre l'image et ouvre le navigateur.
 
 ## Image
-- `FROM revng/revng@sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac`
-  (digest épinglé, voir `docker/revng.digest`).
+- Base : l'image Ghidra amont `blacktop/ghidra` **12.2**, épinglée par digest
+  (`FROM ghidra-runtime`). C'est la base finale : le décompilateur de Ghidra est lié à
+  une glibc récente, une base plus ancienne ne peut pas l'exécuter.
+- Rizin **0.9.1** et rz-ghidra, copiés depuis l'image `rizin/rizin` épinglée par digest :
+  binaire `/usr/bin/rizin` (`UV_RIZIN_BINARY`), `librz*`, `/usr/lib/rizin`,
+  `/usr/share/rizin` (sans ces données, `afc`/`avgt` et les structs typés n'ont aucun effet).
+- Ghidra : `UV_GHIDRA_HOME=/ghidra`, `UV_GHIDRA_ANALYZE=/ghidra/support/analyzeHeadless`,
+  `UV_GHIDRA_SCRIPTS=/app/ghidra-scripts` (le service appelle `analyzeHeadless`
+  directement, sans shell).
+- Émulateur : venv Python isolé `/opt/uv-emu` (`UV_EMU_PYTHON=/opt/uv-emu/bin/python`),
+  jamais le Python d'un moteur.
 - Bun installé dans l'image ; l'interface est construite (`bun install && bun run build` dans `web/`)
   et son `dist/` est servi par le service.
+- Versions exposées par `GET /api/uv/health` : `UV_RIZIN_VERSION=0.9.1`, `UV_GHIDRA_VERSION=12.2`.
 - Le service écoute sur `0.0.0.0:7777` DANS le conteneur ; publication **uniquement** sur
   `127.0.0.1:${UV_PORT:-7777}` côté hôte.
 - Données persistantes : volume `ultraviolet-data` monté sur `/data`
-  (`/data/projects/<id>/` = projet rev.ng, plus le cache rev.ng, qui doit aussi vivre sous `/data`).
-- Le daemon rev.ng n'est **jamais** publié : il tourne sur `127.0.0.1:8000` dans le conteneur,
-  et seul le service lui parle.
+  (`/data/projects/<id>/` = projet + caches du projet, tout vit sous `/data`), service
+  lancé sous un utilisateur non root.
+- Aucun moteur n'écoute sur le réseau : le service pilote des processus locaux
+  (un `rizin -q0` par projet rizin, `analyzeHeadless` pour l'analyse Ghidra).
+- Pas de dossier `docker/` : l'image n'embarque plus de digest de moteur, seulement le
+  présent contrat (`/app/docs/CONTRACT-bloc1.md`).
 
 ## Service HTTP (Bun + TypeScript), même origine que l'interface
 Toutes les réponses d'erreur ont la forme `{"error": {"code": "<slug>", "message": "<texte anglais>"}}`.
@@ -26,14 +43,18 @@ Toutes les réponses d'erreur ont la forme `{"error": {"code": "<slug>", "messag
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/` et fichiers statiques | interface (`web/dist`), retombée sur `index.html` |
-| GET | `/api/uv/health` | `{"ok": true, "version": "<semver>", "engine": "<digest court>"}` |
+| GET | `/api/uv/health` | `{"ok": true, "version": "<semver>", "engines": {"rizin": "<version\|unknown>", "ghidra": "<version\|unknown>"}}` |
 | GET | `/api/uv/projects` | liste `Project[]`, la plus récente d'abord |
-| POST | `/api/uv/projects` | multipart, champ `file` (le binaire) → `201 Project` (statut `queued`) |
+| POST | `/api/uv/projects` | multipart, champ `file` (le binaire) et champ facultatif `engine` (`rizin` \| `ghidra`, défaut `rizin`) → `201 Project` (statut `queued`) ; autre valeur → `400 invalid-engine` |
 | GET | `/api/uv/projects/:id` | `Project` |
 | POST | `/api/uv/projects/:id/cancel` | annule une analyse `queued`/`analyzing` → `Project` (statut `cancelled`) |
 | DELETE | `/api/uv/projects/:id` | supprime le projet et son cache → `204` |
-| POST | `/api/uv/projects/:id/open` | rend ce projet actif (démarre ou redémarre le daemon dessus) → `{"engineBase": "/api/uv/engine"}` |
-| * | `/api/uv/engine/*` | relais transparent vers le daemon du projet actif (`/api/uv/engine/api/model` → `http://127.0.0.1:8000/api/model`) ; `409 {"error":{"code":"no-active-project"}}` si aucun projet n'est ouvert |
+| POST | `/api/uv/projects/:id/open` | rend ce projet actif (démarre le moteur de ce projet) ; `409 project-not-ready` si le projet n'est pas `ready`, `409 engine-removed` s'il vient d'un moteur retiré |
+
+Les routes du relais moteur (`/api/uv/engine` et `/api/uv/engine/*`) ont été
+supprimées : elles répondent `404 not-found` comme toute route inconnue, et le champ
+`engineBase` de `POST /open` disparaît avec elles. `POST /api/uv/patches/fork` est
+supprimée de la même façon.
 
 ```ts
 type Project = {
@@ -41,6 +62,7 @@ type Project = {
   name: string;            // nom du fichier importé
   size: number;            // octets
   sha256: string;
+  engine: "rizin" | "ghidra";
   status: "queued" | "analyzing" | "ready" | "failed" | "cancelled";
   createdAt: string;       // ISO 8601
   startedAt?: string;
@@ -51,15 +73,18 @@ type Project = {
 };
 ```
 
+Un projet d'avant le retrait de l'ancien moteur (stockage sans `engine`, ou avec
+un moteur qui n'existe plus) est servi en `status: "failed"`,
+`error: "Engine removed. Delete this project and import the binary again."`,
+`engine: "rizin"` ; `POST /open` dessus répond `409 engine-removed` avec le même
+message ; `DELETE` répond `204` comme les autres.
+
 Règles :
-- Analyse = `revng project init <binaire>` dans `/data/projects/<id>/`, **une seule à la fois** (file d'attente).
+- Analyse = ouverture du binaire par le moteur du projet dans `/data/projects/<id>/`, **une seule à la fois** (file d'attente).
 - Limite de temps : `UV_ANALYSIS_TIMEOUT_MS`, 30 min par défaut ; au-delà → `failed`, avec
   `error: "Analysis timed out after N min"`. Le processus est tué (tout le groupe).
 - Taille max d'un import : `UV_MAX_UPLOAD_MB`, 200 par défaut → `413`.
-- Un seul daemon actif à la fois (le stockage local rev.ng ne gère qu'un projet) : `open` arrête l'ancien.
-- Ne jamais transmettre `x-project-id` au daemon.
-- Les erreurs 500 du daemon (traceback texte) sont relayées avec leur statut, et le corps est remplacé par
-  `{"error":{"code":"engine-error","message":"Engine internal error"}}`.
+- Un seul projet actif à la fois : `open` arrête le moteur du projet précédent.
 - L'état des projets survit au redémarrage du conteneur (fichier JSON sous `/data`) ; une analyse
   interrompue par un redémarrage devient `failed` ("Interrupted by restart").
 
@@ -75,42 +100,27 @@ Règles :
 - `--no-browser` : option pour les machines sans écran (le VPS).
 
 ## Interface
-- Base API = même origine. Plus de bascule silencieuse vers les échantillons en production :
-  les échantillons ne restent qu'en mode démo explicite (`?demo=1`) et dans les tests.
-- Accueil : liste des projets (statut, durée), import d'un binaire (glisser-déposer + bouton),
-  progression (temps écoulé / limite), bouton Cancel, Delete, Open (si `ready`).
-- Open → `POST /open`, puis l'espace de travail actuel, branché sur `engineBase`.
+- Base API = même origine. Plus d'échantillons de démonstration : l'accueil ne liste
+  que les projets réellement importés.
+- Accueil : liste des projets (moteur, statut, durée), import d'un binaire (glisser-déposer + bouton)
+  avec choix du moteur, progression (temps écoulé / limite), bouton Cancel, Delete, Open (si `ready`).
+- Open → `POST /open`, puis l'espace de travail actuel, branché sur les routes du service.
 - Texte de l'UI en anglais. Commentaires et commits en français.
 
-## Robustesse du moteur (ajout `ultraviolet-engine-fix-1`, 2026-11-25)
+## Robustesse du moteur
 
-Contexte : en usage réel, le daemon rev.ng a **planté** (core de 131 Mo dans le
-dossier du projet) et le service ne s'en remettait pas — toutes les requêtes
-relayées répondaient 502 et `POST /open` ne relançait rien.
-
-### Trois codes 503 (nouveaux, même forme d'erreur que le reste)
+Codes d'erreur moteur (même forme d'erreur que le reste) :
 
 | Code | Statut | Sens | Conduite côté interface |
 |---|---|---|---|
-| `engine-restarting` | **503** | le daemon a planté et un redémarrage est **déjà en cours** au moment de la requête | réessayer dans 1 à 2 s (une seule fois suffit en général) ; ne pas effacer l'espace de travail |
-| `engine-down` | **503** | le redémarrage automatique a **échoué** (le daemon ne répond pas après relance) | afficher l'erreur, proposer « Open » à nouveau ; le journal est dans `/data/logs/engine-<id projet>.log` |
-| `engine-busy` | **503** | la requête a attendu plus de `UV_ENGINE_QUEUE_TIMEOUT_MS` (180 s par défaut) derrière d'autres requêtes moteur | réessayer ; c'est un dépassement de file, pas une panne |
+| `no-active-project` | **409** | aucune requête moteur possible : aucun projet n'est ouvert | ouvrir un projet |
+| `engine-restarting` | **503** | le moteur du projet redémarre au moment de la requête | réessayer dans 1 à 2 s (une seule fois suffit en général) ; ne pas effacer l'espace de travail |
+| `engine-down` | **503** | le moteur ne répond pas (processus rizin absent, analyse Ghidra non terminée) | afficher l'erreur, proposer « Open » à nouveau |
 
-`502 engine-error` reste ce qu'il était : le daemon **répond** mais renvoie une
-erreur interne (traceback) ; le corps est remplacé, le statut conservé.
+### Règles
 
-### Règles ajoutées
-
-- **Une seule requête moteur en vol.** Les requêtes `/api/uv/engine/*` sont
-  sérialisées côté service (file d'attente) : l'interface peut demander C, asm et
-  CFG en parallèle, elles sont servies l'une après l'autre. Au-delà de
-  `UV_ENGINE_QUEUE_TIMEOUT_MS`, réponse `503 engine-busy`.
-- **Redémarrage automatique, une fois.** Si le processus du daemon est mort, la
-  prochaine requête relayée (ou le prochain `POST /open`) le relance. `POST /open`
-  sur le projet déjà ouvert **vérifie que le daemon tourne réellement** et le
-  relance sinon (au lieu de répondre « déjà ouvert »).
-- **Journal du moteur** : stdout/stderr du daemon sont écrits dans
-  `/data/logs/engine-<id projet>.log`, plafonné à `UV_ENGINE_LOG_MAX_BYTES`
-  (5 Mo par défaut) avec une rotation `.1`. `./ultraviolet logs` les affiche.
-- **Core dumps désactivés** : le daemon et les analyses tournent sous
-  `ulimit -c 0`, donc plus de fichiers `core` de 131 Mo dans `/data/projects/`.
+- **Redémarrage automatique, une fois.** Si le processus rizin du projet est mort,
+  la prochaine requête le relance ; au-delà, `503 engine-down`.
+- **`POST /open` vérifie le moteur.** Ouvrir le projet déjà ouvert vérifie que le
+  moteur tourne réellement et le relance sinon (au lieu de répondre « déjà ouvert »).
+- **Un seul projet actif.** Changer de projet arrête le moteur du projet quitté.
