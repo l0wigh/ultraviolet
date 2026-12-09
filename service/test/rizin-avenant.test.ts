@@ -206,6 +206,7 @@ while IFS= read -r line; do
     arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
     aflj) printf '%s\\0' '[{"offset":4195088,"name":"main","size":48}]' ;;
     izj) printf '%s\\0' '[{"vaddr":4195016,"string":"BONJOUR","size":7,"section":".dynstr","type":"ascii"}]' ;;
+    axlj) printf '%s\\0' '[]' ;;
     *) printf '\\0' ;;
   esac
 done

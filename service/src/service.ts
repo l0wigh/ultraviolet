@@ -8,6 +8,7 @@
  *  - l'état survit au redémarrage (`store`) ;
  *  - le relais ne transmet jamais `x-project-id`.
  */
+import { countRefsByIndexMap, countRizinRefs, RefCountCache, withRefCounts } from "./string-refs";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -91,6 +92,7 @@ import {
 	ghidraSegments,
 	ghidraStringAt,
 	ghidraStringUses,
+	ghidraRefCounts,
 	ghidraStrings,
 	searchGhidraModel,
 	type GhidraModel,
@@ -322,6 +324,8 @@ export interface ServiceOptions {
 	engineLogMaxBytes?: number;
 	engineQueueTimeoutMs?: number;
 	analysisTimeoutMs?: number;
+	/** Délai minimal avant de retenter un `axlj` en échec. */
+	refCountRetryMs?: number;
 	maxUploadBytes?: number;
 	revngBin?: string;
 	engineBase?: string;
@@ -477,6 +481,7 @@ export class UltravioletService {
 			log: (message) => console.error(`[index] ${message}`),
 		});
 		this.#analysisTimeoutMs = options.analysisTimeoutMs ?? ANALYSIS_TIMEOUT_MS;
+		this.#rzRefCounts = new RefCountCache(options.refCountRetryMs);
 		this.#maxUploadBytes = options.maxUploadBytes ?? MAX_UPLOAD_BYTES;
 		this.#revngBin = options.revngBin ?? REVNG_BIN;
 		this.#engineBase = options.engineBase ?? ENGINE_BASE;
@@ -2798,13 +2803,25 @@ export class UltravioletService {
 		if (activeId && this.#engineOf(activeId) === "ghidra") {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
-			return json({ epoch: 0, engine: "ghidra", strings: ghidraStrings(context.model, context.map) });
+			return json({
+				epoch: 0,
+				engine: "ghidra",
+				strings: withRefCounts(ghidraStrings(context.model, context.map), ghidraRefCounts(context.model, context.map)),
+			});
 		}
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		// Projet Rizin : `izj`, même format que rev.ng (contrat `rizin-4`).
 		if (this.#engineOf(activeId) === "rizin") {
 			const cached = this.#readReadCache(activeId);
-			if (cached) return json({ epoch: 0, engine: "rizin", strings: cached.strings });
+			if (cached) {
+				const active = this.#rzActive();
+				if (active instanceof Response) return json({ epoch: 0, engine: "rizin", strings: cached.strings });
+				return json({
+					epoch: 0,
+					engine: "rizin",
+					strings: withRefCounts(cached.strings as StringEntry[], await this.#rzStringRefCounts(active)),
+				});
+			}
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
 			const raw = await active.engine.command(active.id, "izj", { expectData: true });
@@ -2818,14 +2835,30 @@ export class UltravioletService {
 				(address) => address,
 				(address) => map.toFileOffset(address),
 			);
-			return json({ epoch: 0, engine: "rizin", strings });
+			return json({ epoch: 0, engine: "rizin", strings: withRefCounts(strings, await this.#rzStringRefCounts(active)) });
 		}
 		const epoch = await this.#currentEpoch(activeId);
 		if (epoch instanceof Response) return epoch;
 
 		const strings = this.#indexer.read<StringEntry[]>(activeId, "strings.json", epoch);
 		if (strings === null) return this.#indexPending(activeId, epoch);
-		return json({ epoch, strings });
+		const index = this.#indexer.read<Record<string, AddressRef[]>>(activeId, "address-xrefs.json", epoch);
+		return json({ epoch, strings: index === null ? strings : withRefCounts(strings, countRefsByIndexMap(index)) });
+	}
+
+	/**
+	 * Un seul `axlj` par génération d'édition, mis en cache (jamais un `axtj` par
+	 * chaîne). La liste n'attend pas plus de 1,5 s : sans comptes, pas de `refs`.
+	 */
+	readonly #rzRefCounts: RefCountCache;
+
+	#rzStringRefCounts(active: { id: string; engine: RizinEngine }) {
+		return this.#rzRefCounts.get(
+			active.id,
+			this.#rzGeneration.get(active.id) ?? 0,
+			async () => countRizinRefs(await this.#rzJson<Array<Record<string, unknown>>>(active, "axlj")),
+			1500,
+		);
 	}
 
 	/** Projet actif et chemin de son binaire, ou une réponse d'erreur. */

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDefaultStubName, isHiddenRelay, relaySuffix } from "../lib/relays";
 import type {
+  AddressRef,
+  Engine,
   ExportEntry,
   FunctionSummary,
   ImportEntry,
@@ -15,6 +17,8 @@ import { filterBy } from "../lib/fuzzy";
 import { formatBytes } from "../lib/format";
 import { useIndex } from "../lib/useIndex";
 import { service } from "../api/service";
+import { serviceDisasmSource } from "../api/disasm";
+import { StringRefsDrawer } from "./StringRefsDrawer";
 import { InlineEditor } from "./InlineEditor";
 import { VirtualList } from "./VirtualList";
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
@@ -27,7 +31,10 @@ export const SHOW_STUBS_KEY = "ultraviolet.showPltStubs";
 
 const ROW = 26;
 
-import type { Engine } from "../api/types";
+function refCountLabel(count: number | undefined): string {
+  if (count === undefined) return "refs";
+  return `${count} ${count === 1 ? "ref" : "refs"}`;
+}
 
 interface Props {
   /** Moteur du projet : en Rizin, imports/names/exports/segments sont indisponibles. */
@@ -42,6 +49,10 @@ interface Props {
   onCopyString: (value: string) => void;
   /** Bouton dédié de la ligne : ouvre le hex viewer sur l'octet. */
   onShowInHex: (fileOffset: number) => void;
+  /** Références d'une chaîne (`/xrefs/address`) : le tiroir les charge au clic. */
+  loadRefs?: (address: string) => Promise<AddressRef[]>;
+  /** Ouvre l'instruction qui référence la chaîne, dans l'ASM. */
+  onOpenRef?: (ref: AddressRef) => void;
   /** Navigation : noms, exports et segments. */
   nav: NavSource;
   /** Ouvre la cible d'un nom (fonction, import, chaîne, globale). */
@@ -85,6 +96,8 @@ export function SidePanel({
   epochToken,
   onCopyString,
   onShowInHex,
+  loadRefs = async (address) => (await serviceDisasmSource.xrefs(address)).refs,
+  onOpenRef,
   nav,
   onOpenName,
   onOpenSegment,
@@ -102,6 +115,37 @@ export function SidePanel({
   engine = "revng",
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
+  const [refsShown, setRefsShown] = useState<{ entry: StringEntry; refs: AddressRef[] | null; error: string | null } | null>(null);
+  /** Nombres découverts au chargement du détail, quand les données n'en portent pas. */
+  const [loadedCounts, setLoadedCounts] = useState<Record<string, number>>({});
+  const returnFocusTo = useRef<string | null>(null);
+  const openRefs = (item: StringEntry) => {
+    setRefsShown({ entry: item, refs: null, error: null });
+    loadRefs(item.address)
+      .then((refs) => {
+        setLoadedCounts((current) => ({ ...current, [item.address]: refs.length }));
+        setRefsShown((current) => (current?.entry.address === item.address ? { entry: item, refs, error: null } : current));
+      })
+      .catch((error: unknown) =>
+        setRefsShown((current) =>
+          current?.entry.address === item.address
+            ? { entry: item, refs: null, error: error instanceof Error ? error.message : "References unavailable" }
+            : current,
+        ),
+      );
+  };
+  const closeRefs = () => {
+    returnFocusTo.current = refsShown?.entry.address ?? null;
+    setRefsShown(null);
+  };
+  useEffect(() => {
+    if (refsShown !== null || returnFocusTo.current === null) return;
+    const address = returnFocusTo.current;
+    returnFocusTo.current = null;
+    const button = document.querySelector<HTMLButtonElement>(`[data-string-refs="${address}"]`);
+    if (button && !button.disabled) button.focus();
+    else button?.closest<HTMLElement>('[role="listbox"]')?.focus();
+  }, [refsShown]);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   /** Onglets cachés par le défilement horizontal, de chaque côté (indice discret). */
   const [tabsOverflow, setTabsOverflow] = useState({ left: false, right: false });
@@ -721,6 +765,18 @@ export function SidePanel({
                   </span>
                   <button
                     type="button"
+                    data-string-refs={item.address}
+                    disabled={(item.refs ?? loadedCounts[item.address]) === 0}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openRefs(item);
+                    }}
+                    className="shrink-0 rounded border border-border px-[6px] text-[calc(10px*var(--uv-ui-scale))] leading-[16px] text-ash-lilac disabled:opacity-50 disabled:hover:bg-transparent hover:bg-glass-white-04 hover:text-soft-quartz"
+                  >
+                    {refCountLabel(item.refs ?? loadedCounts[item.address])}
+                  </button>
+                  <button
+                    type="button"
                     aria-label="Show in hex"
                     title="Show in hex"
                     onClick={(event) => {
@@ -750,6 +806,17 @@ export function SidePanel({
           )
         ) : null}
       </div>
+
+      {tab === "strings" && refsShown ? (
+        <StringRefsDrawer
+          entry={refsShown.entry}
+          refs={refsShown.refs}
+          error={refsShown.error}
+          functions={functions}
+          onOpen={(ref) => onOpenRef?.(ref)}
+          onClose={closeRefs}
+        />
+      ) : null}
 
       {segmentMenu ? (
         <div

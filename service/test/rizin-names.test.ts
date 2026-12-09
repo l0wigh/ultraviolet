@@ -144,6 +144,7 @@ while IFS= read -r line; do
     arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
     aflj) printf '%s\\0' '[{"offset":4195088,"name":"sym.imp.puts","size":48},{"offset":4195120,"name":"entry.fini0","size":16}]' ;;
     izj) printf '%s\\0' '[]' ;;
+    axlj) printf '%s\\0' '[]' ;;
     *) printf '\\0' ;;
   esac
 done

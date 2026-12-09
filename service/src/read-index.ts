@@ -36,6 +36,8 @@ export interface StringEntry {
 	encoding: "ascii" | "utf-16le";
 	value: string;
 	length: number;
+	/** Nombre de références (xrefs) vers la chaîne ; absent si le moteur ne le calcule pas. */
+	refs?: number;
 }
 
 export interface XrefEntry {
