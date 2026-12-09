@@ -3946,52 +3946,14 @@ export class UltravioletService {
 		const format = detectFormat(bytes);
 		const sections = parseSections(bytes);
 
-		const epoch = await this.#currentEpoch(active.id);
-		if (epoch instanceof Response) return epoch;
-		const segments = this.#indexer.read<Segment[]>(active.id, "segments.json", epoch);
-		if (segments === null) return this.#indexPending(active.id, epoch);
-		// Les en-têtes donnent les adresses du fichier d'origine (0x4ce0 pour une
-		// PIE) ; rev.ng la charge à 0x400000 : les adresses de sections sont
-		// exprimées dans l'espace de rev.ng, celui de `locate`, des fonctions et
-		// des chaînes.
-		const rebased = rebaseSections(
-			sections,
-			segments.map((segment) => ({
-				address: hex(segment.startAddress),
-				memorySize: segment.virtualSize || segment.fileSize,
-				fileOffset: segment.startOffset,
-				fileSize: segment.fileSize,
-				flags: `r${segment.executable ? "-x" : "--"}`,
-			})),
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		void sections;
+		void format;
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
 		);
-		// Permissions réelles : celles des sections qui recouvrent le segment,
-		// lues dans les en-têtes ELF/PE (le modèle n'expose que IsExecutable).
-		const permissions = buildSegments(
-			segments.map((segment) => ({
-				startAddress: segment.startAddress,
-				startOffset: segment.startOffset,
-				fileSize: segment.fileSize,
-				virtualSize: segment.virtualSize,
-			})),
-			sections,
-			[],
-		);
-
-		return json({
-			name: active.project.name,
-			size: bytes.byteLength,
-			sha256: active.project.sha256,
-			format,
-			sections: rebased,
-			segments: segments.map((segment, index) => ({
-				address: `0x${segment.startAddress.toString(16)}`,
-				memorySize: segment.virtualSize || segment.fileSize,
-				fileOffset: segment.startOffset,
-				fileSize: segment.fileSize,
-				// Permissions réelles (en-têtes ELF/PE), plus de `r--` uniforme.
-				flags: permissions[index]?.perms ?? `r${segment.executable ? "-x" : "--"}`,
-			})),
-		});
 	}
 
 	/**
@@ -4120,104 +4082,14 @@ export class UltravioletService {
 		if (addressParam === null && offsetParam === null) {
 			return apiError("invalid-range", "address or offset is required.", 400);
 		}
-		const epoch = await this.#currentEpoch(active.id);
-		if (epoch instanceof Response) return epoch;
-		const segments = this.#indexer.read<Segment[]>(active.id, "segments.json", epoch);
-		const ranges = this.#indexer.read<Record<string, FunctionRange>>(active.id, "ranges.json", epoch);
-		const strings = this.#indexer.read<StringEntry[]>(active.id, "strings.json", epoch);
-		if (segments === null || ranges === null || strings === null) {
-			return this.#indexPending(active.id, epoch);
-		}
-		const modelSegments: BinarySegment[] = segments.map((segment) => ({
-			address: `0x${segment.startAddress.toString(16)}`,
-			memorySize: segment.virtualSize || segment.fileSize,
-			fileOffset: segment.startOffset,
-			fileSize: segment.fileSize,
-			flags: `r${segment.executable ? "-x" : "--"}`,
-		}));
-		// Sections dans l'espace de rev.ng (voir binaryInfo).
-		const sections = rebaseSections(parseSections(readWholeFile(active.path)), modelSegments);
-		const size = statSync(active.path).size;
-
-		let offset: number | null = null;
-		let address: number | null = null;
-		if (addressParam !== null) {
-			address = parseAddress(addressParam);
-			if (address === null) return apiError("invalid-range", "address must look like 0x401000.", 400);
-			const mapped = segmentForAddress(address, modelSegments);
-			if (!mapped) {
-				return apiError("unmapped-address", `no file bytes are mapped at ${hex(address)}.`, 404);
-			}
-			offset = mapped.offset;
-		} else {
-			const parsed = Number(offsetParam);
-			if (!Number.isInteger(parsed) || parsed < 0 || parsed >= size) {
-				return apiError("invalid-range", `offset must be an integer between 0 and ${size - 1}.`, 400);
-			}
-			offset = parsed;
-			const mapped = segmentForOffset(offset, modelSegments);
-			address = mapped ? mapped.address : null;
-		}
-
-		const section = sectionForOffset(offset, sections);
-		let functionRef: { id: string; name: string } | null = null;
-		if (address !== null) {
-			// Le plus petit bloc qui contient l'adresse ; à taille égale, la
-			// fonction dont l'entrée **est** ce bloc (code partagé par plusieurs
-			// fonctions, cas réel sur `ls` : `0x404670` et `0x406c00`).
-			let best: { id: string; name: string; size: number; owned: boolean } | null = null;
-			for (const [id, range] of Object.entries(ranges)) {
-				for (const [start, end] of range.blocks) {
-					if (address < start || address > end) continue;
-					const size = end - start;
-					const entryAddress = Number.parseInt(id.replace("/function/", "").split(":")[0] ?? "", 16);
-					const owned = entryAddress === start;
-					const better =
-						!best ||
-						size < best.size ||
-						(size === best.size && owned && !best.owned) ||
-						(size === best.size && owned === best.owned && id < best.id);
-					if (better) best = { id, name: range.name, size, owned };
-					break;
-				}
-			}
-			if (best) functionRef = { id: best.id, name: best.name };
-		}
-
-		let stringRef: { address: string; value: string } | null = null;
-		const probe = address ?? null;
-		// Une suite d'octets exécutables peut ressembler à du texte (« AWAVAUATUSH »
-		// est un prologue x86) : seules les chaînes hors sections exécutables sont
-		// proposées, sinon le hex viewer annoncerait une chaîne dans du code.
-		const executable = sections
-			.filter((section) => section.flags.includes("x") && section.address !== null)
-			.map((section) => {
-				const start = Number.parseInt(section.address!, 16);
-				return [start, start + section.fileSize] as const;
-			});
-		const inCode = (value: number): boolean =>
-			executable.some(([start, end]) => value >= start && value < end);
-		for (const entry of strings) {
-			const base = Number.parseInt(entry.address, 16);
-			const width = entry.encoding === "utf-16le" ? 2 : 1;
-			const span = Math.max(entry.length, 1) * width;
-			const inside =
-				probe !== null
-					? probe >= base && probe < base + span
-					: offset !== null && offset >= entry.fileOffset && offset < entry.fileOffset + span;
-			if (inside && !inCode(base)) {
-				stringRef = { address: entry.address, value: entry.value };
-				break;
-			}
-		}
-
-		return json({
-			offset,
-			address: address === null ? null : hex(address),
-			section: section ? section.name : null,
-			function: functionRef,
-			string: stringRef,
-		});
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		void addressParam;
+		void offsetParam;
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
+		);
 	}
 
 	/** `GET /api/uv/xrefs?target=<location>` */
@@ -5935,22 +5807,8 @@ export class UltravioletService {
 				})
 				.filter((entry): entry is { id: string; ranges: Array<[number, number]> } => entry !== null);
 		}
-		// rev.ng : rangs de blocs de l'index (`ranges.json`), dernière adresse
-		// d'instruction incluse — exactement la sémantique de `extractBlockRanges`.
-		// L'index se construit **en tâche de fond** après l'ouverture : une requête
-		// qui arrive juste après `open` le trouverait vide et rendrait `null` pour
-		// tout. On l'attend un court instant (borné), sinon `[]`.
-		type StoredRanges = Record<string, { name?: string; blocks?: Array<[number, number]> }>;
-		let stored: StoredRanges | null = null;
-		for (let attempt = 0; attempt < 30; attempt++) {
-			stored = this.#indexer.readLatest<StoredRanges>(activeId, "ranges.json");
-			if (stored) break;
-			await Bun.sleep(100);
-		}
-		if (!stored) return [];
-		return Object.entries(stored)
-			.filter(([, value]) => Array.isArray(value?.blocks) && value!.blocks!.length > 0)
-			.map(([id, value]) => ({ id, ranges: value!.blocks!.map(([start, end]) => [start, end] as [number, number]) }));
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return [];
 	}
 
 	/**
