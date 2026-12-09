@@ -172,6 +172,31 @@ describe("barre Debug à positions fixes", () => {
     view.unmount();
   });
 
+  it("boutons sans contour, panneaux sans texte et coverage aligné", () => {
+    const view = renderBar(base);
+    const bar = view.container.querySelector("[data-debug-bar]") as HTMLElement;
+    const buttons = [...bar.querySelectorAll("button")];
+
+    // 1. plus aucun contour sur les boutons (les groupes gardent le leur)
+    for (const button of buttons) {
+      const outlined = [...button.classList].filter((name) => name === "border" || name.startsWith("border-"));
+      expect(outlined, button.getAttribute("aria-label") ?? "").toEqual([]);
+    }
+
+    // 2. panneaux : icône seule, aria-label et title conservés
+    const panels = bar.querySelector('button[aria-label="Open debug drawer"]') as HTMLElement;
+    expect(panels.textContent?.trim()).toBe("");
+    expect(panels.getAttribute("title")).toBe("Toggle panels");
+
+    // 3. coverage suit la même règle de taille que les autres boutons
+    const coverage = bar.querySelector('button[aria-label="Toggle coverage"]') as HTMLElement;
+    const stop = bar.querySelector('button[aria-label="Debug stop"]') as HTMLElement;
+    expect(coverage.getAttribute("style")).toBe(stop.getAttribute("style"));
+    expect(coverage.className).not.toContain("max-[1499px]");
+    expect(coverage.className).not.toContain("border");
+    view.unmount();
+  });
+
   it("garde le même libellé de bouton quelle que soit la valeur affichée", () => {
     const labels = (container: HTMLElement) =>
       [...container.querySelectorAll("button")].map((element) => element.textContent?.trim() ?? "");

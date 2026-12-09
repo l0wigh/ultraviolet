@@ -41,7 +41,7 @@ interface Props {
  * l'icône au lieu de déborder.
  */
 const BUTTON =
-  "flex shrink-0 flex-col items-center justify-center gap-[1px] rounded-sm border border-glass-white-10 px-2 text-[calc(10px*var(--uv-ui-scale))] leading-[12px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40 disabled:hover:text-ash-lilac";
+  "flex shrink-0 flex-col items-center justify-center gap-[1px] rounded-sm px-2 text-[calc(10px*var(--uv-ui-scale))] leading-[12px] text-ash-lilac transition hover:bg-glass-white-10 hover:text-soft-quartz aria-pressed:bg-glass-white-10 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ash-lilac disabled:aria-pressed:bg-transparent";
 const BUTTON_STYLE = { minHeight: "calc(28px * var(--uv-ui-scale) / 1.0)", minWidth: "calc(44px * var(--uv-ui-scale) / 1.0)" };
 const GROUP = "flex shrink-0 items-stretch gap-1 rounded-lg border border-glass-white-10/60 px-1 py-[2px]";
 
@@ -185,6 +185,7 @@ export function DebugBar({
         type="button"
         aria-label={drawerOpen ? "Close debug drawer" : "Open debug drawer"}
         aria-pressed={drawerOpen}
+        title="Toggle panels"
         className={BUTTON}
         style={BUTTON_STYLE}
         onClick={onOpenDrawer}
@@ -193,7 +194,6 @@ export function DebugBar({
           <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
           <path d="M2.5 9.5h11" />
         </Icon>
-        <span>Panels</span>
       </button>
       </span>
       <button
@@ -201,7 +201,8 @@ export function DebugBar({
         aria-label="Toggle coverage"
         aria-pressed={coverageOn}
         title="Execution coverage (one address per basic block)"
-        className={`${BUTTON} ${coverageOn ? "border-emu-cov/60 text-emu-cov" : ""} max-[1499px]:w-[calc(18px+7.84px*var(--uv-ui-scale))]`}
+        className={`${BUTTON} ${coverageOn ? "text-emu-cov" : ""}`}
+        style={BUTTON_STYLE}
         onClick={onToggleCoverage}
       >
         <span className="flex h-3 min-h-0 w-4 shrink-0 items-center justify-center">
