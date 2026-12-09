@@ -72,6 +72,33 @@ describe("Home — liste des projets", () => {
     expect(within(engines).getByRole("button", { name: "Rizin + rz-ghidra" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("ne propose que deux moteurs : Rizin et Ghidra", async () => {
+    install();
+    render(<Home onOpen={() => {}} />);
+    const engines = screen.getByRole("group", { name: "Analysis engine" });
+    const labels = within(engines)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(labels).toEqual(["Rizin + rz-ghidra", "Ghidra"]);
+    expect(within(engines).queryByText(/rev\.ng/i)).toBeNull();
+  });
+
+  it("un projet dont le moteur a été retiré affiche le message du service", async () => {
+    install({
+      projects: [
+        project({
+          status: "failed",
+          error: "Engine removed. Delete this project and import the binary again.",
+        }),
+      ],
+    });
+    render(<Home onOpen={() => {}} />);
+    expect(await screen.findByText("Failed")).toBeTruthy();
+    expect(
+      screen.getByText("Engine removed. Delete this project and import the binary again."),
+    ).toBeTruthy();
+  });
+
   it("le texte d'aide suit le moteur choisi", async () => {
     install();
     const user = userEvent.setup();
@@ -176,7 +203,7 @@ describe("Home — import", () => {
     const button = within(card).getByRole("button", { name: "Import a binary…" });
     const user = userEvent.setup();
 
-    within(card).getByRole("button", { name: "Open demo" }).focus();
+    within(card).getByRole("button", { name: "Rizin + rz-ghidra" }).focus();
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(button);
 
@@ -284,19 +311,6 @@ describe("Home — suivi et actions", () => {
     expect(service.calls.some((call) => call.method === "DELETE" && call.url === "/api/uv/projects/p1")).toBe(true);
   });
 
-  it("en mode démo, ne touche pas au service", async () => {
-    const service = install();
-    const onOpen = vi.fn();
-    const user = userEvent.setup();
-    render(<Home demo onOpen={onOpen} />);
-
-    expect(screen.getAllByText(/Demo mode/i).length).toBeGreaterThan(0);
-    expect(screen.queryByLabelText("Binary file")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Open demo workspace" }));
-
-    expect(onOpen).toHaveBeenCalledWith("demo");
-    expect(service.calls).toHaveLength(0);
-  });
 });
 
 describe("Home — filtre, recherche rapide, Ghidra", () => {

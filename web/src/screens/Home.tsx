@@ -10,8 +10,6 @@ import { formatBytes, formatDate, formatDuration } from "../lib/format";
 interface Props {
   /** Ouvre l'espace de travail du projet (le `POST /open` est fait ici). */
   onOpen: (projectId: string) => void;
-  /** Mode démo : aucun appel au service, échantillons embarqués seulement. */
-  demo?: boolean;
 }
 
 /** Intervalle de suivi d'une analyse en cours. */
@@ -44,8 +42,6 @@ function matchesFilter(project: Project, filter: ProjectFilter): boolean {
 
 /** Ce que chaque moteur apporte, vérifié dans le code et le README. */
 export const ENGINE_HELP: Record<Engine, string> = {
-  revng:
-    "Decompiled C, disassembly and hex view. After patching bytes, fork the patched project to refresh the C.",
   rizin:
     "Disassembly with Rizin, C from the Ghidra decompiler. Rename, retype and comment from the right-click menu; the C follows patches.",
   ghidra:
@@ -65,7 +61,6 @@ function isActive(project: Project): boolean {
 }
 
 const ENGINES: { id: Engine; label: string }[] = [
-  { id: "revng", label: "rev.ng" },
   { id: "rizin", label: "Rizin + rz-ghidra" },
   { id: "ghidra", label: "Ghidra" },
 ];
@@ -81,9 +76,9 @@ const ENGINES: { id: Engine; label: string }[] = [
  * rien en cours ; la durée affichée vient du service (`elapsedMs`), jamais d'un
  * chronomètre local qui finirait par diverger.
  */
-export function Home({ onOpen, demo = false }: Props) {
+export function Home({ onOpen }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(!demo);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -117,27 +112,23 @@ export function Home({ onOpen, demo = false }: Props) {
   }, []);
 
   useEffect(() => {
-    if (demo) {
-      setLoading(false);
-      return;
-    }
     const controller = new AbortController();
     void refresh(controller.signal);
     return () => controller.abort();
-  }, [demo, refresh]);
+  }, [refresh]);
 
   const active = useMemo(() => projects.some(isActive), [projects]);
 
   // Suivi périodique : uniquement pendant qu'une analyse tourne.
   useEffect(() => {
-    if (demo || !active) return;
+    if (!active) return;
     const controller = new AbortController();
     const timer = window.setInterval(() => void refresh(controller.signal), POLL_INTERVAL_MS);
     return () => {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [active, demo, refresh]);
+  }, [active, refresh]);
 
   // Ctrl P / Cmd P : la recherche rapide (le navigateur n'imprime pas ici).
   useEffect(() => {
@@ -261,13 +252,6 @@ export function Home({ onOpen, demo = false }: Props) {
           <div className="uv-cluster justify-self-end">
             <button
               type="button"
-              onClick={() => onOpen("demo")}
-              className={`inline-flex h-6 items-center rounded-md px-2 ${small} font-medium text-t2 hover:bg-elevated hover:text-t1`}
-            >
-              Demo workspace
-            </button>
-            <button
-              type="button"
               onClick={toggleBackdrop}
               aria-pressed={!backdropPaused}
               aria-label="Animated background"
@@ -323,30 +307,6 @@ export function Home({ onOpen, demo = false }: Props) {
               </div>
             </section>
 
-            {demo ? (
-              <section
-                role="status"
-                aria-label="Demo mode"
-                className="uv-island flex-1"
-              >
-                <div className="uv-island-head">
-                  <span className="font-medium text-t1">Demo mode</span>
-                </div>
-                <div className="flex flex-1 flex-col items-start gap-3 p-4">
-                  <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] text-t2">
-                    <strong className="text-t1">Demo mode.</strong> Bundled samples only — importing and analysing
-                    binaries is disabled.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onOpen("demo")}
-                    className="h-8 rounded-md border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover"
-                  >
-                    Open demo workspace
-                  </button>
-                </div>
-              </section>
-            ) : (
               <section
                 aria-label="Import a binary"
                 className="uv-island flex-1"
@@ -375,13 +335,6 @@ export function Home({ onOpen, demo = false }: Props) {
                         className="h-8 rounded-md border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
                       >
                         {uploading ? "Uploading…" : "Import a binary…"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpen("demo")}
-                        className={`inline-flex h-8 items-center rounded-md border border-border bg-well px-3 ${small} font-medium text-t2 hover:border-iris-bright hover:text-t1`}
-                      >
-                        Open demo
                       </button>
                     </div>
                     <p className="m-0 font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
@@ -432,7 +385,6 @@ export function Home({ onOpen, demo = false }: Props) {
                   </div>
                 </div>
               </section>
-            )}
           </div>
 
           {/* Colonne droite : projets + release NFO */}
@@ -441,11 +393,9 @@ export function Home({ onOpen, demo = false }: Props) {
               <div className="uv-island-head">
                 <h2 className="m-0 flex items-center gap-2 text-[calc(12px*var(--uv-ui-scale))] font-medium text-t1">
                   Projects
-                  {demo ? null : (
-                    <span data-project-count="" className="font-mono text-[calc(11px*var(--uv-ui-scale))] font-normal text-t2">
-                      {filtering ? `${visible.length} of ${projects.length}` : `${projects.length} in volume`}
-                    </span>
-                  )}
+                  <span data-project-count="" className="font-mono text-[calc(11px*var(--uv-ui-scale))] font-normal text-t2">
+                    {filtering ? `${visible.length} of ${projects.length}` : `${projects.length} in volume`}
+                  </span>
                 </h2>
                 <div className="flex items-center gap-3">
                   {active ? (
@@ -467,11 +417,7 @@ export function Home({ onOpen, demo = false }: Props) {
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto px-[10px] py-2">
-                {demo ? (
-                  <p className="m-0 p-3 text-[calc(13px*var(--uv-ui-scale))] text-t2">
-                    Demo mode: no project service, the bundled samples are opened from the demo workspace.
-                  </p>
-                ) : loading ? (
+                {loading ? (
                   <p className="m-0 p-3 text-[calc(13px*var(--uv-ui-scale))] text-t2">Loading projects…</p>
                 ) : projects.length === 0 ? (
                   <p className="m-0 p-3 text-[calc(13px*var(--uv-ui-scale))] text-t2">
@@ -495,7 +441,7 @@ export function Home({ onOpen, demo = false }: Props) {
                                 {project.name}
                               </span>
                               <span className="shrink-0 rounded-sm bg-elevated px-[6px] py-px font-mono text-[calc(10.5px*var(--uv-ui-scale))] text-iris-soft">
-                                {ENGINE_LABEL[project.engine ?? "revng"]}
+                                {project.engine ? ENGINE_LABEL[project.engine] : null}
                               </span>
                             </div>
                             <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
@@ -585,28 +531,17 @@ export function Home({ onOpen, demo = false }: Props) {
                 <dt>FORMAT</dt>
                 <dd className="m-0">one image, one command, no cloud</dd>
                 <dt>ENGINES</dt>
-                <dd className="m-0">rev.ng · Rizin + rz-ghidra (default) · Ghidra</dd>
+                <dd className="m-0">Rizin + rz-ghidra (default) · Ghidra</dd>
               </dl>
               <p className="m-0 mt-1 text-t1">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
               <p className="m-0">
                 to everyone who decompiles their own binaries · to the reverse-engineering scene · no DRM, no key,
                 no phone home — your binary never leaves the box
               </p>
-              <p
-                className="m-0 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[calc(10.5px*var(--uv-ui-scale))]"
-                title="Engine image sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac"
-              >
+              <p className="m-0 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[calc(10.5px*var(--uv-ui-scale))]">
                 <span>
                   <span data-engine-credit="true">Credits:{" "}</span>
-                  <a
-                    href="https://github.com/revng/revng"
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="text-iris-soft underline decoration-iris-bright/60 underline-offset-3 hover:text-t1"
-                  >
-                    rev.ng
-                  </a>{" "}
-                  (GPLv2) · Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
+                  Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
                 </span>
                 <span>docker volume persisted</span>
               </p>
