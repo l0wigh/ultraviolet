@@ -1,3 +1,4 @@
+import { fakeRizinWiring } from "./helpers";
 /**
  * Patching sur **ghidra** (P2) — contrat `docs/CONTRACT-patch.md`.
  *
@@ -100,6 +101,7 @@ function ghidraHarness(failure: string | null = null): { service: UltravioletSer
 	);
 	process.env.UV_GHIDRA_ANALYZE = fakeAnalyze(dir, failure);
 	const service = new UltravioletService({
+		...fakeRizinWiring(),
 		revngBin: "/bin/true",
 		projectsDir,
 		cacheDir: join(dir, "cache"),

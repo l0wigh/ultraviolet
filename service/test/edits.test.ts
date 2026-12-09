@@ -10,7 +10,7 @@ import { rmSync } from "node:fs";
 import type { DaemonHandle } from "../src/engine";
 import { UltravioletService } from "../src/service";
 import { applyDiffToState, initialState, renderModel, startFakeDaemon, type RunningFakeDaemon } from "./fake-model-daemon";
-import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, type Harness, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 
 interface Context {
 	harness: Harness;
@@ -341,6 +341,7 @@ describe("persistance et sérialisation", () => {
 		// Nouveau service sur le même dossier de projets : c'est ce que fait un
 		// redémarrage du conteneur (volume /data conservé).
 		const service = new UltravioletService({
+		...fakeRizinWiring(),
 			revngBin: previous.harness.engine.paths.succeeding,
 			analysisTimeoutMs: 5_000,
 			projectsDir: previous.harness.projectsDir,

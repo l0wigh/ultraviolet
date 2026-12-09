@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { ProjectStore } from "../src/store";
-import { makeHarness, projectJson, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness, projectJson, uploadRequest, waitFor, type Harness, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 import { UltravioletService } from "../src/service";
 
 const dirs: string[] = [];
@@ -102,6 +102,7 @@ describe("redémarrage du service", () => {
 
 		// 1. Un projet analysé jusqu'au bout.
 		const first = new UltravioletService({
+		...fakeRizinWiring(),
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
 			stateFile,
@@ -131,6 +132,7 @@ describe("redémarrage du service", () => {
 
 		// 3. « Redémarrage » : nouvelle instance sur le même état.
 		const restarted = new UltravioletService({
+		...fakeRizinWiring(),
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
 			stateFile,

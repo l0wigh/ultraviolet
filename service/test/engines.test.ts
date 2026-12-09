@@ -8,7 +8,7 @@ import { rmSync } from "node:fs";
 import { buildAddressMap, isPieElf, parseLoadSegments } from "../src/engines/address-map";
 import { functionAddress, functionLocation } from "../src/engines/engine";
 import { createApp } from "../src/app";
-import { makeHarness, uploadRequest, waitFor } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 import type { DaemonHandle } from "../src/engine";
 
 /** ELF64 PIE minimal : deux PT_LOAD, le premier à vaddr 0, `.text` à l'offset 0x200. */
@@ -115,6 +115,7 @@ async function setup() {
 	const harness = makeHarness({ fake: "succeeding" });
 	const { UltravioletService } = await import("../src/service");
 	const service = new UltravioletService({
+		...fakeRizinWiring(),
 		revngBin: harness.engine.paths.succeeding,
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,

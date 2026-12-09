@@ -115,3 +115,78 @@ const noCoreDumps = (args: string[]): string[] => [
  * Lance `revng project --cache-dir <cache> init <binaire>` dans `cwd`.
  * Résout `done` exactement une fois : succès, échec, timeout ou annulation.
  */
+
+/**
+ * Lance un analyseur externe et rend un handle : PID, promesse de résultat
+ * (`ready` / `failed` / `cancelled`) et annulation.
+ *
+ * Générique à dessein : les tests branchent un faux analyseur dessus pour
+ * exercer la file, le timeout et l'annulation sans moteur réel, et le même code
+ * sert en production. Le processus est chef de groupe (`detached`) afin que
+ * `killProcessGroup` emporte ses enfants.
+ */
+export function startAnalyzer(options: {
+	command: string[];
+	cwd: string;
+	timeoutMs: number;
+	/** Désactive les core dumps : un plantage ne doit pas remplir le volume. */
+	noCoreDumps?: boolean;
+}): AnalysisHandle {
+	const command = options.noCoreDumps === false ? options.command : ["sh", "-c", `ulimit -c 0; exec "$@"`, "analyzer", ...options.command];
+	const proc = Bun.spawn(command, {
+		cwd: options.cwd,
+		detached: true,
+		stdout: "pipe",
+		stderr: "pipe",
+		env: { ...process.env, HOME: options.cwd },
+	});
+
+	let settled = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let resolveDone!: (outcome: AnalysisOutcome) => void;
+	const done = new Promise<AnalysisOutcome>((resolve) => {
+		resolveDone = resolve;
+	});
+
+	const settle = (outcome: AnalysisOutcome): void => {
+		if (settled) return;
+		settled = true;
+		if (timer !== undefined) clearTimeout(timer);
+		resolveDone(outcome);
+	};
+
+	timer = setTimeout(() => {
+		killProcessGroup(proc.pid);
+		settle({ status: "failed", error: formatTimeout(options.timeoutMs) });
+	}, options.timeoutMs);
+
+	const stderrChunks: string[] = [];
+	if (proc.stderr instanceof ReadableStream) {
+		void (async () => {
+			const decoder = new TextDecoder();
+			for await (const chunk of proc.stderr as ReadableStream<Uint8Array>) {
+				stderrChunks.push(decoder.decode(chunk));
+			}
+		})();
+	}
+
+	void proc.exited.then((code) => {
+		if (settled) return;
+		if (code === 0) {
+			settle({ status: "ready" });
+			return;
+		}
+		const tail = stderrChunks.join("").trim().split("\n").filter(Boolean).at(-1);
+		settle({ status: "failed", error: tail ? tail.slice(0, 500) : `Analysis failed (exit code ${code})` });
+	});
+
+	return {
+		pid: proc.pid,
+		done,
+		cancel: () => {
+			if (settled) return;
+			killProcessGroup(proc.pid);
+			settle({ status: "cancelled" });
+		},
+	};
+}

@@ -17,7 +17,7 @@ import {
 } from "../src/nav";
 import type { AddressRef, StringEntry } from "../src/read-index";
 import { createApp } from "../src/app";
-import { makeHarness, uploadRequest, waitFor } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 import { startReadDaemon, type ReadDaemon } from "./fake-read-daemon";
 
 const functions: NavFunction[] = [
@@ -173,6 +173,7 @@ async function buildService(): Promise<{
 	const harness = makeHarness({ fake: "succeeding" });
 	const { UltravioletService } = await import("../src/service");
 	const service = new UltravioletService({
+		...fakeRizinWiring(),
 		revngBin: harness.engine.paths.succeeding,
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,
@@ -215,6 +216,7 @@ describe("routes de navigation", () => {
 		const harness = makeHarness({ fake: "succeeding" });
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
+		...fakeRizinWiring(),
 			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 5_000,
 			projectsDir: harness.projectsDir,

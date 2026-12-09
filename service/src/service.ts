@@ -359,6 +359,13 @@ export interface ServiceOptions {
 	daemonStartTimeoutMs?: number;
 	version?: string;
 	engineDigest?: string;
+	/**
+	 * Injectable pour les tests : lance l'analyse **rizin** (faux analyseur).
+	 * En production, la file passe par `#startRizinPreload`.
+	 */
+	rizinStarter?: (project: { id: string; name: string; path: string; timeoutMs: number }) => AnalysisHandle;
+	/** Binaire rizin (les tests branchent un faux répondant de pipe). */
+	rizinBin?: string;
 	/** Injectable pour les tests : démarre une analyse et rend un handle. */
 	analysisStarter?: typeof startAnalysis;
 	/** Injectable pour les tests : démarre le daemon. */
@@ -403,6 +410,8 @@ export class UltravioletService {
 	readonly #version: string;
 	readonly #engineDigest: string;
 	readonly #analysisStarter: typeof startAnalysis;
+	readonly #rizinStarter: ServiceOptions["rizinStarter"];
+	readonly #rizinBin: string;
 	readonly #daemonStarter: typeof startDaemon;
 	readonly #daemonWaiter: typeof waitForDaemon;
 
@@ -504,6 +513,8 @@ export class UltravioletService {
 		this.#version = options.version ?? SERVICE_VERSION;
 		this.#engineDigest = options.engineDigest ?? ENGINE_DIGEST;
 		this.#analysisStarter = options.analysisStarter ?? startAnalysis;
+		this.#rizinStarter = options.rizinStarter;
+		this.#rizinBin = options.rizinBin ?? process.env.UV_RIZIN_BINARY ?? "rizin";
 		this.#daemonStarter = options.daemonStarter ?? startDaemon;
 		this.#daemonWaiter = options.daemonWaiter ?? waitForDaemon;
 
@@ -681,7 +692,7 @@ export class UltravioletService {
 	/** Instance Rizin, créée à la demande. */
 	#rizinEngine(): RizinEngine {
 		this.#rizin ??= new RizinEngine({
-			rizinBinary: process.env.UV_RIZIN_BINARY ?? "rizin",
+			rizinBinary: this.#rizinBin,
 			log: (message) => console.error(`[rizin] ${message}`),
 			// `Ps`/`Po` : renommages et commentaires vivent dans le dossier du
 			// projet, donc sur le volume — ils survivent au redémarrage.
@@ -696,7 +707,7 @@ export class UltravioletService {
 	#linearDisassembler(): Partial<LinearDisassembler> & Pick<LinearDisassembler, "lines"> {
 		if (this.#linearInjected) return this.#linearInjected;
 		this.#linear ??= new LinearDisassembler({
-			rizinBinary: process.env.UV_RIZIN_BINARY ?? "rizin",
+			rizinBinary: this.#rizinBin,
 			log: (message) => console.error(`[linear] ${message}`),
 		});
 		return this.#linear;
@@ -7118,7 +7129,14 @@ export class UltravioletService {
 		// analyse complète en arrière-plan puis cache de lecture sur le volume.
 		const handle =
 			project.engine === "rizin"
-				? this.#startRizinPreload(project)
+				? this.#rizinStarter
+					? this.#rizinStarter({
+							id,
+							name: project.name,
+							path: `${this.#projectsDir}/${id}/${project.name}`,
+							timeoutMs: project.timeoutMs,
+						})
+					: this.#startRizinPreload(project)
 				: project.engine === "ghidra"
 					? this.#startGhidraAnalysis(project)
 				: this.#analysisStarter({

@@ -1,3 +1,4 @@
+import { fakeRizinWiring } from "./helpers";
 /**
  * Robustesse du socle Rizin (bloc `ultraviolet-rizin-3`) :
  *  - relance après mort du processus, avec **rejeu** de la commande une fois ;
@@ -147,6 +148,7 @@ describe("arrêt du moteur au changement de projet", () => {
 
 		const harness = makeHarness({ fake: "succeeding" });
 		const service = new UltravioletService({
+		...fakeRizinWiring(),
 			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 60_000,
 			projectsDir: harness.projectsDir,
@@ -175,7 +177,7 @@ describe("arrêt du moteur au changement de projet", () => {
 			const rizinProject = (await (await service.create(uploadRequest(elfi, "a.bin", "rizin"))).json()) as {
 				id: string;
 			};
-			const revngProject = (await (await service.create(uploadRequest(elfi, "b.bin", "revng"))).json()) as {
+			const revngProject = (await (await service.create(uploadRequest(elfi, "b.bin", "rizin"))).json()) as {
 				id: string;
 			};
 			// Avenant 1 : le projet rizin est préchargé dans la file (`queued` →

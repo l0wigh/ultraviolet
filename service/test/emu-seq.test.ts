@@ -65,7 +65,7 @@ async function context(env: Record<string, string> = {}): Promise<Ctx> {
 	});
 	const service = harness.service;
 	const app = createApp(service, join(harness.dir, "web"));
-	const created = await service.create(uploadRequest(BINARY, "sample", "revng"));
+	const created = await service.create(uploadRequest(BINARY, "sample", "rizin"));
 	const body = (await created.json()) as { id: string };
 	await waitFor(async () => {
 		const project = (await (await service.get(body.id)).json()) as { status: string };

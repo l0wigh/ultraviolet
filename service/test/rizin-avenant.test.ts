@@ -14,7 +14,7 @@ import {
 	tokenizeInstruction,
 	type RzNameContext,
 } from "../src/engines/rizin-format";
-import { makeHarness, uploadRequest, waitFor } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 
 const fixtures = `${import.meta.dir}/fixtures`;
 const pdfjFull = (await Bun.file(`${fixtures}/pdfj-main-full.json`).json()) as Array<Record<string, unknown>>;
@@ -218,6 +218,7 @@ done
 
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
+		...fakeRizinWiring(),
 			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 30_000,
 			projectsDir: harness.projectsDir,

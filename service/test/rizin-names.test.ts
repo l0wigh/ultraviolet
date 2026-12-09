@@ -22,7 +22,7 @@ import {
 	hasRizinPrefix,
 	type RzNameContext,
 } from "../src/engines/rizin-format";
-import { makeHarness, uploadRequest, waitFor } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 
 const MAIN = "/function/0x404d10:Code_x86_64";
 const context: RzNameContext = {
@@ -155,6 +155,7 @@ done
 
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
+		...fakeRizinWiring(),
 			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 30_000,
 			projectsDir: harness.projectsDir,

@@ -16,7 +16,7 @@ import {
 	formatXrefs,
 	type RzNameContext,
 } from "../src/engines/rizin-format";
-import { makeHarness, uploadRequest, waitFor } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 
 const fixtures = `${import.meta.dir}/fixtures`;
 const pdfj = (await Bun.file(`${fixtures}/pdfj-main-ls.json`).json()) as Record<string, unknown>;
@@ -183,6 +183,7 @@ describe("routes Rizin : moteur et garde-fous", () => {
 		const harness = makeHarness({ fake: "succeeding" });
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
+		...fakeRizinWiring(),
 			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 5_000,
 			projectsDir: harness.projectsDir,
@@ -229,6 +230,7 @@ describe("routes Rizin : moteur et garde-fous", () => {
 		const harness = makeHarness({ fake: "succeeding" });
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
+		...fakeRizinWiring(),
 			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 5_000,
 			projectsDir: harness.projectsDir,
@@ -242,9 +244,9 @@ describe("routes Rizin : moteur et garde-fous", () => {
 			// Projet « ancien » : on retire le champ du stockage, comme un projet d'avant.
 			mkdirSync(harness.projectsDir, { recursive: true });
 			const list = (await (await service.list()).json()) as Array<{ engine?: string }>;
-			expect(list[0]?.engine).toBe("revng");
+			expect(list[0]?.engine).toBe("rizin");
 			const single = (await (await service.get(created.id)).json()) as { engine?: string };
-			expect(single.engine).toBe("revng");
+			expect(single.engine).toBe("rizin");
 		} finally {
 			await service.shutdown().catch(() => undefined);
 			rmSync(harness.dir, { recursive: true, force: true });

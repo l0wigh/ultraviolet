@@ -1,3 +1,4 @@
+import { fakeRizinWiring } from "./helpers";
 /**
  * Opérations structurelles — contrat `docs/CONTRACT-structure.md`.
  *
@@ -104,6 +105,7 @@ function ghidraHarness(): { service: UltravioletService; dir: string; analyze: s
 	const analyze = fakeAnalyze(dir);
 	process.env.UV_GHIDRA_ANALYZE = analyze;
 	const service = new UltravioletService({
+		...fakeRizinWiring(),
 		revngBin: "/bin/true",
 		projectsDir,
 		cacheDir: join(dir, "cache"),
