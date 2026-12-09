@@ -57,8 +57,12 @@ function listText(): string {
   return Array.from(document.querySelectorAll('[role="option"]')).map((node) => node.textContent ?? "").join("|");
 }
 
+/**
+ * Artefacts réellement demandés par la vue : le C d'un projet rizin/Ghidra
+ * passe par `/api/uv/rz/decompile` (la route `emit-c` du daemon a disparu).
+ */
 function artifactCalls(service: FakeService): number {
-  return service.calls.filter((call) => call.url.endsWith("/api/artifact")).length;
+  return service.calls.filter((call) => call.url.includes("/api/uv/rz/decompile")).length;
 }
 
 describe("deux projets aux mêmes adresses et au même epoch", () => {

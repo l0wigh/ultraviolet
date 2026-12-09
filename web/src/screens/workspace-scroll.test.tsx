@@ -62,24 +62,28 @@ describe("défilement du panneau de code", () => {
     const { container } = renderWorkspace();
     await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
 
-    const code = container.querySelector(".ptml") as HTMLElement;
-    const wrapper = code.parentElement as HTMLElement; // enveloppe de PtmlView (relative)
-    const clipper = wrapper.parentElement as HTMLElement; // conteneur du panneau
-    const island = clipper.parentElement as HTMLElement; // îlot de travail
-    const section = island.parentElement as HTMLElement; // onglets + panneau + barre
-    const row = section.parentElement as HTMLElement; // aside + section
-    const root = row.parentElement!.parentElement as HTMLElement; // coquille plein écran (rangée du corps, puis coquille)
+    // On remonte la chaîne réelle depuis le conteneur qui défile (RizinWorkspace
+    // rend le C et l'ASM ; PtmlView n'existe plus). Tout parent flex de la
+    // colonne doit autoriser le rétrécissement, sinon le panneau ne défile pas.
+    const chain: HTMLElement[] = [];
+    for (let node = container.querySelector(".ptml") as HTMLElement | null; node && node !== container; node = node.parentElement) {
+      chain.push(node);
+    }
+    expect(chain.length).toBeGreaterThan(3);
 
-    expect(has(wrapper, "h-full"), "enveloppe de PtmlView").toBe(true);
-    expect(has(wrapper, "min-h-0"), "enveloppe de PtmlView").toBe(true);
-    expect(has(clipper, "min-h-0"), "conteneur du panneau").toBe(true);
-    expect(has(clipper, "flex-1"), "conteneur du panneau").toBe(true);
-    expect(has(section, "min-h-0"), "section onglets/panneau/barre").toBe(true);
-    expect(has(section, "flex-col"), "section onglets/panneau/barre").toBe(true);
-    expect(has(row, "min-h-0"), "rangée aside + section").toBe(true);
-    expect(has(row, "flex-1"), "rangée aside + section").toBe(true);
-    expect(has(root, "h-full"), "coquille plein écran").toBe(true);
-    expect(has(root, "min-h-0"), "coquille plein écran").toBe(true);
+    const flex = chain.filter(
+      (element) => element.classList.contains("flex") || element.classList.contains("flex-col") || element.classList.contains("flex-1"),
+    );
+    expect(flex.length).toBeGreaterThan(0);
+    for (const element of flex) {
+      expect(
+        element.classList.contains("min-h-0"),
+        `parent flex sans min-h-0 : ${element.className}`,
+      ).toBe(true);
+    }
+    // la coquille plein écran garde sa hauteur
+    const root = chain[chain.length - 1];
+    expect(root.className).toMatch(/h-full/);
   });
 
   it("garde l'en-tête des onglets fixe, sans barre d'état permanente en bas", async () => {
