@@ -115,15 +115,7 @@ describe("îlots", () => {
 });
 
 describe("Fork & regen dans l'en-tête de l'îlot C", () => {
-  it("rev.ng + patch + sortie périmée : bouton dans l'en-tête C", async () => {
-    const { view, user } = await open("rizin", [patch]);
-    await user.click(screen.getByRole("button", { name: "C" }));
-    await waitFor(() => expect(view.container.querySelector("[data-patch-banner='revng']")).toBeTruthy());
-    const banner = view.container.querySelector("[data-patch-banner='revng']")!;
-    expect(banner.closest("[data-island-head]")).toBeTruthy();
-    expect(banner.textContent).toContain("Fork & regen");
-  });
-
+  
   it("Ghidra : rappel neutre dans l'en-tête C, sans bouton Fork", async () => {
     const { view, user } = await open("ghidra", [patch]);
     await user.click(screen.getByRole("button", { name: "Split" }));

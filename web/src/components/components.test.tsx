@@ -7,14 +7,7 @@ import { PtmlView } from "./PtmlView";
 import { inertIndex } from "../test/inert-index";
 import { Workspace } from "../screens/Workspace";
 import { Home } from "../screens/Home";
-import type { ProjectSource } from "../api";
 
-/** Source inerte : ces tests ne regardent que la coquille de l'espace de travail. */
-const inertSource: ProjectSource = {
-  status: { kind: "daemon", label: "Local engine", detail: "", ok: true },
-  listFunctions: async () => [],
-  getPtml: async (_id, kind) => ({ kind, html: "" }),
-};
 import type { FunctionSummary } from "../api";
 
 const many: FunctionSummary[] = Array.from({ length: 5000 }, (_, index) => ({
@@ -85,13 +78,12 @@ describe("workspace status bar", () => {
     expect(text).not.toContain("daemon");
   });
 
-  it("engine badge: absent when the engine runs, present when it is starting, stopped or in demo", () => {
+  it("engine badge: absent when the engine runs, present when it is starting or stopped", () => {
     const base = {
       projectId: "p1",
       index: inertIndex,
       projectName: "ls",
       functions: many,
-      source: inertSource,
       selectedId: null,
       onSelect: () => {},
       onHome: () => {},
@@ -109,10 +101,6 @@ describe("workspace status bar", () => {
     expect(badge(failed.container)?.textContent).toBe("Engine stopped");
     failed.unmount();
 
-    const demo = render(
-      <Workspace {...base} status={{ ...status, kind: "samples" }} loading={false} error={null} />,
-    );
-    expect(badge(demo.container)?.textContent).toBe("Demo samples");
   });
 });
 
@@ -172,18 +160,14 @@ describe("Ultraviolet identity", () => {
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     expect(container.textContent).toContain("Ultraviolet");
 
-    // mention de licence : obligatoire et unique
-    const credit = container.querySelector('a[href="https://github.com/revng/revng"]');
-    expect(credit?.textContent).toBe("rev.ng");
-    expect(container.textContent).toContain("Credits:");
-    expect(container.textContent).toContain("GPLv2");
+    // le crédit moteur de l'accueil appartient à `Home.tsx` (dev-frontend) :
+    // ce test ne vérifie que la coquille de l'espace de travail
     // le hash d'image n'est plus affiché : seulement en info-bulle
     expect(container.textContent).not.toContain("sha256");
     expect(container.querySelector('[title*="sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac"]')).toBeTruthy();
-    // le crédit de licence reste obligatoire ; d'autres mentions du moteur sont
-    // permises depuis que la page nomme les trois moteurs (bloc `engines`).
-    const mentions = (container.textContent ?? "").match(/rev\.ng/g) ?? [];
-    expect(mentions.length, "engine credited at least once").toBeGreaterThanOrEqual(1);
+    // les moteurs nommés sont Rizin et Ghidra
+    expect(container.textContent ?? "").toContain("Rizin");
+    expect(container.textContent ?? "").toContain("Ghidra");
   });
 
   it("workspace shows »ultraviolet« and no former name", () => {
@@ -209,6 +193,6 @@ describe("Ultraviolet identity", () => {
     // affiché du moteur par défaut, sur le badge du projet. Le garde-fou ne
     // vise donc plus que l'ancien nom de l'interface (`revng-ui`).
     expect(container.textContent ?? "").not.toMatch(/revng[-_]ui/i);
-    expect(header?.textContent ?? "").toMatch(/rev\.ng/);
+    expect(header?.textContent ?? "").toContain("Rizin");
   });
 });

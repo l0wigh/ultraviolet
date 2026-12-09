@@ -237,20 +237,6 @@ it("l'onglet Patches liste, révoque et expose les exports", async () => {
 
 /* --- P4.6 bandeau rev.ng -------------------------------------------------- */
 
-it("le bandeau stale n'apparaît qu'avec au moins un patch", async () => {
-  // sans patch : aucun bandeau, même en stale
-  const without = await openListing("rizin");
-  await waitFor(() => expect(without.view.container.querySelector("[data-patch-banner]")).toBeNull());
-  without.view.unmount();
-  fake?.uninstall();
-  window.localStorage.clear();
-
-  const { view, user } = await openListing("rizin", [patch]);
-  // design v2 : le bandeau vit en haut du panneau C
-  await user.click(screen.getByRole("button", { name: "C" }));
-  await waitFor(() => expect(view.container.querySelector("[data-patch-banner]")).toBeTruthy());
-  expect(view.container.querySelector("[data-patch-banner]")?.textContent).toContain("not in the C yet");
-});
 
 /* --- P4.5 hex éditable ---------------------------------------------------- */
 

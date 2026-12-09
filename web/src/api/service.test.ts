@@ -100,7 +100,7 @@ describe("cycle d'un projet", () => {
     fake.finish(project.id, "ready");
 
     const result = await service.openProject(project.id);
-    expect(result).toEqual({ engine: "rizin" });
+    expect(result).toEqual({ engineBase: "/api/uv/engine" });
   });
 });
 
