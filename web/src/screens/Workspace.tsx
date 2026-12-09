@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { normalizeAddress } from "../lib/disasm";
 import { forkAndWait, type ForkPhase } from "../lib/fork-patched";
 import { service, type EditState, type FunctionSummary, type ProjectSource, type SourceStatus } from "../api";
 import { DaemonError } from "../api/daemon";
@@ -108,6 +109,11 @@ interface Failure {
   engine: boolean;
   /** Bouton Retry affiché (après l'unique tentative automatique). */
   retriable: boolean;
+}
+
+/** Une adresse `0x…` ou rien : un nom de fonction ne doit jamais devenir un `/at/`. */
+function hexAddress(value: string | null | undefined): string | null {
+  return value && /0x[0-9a-f]/i.test(value) ? normalizeAddress(value) : null;
 }
 
 /** Panne du moteur : 502 (erreur interne) ou 503 (redémarrage / indisponible). */
@@ -530,13 +536,13 @@ export function Workspace({
   const openFunctionAt = useCallback(
     (functionId: string, address?: string | null, from?: string | null) => {
       const entry = functions.find((entry) => entry.id === functionId)?.address ?? null;
-      const wanted = address?.toLowerCase() ?? null;
+      const wanted = hexAddress(address);
       // Suivre un saut : l'entrée courante est réécrite en `/at/<origine>` (par
       // remplacement, donc sans entrée en plus) pour qu'Échap retrouve
       // exactement la ligne d'où l'on est parti. L'origine est la ligne
       // sélectionnée au moment de l'appui, pas l'`at` de l'URL : après un saut
       // interne, on peut cliquer un `call` et le suivre.
-      const origin = from?.toLowerCase() ?? null;
+      const origin = hexAddress(from);
       if (origin && selectedId && origin !== (at?.toLowerCase() ?? null)) {
         onReplaceSelection?.(selectedId, origin);
       }

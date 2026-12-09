@@ -1677,7 +1677,7 @@ export function RizinWorkspace({
                   onClick={(event) => {
                     event.stopPropagation();
                     if (instruction.targetFunction) {
-                      onNavigate(instruction.targetFunction, token.text);
+                      onNavigate(instruction.targetFunction);
                       return;
                     }
                     // `bb_0x401020` : on saute à l'instruction de ce bloc
