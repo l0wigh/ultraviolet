@@ -17,6 +17,11 @@ export class IndexBuildingError extends Error {
 }
 
 export async function listFunctions(signal?: AbortSignal): Promise<FunctionSummary[]> {
+  return (await readFunctions(signal)).functions;
+}
+
+/** Liste + epoch de l'index (l'epoch sert de jeton de cache aux vues). */
+export async function readFunctions(signal?: AbortSignal): Promise<{ epoch: number; functions: FunctionSummary[] }> {
   const indexed = await fetchFunctions(signal);
   if (!indexed.ready) throw new IndexBuildingError();
   const functions: FunctionSummary[] = indexed.value.map((entry) => ({
@@ -28,7 +33,7 @@ export async function listFunctions(signal?: AbortSignal): Promise<FunctionSumma
     ...(entry.relayOf ? { relayOf: entry.relayOf } : {}),
   }));
   if (functions.length === 0) throw new Error("/api/uv/index/functions: no function returned");
-  return functions;
+  return { epoch: indexed.epoch, functions };
 }
 
 /** Source attendue par `useFunctions` : une seule liste, pas de statut moteur. */

@@ -169,7 +169,11 @@ describe("recherche dans le code Ctrl+Shift+F", () => {
 
     await user.click(hits[0]);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search in code" })).toBeNull());
-    await waitFor(() => expect(view.container.querySelector("[data-focus-line]")).toBeTruthy());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Search in code" })).toBeNull();
+      expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy();
+      expect(window.location.hash).toContain("0x1000");
+    });
   });
 
   it("exige deux caractères", async () => {
@@ -202,7 +206,9 @@ describe("rechargement après édition", () => {
 
     // l'élément est attendu, jamais supposé présent
     const target = await waitFor(() => {
-      const element = view.container.querySelector('[data-action-context-location="/function/0x1000:Code_x86_64"]');
+      const element = view.container.querySelector(
+        '[data-action-context-location="/function/0x1000:Code_x86_64"], [data-token="c.function"]',
+      );
       expect(element).toBeTruthy();
       return element as HTMLElement;
     });

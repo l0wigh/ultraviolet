@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
-import type { FunctionSummary } from "../api";
-import { IndexBuildingError } from "../api/functions";
-
 /**
- * Charge la liste des fonctions d'une source déjà résolue.
- *
- * `enabled` sert à l'écran projet : on n'interroge le moteur qu'une fois le
- * projet ouvert (`POST /open`), sinon le relais répond 409 `no-active-project`.
+ * Liste des fonctions du projet ouvert, lue sur l'index du service
+ * (`GET /api/uv/index/functions`, servi pour rizin et Ghidra).
  *
  * `reload()` force une relecture : après une édition, l'epoch change et les noms
- * de fonctions ont pu changer.
+ * de fonctions ont pu changer. L'epoch sert aussi de jeton de cache aux vues.
  */
-export function useFunctions(source: { listFunctions: (signal?: AbortSignal) => Promise<FunctionSummary[]> }, enabled = true) {
+import { useCallback, useEffect, useState } from "react";
+import { IndexBuildingError, readFunctions } from "../api/functions";
+import type { FunctionSummary, SourceStatus } from "../api/types";
+
+export function useFunctions(_source?: unknown, enabled = true, binary?: string) {
   const [functions, setFunctions] = useState<FunctionSummary[]>([]);
+  const [status, setStatus] = useState<SourceStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(enabled);
   const [tick, setTick] = useState(0);
@@ -28,26 +27,26 @@ export function useFunctions(source: { listFunctions: (signal?: AbortSignal) => 
     setError(null);
     (async () => {
       try {
-        const list = await source.listFunctions(controller.signal);
+        const { epoch, functions: list } = await readFunctions(controller.signal);
         if (controller.signal.aborted) return;
         setFunctions(list);
+        setStatus({ kind: "index", label: "Local engine", detail: `epoch ${epoch}`, ok: true, binary, epoch });
       } catch (cause) {
+        if (controller.signal.aborted) return;
         // 202 « index en construction » : message court, `reload()` réessaiera
-        if (!controller.signal.aborted) {
-          setError(
-            cause instanceof IndexBuildingError
+        setError(
+          cause instanceof IndexBuildingError
+            ? cause.message
+            : cause instanceof Error
               ? cause.message
-              : cause instanceof Error
-                ? cause.message
-                : String(cause),
-          );
-        }
+              : String(cause),
+        );
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     })();
     return () => controller.abort();
-  }, [source, enabled, tick]);
+  }, [binary, enabled, tick]);
 
-  return { functions, status: null, error, loading, reload };
+  return { functions, status, error, loading, reload };
 }

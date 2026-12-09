@@ -7,7 +7,7 @@
  * quels par la couche API : c'est le rendu qui les nettoie, jamais la source.
  */
 
-export type SourceKind = "samples" | "daemon";
+export type SourceKind = "index";
 
 /** Une entrée de la liste des fonctions. */
 export interface FunctionSummary {
@@ -54,7 +54,7 @@ export interface SourceStatus {
   ok: boolean;
   /** Nom court du binaire analysé (`ls`). */
   binary?: string;
-  /** Epoch du modèle rev.ng au moment de la lecture. */
+  /** Epoch du modèle au moment de la lecture. */
   epoch?: number;
 }
 
