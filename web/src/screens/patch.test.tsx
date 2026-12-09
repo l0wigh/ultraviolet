@@ -4,7 +4,7 @@
  * Touches Shift+A/N/J/R interceptées **avant** `commandForKey` (qui met la
  * touche en minuscule : Shift+A déclenchait `a <addr>`), aperçu `dryRun` de
  * l'éditeur d'assembleur, onglet Patches, surlignage `uv-patched`, bandeau
- * rev.ng et édition hexadécimale.
+ * et édition hexadécimale.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -235,7 +235,7 @@ it("l'onglet Patches liste, révoque et expose les exports", async () => {
   );
 });
 
-/* --- P4.6 bandeau rev.ng -------------------------------------------------- */
+/* --- P4.6 bandeau moteur (Ghidra) ----------------------------------------- */
 
 
 /* --- P4.5 hex éditable ---------------------------------------------------- */

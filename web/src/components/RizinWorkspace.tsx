@@ -137,11 +137,11 @@ export interface RizinWorkspaceProps {
   previewName?: (address: string) => string | null;
   /** Ouvre une donnée (chaîne, symbole) : Hex ou Listing à cette adresse. */
   onOpenData?: (address: string) => void;
-  /** Navigation (appels) : même source que pour rev.ng. */
+  /** Navigation (appels) : même source que pour l'ancien moteur. */
   nav?: NavSource;
   /** Index (fonctions, pour l'arbre d'appels). */
   indexSource?: IndexSource;
-  /** Édition par `/edits`, exactement comme rev.ng (N, Y, `;`, undo/redo). */
+  /** Édition par `/edits`, exactement comme l'ancien moteur (N, Y, `;`, undo/redo). */
   onEdit?: (
     action:
       | "rename"
@@ -318,7 +318,7 @@ export function RizinWorkspace({
   const [warningsOpen, setWarningsOpen] = useState(false);
   /** Cible `/rz-var/…` du dernier span cliqué dans le C (pour N et Y). */
   const [selectedSpan, setSelectedSpan] = useState<string | null>(null);
-  /** Fenêtre Calls (Callers / Callees / arbre), comme en rev.ng. */
+  /** Fenêtre Calls (Callers / Callees / arbre), comme en l'ancien moteur. */
   const [callsTab, setCallsTab] = useState<"callers" | "callees" | null>(null);
   /** Ligne C visée par Tab (et sélection de ligne dans le C). */
   const [cJump, setCJump] = useState<number | null>(null);
@@ -727,7 +727,7 @@ export function RizinWorkspace({
   const submitComment = useCallback(async () => {
     if (!comment) return;
     try {
-      // même route que rev.ng : `/edits`, cible `/address/<adresse>`
+      // même route que l'ancien moteur : `/edits`, cible `/address/<adresse>`
       if (!onEdit) throw new Error("Editing is not available.");
       await onEdit("comment", `/address/${comment.address}`, comment.value);
       setDisasm((previous) =>
@@ -752,7 +752,7 @@ export function RizinWorkspace({
   }, [comment, rizin]);
 
 
-  /** Éditeur en ligne (mêmes dialogues que rev.ng, via `/edits`). */
+  /** Éditeur en ligne (mêmes dialogues que l'ancien moteur, via `/edits`). */
   const [editor, setEditor] = useState<{
     action: "rename" | "retype" | "comment" | "signature";
     target: string;
@@ -867,7 +867,7 @@ export function RizinWorkspace({
       target: string,
       tokenText?: string,
     ) => {
-      // valeur courante et types du service (mêmes routes que rev.ng)
+      // valeur courante et types du service (mêmes routes que l'ancien moteur)
       const types =
         action === "retype" || (action === "signature" && engine === "rizin")
           ? await service.getTypes().then((payload) => payload.types).catch(() => [])
@@ -900,7 +900,7 @@ export function RizinWorkspace({
     [decompiled, engine],
   );
 
-  /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
+  /** Valide l'éditeur : même route `/edits` que l'ancien moteur, erreurs sous le champ. */
   const submitEditor = useCallback(async () => {
     if (!editor || !onEdit || submitting.current) return;
     submitting.current = true;
@@ -1412,7 +1412,7 @@ export function RizinWorkspace({
       if (comment) return;
       if (event.key.toLowerCase() === "x" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
-        // même raccourci que rev.ng : Ctrl+X ouvre la fenêtre sur Callees
+        // même raccourci que l'ancien moteur : Ctrl+X ouvre la fenêtre sur Callees
         setCallsTab("callees");
         return;
       }
@@ -1842,7 +1842,7 @@ export function RizinWorkspace({
   );
 
 
-  /** Rend une ligne de C avec les `spans` du service (`data-token`, comme rev.ng). */
+  /** Rend une ligne de C avec les `spans` du service (`data-token`, comme l'ancien moteur). */
   const renderCodeLine = (text: string, line: number) => {
     if (text.length === 0) return <span> </span>;
 

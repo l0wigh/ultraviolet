@@ -1,7 +1,7 @@
 /**
  * Vérification sur le PTML RÉEL du binaire `ls` (importé par
  * web/scripts/import-samples.mjs). Ce ne sont pas des charges inventées : ce sont
- * les octets que rev.ng a produits pour `/function/0x404870:Code_x86_64`.
+ * les octets que l'ancien moteur a produits pour `/function/0x404870:Code_x86_64`.
  */
 import { describe, expect, it } from "vitest";
 import { sanitizePtml, tokenInventory } from "./sanitize";
@@ -14,7 +14,7 @@ describe("real PTML (emit-c, ls binary)", () => {
     expect(report.html).toContain("spike_renamed_strlen");
     expect(report.html).toContain('data-scope="c.function"');
     expect(report.html).toContain('data-token="c.type"');
-    // les cibles rev.ng sont des chemins : elles doivent survivre
+    // les cibles l'ancien moteur sont des chemins : elles doivent survivre
     expect(report.html).toContain('data-action-context-location="/function/0x404870:Code_x86_64"');
     expect(report.locations).toBeGreaterThan(0);
     expect(report.dropped).toBe(0);

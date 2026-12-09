@@ -59,7 +59,7 @@ describe("dock inversé", () => {
 });
 
 describe("bascule uv> / rz>", () => {
-  it("n'existe pas hors Rizin (rev.ng et Ghidra restent en uv>)", async () => {
+  it("n'existe pas hors Rizin (Ghidra reste en uv>)", async () => {
     for (const engine of [ "ghidra"] as const) {
       const { view } = await open(engine);
       expect(screen.queryByLabelText(/^Command mode/)).toBeNull();
@@ -187,7 +187,7 @@ describe("sortie rz>", () => {
   });
 });
 
-describe("patch en Split rev.ng", () => {
+describe("patch en Split", () => {
   it("le DisasmView du Split reçoit onCommand : Shift+A / Shift+N envoient la commande", async () => {
     const { view, user, service } = await open("rizin");
     await user.click(screen.getByRole("button", { name: "Split" }));

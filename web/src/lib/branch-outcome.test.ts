@@ -27,7 +27,7 @@ describe("branchOutcome", () => {
     expect(branchOutcome("mov", f([]), {})).toBeNull();
     expect(branchOutcome("je", {}, {})).toBeNull();
   });
-  it("tolère la casse, les préfixes et les suffixes de taille (rev.ng, Ghidra)", () => {
+  it("tolère la casse, les préfixes et les suffixes de taille (l'ancien moteur, Ghidra)", () => {
     expect(branchOutcome("JNE", f([]), {})).toBe("taken");
     expect(branchOutcome("bnd jne", f([]), {})).toBe("taken");
     expect(branchOutcome("jne.d", f([]), {})).toBe("taken");

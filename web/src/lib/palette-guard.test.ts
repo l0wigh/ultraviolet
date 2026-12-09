@@ -4,7 +4,7 @@
  * qui permet au thème clair de fonctionner sans dupliquer les composants, et
  * c'est ce que vérifie `contrast.test.ts`.
  *
- * Un test a déjà échoué à cause de ça : le bandeau stale de rev.ng et le badge
+ * Un test a déjà échoué à cause de ça : le bandeau stale de l'ancien moteur et le badge
  * `READY` étaient en `orange-*`/`emerald-*`, invisibles en clair.
  */
 import { readFileSync, readdirSync } from "node:fs";

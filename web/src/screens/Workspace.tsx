@@ -270,7 +270,7 @@ export function Workspace({
    *  éditions et les commandes sont toujours actives. */
   const demo = false;
   /** Pastille d'état du moteur : rien en fonctionnement normal. */
-  // (rizin et ghidra rendent leur propre vue : un échec du chemin PTML de rev.ng ne les concerne pas)
+  // (rizin et ghidra rendent leur propre vue : un échec du chemin PTML de l'ancien moteur ne les concerne pas)
   const engineBadge: { text: string; tone: "info" | "error" } | null =
     error || status?.ok === false
     ? { text: "Engine stopped", tone: "error" }
@@ -610,7 +610,7 @@ export function Workspace({
           } as unknown as Awaited<ReturnType<typeof service.runCommand>>;
           if (resolved?.function) {
             // une ligne de la fonction résolue : on garde l'onglet actif et la
-            // ligne demandée devient la sélection (Ghidra, rev.ng)
+            // ligne demandée devient la sélection (Ghidra, l'ancien moteur)
             openFunctionAt(resolved.function, resolved.address ?? address);
             notice("OK", false);
             return neutral;
@@ -1317,7 +1317,7 @@ export function Workspace({
           <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
           <div className="flex min-h-0 flex-1 flex-col">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
-                `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
+                `PtmlView` et `emit-c` sont réservés au moteur l'ancien moteur. */}
             {tab === "listing" && listingAddress ? (
               <WorkIsland title="Listing" meta={listingAddress} aside={codeTools}>
               <LinearListing

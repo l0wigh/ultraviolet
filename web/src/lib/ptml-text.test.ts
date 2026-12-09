@@ -1,5 +1,5 @@
 /**
- * Le texte rendu doit être EXACTEMENT le texte de rev.ng, indentation comprise.
+ * Le texte rendu doit être EXACTEMENT le texte de l'ancien moteur, indentation comprise.
  *
  * Le PTML encadre le corps des fonctions dans des `<div data-scope="…">` ; un
  * `div` étant un bloc, il cassait la ligne après les deux espaces d'indentation
@@ -16,7 +16,7 @@ import rawC404000 from "../test/fixtures/ptml/c-0x404000.html?raw";
 import rawC404870 from "../test/fixtures/ptml/c-0x404870.html?raw";
 import rawAsm404000 from "../test/fixtures/ptml/asm-0x404000.html?raw";
 
-/** Texte tel que rev.ng le produit (sortie brute, sans balisage). */
+/** Texte tel que l'ancien moteur le produit (sortie brute, sans balisage). */
 const EXPECTED_C_404000 = `_ABI(SystemV_x86_64)
 void function_0x404000_Code_x86_64(void) {
   if (segment_3.got.offset_872)

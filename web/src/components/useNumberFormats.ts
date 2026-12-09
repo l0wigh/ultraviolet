@@ -1,5 +1,5 @@
 /**
- * Formats de nombres choisis par l'utilisateur, partagés par le C (rev.ng et
+ * Formats de nombres choisis par l'utilisateur, partagés par le C (l'ancien moteur et
  * Rizin) et le désassemblage.
  *
  * La carte `operands` vient de `/api/uv/display` (stockée par projet, hors

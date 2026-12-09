@@ -112,7 +112,7 @@ describe("menu de format", () => {
   });
 });
 
-describe("C rev.ng : clic droit sur un littéral (fixture réelle)", () => {
+describe("C l'ancien moteur : clic droit sur un littéral (fixture réelle)", () => {
   const html = sanitizePtml(C_FIXTURE).html;
   const FUNCTION = "-0x404d10:Code_x86_64";
 
@@ -198,7 +198,7 @@ describe("infobulle des suffixes", () => {
 });
 
 describe("désassemblage : immédiats", () => {
-  // Structure exacte produite par rev.ng pour une instruction (PTML nettoyé) :
+  // Structure exacte produite par l'ancien moteur pour une instruction (PTML nettoyé) :
   // l'immédiat porte `data-token="asm.immediate-value"`, comme dans l'artefact
   // `disassemble` réel de `ls`.
   const ASM = [

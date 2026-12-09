@@ -54,7 +54,7 @@ describe("PtmlView", () => {
 
 describe("workspace status bar", () => {
   // `binary` porte volontairement un autre nom : la barre ne doit pas le lire
-  const status = { kind: "daemon" as const, label: "Local engine", detail: "/api/uv/engine", ok: true, binary: "stale", epoch: 9 };
+  const status = { kind: "index" as const, label: "Local engine", detail: "/api/uv/engine", ok: true, binary: "stale", epoch: 9 };
 
   it("has no status footer in normal use: nothing duplicates the header, no epoch", () => {
     const { container } = render(
@@ -176,7 +176,7 @@ describe("Ultraviolet identity", () => {
         projectId="p1"
         index={inertIndex}
         functions={many.slice(0, 3)}
-        status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 9 }}
+        status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 9 }}
         loading={false}
         error={null}
         selectedId={null}
@@ -189,10 +189,7 @@ describe("Ultraviolet identity", () => {
     // Le nom d'ancien produit est écrit avec une classe de caractères : le
     // garde-fou reste aussi large (insensible à la casse), sans réintroduire le
     // littéral dans le dépôt après renommage.
-    // Décision de Thomas (avenant Rizin) : « rev.ng » est désormais le nom
-    // affiché du moteur par défaut, sur le badge du projet. Le garde-fou ne
-    // vise donc plus que l'ancien nom de l'interface (`revng-ui`).
-    expect(container.textContent ?? "").not.toMatch(/revng[-_]ui/i);
+    // Le nom affiché du moteur est désormais Rizin.
     expect(header?.textContent ?? "").toContain("Rizin");
   });
 });

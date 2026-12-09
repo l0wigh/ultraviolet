@@ -57,7 +57,7 @@ export function patchMenuItems(actions: PatchMenuActions, close: () => void): Re
   ));
 }
 
-/** Menu autonome (vue ASM rev.ng) : groupe « patch » seul, fermé par Échap ou un clic ailleurs. */
+/** Menu autonome (vue ASM l'ancien moteur) : groupe « patch » seul, fermé par Échap ou un clic ailleurs. */
 export function PatchMenu({
   x,
   y,

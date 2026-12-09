@@ -67,7 +67,7 @@ function renderRizin() {
       rizin={rizin}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}
@@ -132,7 +132,7 @@ it("accepte un C dont la fonction est nommée sans suffixe d'architecture", asyn
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}
@@ -189,7 +189,7 @@ it("n'écrit jamais un caractère deux fois, même avec des spans en double", as
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}
@@ -217,7 +217,7 @@ it("sur la fixture réelle, chaque ligne affichée est exactement la ligne du co
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}
@@ -248,7 +248,7 @@ it("sur la fixture réelle, chaque instruction affiche exactement mnémonique + 
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}
@@ -271,7 +271,7 @@ it("sur la fixture réelle, chaque instruction affiche exactement mnémonique + 
     const expected = instructions[index].operands
       ? `${instructions[index].mnemonic} ${instructions[index].operands}`
       : instructions[index].mnemonic;
-    // la gouttière d'indentation (4 espaces, comme rev.ng) précède le mnémonique
+    // la gouttière d'indentation (4 espaces) précède le mnémonique
     const shown = (body.textContent ?? "").trimStart();
     if (shown !== expected) {
       mismatches.push({ index, shown, expected });
@@ -290,7 +290,7 @@ it("le clic sur la cible d'un appel navigue toujours", async () => {
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={onSelect}
@@ -319,7 +319,7 @@ it("affiche les avertissements repliés, puis dépliés", async () => {
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}
@@ -371,7 +371,7 @@ it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async 
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}
@@ -395,7 +395,7 @@ it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async 
   );
 });
 
-it("espace l'adresse et l'instruction comme la vue rev.ng (8 px mesurés)", async () => {
+it("espace l'adresse et l'instruction de 8 px", async () => {
   const { view, user } = renderRizin();
   await user.click(screen.getByRole("button", { name: "ASM" }));
   const body = await waitFor(() => {
@@ -403,18 +403,18 @@ it("espace l'adresse et l'instruction comme la vue rev.ng (8 px mesurés)", asyn
     expect(element).toBeTruthy();
     return element!;
   });
-  // même gabarit que rev.ng : `ml-2` (0.5rem) et pas de marge supplémentaire
+  // même gabarit : `ml-2` (0.5rem) et pas de marge supplémentaire
   expect(body.className).toBe("ml-2 shrink-0 whitespace-pre");
   expect((body as HTMLElement).style.marginLeft).toBe("");
 });
 
 
-it("rend entre l'adresse et le mnémonique exactement ce que rend rev.ng", () => {
+it("rend entre l'adresse et le mnémonique un écart fixe", () => {
   const html = readFileSync(resolve(__dirname, "../test/fixtures/ls-0x404d10.disassemble.html"), "utf8");
   const rows = parseDisasmRows(html, []);
-  // rev.ng retire le jeton `indentation` : il ne reste rien entre `ml-2` et le mnémonique
+  // l'ancien moteur retire le jeton `indentation` : il ne reste rien entre `ml-2` et le mnémonique
   const first = rows[0];
-  // ce que rev.ng rend **avant** le mnémonique : uniquement des blancs
+  // ce que l'ancien moteur rend **avant** le mnémonique : uniquement des blancs
   const before = first.html.slice(0, first.html.indexOf("endbr64")).replace(/<[^>]+>/g, "");
   expect(before.trim()).toBe("");
   // et le texte de la ligne commence bien au mnémonique
@@ -434,7 +434,7 @@ function renderWithCalls(instructions: unknown[]) {
       rizin={source}
       functions={[...functions, { id: CALLEE, name: "sub__slen", address: "0x401020" } as unknown as FunctionSummary]}
       selectedId={FUNCTION_ID}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={onSelect}

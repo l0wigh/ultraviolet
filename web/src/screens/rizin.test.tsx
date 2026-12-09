@@ -13,7 +13,7 @@ import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 import { pressKey } from "../test/keys";
 
 /** Moteur choisi dans le sélecteur segmenté de l'accueil (design v3). */
-const ENGINE_LABEL = { revng: "rev.ng", rizin: "Rizin + rz-ghidra", ghidra: "Ghidra" } as const;
+const ENGINE_LABEL = { rizin: "Rizin + rz-ghidra", ghidra: "Ghidra" } as const;
 async function pickEngine(user: ReturnType<typeof userEvent.setup>, id: keyof typeof ENGINE_LABEL) {
   const group = await screen.findByRole("group", { name: "Analysis engine" });
   await user.click(within(group).getByRole("button", { name: ENGINE_LABEL[id] }));
@@ -222,7 +222,7 @@ describe("avenant 1", () => {
     expect(view.container).toBeTruthy();
   });
 
-  it("utilise les mêmes jetons de couleur que rev.ng", async () => {
+  it("utilise les mêmes jetons de couleur que l'ancien moteur", async () => {
     const { view, user } = await openRizin();
 
     // 1. les jetons `asm.register` du service sont rendus avec leur nom PTML
@@ -265,14 +265,14 @@ describe("avenant 1", () => {
 
       expect(await pressedEngine()).toBe("Rizin + rz-ghidra");
     const group = screen.getByRole("group", { name: "Analysis engine" });
-    expect(within(group).getByText("rev.ng")).toBeTruthy();
+    expect(within(group).getByText("l'ancien moteur")).toBeTruthy();
     expect(within(group).getByText("Rizin + rz-ghidra")).toBeTruthy();
 
     await waitFor(() => expect(screen.getByText("real.ng") ?? null).toBeTruthy(), { timeout: 1 }).catch(() => undefined);
     // la pastille du moteur remplace « Local engine » dans l'en-tête et la barre d'état
   expect(screen.queryByText(/Local engine/)).toBeNull();
   expect(screen.getAllByText(/Rizin/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("rev.ng").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("l'ancien moteur").length).toBeGreaterThan(1);
   });
 
   it("affiche un projet Rizin en cours d'analyse et ne l'ouvre pas", async () => {
@@ -329,7 +329,7 @@ it("refuse l'édition d'un nom sans cible Rizin", async () => {
 
 it("expose Undo et Redo en Rizin et nomme le moteur dans l'en-tête", async () => {
   await openRizin();
-  // une seule paire Undo/Redo, celle de la barre d'onglets, comme en rev.ng
+  // une seule paire Undo/Redo, celle de la barre d'onglets, comme en l'ancien moteur
   expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: "Redo" })).toHaveLength(1);
   // la pastille du moteur remplace « Local engine » dans l'en-tête et la barre d'état
@@ -337,7 +337,7 @@ it("expose Undo et Redo en Rizin et nomme le moteur dans l'en-tête", async () =
   expect(screen.getAllByText(/Rizin/).length).toBeGreaterThan(0);
 });
 
-it("sépare l'adresse du mnémonique comme rev.ng (une espace, indentation retirée)", async () => {
+it("sépare l'adresse du mnémonique comme l'ancien moteur (une espace, indentation retirée)", async () => {
   const { view } = await openRizin();
   const body = await waitFor(() => {
     const element = view.container.querySelector("[data-asm-body]") as HTMLElement | null;

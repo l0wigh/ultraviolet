@@ -106,7 +106,7 @@ interface Props {
   onOpenSegment: (entry: SegmentEntry) => void;
   /**
    * Édition (ghidra uniquement) : renommage d'un segment via `POST /edits`.
-   * Absent = pas d'édition (projet rev.ng, démo).
+   * Absent = pas d'édition (projet l'ancien moteur, démo).
    */
   onEdit?: (action: "rename", target: string, value: string) => Promise<void>;
   /** Appelé après un renommage réussi : la liste des segments se relit. */
@@ -120,7 +120,7 @@ interface Props {
   /** Liens d'export (téléchargement direct par le navigateur). */
   exportBinaryHref?: string;
   exportDifHref?: string;
-  /** Fork du projet patché : rev.ng seulement. */
+  /** Fork du projet patché : l'ancien moteur seulement. */
   loadingFunctions: boolean;
   errorFunctions?: string | null;
 }

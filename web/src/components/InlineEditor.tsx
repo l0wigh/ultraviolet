@@ -3,7 +3,7 @@
  *
  * Extrait tel quel de `PtmlView` : même balisage, mêmes libellés, mêmes
  * classes, mêmes raccourcis (Entrée valide, Échap annule, Ctrl+Entrée pour un
- * commentaire). Le rendu rev.ng est servi par ce composant, et les moteurs
+ * commentaire). Le rendu l'ancien moteur est servi par ce composant, et les moteurs
  * rizin/ghidra s'en servent aussi pour leurs cibles d'édition.
  */
 import type { CSSProperties, Ref } from "react";

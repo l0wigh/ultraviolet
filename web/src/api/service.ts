@@ -23,7 +23,6 @@ import type {
   LinearListing,
   Project,
   ServiceErrorBody,
-  SourceKind,
   TypesPayload,
   Engine,
   RzFunctionInfo,
@@ -85,7 +84,7 @@ export interface OpenResult {
 }
 
 export interface UploadOptions {
-  /** Moteur d'analyse demandé (`revng` par défaut, comme le contrat). */
+  /** Moteur d'analyse demandé (`ancien moteur` par défaut, comme le contrat). */
   engine?: Engine;
   /** Profondeur d'analyse (ghidra seulement) ; ignorée par les autres moteurs. */
   analysis?: "default" | "full";
@@ -277,7 +276,3 @@ export const service = {
   },
 };
 
-/** Deux sources seulement : le moteur du projet ouvert, ou la démo embarquée. */
-export function sourceKindForDemo(demo: boolean): SourceKind {
-  return demo ? "samples" : "daemon";
-}

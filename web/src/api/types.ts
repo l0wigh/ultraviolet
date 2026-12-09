@@ -7,15 +7,16 @@
  * quels par la couche API : c'est le rendu qui les nettoie, jamais la source.
  */
 
-export type SourceKind = "index";
+/** `index` : statut porté par l'index du service (rizin et Ghidra). */
+export type SourceKind = "index" | "daemon";
 
 /** Une entrée de la liste des fonctions. */
 export interface FunctionSummary {
   /** Identifiant stable : sert d'URL et de cible aux `data-action-context-location`. */
   id: string;
-  /** Nom affiché (rev.ng : `0x404000` sans nom, `spike_renamed_strlen`, `free_2`…). */
+  /** Nom affiché (l'ancien moteur : `0x404000` sans nom, `spike_renamed_strlen`, `free_2`…). */
   name: string;
-  /** Adresse telle que rev.ng l'imprime, en hexadécimal. */
+  /** Adresse telle que l'ancien moteur l'imprime, en hexadécimal. */
   address: string;
   /** Taille en octets (0 si inconnue). */
   size: number;
@@ -23,7 +24,7 @@ export interface FunctionSummary {
   /**
    * Nom de fichier sûr pour la source « échantillons » (l'adresse seule :
    * `0x404870`). Absent quand aucun fichier n'est embarqué pour cette fonction.
-   * L'`id` reste le chemin rev.ng complet, `:` et `/` compris.
+   * L'`id` reste le chemin l'ancien moteur complet, `:` et `/` compris.
    */
   fileId?: string;
   /**
@@ -84,7 +85,7 @@ export interface Project {
   size: number;
   sha256: string;
   status: ProjectStatus;
-  /** Moteur d'analyse choisi à l'import (`revng` si absent). */
+  /** Moteur d'analyse choisi à l'import (`ancien moteur` si absent). */
   engine?: Engine;
   /**
    * Profondeur d'analyse (ghidra seulement) : `full` active Decompiler
@@ -659,7 +660,7 @@ export const ENGINE_OPTION_LABEL: Record<Engine, string> = {
 /**
  * Référence en ligne d'une instruction (V5) : chaîne ou donnée pointée par un
  * opérande. Champ **facultatif** : absent d'un service plus ancien, et de
- * rev.ng quand son modèle n'a pas de table.
+ * l'ancien moteur quand son modèle n'a pas de table.
  */
 export interface InstructionRef {
   kind: "string" | "data" | "function";
@@ -699,7 +700,7 @@ export interface RzSpan {
   line: number;
   start: number;
   end: number;
-  /** Nom du jeton PTML (`c.keyword`, `c.type`, …) : mêmes couleurs que rev.ng. */
+  /** Nom du jeton PTML (`c.keyword`, `c.type`, …) : mêmes couleurs que l'ancien moteur. */
   token?: string;
   kind?: "keyword" | "type" | "function" | "variable" | "constant" | "comment";
   target?: string;

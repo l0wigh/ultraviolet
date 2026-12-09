@@ -154,7 +154,7 @@ it("les labels de bloc et les séparateurs sont rendus, et les flèches visent l
   expect(y).toBeGreaterThan(0);
 });
 
-/* --- rev.ng : la référence d'un saut est portée par l'opérande ------------ */
+/* --- référence portée par l'opérande ------------------------------------- */
 
 
 

@@ -2,7 +2,7 @@
  * Superpose le code **patché** aux lignes d'une vue de fonction. Les lignes
  * patchées viennent du Listing linéaire (`/disasm/linear`), qui applique déjà
  * les patchs (`wx` en `io.cache`) quel que soit le moteur : une seule source,
- * mêmes résultats sur rizin, Ghidra et rev.ng.
+ * mêmes résultats sur rizin, Ghidra et l'ancien moteur.
  */
 import type { LinearLine, Patch, RzInstruction } from "../api/types";
 import type { DisasmRow } from "./disasm";

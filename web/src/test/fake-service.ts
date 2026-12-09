@@ -118,7 +118,7 @@ export interface FakeServiceOptions {
   retypeConflicts?: string[];
   /**
    * Cibles dont l'emplacement est partagé avec d'autres variables : le service
-   * refuse en `409 shared-location` (rev.ng appliquerait le changement à toutes).
+   * refuse en `409 shared-location` (une seule cible est modifiée).
    */
   sharedLocations?: string[];
   /** Nombre de variables qui partagent l'emplacement refusé (2 par défaut). */
@@ -904,15 +904,15 @@ export class FakeService {
       if (path === "/api/uv/command/help") {
         return this.json({
           commands: [
-            { name: "help", aliases: ["?"], usage: "help [cmd]", engines: ["revng", "rizin", "ghidra"] },
-            { name: "goto", aliases: ["g"], usage: "g <addr|name>", engines: ["revng", "rizin", "ghidra"] },
-            { name: "func", aliases: ["p"], usage: "p <addr> [name]", engines: ["revng", "rizin", "ghidra"] },
-            { name: "delfunc", aliases: [], usage: "delfunc <addr>", engines: ["revng", "rizin", "ghidra"] },
-            { name: "code", aliases: ["c"], usage: "c <addr>", engines: ["revng", "rizin", "ghidra"] },
-            { name: "undef", aliases: ["u"], usage: "u <addr>", engines: ["revng", "rizin", "ghidra"] },
-            { name: "data", aliases: ["d"], usage: "d <addr> <type>", engines: ["revng", "rizin", "ghidra"] },
-            { name: "str", aliases: ["a"], usage: "a <addr>", engines: ["revng", "rizin", "ghidra"] },
-            { name: "xrefs", aliases: ["x"], usage: "x <addr|name>", engines: ["revng", "rizin", "ghidra"] },
+            { name: "help", aliases: ["?"], usage: "help [cmd]", engines: ["rizin", "ghidra"] },
+            { name: "goto", aliases: ["g"], usage: "g <addr|name>", engines: ["rizin", "ghidra"] },
+            { name: "func", aliases: ["p"], usage: "p <addr> [name]", engines: ["rizin", "ghidra"] },
+            { name: "delfunc", aliases: [], usage: "delfunc <addr>", engines: ["rizin", "ghidra"] },
+            { name: "code", aliases: ["c"], usage: "c <addr>", engines: ["rizin", "ghidra"] },
+            { name: "undef", aliases: ["u"], usage: "u <addr>", engines: ["rizin", "ghidra"] },
+            { name: "data", aliases: ["d"], usage: "d <addr> <type>", engines: ["rizin", "ghidra"] },
+            { name: "str", aliases: ["a"], usage: "a <addr>", engines: ["rizin", "ghidra"] },
+            { name: "xrefs", aliases: ["x"], usage: "x <addr|name>", engines: ["rizin", "ghidra"] },
             { name: "rz", aliases: [], usage: "rz <commande rizin>", engines: ["rizin"] },
           ],
           rizin: [
@@ -1554,7 +1554,7 @@ export class FakeService {
             : `<span data-token="asm.register">rax</span>, ${immediate}`;
         const extra = this.disasmExtra.find((entry) => entry.address === instruction.address);
         // saut supplémentaire : la référence est portée par **l'opérande**,
-        // comme le fait rev.ng (c'est ce que corrige instructionReference)
+        // afin de produire une vraie référence (c'est ce que corrige instructionReference)
         const jump = extra && (extra.kind === "cjump" || extra.kind === "jump") && extra.target ? extra : null;
         const reference =
           index === 5
@@ -1728,14 +1728,13 @@ export class FakeService {
 
   /** Patchs en mémoire (source de vérité simulée). */
   patchList: Patch[] = [];
-  /** `stale` = rev.ng : son C/ASM ne reflète pas les patchs. */
+  /** Force la valeur `engineSync` renvoyée par `/patches` (tests historiques). */
   patchSync: "live" | "stale" | null = null;
   /** Panne simulée de `/patches` (dryRun). */
   patchDryRunError: { status: number; code: string; message: string } | null = null;
 
-  private engineSyncFor(engine: string): "live" | "stale" {
-    if (this.patchSync) return this.patchSync;
-    return engine === "revng" ? "stale" : "live";
+  private engineSyncFor(_engine: string): "live" | "stale" {
+    return this.patchSync ?? "live";
   }
 
   /** Une écriture invalide l'index, comme le service. */
@@ -2340,7 +2339,7 @@ export class FakeService {
     if ((action === "rename" || action === "retype") && this.sharedLocations.includes(target)) {
       return this.error(
         "shared-location",
-        `This variable shares its location with ${this.sharedWith} other variables; rev.ng would apply the change to all of them.`,
+        `This variable shares its location with ${this.sharedWith} other variables; the change would apply to all of them.`,
         409,
       );
     }
