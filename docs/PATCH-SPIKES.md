@@ -239,21 +239,6 @@ password: Correct! flag{jump_table_in_the_ghost}
 
 ---
 
-## P0.5 — Coût du fork rev.ng (import complet)
-
-```console
-POST /api/uv/projects (engine=revng) → 201
-statut final=ready
-durée rev.ng (POST → ready) : 9390 ms
-```
-
-**Conclusion** : **9,4 s** pour revchall. C'est le coût réel d'un fork rev.ng (aucun patch à chaud
-possible : `engineSync: "stale"`), à comparer aux 50–800 ms d'un rebuild rizin et aux 10,2 s d'un
-aller-retour Ghidra. Sur un binaire comme `/bin/ls`, ce coût serait bien supérieur — le contrat doit
-l'annoncer dans l'interface (bandeau « stale » + fork explicite), ce que le plan prévoit déjà.
-
----
-
 ## Récapitulatif
 
 | point | mesure | conséquence pour le contrat |
@@ -262,7 +247,6 @@ l'annoncer dans l'interface (bandeau « stale » + fork explicite), ce que le pl
 | P0.2 | rebuild 50 ms (revchall), 790–870 ms (`/bin/ls`) ; `wx` + `pdg` reflète le patch **sans** `af-`/`af` | rebuild non nécessaire pour le C ; utile pour l'index seulement |
 | P0.3 | `setBytes` OK (pas de `MemoryAccessException`), `fixupFunctionBody=false`, C suit un **immédiat** (`0xc`→`0xd`) mais pas un **saut** ; 10,2 s par aller-retour | ne pas promettre d'aperçu C pour un patch de flux ; coût ~10 s par patch |
 | P0.4 | deux sauts : `0x1001846` (`0f 85 23 01 00 00`) et `0x1001922` (`75 4b`) ; `Correct!` avec nop+nop ou nop+invert | la recette de démonstration doit patcher **les deux** |
-| P0.5 | import rev.ng revchall **9,39 s** | fork = opération lente, à annoncer |
 
 Fixture intacte :
 

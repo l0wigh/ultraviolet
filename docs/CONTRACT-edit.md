@@ -10,7 +10,7 @@ Le contrat du bloc 1 (`docs/CONTRACT-bloc1.md`) reste valable ; ceci s'y ajoute.
 ## Principe
 - L'interface ne construit **jamais** de diff de modèle. Elle envoie une intention
   (« renommer cette cible en X », « commenter cette cible »). Le **service** traduit l'intention
-  en diff rev.ng, l'applique (`apply-diff`) et tient l'historique.
+  en édition du modèle du moteur, l'applique et tient l'historique.
 - La cible est la valeur brute de l'attribut PTML `data-action-context-location`
   (ex. `/function/0x404870:Code_x86_64`). L'action demandée doit figurer dans
   `data-allowed-actions` de cette même cible (`rename`, `comment` ; `editType` et `codeSwitch`
@@ -18,7 +18,7 @@ Le contrat du bloc 1 (`docs/CONTRACT-bloc1.md`) reste valable ; ceci s'y ajoute.
 - L'historique est **côté service**, par projet, persistant (`/data/projects/<id>/edits.json`) :
   il survit au rechargement de la page et au redémarrage du conteneur.
 
-## Routes (projet actif uniquement ; sinon `409 no-active-project`, comme le relais)
+## Routes (projet actif uniquement ; sinon `409 no-active-project`)
 Erreurs : même forme que le bloc 1, `{"error":{"code","message"}}`, message en anglais.
 
 | Méthode | Route | Corps | Réponse |
@@ -62,7 +62,7 @@ type EditState = {
   - `comment` : 0 à 2 000 caractères, multi-ligne autorisé → sinon `400 invalid-comment` ;
   - action absente des `data-allowed-actions` réelles de la cible, ou cible que le service ne
     sait pas traduire → `422 unsupported-target` (le message dit ce qui n'est pas géré) ;
-  - nom déjà pris : appliquer **le comportement réel de rev.ng** (le service l'établit par essai)
+  - nom déjà pris : appliquer **le comportement réel du moteur** (le service l'établit par essai)
     et, s'il refuse, `409 name-conflict`.
 - Après toute opération réussie, l'epoch change : l'interface vide son cache d'artefacts et de
   liste de fonctions (les noms ont pu changer) et recharge ce qui est affiché.

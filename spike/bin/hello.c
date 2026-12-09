@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Petit binaire ELF x86-64 de test pour le spike rev.ng.
+/* Petit binaire ELF x86-64 de test pour les spikes de décompilation.
  * Volontairement simple mais non trivial : une chaîne, une boucle,
  * un appel libc et un aiguillage, pour que la décompilation ait
  * quelque chose à montrer (branches, appels, types). */

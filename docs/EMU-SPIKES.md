@@ -12,7 +12,7 @@ livrable. Toutes les mesures ont été faites dans un conteneur jetable construi
 
 | point | verdict | chiffre clé |
 |---|---|---|
-| E0.1 distribution et Python | OK | Ubuntu 26.04, **pas de Python système** (seul `/revng/root/bin/python3` 3.14.6) |
+| E0.1 distribution et Python | OK | Ubuntu 26.04, **pas de Python système** (seul le Python embarqué du moteur d'alors, 3.14.6) |
 | E0.2 installation Qiling | OK **avec réserve** | qiling **1.4.6**, unicorn **2.1.4**, capstone 5.0.7 ; `/opt/uv-emu` = **138 Mo** ; `pillow` ne s'installe pas sur Python 3.14 |
 | E0.3 exécution complète | OK | base **0x1000000** (= `AddressMap.base`), `Wrong.` en **0,057 s** |
 | E0.4 arrêt, ZF, reprise | **OK** | `Correct! flag{jump_table_in_the_ghost}`, exit 0 |
@@ -35,10 +35,10 @@ VERSION_ID="26.04"
 -rwxr-xr-x 1 root root 2190608 Sep  3 14:09 /lib/x86_64-linux-gnu/libc.so.6
 lrwxrwxrwx 1 root root      44 Sep  3 14:09 /lib64/ld-linux-x86-64.so.2 -> ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
 Python 3.14.6
-/revng/root/bin/python3
+/moteur/root/bin/python3        # chemin abrégé
 ```
 
-Et sans le `PATH` de rev.ng :
+Et sans le `PATH` du moteur d'alors :
 
 ```console
 $ docker run --rm --entrypoint sh ultraviolet:integ -c '/usr/bin/python3 --version'
@@ -46,7 +46,7 @@ $ docker run --rm --entrypoint sh ultraviolet:integ -c '/usr/bin/python3 --versi
 ```
 
 **Conclusion** : Ubuntu 26.04, `ld-linux` et `libc` présents, **aucun Python système** — le seul
-interpréteur est celui de rev.ng (3.14.6), qu'il ne faut pas polluer. Il faut donc installer
+interpréteur est celui embarqué par le moteur d'alors (3.14.6), qu'il ne faut pas polluer. Il faut donc installer
 `python3` + `python3-venv` (apt) et créer `/opt/uv-emu` (décision D1).
 
 ## E0.2 — Qiling, version épinglée et coût
@@ -112,7 +112,7 @@ $ bun run base-tmp.ts        # buildAddressMap(readFileSync("…/revchall"))
   "format": "elf",
   "base": "0x1000000",
   "delta": "0x0",
-  "baseToRevng": "0x1000000",
+  "baseToService": "0x1000000",   # clé renommée côté service
   "segments": [
     { "vaddr": "0x1000000", "fileOffset": 0,    "fileSize": 1920, "memSize": 1920 },
     { "vaddr": "0x1001780", "fileOffset": 1920, "fileSize": 752,  "memSize": 752 },

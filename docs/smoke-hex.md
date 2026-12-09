@@ -6,7 +6,7 @@ Conteneur de test **`uv-hex-smoke`** (image de la branche), volume
 analyse `ready`, index epoch 8 `ready` (258/258).
 
 Outil indépendant pour les sections : **GNU readelf 2.44** (binutils, sur
-l'hôte) — le conteneur rev.ng n'a ni `readelf` ni `python3`, mais il embarque
+l'hôte) — le conteneur d'alors n'avait ni `readelf` ni `python3`, mais embarquait
 `eu-readelf` (elfutils).
 
 ## 1. `binary/info`
@@ -41,7 +41,7 @@ l'hôte) — le conteneur rev.ng n'a ni `readelf` ni `python3`, mais il embarque
 
 Le 31ᵉ en-tête est la section nulle (`SHT_NULL`, index 0), écartée par le
 service. Les adresses diffèrent volontairement de readelf : `ls` est une PIE,
-dont les en-têtes donnent des adresses non rebasées (`0x4ce0`) alors que rev.ng
+dont les en-têtes donnent des adresses non rebasées (`0x4ce0`) alors que le service
 la charge à `0x400000`. Le service rebase par les segments (voir
 `HEX-NOTES.md` §1) pour que les sections vivent dans le même espace que
 `locate`, les fonctions et les chaînes. La comparaison porte donc sur
@@ -99,7 +99,7 @@ d'un octet **dans** une chaîne est bien rattachée à l'entrée de base
 
 **Entrée ELF** : `readelf -h` donne `0x6aa0`, une adresse **non rebasée** ; le
 service répond donc `404 unmapped-address` pour `0x6aa0`, ce qui est correct
-dans l'espace de rev.ng — l'entrée chargée est `0x406aa0`, et c'est bien la
+dans l'espace du service — l'entrée chargée est `0x406aa0`, et c'est bien la
 fonction `0x406aa0` qui est renvoyée pour cette adresse.
 
 ## 5. Étendue des fonctions

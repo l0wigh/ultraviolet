@@ -69,7 +69,7 @@ Extrait du rendu d'un appelant après renommage :
 
 Conclusion honnête : le renommage **propage bien** aux appelants directs ; le
 fichier `0x406fe0` continue de citer `bit_parity` parce que `ls` contient
-plusieurs fonctions de ce nom (le doublon que rev.ng accepte, cf.
+plusieurs fonctions de ce nom (le doublon que l'ancien moteur acceptait, cf.
 `docs/archive/EDIT-NOTES.md` §4).
 
 ## 3. Undo / redo et pile redo vidée
@@ -281,7 +281,7 @@ redo 200 → Index 0 | 0x406c10 | premier commentaire
 
 ### e. Cible `/statement-comment` : le défaut trouvé puis corrigé
 
-Avant correctif (cible émise par rev.ng dans le désassemblage, index 0) :
+Avant correctif (cible émise par l'ancien moteur dans le désassemblage, index 0) :
 
 ```console
 == 3. modification via cette cible

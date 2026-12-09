@@ -5,7 +5,7 @@ agents ; tout écart passe par le superviseur. Les contrats précédents (`CONTR
 etc.) restent valables : ce bloc les **étend** sans rien casser.
 
 Thomas travaille au clavier, à la manière d'IDA. Il sera absent pendant ce bloc : livrer quelque chose de **complet,
-testé sur le vrai rev.ng**, sans demi-mesure.
+testé sur les vrais moteurs**, sans demi-mesure.
 
 ## Hors périmètre
 Vue en graphe, synchronisation entre l'assembleur et le C (bloc B), définition manuelle de code ou de données,

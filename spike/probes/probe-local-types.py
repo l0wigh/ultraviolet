@@ -1,4 +1,4 @@
-"""Cartographie des variables locales rev.ng : C, PTML et struct de frame."""
+"""Cartographie des variables locales : C, PTML et struct de frame."""
 import io
 import json
 import re

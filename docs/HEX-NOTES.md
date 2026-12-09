@@ -1,7 +1,7 @@
 # Notes du hex viewer — sources retenues et preuves
 
 Établi le 2026-11-26 par essais réels sur `/bin/ls` (138 216 o, PIE
-strippé) avec le daemon rev.ng v15 (image épinglée `sha256:aaafb2bc…63ac`).
+strippé) avec le moteur d'alors, depuis retiré (voir `docs/archive/`).
 
 ## 1. Sections : parseur écrit à la main
 
@@ -28,10 +28,10 @@ la taille ; `.bss` (`SHT_NOBITS`) a bien `fileSize: 0`.
 disponible pour éprouver un parseur, et en écrire un sans preuve aurait été de
 l'invention.
 
-### Adresses de sections : exprimées dans l'espace de rev.ng
+### Adresses de sections : exprimées dans l'espace d'adresses du service
 
 Les en-têtes d'une PIE donnent des adresses non rebasées (`.text` →
-`0x4ce0`), alors que rev.ng la charge à `0x400000`. Le service **rebase** les
+`0x4ce0`), alors que le service la charge à `0x400000`. Le service **rebase** les
 adresses de sections par les segments du modèle :
 
 ```
@@ -58,8 +58,8 @@ artefact de chaque lot d'indexation (`disassemble`, 14,86 Mo pour `ls`, 6,8 s
 Une première version prenait `[première instruction, dernière instruction]`.
 Mesure sur `ls` : **91 chevauchements** entre fonctions, et une fonction
 annoncée sur **9 620 octets** (`0x406c00` « commençait » à `0x404670`) —
-rev.ng place des blocs d'une fonction **hors** de son voisinage immédiat (code
-partagé, sauts). L'étendue est donc calculée **bloc de base par bloc de base**,
+les blocs d'une fonction peuvent être placés **hors** de son voisinage immédiat
+(code partagé, sauts). L'étendue est donc calculée **bloc de base par bloc de base**,
 à partir du chemin `/instruction/<fonction>/<bloc>/<adresse>` :
 
 ```

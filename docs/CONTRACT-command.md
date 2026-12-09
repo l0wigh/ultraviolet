@@ -1,6 +1,6 @@
 # Contrat — barre de commandes (`POST /api/uv/command`)
 
-Deux modes, un seul point d'entrée. Le mode `uv` est un petit langage commun aux trois
+Deux modes, un seul point d'entrée. Le mode `uv` est un petit langage commun aux deux
 moteurs ; le mode `rizin` envoie une commande rizin brute, sous **liste blanche**.
 
 ## Requête
@@ -82,7 +82,7 @@ Autocomplétion expliquée :
 | `no-active-project` | 409 | aucun projet ouvert |
 | erreurs de `/edits` | — | relayées **telles quelles** (`409 already-function`, `400 invalid-type`, `422 unsupported-for-engine`…) |
 
-## Langage `uv` (trois moteurs)
+## Langage `uv` (deux moteurs)
 
 Une adresse s'écrit `0x…`, en hexadécimal nu (`10017c0`), ou par un **nom** résolu comme
 `/api/uv/resolve`. Un nom purement hexadécimal sans chiffre (`cafe`) reste un nom ; avec un

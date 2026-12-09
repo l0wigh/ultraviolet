@@ -7,10 +7,10 @@
 Conteneur `uv-rz-smoke`, image `ultraviolet:backend-rizin`, `127.0.0.1:7781`,
 binaire `/bin/ls`.
 
-## 1. Projet `engine=revng` : inchangé
+## 1. Projet `engine=ancien` : inchangé
 
 ```console
-upload revng 201  id=… engine=revng statut=queued
+upload ancien 201  id=… engine=ancien statut=queued
 analyse ready
 GET /api/uv/index/functions → 200, 258 fonctions
 main : /function/0x404d10:Code_x86_64
@@ -22,7 +22,7 @@ même liste (258 fonctions, tableau identique).
 ## 2. Projet `engine=rizin`
 
 ```console
-upload rizin 201  engine=rizin statut=ready   (aucune analyse rev.ng lancée)
+upload rizin 201  engine=rizin statut=ready   (aucune analyse de l'ancien moteur lancée)
 open → {"engine":"rizin"} 200
 GET /api/uv/index/functions → 200, 112 fonctions, moteur rizin
 main : /function/0x404d10:Code_x86_64     ← adresse REBASÉE (Rizin dit 0x4d10)
@@ -54,7 +54,7 @@ relance, sinon `engine-down`).
 ## 5. Mémoire
 
 ```console
-293 Mo  revng project daemon (analyse du projet revng)
+293 Mo  daemon de l'ancien moteur (analyse du projet d'alors)
  47 Mo  bun (service)
  36 Mo  rizin (projet rizin)
 ```
@@ -83,18 +83,18 @@ plugin est bien présent dans l'image.
 ## 8. Détails relevés dans la sortie complète du smoke
 
 ```console
-revng : 258 fonctions, main ['0x404d10']
+ancien : 258 fonctions, main ['0x404d10']
 rizin : 112 fonctions, moteur rizin, premier /index/functions en 72 ms
         main rebasé : {'id': '/function/0x404d10:Code_x86_64', 'name': 'main', 'size': 7568}
         exemples : /function/0x404690 (fcn.00004690),
                    /function/0x4046a0 (sym.imp.__ctype_toupper_loc),
                    /function/0x4046b0 (sym.imp.getenv)
-aller-retour revng → rizin → revng : liste identique (True, 258 vs 258)
-mémoire : 293 Mo (daemon rev.ng), 51 Mo (bun), 37 Mo (rizin)
+aller-retour ancien → rizin → ancien : liste identique (True, 258 vs 258)
+mémoire : 293 Mo (daemon de l'ancien moteur), 51 Mo (bun), 37 Mo (rizin)
 ```
 
 **Différence sémantique à retenir pour la suite** : Rizin expose les entrées de la
-PLT comme des **fonctions** (`sym.imp.getenv` à `0x4046b0`), là où rev.ng les
+PLT comme des **fonctions** (`sym.imp.getenv` à `0x4046b0`), là où l'ancien moteur les
 sépare en imports (`/dynamic-function/getenv`) et en fonctions du binaire. Le
 nombre de fonctions et les noms ne seront donc pas comparables terme à terme :
 c'est un point de traduction à traiter au bloc de lecture Rizin, pas un défaut de
@@ -158,10 +158,10 @@ la commande.
 
 Deux passes de smoke, à ne pas confondre :
 
-- passe A : `open` du projet `revng` → **200**, puis `pgrep rizin` répond encore
+- passe A : `open` du projet de l'ancien moteur → **200**, puis `pgrep rizin` répond encore
   un pid → le processus du projet rizin **n'est pas arrêté**. C'est cette passe
   qui démontre le défaut ;
-- passe B : `open` du projet `revng` → **409** (analyse rev.ng pas encore finie),
+- passe B : `open` du projet de l'ancien moteur → **409** (analyse de l'ancien moteur pas encore finie),
   donc **aucun changement de projet n'a eu lieu** et le pid rizin qui subsiste ne
   prouve rien. Je ne m'appuie pas dessus.
 
@@ -176,7 +176,7 @@ projet. Défaut connu, non corrigé dans ce renvoi.
 
 Conteneur `uv-rz3-gen`, image `ultraviolet:general-rizin`, `127.0.0.1:7785`,
 volume `uv-rz3-gen-data`, binaire `/bin/ls` (deux projets : `engine=rizin`
-`f2dc8ed6a4`, `engine=revng` `9ae2fc6e13`).
+`f2dc8ed6a4`, projet de l'ancien moteur `9ae2fc6e13`).
 
 ## 1. Redémarrage après `kill -9` — cause et correctif
 
@@ -243,7 +243,7 @@ service appelle `RizinEngine.stopAll()` (SIGTERM puis SIGKILL au-delà de 3 s).
 
 ```console
 1) projet rizin ouvert → rizin : 157 /usr/bin/rizin -q0 /data/projects/f2dc8ed6a4/ls
-2) open revng → {"engineBase":"/api/uv/engine"}
+2) open ancien → {"engineBase":"/api/uv/engine"}
    rizin après bascule : AUCUN
 3) réouverture rizin → {"engine":"rizin"}
    rizin après réouverture : 198 /usr/bin/rizin -q0 /data/projects/f2dc8ed6a4/ls
@@ -258,7 +258,7 @@ service appelle `RizinEngine.stopAll()` (SIGTERM puis SIGKILL au-delà de 3 s).
 Quatre sources, comparées pour les mêmes fonctions : `aflj` de rizin (offsets
 fichier), `GET /api/uv/index/functions` du projet rizin (adresses rebasées),
 l'ELF lui-même (`readelf -h`, `readelf -SW`, `objdump -d`), et la **même**
-fonction dans le projet `engine=revng` (258 fonctions contre 190 côté rizin).
+fonction dans le projet de l'ancien moteur (258 fonctions contre 190 côté rizin).
 
 L'attendu vaut `vaddr fichier + 0x400000` ; le delta est celui que l'adaptateur a
 mesuré sur ce binaire (`0x400000 - plus basse vaddr PT_LOAD` = `0x400000`), et
@@ -267,16 +267,16 @@ non une constante posée à la main.
 ```console
 aflj : 190 fonctions ; premières : fcn.00004670@0x4670, fcn.00004680@0x4680, fcn.00004690@0x4690
 service : 190 fonctions ; main présent : ['0x404d10']
-revng : 258 fonctions
+ancien moteur : 258 fonctions
 ```
 
 | fonction | rizin brut (`aflj`) | service (`/index/functions`) | attendu (ELF + delta) | delta | verdict | noms |
 |---|---|---|---|---|---|---|
-| entrée ELF (`_start`) | `0x6aa0` | `0x406aa0` | `0x406aa0` (`readelf -h` : Entry point `0x6aa0`) | `0x400000` | **OK** | rizin `entry0` / rev.ng `0x406aa0` |
-| `main` | `0x4d10` | `0x404d10` | `0x404d10` (`objdump -d` : prologue à `0x4d10`, `.text` `0x4ce0` + `0x30`) | `0x400000` | **OK** | rizin `main` / rev.ng `0x404d10` |
-| relais `.plt.got` (`free`) | `0x4670` | `0x404670` | `0x404670` (`readelf -SW` : `.plt.got` commence à `0x4670`) | `0x400000` | **OK** | rizin `fcn.00004670` / rev.ng `free_2` |
-| relais `.plt.got` + `0x10` (`malloc`) | `0x4680` | `0x404680` | `0x404680` (`.plt.got` + `0x10`) | `0x400000` | **OK** | rizin `fcn.00004680` / rev.ng `malloc_2` |
-| relais `.plt.sec` (`dcgettext`) | `0x4850` | `0x404850` | `0x404850` (`.plt.sec` = `0x46a0`..`0x4ce0`) | `0x400000` | **OK** | rizin `sym.imp.dcgettext` / rev.ng `dcgettext_2` |
+| entrée ELF (`_start`) | `0x6aa0` | `0x406aa0` | `0x406aa0` (`readelf -h` : Entry point `0x6aa0`) | `0x400000` | **OK** | rizin `entry0` / ancien `0x406aa0` |
+| `main` | `0x4d10` | `0x404d10` | `0x404d10` (`objdump -d` : prologue à `0x4d10`, `.text` `0x4ce0` + `0x30`) | `0x400000` | **OK** | rizin `main` / ancien `0x404d10` |
+| relais `.plt.got` (`free`) | `0x4670` | `0x404670` | `0x404670` (`readelf -SW` : `.plt.got` commence à `0x4670`) | `0x400000` | **OK** | rizin `fcn.00004670` / ancien `free_2` |
+| relais `.plt.got` + `0x10` (`malloc`) | `0x4680` | `0x404680` | `0x404680` (`.plt.got` + `0x10`) | `0x400000` | **OK** | rizin `fcn.00004680` / ancien `malloc_2` |
+| relais `.plt.sec` (`dcgettext`) | `0x4850` | `0x404850` | `0x404850` (`.plt.sec` = `0x46a0`..`0x4ce0`) | `0x400000` | **OK** | rizin `sym.imp.dcgettext` / ancien `dcgettext_2` |
 
 **verdict global : 5/5.** Aucune erreur silencieuse d'espace d'adresses : les
 trois vues coïncident, et les cinq fonctions existent des deux côtés au même
@@ -285,7 +285,7 @@ endroit dans notre espace.
 Honnêteté sur la méthode : `/bin/ls` est **strippé** (`readelf -sW` ne
 donne aucun `main`/`_start` défini), donc l'attendu ne vient pas de
 `readelf -sW` mais de la structure ELF (`e_entry`, adresses de section) et du
-désassemblage `objdump -d`, plus la comparaison avec le projet rev.ng du même
+désassemblage `objdump -d`, plus la comparaison avec le projet de l'ancien moteur sur le même
 binaire — ce que le contrat autorise explicitement.
 
 ## 4. Tests
@@ -304,7 +304,7 @@ Nouveau fichier `service/test/rizin-recovery.test.ts` (5 tests) :
   `functions()` répond à chaque fois (relance + rejeu) ;
 - processus tué pendant une requête : la file ne reste pas bloquée ;
 - arrêt au changement de projet, mesuré sur le **pid réel** du processus :
-  1 vivant, 0 après un projet rev.ng, 1 après réouverture, 0 après arrêt du
+  1 vivant, 0 après un projet de l'ancien moteur, 1 après réouverture, 0 après arrêt du
   service ;
 - adaptateur d'adresses sur les cinq cas de `ls` (delta mesuré `0x400000`,
   aller-retour, adossement fichier).
@@ -319,8 +319,8 @@ Branche `feat/rizin-read-service`, image `ultraviolet:general-rzread`, conteneur
 
 ### Point 1 — `-B <base>` met **toutes** les sorties dans notre espace
 
-Le moteur démarre rizin avec `-B 0x400000` (base = `toRevng` de la plus basse
-`vaddr` PT_LOAD, mesurée). Aucune réécriture d'adresse après coup : `rizin-format.ts`
+Le moteur démarre rizin avec `-B 0x400000` (base = conversion de la plus basse
+`vaddr` PT_LOAD dans l'espace du service, mesurée). Aucune réécriture d'adresse après coup : `rizin-format.ts`
 ne réécrit que les **noms**.
 
 ```
@@ -375,8 +375,8 @@ avec leur adresse.
 | `GET /api/uv/index/strings` | `StringEntry[]` | 549 chaînes |
 | `GET /api/uv/xrefs?target=` | `{callers}` | `main` ← `0x406ab8` |
 
-`engine` est explicite sur les projets antérieurs (`"revng"` par défaut) et les
-routes `rz/*` sur un projet rev.ng répondent `409 wrong-engine`.
+`engine` est explicite sur les projets antérieurs et les
+routes `rz/*` sur un projet qui n'est pas rizin répondent `409 wrong-engine`.
 
 ### Couverture du C
 
@@ -428,7 +428,7 @@ Dont `service/test/rizin-format.test.ts` (formage sur fixtures **réelles** de
 `ls` : `pdfj`, `pdgj`, `izj`) et `service/test/rizin-recovery.test.ts`
 (relance + rejeu, arrêt au changement de projet, adaptateur d'adresses).
 
-## Renvoi 5 (dev-general) — avenant 1 : coloration rev.ng, préchargement
+## Renvoi 5 (dev-general) — avenant 1 : coloration au vocabulaire de l'ancien moteur, préchargement
 
 Branche `feat/rizin-read-service`, image `ultraviolet:general-rzread`, conteneurs
 `uv-rz5-gen` (après) et `uv-rz5-before` (avant, tête `2cfce82`), binaires
@@ -436,7 +436,7 @@ Branche `feat/rizin-read-service`, image `ultraviolet:general-rzread`, conteneur
 
 ### 1. Préchargement à l'import — mesuré
 
-`POST /projects` répond **201 `queued`** (comme rev.ng), la file fait passer le
+`POST /projects` répond **201 `queued`** (comme l'ancien moteur), la file fait passer le
 projet en `analyzing`, l'analyse tourne en arrière-plan, puis `ready`/`failed`.
 Le processus rizin reste vivant : la première ouverture trouve le moteur chaud.
 
@@ -475,7 +475,7 @@ exploitable. Le service réanalyse donc (`aaa`, 657 ms sur `ls`) à chaque
 démarrage de processus, et garde le cache de lecture pour que `index/*` réponde
 sans attendre. Les éditions sont rejouées depuis `rizin-edits.json`.
 
-### 3. C : `token` au vocabulaire de rev.ng
+### 3. C : `token` au vocabulaire de l'ancien moteur
 
 Types `syntax_highlight` réellement rencontrés sur `main` de `ls` (4 729
 annotations) : `comment` (1 406), `local_variable` (1 151), `constant_variable`
@@ -917,7 +917,7 @@ Binaires : `/bin/ls`, `sample-stripped`, `sample-pe.exe` (PE32+).
 | `xrefs` | `axtj` + fonction contenante | 1 appelant `entry0` `0x406aa0` |
 | `xrefs/address` | `axtj` | 1 ref, texte `call main` |
 | `binary/info` | fichier + `iSj`/`iSSj` | ELF64, 31 sections, 13 segments |
-| `binary/bytes` | fichier | identique à rev.ng (indépendant du moteur) |
+| `binary/bytes` | fichier | identique à celui de l'ancien moteur (lecture du fichier, indépendante du moteur) |
 | `binary/locate` | sections/segments + index | `0x404d10` → offset 19728, `.text`, `main` |
 | `resolve` | index Rizin | `0x404d10` → fonction ; `main` → fonction |
 | `search` | index Rizin | 9 résultats pour `ma` |
@@ -936,24 +936,24 @@ segments — documenté.
   concaténation vérifié — `ls` : **293** cibles (`bb_0x4069e4`), `sample-stripped` 57
   (`bb_0x401176`), `sample-pe` 1.
 
-### Callees de `main` (0x404d10) : rizin vs rev.ng
+### Callees de `main` (0x404d10) : rizin vs ancien moteur
 
-Comparaison **par adresse** (les noms diffèrent : rizin `sub_404670`, rev.ng
+Comparaison **par adresse** (les noms diffèrent : rizin `sub_404670`, ancien moteur
 `0x406b90`) :
 
 ```
-rizin : 67 cibles | rev.ng : 70 cibles  → écart 4,3 %
-sites : rizin 155 | rev.ng 166          → écart 6,6 %
+rizin : 67 cibles | ancien : 70 cibles  → écart 4,3 %
+sites : rizin 155 | ancien 166          → écart 6,6 %
 communes : 65
 rizin seul : ['fn:0x404670', 'import:exit']
-rev.ng seul : ['fn:0x406b90', 'fn:0x406ba0', 'fn:0x406c00', 'fn:0x40a1d0', 'import:free']
+ancien seul : ['fn:0x406b90', 'fn:0x406ba0', 'fn:0x406c00', 'fn:0x40a1d0', 'import:free']
 écarts de comptes : getopt_long 1/2, strncmp 5/6, les autres à l'identique
 ```
 
 Écarts **listés** : `0x404670` est le stub PLT de `free` (`iij` ne donne pas de
 `plt` pour `free`, donc il sort comme fonction au lieu de l'import), `exit` est
-un appel indirect résolu par rev.ng, et quatre cibles sans nom chez rizin sont
-nommées par rev.ng. Le critère ±10 % est tenu sur les sites (6,6 %) et sur les
+un appel indirect résolu par l'ancien moteur, et quatre cibles sans nom chez rizin sont
+nommées par l'ancien moteur. Le critère ±10 % est tenu sur les sites (6,6 %) et sur les
 cibles (4,3 %).
 
 ### Adresses Hex contrôlées
@@ -1011,7 +1011,7 @@ fonctions qui y commencent. Repli `seg_<n>` quand il n'y a pas de sections.
   .data.rel.ro  0x420fd0–0x423540  rw-  fichier  4776 |   0 fonctions
 ```
 
-→ mêmes noms que rev.ng (`.rela.dyn`, `.text`, `.rodata`, `.data.rel.ro`).
+→ mêmes noms que l'ancien moteur (`.rela.dyn`, `.text`, `.rodata`, `.data.rel.ro`).
 
 ```
 === sample-stripped : index/segments (4 entrées) ===
@@ -1051,7 +1051,7 @@ $ cd service && bun test
 ```
 
 `service/test/rizin-parity.test.ts` gagne deux tests : `loadedSegments` sur les
-13 en-têtes réels de `ls` (4 entrées nommées comme rev.ng, `ehdr`/`PHDR`/… exclus,
+13 en-têtes réels de `ls` (4 entrées nommées comme avec l'ancien moteur, `ehdr`/`PHDR`/… exclus,
 `.text` avec 2 fonctions) et le cas sans sections (`seg_0`…), plus la vérification
 qu'aucune pseudo-cible `"indirect"` n'est publiée et que `indirectSites` porte
 les sites.
@@ -1108,7 +1108,7 @@ rendue : c'est bien un refus, pas un succès silencieux.
 ### Routes servies pour Rizin
 
 `GET/POST /edits`, `POST /edits/undo`, `/edits/redo`, `GET /edits/current?target=`,
-`GET /types` — même format que rev.ng (`EditState` avec `undo`/`redo`/`canUndo`/
+`GET /types` — même format que l'ancien moteur (`EditState` avec `undo`/`redo`/`canUndo`/
 `canRedo`), journal **persistant propre au projet** :
 
 ```

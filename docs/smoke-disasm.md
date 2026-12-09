@@ -16,7 +16,7 @@ Fonction inconnue (`0xdead:Code_x86_64`) → **404 `unknown-function`**, requêt
 
 ### Octets contre `objdump -d` (10 instructions)
 
-Décalage fichier = `adresse rev.ng − 0x400000`.
+Décalage fichier = `adresse du service − 0x400000`.
 
 | Adresse | Octets du service | Octets `objdump -d` | Verdict |
 |---|---|---|---|
@@ -106,9 +106,9 @@ le projet actif.
 
 ## 5. `disasm-4` : commentaires, octets, et la mort du moteur
 
-### Cause du crash, reproduite sur le vrai rev.ng (sans mon service)
+### Cause du crash, reproduite sur le moteur d'alors, sans mon service
 
-Daemon rev.ng brut sur une copie de `sample-vm` (port 7779), diffs
+Daemon de l'ancien moteur, brut, sur une copie de `sample-vm` (port 7779), diffs
 `apply-diff` écrits à la main :
 
 ```console
@@ -124,12 +124,12 @@ Le daemon est mort. Pile d'appel dans son log :
 
 ```
 yield::CommentPlacementHelper<…>::CommentPlacementHelper(model::Function const&, …)
-  revng/include/revng/PTML/CommentPlacementHelper.h:284
+  <moteur>/include/<moteur>/PTML/CommentPlacementHelper.h:284
 … puis segfault
 ```
 
-**Cause** : retirer l'entrée `Index: 0` laisse l'entrée `Index: 1` seule. rev.ng
-exige des index contigus à partir de 0 et meurt au `disassemble` suivant. Ce
+**Cause** : retirer l'entrée `Index: 0` laisse l'entrée `Index: 1` seule. L'ancien
+moteur exigeait des index contigus à partir de 0 et mourait au `disassemble` suivant. Ce
 n'est donc pas la suppression en elle-même, c'est le trou dans les index.
 
 ### Correctif
@@ -193,6 +193,6 @@ ta consigne : **pas d'octets faux**, donc `bytes: ""`.
 ```
 
 Cas où les octets restent approchés, et **c'est dit** : quand l'instruction
-suivante est à plus de 15 octets (rev.ng rend parfois l'en-tête ELF comme
+suivante est à plus de 15 octets (l'ancien moteur rendait parfois l'en-tête ELF comme
 instruction), la fenêtre est bornée à 15 octets — visible sur sample-vm
 (`0x10002` → `4c4602010100000000000000000002`).

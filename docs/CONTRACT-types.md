@@ -17,9 +17,9 @@ On ne fait qu'**appliquer des types existants** ou des expressions construites �
   `/cabi-argument/…`, `/function/…`, `/dynamic-function/…` et `/type-definition/…`.
   Les cibles `/struct-field/…` ne portent que `rename`.
 - `sample-shared` (1 fonction) : 104 cibles `/local-variable/<fn>/<n>` (`var_0`, `var_1`…), avec `rename,editType`.
-- Dans les deux cas, le modèle YAML ne contient **aucune** clé `LocalVariables` ni `StackFrameType`.
-  rev.ng recrée donc les variables à chaque génération, et on ne sait pas encore où un nom ou un type
-  doit être écrit pour être conservé. **C'est le premier point à prouver.**
+- Dans les deux cas, le modèle YAML ne contient **aucune** clé `LocalVariables` ni `StackFrameType` :
+  le modèle est régénéré à chaque analyse, variables comprises, et l'endroit où un nom ou un type doit
+  être écrit pour être conservé était le premier point à prouver.
 - Copies des binaires : `samples/`
   (`sample-shared`, `sample-vm`). Ce sont les binaires de Thomas : ne pas les commiter.
 
@@ -36,12 +36,12 @@ de type sous forme de texte (`"int32_t"`, `"const char *"`), et `label` vaut par
 ### Expression de type acceptée
 `<nom de type> [const] [*…] [ [N] ]`, par exemple : `int32_t`, `uint8_t *`, `const char *`, `struct_767 *`,
 `uint8_t[16]`, `char **`.
-- Le nom doit désigner un type **qui existe** : un primitif rev.ng (le service établit la liste exacte, du type
-  `int8_t`…`uint64_t`, `generic*_t`, `float*`, `void`, `bool` selon ce que le modèle v15 accepte) ou un type
+- Le nom doit désigner un type **qui existe** : un primitif du moteur (le service établit la liste exacte, du type
+  `int8_t`…`uint64_t`, `generic*_t`, `float*`, `void`, `bool` selon ce que le modèle accepte) ou un type
   nommé du modèle (`TypeDefinitions`). Sinon : `400 unknown-type`, avec un message qui cite le nom.
 - Une syntaxe invalide donne `400 invalid-type`. `void` est interdit seul, sauf pour un type de retour.
-- Une taille incompatible (par exemple un argument de 8 octets retypé en tableau de 64), si rev.ng la refuse :
-  `409 type-conflict`, avec le message de rev.ng reformulé en anglais.
+- Une taille incompatible (par exemple un argument de 8 octets retypé en tableau de 64), si le moteur la refuse :
+  `409 type-conflict`, avec le message du moteur reformulé en anglais.
 
 ## Nouvelle route
 | Méthode | Route | Réponse |
@@ -61,17 +61,17 @@ type TypeEntry = {
 - Undo et redo de `retype` suivent le même mécanisme que `rename` : diff inverse et contrôle `history-conflict`.
 - Une cible qui n'est pas prouvée reste en `422 unsupported-target`, avec un message qui dit ce qui manque.
   **Aucune cible n'est activée sans preuve réelle.**
-- **`409 type-ignored`** (avenant du 2026-11-26) : rev.ng inscrit le `Type` d'une `LocalVariable` dans le
+- **`409 type-ignored`** (avenant du 2026-11-26) : le moteur inscrit le `Type` d'une `LocalVariable` dans le
   modèle mais conserve parfois le type qu'il a inféré ; le C ne change alors pas. Le service relit le C
-  après application, **annule le diff** et répond
-  `409 {"error":{"code":"type-ignored","message":"rev.ng kept the inferred type int32_t for this variable."}}`.
-  Aucune édition ne « réussit » sans effet visible. Mesuré sur `sample-vm` : 7 refus et 5 succès sur 12
+  après application, **annule l'édition** et répond
+  `409 {"error":{"code":"type-ignored","message":"The engine kept the inferred type int32_t for this variable."}}`.
+  Aucune édition ne « réussit » sans effet visible. Mesuré à l'époque sur `sample-vm` : 7 refus et 5 succès sur 12
   combinaisons variable × type (`docs/archive/smoke-types.md` §3).
 - **`409 shared-location`** (avenant du 2026-11-26) : avant d'appliquer un `rename` ou un `retype` sur
   `/local-variable/…`, le service compte les variables de la fonction qui partagent la même `Location`.
   S'il y en a plus d'une, il **n'applique rien** et répond
-  `409 {"error":{"code":"shared-location","message":"This variable shares its location with N other variables; rev.ng would apply the change to all of them."}}`.
-  C'est une limite de rev.ng (l'entrée `LocalVariable` est appliquée à toutes les variables de même
+  `409 {"error":{"code":"shared-location","message":"This variable shares its location with N other variables; the change would apply to all of them."}}`.
+  C'est une limite du modèle (l'entrée `LocalVariable` est appliquée à toutes les variables de même
   `Location`) : sur `sample-shared`, les 50 variables partagent une seule adresse, donc aucun renommage n'y est possible.
 - Après un `retype`, l'epoch change. L'index de lecture (bloc Lecture) se reconstruit comme après un renommage.
 - Toutes les opérations passent par la file sérialisée du moteur.

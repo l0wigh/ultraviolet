@@ -1,7 +1,7 @@
 # Contrat — Émulation
 
 Émulateur : **Qiling 1.4.6 / Unicorn 2.1.4**, dans un venv isolé (`/opt/uv-emu`), jamais le Python
-de rev.ng. Les mesures qui fondent ce contrat sont dans `docs/EMU-SPIKES.md` (bloc E0) ; les points
+embarqué par les moteurs. Les mesures qui fondent ce contrat sont dans `docs/EMU-SPIKES.md` (bloc E0) ; les points
 « Ajustements après E0 » du plan priment sur le plan initial et sont repris ici.
 
 ## Protocole démon (stdin/stdout, JSON lines, une commande en vol)
