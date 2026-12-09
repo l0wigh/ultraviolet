@@ -33,6 +33,7 @@ function readyProject(id = "p1", name = "ls") {
     size: 1000,
     sha256: "a".repeat(64),
     status: "ready" as const,
+    engine: "rizin" as const,
     createdAt: "2026-01-01T10:00:00.000Z",
     timeoutMs: 30 * 60 * 1000,
     elapsedMs: 10,
@@ -48,7 +49,7 @@ async function openWorkspace(options: FakeServiceOptions = {}) {
   const service = install(options);
   window.location.hash = "#/project/p1";
   const view = render(<App />);
-  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy(), { timeout: 5000 });
   // L'epoch arrive avec le statut du service. Tant qu'il n'est pas connu, la clé
   // d'artefact change (0 → epoch réel) et le document est rechargé : un menu
   // ouvert à ce moment-là serait refermé. On attend donc l'état réel.
