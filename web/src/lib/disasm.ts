@@ -1,10 +1,10 @@
 /**
- * Aides du désassembleur : extraction des instructions du PTML rev.ng,
+ * Aides du désassembleur : extraction des instructions du PTML,
  * colonne d'adresse façon IDA, octets, et calcul de la colonne des commentaires.
  *
  * Le PTML reste la source du rendu (couleurs, actions) : on en retire seulement
  * l'adresse inline (elle passe dans sa propre colonne) et le commentaire natif
- * de rev.ng, pour ne pas l'afficher en double.
+ * du service, pour ne pas l'afficher en double.
  */
 import type { DisasmLine, OperandFormat } from "../api/types";
 import { formatFor, literalTooltip, parseLiteral, renderLiteral } from "./number";
@@ -263,7 +263,7 @@ export function parseDisasmRows(
     if (!address) continue;
     const line = byAddress.get(address);
 
-    // Commentaire natif de rev.ng : une ligne à part dans l'instruction, avec
+    // Commentaire natif du service : une ligne à part dans l'instruction, avec
     // les jetons `comment`. On retire le bloc entier et on garde son texte en
     // secours, tant que le service ne fournit pas `lines[].comment`.
     let nativeComment: string | null = null;
@@ -330,7 +330,7 @@ export function parseDisasmRows(
       text,
       tokens,
       operands,
-      // Cible de saut/appel : rev.ng porte souvent la référence sur l'opérande
+      // Cible de saut/appel : le PTML porte souvent la référence sur l'opérande
       // et pas sur l'élément d'instruction. La **dernière** référence de
       // l'instruction est celle de l'opérande (la première peut être la
       // fonction courante) ; à défaut, celle de l'instruction.

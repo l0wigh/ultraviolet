@@ -32,7 +32,6 @@ function AppContent() {
       <>
         <GenerativeBackdrop />
         <Home
-          demo={isDemoMode()}
           onOpen={(projectId) => navigate({ name: "workspace", projectId, functionId: null, at: null })}
         />
       </>
