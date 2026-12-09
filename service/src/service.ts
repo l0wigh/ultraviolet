@@ -3007,10 +3007,7 @@ export class UltravioletService {
 			if (context instanceof Response) return [];
 			return symbolsFromGhidra(context.model.functions, (address) => context.map.toCanonical(address));
 		}
-		const epoch = await this.#currentEpoch(projectId);
-		if (epoch instanceof Response) return [];
-		const functions = this.#indexer.read<FunctionEntry[]>(projectId, "functions.json", epoch);
-		return functions ? symbolsFromRevng(functions) : [];
+		return [];
 	}
 
 	/** Ajoute `pcSymbol` à un état et `symbol` aux entrées de pile. */
@@ -3534,10 +3531,7 @@ export class UltravioletService {
 				return null;
 			}
 		}
-		const epoch = await this.#currentEpoch(activeId);
-		if (epoch instanceof Response) return null;
-		const functions = this.#indexer.read<FunctionEntry[]>(activeId, "functions.json", epoch);
-		return functions === undefined || functions === null ? null : functions.length;
+		return null;
 	}
 
 	/** `GET /api/uv/patches`. */
