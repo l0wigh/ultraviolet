@@ -108,15 +108,16 @@ describe("Home — liste des projets", () => {
 });
 
 describe("Home — accueil compact (1024×600)", () => {
-  const SHORT = "[@media(max-height:700px)_and_(max-width:1099px)]";
+  const NARROW = "max-[1099px]";
 
-  it("Identity passe en ligne avec un logo réduit sur écran court et étroit", async () => {
+  it("Identity passe en ligne avec un logo réduit sous 1100 px, quelle que soit la hauteur", async () => {
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
     const identity = screen.getByLabelText("Identity");
     const row = identity.querySelector("h1")!.parentElement!;
-    expect(row.className).toContain(`${SHORT}:flex-row`);
-    expect(identity.querySelector("h1")!.className).toContain(`${SHORT}:w-[170px]`);
+    expect(row.className).toContain(`${NARROW}:flex-row`);
+    expect(row.className).not.toContain("max-height");
+    expect(identity.querySelector("h1")!.className).toContain(`${NARROW}:w-[170px]`);
   });
 
   it("Projects et Release NFO se serrent sur écran court", async () => {

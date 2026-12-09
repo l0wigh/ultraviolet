@@ -302,10 +302,10 @@ export function Home({ onOpen, demo = false }: Props) {
           {/* Colonne gauche : identité + nouvelle analyse */}
           <div className="flex min-h-0 flex-col gap-[11px]">
             <section className="uv-island gap-3 px-[18px] py-4" aria-label="Identity">
-              {/* Logo et texte côte à côte dès 1100 px : le logo réduit garde la
-                  page dans la fenêtre, sans rogner l'accroche à sa droite. */}
-              <div className="flex flex-col gap-3 min-[1100px]:flex-row min-[1100px]:items-center min-[1100px]:gap-4 [@media(max-height:700px)_and_(max-width:1099px)]:flex-row [@media(max-height:700px)_and_(max-width:1099px)]:items-center [@media(max-height:700px)_and_(max-width:1099px)]:gap-4">
-                <h1 className="m-0 w-full max-w-[420px] font-normal min-[1100px]:w-[clamp(340px,26vw,380px)] min-[1100px]:shrink-0 [@media(max-height:700px)_and_(max-width:1099px)]:w-[170px] [@media(max-height:700px)_and_(max-width:1099px)]:shrink-0">
+              {/* Logo et texte côte à côte à toute largeur : réduit à 170 px sous
+                  1100 px, il garde la page dans la fenêtre, quelle que soit la hauteur. */}
+              <div className="flex flex-col gap-3 min-[1100px]:flex-row min-[1100px]:items-center min-[1100px]:gap-4 max-[1099px]:flex-row max-[1099px]:items-center max-[1099px]:gap-4">
+                <h1 className="m-0 w-full max-w-[420px] font-normal min-[1100px]:w-[clamp(340px,26vw,380px)] min-[1100px]:shrink-0 max-[1099px]:w-[170px] max-[1099px]:shrink-0">
                   <WarezLogo variant="compact" />
                 </h1>
                 <div className="flex min-w-0 flex-col gap-[6px]">
