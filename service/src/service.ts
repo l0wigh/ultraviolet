@@ -5299,22 +5299,12 @@ export class UltravioletService {
 				indirectSites,
 			});
 		}
-		const data = await this.#navData();
-		if (data instanceof Response) return data;
-		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-		const wanted = normalizeFunctionId(functionParam);
-		const known = data.functions.some((entry) => normalizeFunctionId(entry.id) === wanted);
-		if (!known) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-		const { callees, data: references } = xrefsFrom(
-			data.references,
-			wanted,
-			data.functions,
-			data.strings,
-			data.callers,
-			data.relays,
-			data.importSlots,
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
 		);
-		return json({ epoch: data.epoch, function: `/function/${functionParam.replace(/^\/function\//, "")}`, callees, data: references });
 	}
 
 	/** `GET /api/uv/callgraph?function=&direction=&depth=` — arbre d'appels. */
@@ -5413,28 +5403,12 @@ export class UltravioletService {
 				root: await build(rootId, entry.name, depthParam, new Set()),
 			});
 		}
-		const data = await this.#navData();
-		if (data instanceof Response) return data;
-		const functionParam = url.searchParams.get("function");
-		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-		const direction = url.searchParams.get("direction") ?? "callees";
-		if (direction !== "callers" && direction !== "callees") {
-			return apiError("invalid-request", 'direction must be "callers" or "callees".', 400);
-		}
-		const depthParam = Number.parseInt(url.searchParams.get("depth") ?? "1", 10);
-		if (!Number.isFinite(depthParam) || depthParam < 1 || depthParam > CALLGRAPH_MAX_DEPTH) {
-			return apiError("invalid-request", `depth must be between 1 and ${CALLGRAPH_MAX_DEPTH}.`, 400);
-		}
-		const wanted = normalizeFunctionId(functionParam);
-		if (!data.functions.some((entry) => normalizeFunctionId(entry.id) === wanted)) {
-			return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-		}
-		return json({
-			epoch: data.epoch,
-			direction,
-			depth: depthParam,
-			root: callgraph(wanted, data.references, data.functions, direction, depthParam, data.relays),
-		});
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
+		);
 	}
 
 	/** `GET /api/uv/rz/disasm?function=` — désassemblage au format du contrat. */
@@ -6065,12 +6039,8 @@ export class UltravioletService {
 			const refs = ghidraAddressRefs(context.model, context.map, parsed);
 			return json({ epoch: 0, engine: "ghidra", address: `0x${parsed.toString(16)}`, refs });
 		}
-		const epoch = await this.#currentEpoch(activeId);
-		if (epoch instanceof Response) return epoch;
-		const refs = this.#indexer.read<Record<string, AddressRef[]>>(activeId, "address-xrefs.json", epoch);
-		if (refs === null) return this.#indexPending(activeId, epoch);
-		const key = `0x${parsed.toString(16)}`;
-		return json({ epoch, address: key, refs: refs[key] ?? [] });
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return json({ epoch: 0, address: `0x${parsed.toString(16)}`, refs: [] });
 	}
 
 	#rzStoredOptions(projectId: string): Record<string, boolean | number> {
