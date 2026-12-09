@@ -83,7 +83,7 @@ export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, o
         aria-label="Dismiss patch notice"
         title="Dismiss for this session"
         onClick={onDismiss}
-        className="shrink-0 rounded px-1 text-t2 hover:text-t1"
+        className="shrink-0 rounded-sm px-1 text-t2 hover:text-t1"
       >
         ×
       </button>

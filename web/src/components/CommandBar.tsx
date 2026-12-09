@@ -509,7 +509,7 @@ export function CommandBar({
                     <button
                       type="button"
                       onClick={copyOutput}
-                      className="rounded border border-border bg-well px-[7px] py-[2px] text-ash-lilac hover:text-soft-quartz"
+                      className="rounded-sm border border-border bg-well px-[7px] py-[2px] text-ash-lilac hover:text-soft-quartz"
                     >
                       {copied ? "Copied" : "Copy"}
                     </button>
@@ -520,7 +520,7 @@ export function CommandBar({
                     onClick={closeDrawer}
                     className="inline-flex items-center gap-[6px] text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:text-soft-quartz"
                   >
-                    <kbd className="rounded border border-border px-1 font-mono text-[calc(10px*var(--uv-ui-scale))]">Esc</kbd>
+                    <kbd className="rounded-sm border border-border px-1 font-mono text-[calc(10px*var(--uv-ui-scale))]">Esc</kbd>
                     <span aria-hidden="true">×</span>
                   </button>
                 </span>
@@ -537,7 +537,7 @@ export function CommandBar({
                               data-help-row=""
                               aria-label={`Prefill ${row.fill.trim()}`}
                               onClick={() => prefill(row.fill)}
-                              className="block w-full truncate rounded px-2 py-[2px] text-left font-mono text-soft-quartz hover:bg-elevated focus:bg-elevated focus:outline-none"
+                              className="block w-full truncate rounded-md px-2 py-[2px] text-left font-mono text-soft-quartz hover:bg-elevated focus:bg-elevated focus:outline-none"
                             >
                               {row.usage}
                             </button>
@@ -586,7 +586,7 @@ export function CommandBar({
               title="Ctrl+. switches uv> and rz>"
               onClick={toggleMode}
               className={[
-                "shrink-0 rounded border px-2 font-mono text-[calc(12px*var(--uv-ui-scale))] hover:text-soft-quartz",
+                "shrink-0 rounded-full border px-2 font-mono text-[calc(12px*var(--uv-ui-scale))] hover:text-soft-quartz",
                 mode === "rz" ? "border-horizon-glow text-soft-quartz" : "border-glass-white-10 text-lilac-beam",
               ].join(" ")}
             >
@@ -630,7 +630,7 @@ export function CommandBar({
             onKeyDown={onKeyDown}
             spellCheck={false}
             autoComplete="off"
-            className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none aria-busy:opacity-60"
+            className="min-w-0 flex-1 rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none aria-busy:opacity-60"
           />
           {/* zone toujours montée : une région aria-live doit exister avant son texte */}
           <span aria-live="polite" className="flex min-w-0 max-w-[40%] shrink items-center">

@@ -253,7 +253,7 @@ export function Home({ onOpen, demo = false }: Props) {
               onChange={(event) => setQuery(event.target.value)}
               className={`min-w-0 flex-1 bg-transparent ${small} text-t1 outline-none placeholder:text-t2`}
             />
-            <kbd className="shrink-0 rounded border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
+            <kbd className="shrink-0 rounded-sm border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
               Ctrl P
             </kbd>
           </label>
@@ -340,7 +340,7 @@ export function Home({ onOpen, demo = false }: Props) {
                   <button
                     type="button"
                     onClick={() => onOpen("demo")}
-                    className="h-8 rounded-[7px] border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover"
+                    className="h-8 rounded-md border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover"
                   >
                     Open demo workspace
                   </button>
@@ -372,14 +372,14 @@ export function Home({ onOpen, demo = false }: Props) {
                         type="button"
                         onClick={() => input.current?.click()}
                         disabled={uploading}
-                        className="h-8 rounded-[7px] border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
+                        className="h-8 rounded-md border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
                       >
                         {uploading ? "Uploading…" : "Import a binary…"}
                       </button>
                       <button
                         type="button"
                         onClick={() => onOpen("demo")}
-                        className={`inline-flex h-8 items-center rounded-[7px] border border-border bg-well px-3 ${small} font-medium text-t2 hover:border-iris-bright hover:text-t1`}
+                        className={`inline-flex h-8 items-center rounded-md border border-border bg-well px-3 ${small} font-medium text-t2 hover:border-iris-bright hover:text-t1`}
                       >
                         Open demo
                       </button>
@@ -408,7 +408,7 @@ export function Home({ onOpen, demo = false }: Props) {
                       {ENGINE_HELP[engine]}
                     </p>
                     {engine === "ghidra" ? (
-                      <label className={`flex cursor-pointer items-start gap-[9px] rounded-[7px] border border-border bg-well px-[10px] py-2 ${small} text-t2`}>
+                      <label className={`flex cursor-pointer items-start gap-[9px] rounded-md border border-border bg-well px-[10px] py-2 ${small} text-t2`}>
                         <input
                           type="checkbox"
                           aria-label="Full analysis"
@@ -487,14 +487,14 @@ export function Home({ onOpen, demo = false }: Props) {
                         <li
                           key={project.id}
                           data-project={project.id}
-                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-transparent px-[11px] py-[10px] hover:border-border hover:bg-island-head"
+                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-transparent px-[11px] py-[10px] hover:border-border hover:bg-island-head"
                         >
                           <div className="flex min-w-0 flex-col gap-[3px]">
                             <div className="flex min-w-0 items-center gap-2">
                               <span className="truncate font-mono text-[calc(12.5px*var(--uv-ui-scale))] font-semibold text-t1">
                                 {project.name}
                               </span>
-                              <span className="shrink-0 rounded bg-elevated px-[6px] py-px font-mono text-[calc(10.5px*var(--uv-ui-scale))] text-iris-soft">
+                              <span className="shrink-0 rounded-sm bg-elevated px-[6px] py-px font-mono text-[calc(10.5px*var(--uv-ui-scale))] text-iris-soft">
                                 {ENGINE_LABEL[project.engine ?? "revng"]}
                               </span>
                             </div>

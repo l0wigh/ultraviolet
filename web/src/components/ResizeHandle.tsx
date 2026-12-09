@@ -124,7 +124,7 @@ export function ResizeHandle({
       />
       <span
         aria-hidden="true"
-        className="absolute inset-y-0 left-0 w-full rounded group-hover:bg-horizon-glow/10"
+        className="absolute inset-y-0 left-0 w-full rounded-sm group-hover:bg-horizon-glow/10"
       />
     </div>
   );

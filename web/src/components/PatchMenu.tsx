@@ -90,7 +90,7 @@ export function PatchMenu({
       aria-label="Patch"
       data-patch-menu
       style={{ position: "fixed", left: x, top: y }}
-      className="z-50 min-w-[200px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+      className="z-50 min-w-[200px] rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
     >
       <MenuGroups groups={[{ name: "patch", items: patchMenuItems(actions, onClose) }]} />
     </div>

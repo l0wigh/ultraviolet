@@ -25,7 +25,7 @@ interface Props {
 }
 
 const PILL =
-  "inline-flex h-[22px] cursor-pointer items-center rounded-full border border-border px-[9px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz";
+  "inline-flex h-[22px] cursor-pointer items-center rounded-md border border-border px-[9px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz";
 
 export function DisasmTools({
   instructions,

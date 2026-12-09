@@ -19,7 +19,7 @@ export function MenuItem({
       onClick={onClick}
       data-shortcut={shortcut}
       aria-keyshortcuts={shortcut}
-      className={`flex w-full items-center justify-between gap-6 rounded px-2 py-1 text-left after:font-mono after:text-[calc(10px*var(--uv-ui-scale))] after:text-dim-fog after:content-[attr(data-shortcut)] hover:bg-glass-white-04 ${
+      className={`flex w-full items-center justify-between gap-6 rounded-md px-2 py-1 text-left after:font-mono after:text-[calc(10px*var(--uv-ui-scale))] after:text-dim-fog after:content-[attr(data-shortcut)] hover:bg-glass-white-04 ${
         danger ? "text-danger-soft" : "text-soft-quartz"
       }`}
     >

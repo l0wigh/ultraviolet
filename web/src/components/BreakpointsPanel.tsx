@@ -38,10 +38,10 @@ export function BreakpointsPanel({ breakpoints, watchpoints, active, onEdit, onR
               {bp.address}
             </button>
             <span className="min-w-0 flex-1 truncate text-dim-fog">{describe(bp)}</span>
-            <button type="button" aria-label={`Edit breakpoint ${bp.address}`} className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px]" onClick={() => onEdit(bp.address)} disabled={!active}>
+            <button type="button" aria-label={`Edit breakpoint ${bp.address}`} className="shrink-0 whitespace-nowrap rounded-sm border border-glass-white-10 px-2 py-[1px]" onClick={() => onEdit(bp.address)} disabled={!active}>
               Condition / Action…
             </button>
-            <button type="button" aria-label={`Remove breakpoint ${bp.address}`} className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px]" onClick={() => onRemove(bp.address)}>
+            <button type="button" aria-label={`Remove breakpoint ${bp.address}`} className="shrink-0 whitespace-nowrap rounded-sm border border-glass-white-10 px-2 py-[1px]" onClick={() => onRemove(bp.address)}>
               Remove
             </button>
           </li>
@@ -62,7 +62,7 @@ export function BreakpointsPanel({ breakpoints, watchpoints, active, onEdit, onR
             <span className="min-w-0 flex-1 truncate text-dim-fog">
               {watch.size > 0 ? `${watch.size} byte(s) · ${watch.access}` : "address only"}
             </span>
-            <button type="button" aria-label={`Remove watchpoint ${watch.address}`} className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px]" onClick={() => onRemoveWatch(watch.address)}>
+            <button type="button" aria-label={`Remove watchpoint ${watch.address}`} className="shrink-0 whitespace-nowrap rounded-sm border border-glass-white-10 px-2 py-[1px]" onClick={() => onRemoveWatch(watch.address)}>
               Remove
             </button>
           </li>

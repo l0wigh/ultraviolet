@@ -126,7 +126,7 @@ export function SettingsPopover({ functionCount }: { functionCount?: number } = 
                 }
                 setFont(value);
               }}
-              className="rounded border border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz"
+              className="rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz"
             >
               {CODE_FONTS.map((font) => (
                 <option key={font} value={font}>
@@ -150,7 +150,7 @@ export function SettingsPopover({ functionCount }: { functionCount?: number } = 
                 // le code garde la police en cours
                 if (value.trim().length > 0) setLayoutPrefs({ codeFont: value.trim() });
               }}
-              className="rounded border border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz"
+              className="rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-1 text-soft-quartz"
             />
           ) : null}
 
@@ -200,7 +200,7 @@ export function SettingsPopover({ functionCount }: { functionCount?: number } = 
               setCustomActive(false);
               setCustomFont("");
             }}
-            className="w-fit rounded-full border border-glass-white-10 px-3 py-[2px] text-ash-lilac hover:text-soft-quartz"
+            className="w-fit rounded-md border border-glass-white-10 px-3 py-[2px] text-ash-lilac hover:text-soft-quartz"
           >
             Reset
           </button>

@@ -1002,7 +1002,7 @@ export function DisasmView({
                 setGotoError(null);
               }
             }}
-            className="w-72 rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+            className="w-72 rounded-md border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
           />
           {gotoSuggestions.length > 0 ? (
             <ul aria-label="Jump suggestions" className="mt-1">
@@ -1229,7 +1229,7 @@ export function DisasmView({
                 aria-label="Close xrefs"
                 title="Close (Esc)"
                 onClick={closeXrefs}
-                className="ml-auto rounded px-1 text-[calc(13px*var(--uv-ui-scale))] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
+                className="ml-auto rounded-sm px-1 text-[calc(13px*var(--uv-ui-scale))] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
               >
                 ×
               </button>

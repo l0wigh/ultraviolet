@@ -249,7 +249,7 @@ export function DebugDrawer({
             data-debug-tab={entry.id}
             aria-selected={tab === entry.id}
             className={[
-              "shrink-0 whitespace-nowrap rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] transition",
+              "shrink-0 whitespace-nowrap rounded-md px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] transition",
               tab === entry.id ? "bg-elevated text-t1" : "text-dim-fog hover:text-soft-quartz",
             ].join(" ")}
             onClick={() => onTab(entry.id)}

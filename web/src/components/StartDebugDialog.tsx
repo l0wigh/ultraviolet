@@ -29,8 +29,8 @@ interface Props {
 }
 
 const FIELD =
-  "w-full rounded border border-glass-white-10 bg-glass-white-04 px-2 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none";
-const BUTTON = "rounded-full border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))]";
+  "w-full rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none";
+const BUTTON = "rounded-md border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))]";
 
 interface DraftArg {
   type: EmuArg["type"];
@@ -79,12 +79,12 @@ export function StartDebugDialog({
       <div
         role="dialog"
         aria-label="Start debug session"
-        className="max-h-[80vh] w-[460px] overflow-auto rounded-lg border border-glass-white-10 bg-void-plum p-4 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
+        className="max-h-[80vh] w-[460px] overflow-auto rounded-xl border border-glass-white-10 bg-void-plum p-4 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
       >
         <h2 className="mb-3 text-[calc(13px*var(--uv-ui-scale))] font-semibold">Debug — {projectName}</h2>
 
         {error ? (
-          <div data-emu-error={errorCode ?? "error"} className="mb-3 rounded border border-danger-line bg-danger-tint px-2 py-1 text-danger">
+          <div data-emu-error={errorCode ?? "error"} className="mb-3 rounded-md border border-danger-line bg-danger-tint px-2 py-1 text-danger">
             <p>{error}</p>
             {errorCode === "emu_unsupported_format" && mode === "process" ? (
               <button type="button" aria-label="Use function mode" className={`${BUTTON} mt-2 border-danger-line`} onClick={switchToFunction}>
@@ -193,7 +193,7 @@ export function StartDebugDialog({
           <button
             type="button"
             aria-label="Start emulation"
-            className="rounded-full border border-horizon-glow px-3 py-[3px] text-horizon-glow"
+            className="rounded-md border border-horizon-glow px-3 py-[3px] text-horizon-glow"
             onClick={() =>
               onStart({
                 argv: argv.trim().length > 0 ? argv.trim().split(/\s+/) : [],

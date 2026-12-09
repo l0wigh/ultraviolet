@@ -1778,7 +1778,7 @@ export function RizinWorkspace({
                 setComment(null);
               }
             }}
-            className="ml-2 w-[200px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
+            className="ml-2 w-[200px] rounded-md border border-glass-white-10 bg-glass-white-04 px-1 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
           />
         ) : (
           <AsmComment
@@ -1885,14 +1885,14 @@ export function RizinWorkspace({
             data-span-target={span.target}
             onClick={() => onNavigate(span.target as string)}
             onContextMenu={openEditMenu}
-            className={`hover:underline ${highlighted ? "rounded bg-horizon-glow/20" : ""}`}
+            className={`hover:underline ${highlighted ? "rounded-sm bg-horizon-glow/20" : ""}`}
           >
             <span data-token={token} onClick={() => setSelectedSpan(span.target as string)}>
               {slice}
             </span>
           </button>
         ) : (
-          <span key={`s${position++}`} data-token={token} className={highlighted ? "rounded bg-horizon-glow/20" : undefined}>
+          <span key={`s${position++}`} data-token={token} className={highlighted ? "rounded-sm bg-horizon-glow/20" : undefined}>
             {slice}
           </span>
         ),
@@ -2015,7 +2015,7 @@ export function RizinWorkspace({
                 setGoTo(null);
               }
             }}
-            className="w-64 rounded-full border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
+            className="w-64 rounded-md border border-glass-white-10 bg-glass-white-04 px-3 py-[3px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
           />
         </div>
       ) : null}
@@ -2264,7 +2264,7 @@ export function RizinWorkspace({
                 setAddressXrefs(null);
                 scroller.current?.focus({ preventScroll: true });
               }}
-              className="ml-auto rounded px-1 text-dim-fog hover:text-soft-quartz"
+              className="ml-auto rounded-sm px-1 text-dim-fog hover:text-soft-quartz"
             >
               ×
             </button>
@@ -2413,10 +2413,10 @@ export function RizinWorkspace({
       {pendingApply ? (
         <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
           <span>Type {pendingApply.typeName} created.</span>
-          <button type="button" onClick={() => void applyPendingType()} className="rounded-full border border-horizon-glow/60 px-2 py-[1px]">
+          <button type="button" onClick={() => void applyPendingType()} className="rounded-md border border-horizon-glow/60 px-2 py-[1px]">
             Apply to {pendingApply.kind === "global" ? "global" : "variable"}
           </button>
-          <button type="button" onClick={() => setPendingApply(null)} className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac">
+          <button type="button" onClick={() => setPendingApply(null)} className="rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac">
             Dismiss
           </button>
         </div>
@@ -2507,7 +2507,7 @@ export function RizinWorkspace({
               <div key="cc" className="relative">
                 <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={m.ccOpen}
                   onClick={() => setEditMenu((current) => (current ? { ...current, ccOpen: !current.ccOpen } : current))}
-                  className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
                   <span>Calling convention</span>
                   <span aria-hidden="true">▸</span>
                 </button>
@@ -2516,7 +2516,7 @@ export function RizinWorkspace({
                     {m.info.ccList.map((cc) => (
                       <button key={cc} type="button" role="menuitemradio" aria-checked={cc === m.info?.cc}
                         onClick={() => { close(); void runFunctionAction("set-cc", m.target, cc); }}
-                        className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
+                        className="block w-full rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
                         {cc === m.info?.cc ? "✓ " : ""}{cc}
                       </button>
                     ))}
@@ -2537,19 +2537,19 @@ export function RizinWorkspace({
           );
           destructive.push(
             m.confirmDelete ? (
-              <div key="delete-fn" className="rounded border border-danger-line/40 p-1">
+              <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
                 <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
                   Delete function {m.info.name ?? m.target}?
                 </p>
                 <div className="flex gap-1">
                   <button type="button" role="menuitem"
                     onClick={() => { const address = m.info?.address; close(); if (address) void runFunctionAction("delete-function", `/address/${address}`, ""); }}
-                    className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                    className="rounded-md bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
                     Confirm delete
                   </button>
                   <button type="button" role="menuitem"
                     onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
-                    className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                    className="rounded-md px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
                     Cancel
                   </button>
                 </div>
@@ -2630,7 +2630,7 @@ export function RizinWorkspace({
           );
           destructive.push(
             m.confirmDeleteType ? (
-              <div key="delete-type" className="rounded border border-danger-line/40 p-1">
+              <div key="delete-type" className="rounded-md border border-danger-line/40 p-1">
                 <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
                   Delete {typeInfo.name}
                   {typeInfo.usages.length > 0
@@ -2641,12 +2641,12 @@ export function RizinWorkspace({
                 <div className="flex gap-1">
                   <button type="button" role="menuitem"
                     onClick={() => { close(); void onEdit?.("delete-type", `/type/${typeInfo.name}`, "").catch((cause) => setNotice(cause instanceof Error ? cause.message : String(cause))); }}
-                    className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                    className="rounded-md bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
                     Confirm delete
                   </button>
                   <button type="button" role="menuitem"
                     onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: false } : current))}
-                    className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                    className="rounded-md px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
                     Cancel
                   </button>
                 </div>
@@ -2666,7 +2666,7 @@ export function RizinWorkspace({
             role="menu"
             aria-label="Edit"
             style={{ position: "fixed", left: m.x, top: m.y }}
-            className="z-50 min-w-[200px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+            className="z-50 min-w-[200px] rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
           >
             <MenuGroups
               groups={[
@@ -2685,7 +2685,7 @@ export function RizinWorkspace({
           role="menu"
           aria-label="Decompiler options"
           style={{ position: "fixed", left: optionsMenu.x, top: optionsMenu.y }}
-          className="z-50 max-h-[70vh] min-w-[240px] overflow-auto rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+          className="z-50 max-h-[70vh] min-w-[240px] overflow-auto rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
         >
           <p className="px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">Decompiler options</p>
           {optionsMenu.options
@@ -2698,7 +2698,7 @@ export function RizinWorkspace({
                 role="menuitemcheckbox"
                 aria-checked={option.value === true}
                 onClick={() => void changeOption(option.key, option.value !== true)}
-                className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
+                className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
               >
                 <span>{option.label}</span>
                 <span aria-hidden="true">{option.value === true ? "✓" : ""}</span>
@@ -2709,7 +2709,7 @@ export function RizinWorkspace({
             role="menuitem"
             aria-expanded={optionsMenu.more}
             onClick={() => setOptionsMenu((current) => (current ? { ...current, more: !current.more } : current))}
-            className="block w-full rounded px-2 py-1 text-left text-lilac-beam hover:bg-glass-white-04"
+            className="block w-full rounded-md px-2 py-1 text-left text-lilac-beam hover:bg-glass-white-04"
           >
             More…
           </button>
@@ -2725,7 +2725,7 @@ export function RizinWorkspace({
                     role="menuitemcheckbox"
                     aria-checked={option.value === true}
                     onClick={() => void changeOption(option.key, option.value !== true)}
-                    className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
                   >
                     <span>{option.label}</span>
                     <span aria-hidden="true">{option.value === true ? "✓" : ""}</span>
@@ -2748,7 +2748,7 @@ export function RizinWorkspace({
                         const value = Number((event.target as HTMLInputElement).value);
                         void changeOption(option.key, value);
                       }}
-                      className="w-20 rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] font-mono text-soft-quartz"
+                      className="w-20 rounded-md border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] font-mono text-soft-quartz"
                     />
                   </label>
                 ))}

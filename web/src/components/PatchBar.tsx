@@ -34,7 +34,7 @@ export function PatchBar({ target }: { target: PatchTarget | null }) {
           type="button"
           onClick={entry.run}
           title={`${entry.label} (${entry.shortcut})`}
-          className="rounded-full border border-glass-white-10 px-3 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
+          className="rounded-md border border-glass-white-10 px-3 py-[2px] text-ash-lilac transition hover:text-soft-quartz"
         >
           {entry.short} <kbd className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-dim-fog max-[1299px]:hidden">{entry.shortcut}</kbd>
         </button>

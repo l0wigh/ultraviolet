@@ -96,7 +96,7 @@ export function NumberFormatMenu({ literal, current, x, y, onPick, onClose }: Nu
       role="menu"
       aria-label="Number format"
       data-number-menu="1"
-      className="fixed z-50 min-w-[240px] rounded-md border border-glass-white-10 bg-night-violet/95 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz shadow-xl backdrop-blur"
+      className="fixed z-50 min-w-[240px] rounded-lg border border-glass-white-10 bg-night-violet/95 py-1 font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz shadow-xl backdrop-blur"
       style={{ left: x, top: y }}
       onContextMenu={(event) => event.preventDefault()}
     >

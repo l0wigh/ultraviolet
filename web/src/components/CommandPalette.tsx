@@ -46,7 +46,7 @@ export function CommandPalette({ functions, onOpen, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-label="Go to function"
-        className="mx-auto mt-16 flex w-[560px] flex-col overflow-hidden rounded-2xl border border-glass-white-10 bg-night-violet shadow-xl"
+        className="mx-auto mt-16 flex w-[560px] flex-col overflow-hidden rounded-xl border border-glass-white-10 bg-night-violet shadow-xl"
       >
         <input
           autoComplete="off"

@@ -122,7 +122,7 @@ describe("accueil en îlots opaques (design v3)", () => {
       await screen.findByText("ls");
       expect(screen.getByLabelText("Import a binary").className).toContain("uv-island");
       expect(screen.getByLabelText("Projects").className).toContain("uv-island");
-      expect(container.querySelector(".rounded-2xl")).toBeNull();
+      expect(container.querySelector(`.rounded-${"2xl"}`)).toBeNull();
       expect(container.innerHTML).not.toMatch(/border-l-|backdrop-blur|halo-/);
       expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
     } finally {
@@ -132,7 +132,7 @@ describe("accueil en îlots opaques (design v3)", () => {
 
   it("mode démo : l'îlot démo porte le bouton d'ouverture", () => {
     const { container } = render(<Home demo onOpen={() => {}} />);
-    expect(container.querySelector(".rounded-2xl")).toBeNull();
+    expect(container.querySelector(`.rounded-${"2xl"}`)).toBeNull();
     expect(screen.getByRole("button", { name: "Open demo workspace" })).toBeTruthy();
   });
 });

@@ -48,7 +48,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <button
             type="button"
             onClick={this.retry}
-            className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
+            className="rounded-md border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz"
           >
             Retry
           </button>
@@ -57,7 +57,7 @@ export class ErrorBoundary extends Component<Props, State> {
             onClick={() => {
               window.location.hash = "#/";
             }}
-            className="rounded-full border border-glass-white-10 px-4 py-[5px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
+            className="rounded-md border border-glass-white-10 px-4 py-[5px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
           >
             ← Projects
           </button>

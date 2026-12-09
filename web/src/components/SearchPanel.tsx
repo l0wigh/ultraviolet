@@ -60,7 +60,7 @@ export function SearchPanel({ index, epochToken, onOpenHit, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-label="Search in code"
-        className="ml-auto mr-6 mt-14 flex h-[70%] w-[520px] flex-col overflow-hidden rounded-2xl border border-glass-white-10 bg-night-violet shadow-xl"
+        className="ml-auto mr-6 mt-14 flex h-[70%] w-[520px] flex-col overflow-hidden rounded-xl border border-glass-white-10 bg-night-violet shadow-xl"
       >
         <input
           autoComplete="off"

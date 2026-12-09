@@ -548,7 +548,7 @@ export function LinearListing({
         if (!onEdit) {
           return (
             <div role="menu" aria-label="Function" style={{ position: "fixed", left: fm.x, top: fm.y }}
-              className="z-50 min-w-[200px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg">
+              className="z-50 min-w-[200px] rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg">
               <MenuGroups groups={[{ name: "patch", items: patch }]} />
             </div>
           );
@@ -556,19 +556,19 @@ export function LinearListing({
         if (fm.isFunction) {
           destructive.push(
             fm.confirmDelete ? (
-              <div key="delete-fn" className="rounded border border-danger-line/40 p-1">
+              <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
                 <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
                   Delete function at {fm.address}?
                 </p>
                 <div className="flex gap-1">
                   <button type="button" role="menuitem"
                     onClick={() => deleteFunction(fm.address)}
-                    className="rounded bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                    className="rounded-md bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
                     Confirm delete
                   </button>
                   <button type="button" role="menuitem"
                     onClick={() => setFunctionMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
-                    className="rounded px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                    className="rounded-md px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
                     Cancel
                   </button>
                 </div>
@@ -625,7 +625,7 @@ export function LinearListing({
             role="menu"
             aria-label="Function"
             style={{ position: "fixed", left: fm.x, top: fm.y }}
-            className="z-50 min-w-[200px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+            className="z-50 min-w-[200px] rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
           >
             <MenuGroups
               groups={[

@@ -105,7 +105,7 @@ export function SignatureEditor({
         }
         autoComplete="off"
         spellCheck={false}
-        className="w-full rounded-lg border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog opacity-70"
+        className="w-full rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-dim-fog opacity-70"
       />
       <label className="text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog" htmlFor="signature-rest">
         Name and parameters
@@ -161,7 +161,7 @@ export function SignatureEditor({
             event.currentTarget.form?.requestSubmit();
           }
         }}
-        className="w-full rounded-lg border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+        className="w-full rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
       />
       {suggestions.length > 0 ? (
         <ul role="listbox" aria-label="Type suggestions" className="max-h-[132px] overflow-y-auto">
@@ -192,14 +192,14 @@ export function SignatureEditor({
         <button
           type="submit"
           disabled={disabled}
-          className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-50"
+          className="rounded-md border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save signature"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-full border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
+          className="rounded-md border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
         >
           Cancel
         </button>

@@ -140,9 +140,12 @@
   /* Espacements */
   --spacing: 4px;
 
-  /* Rayons */
-  --radius-lg: 10px;
-  --radius-2xl: 16px;
+  /* Rayons — échelle unifiée (docs : 4 px micro, 6 px contrôles, 8 px
+     conteneurs, 12 px surfaces, full capsules et ronds purs). */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
   --radius-full: 999px;
 
   /* Dégradés signature */
@@ -501,7 +504,7 @@ html[data-theme="light"] {
 /* --- Références : fonction = navigable, le reste = info-bulle seule --- */
 .ptml-tokens [data-action-context-location],
 .ptml-tokens [data-location-references] {
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .ptml [data-location-references],
@@ -629,7 +632,7 @@ html[data-theme="light"] {
 /* Cible d'un saut interne (label de bloc, instruction, adresse) : surlignage bref */
 .ptml-tokens [data-flash] {
   background: color-mix(in oklab, var(--color-horizon-glow) 28%, transparent);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 /* Une adresse d'instruction désigne l'instruction qui la porte : cliquable */
@@ -642,7 +645,7 @@ html[data-theme="light"] {
 .ptml [data-token="asm.instruction-address"]:hover,
 .ptml-tokens [data-token="asm.instruction-address"]:hover {
   background: color-mix(in oklab, var(--color-horizon-glow) 16%, transparent);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 /* Cible interne (label de bloc) : cliquable quand sa définition est dans la page */
@@ -680,7 +683,7 @@ html[data-theme="light"] {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   border: 1px solid var(--color-border);
   background: var(--color-island);
   box-shadow: var(--uv-island-shadow);
@@ -705,7 +708,7 @@ html[data-theme="light"] {
   align-items: center;
   gap: 8px;
   padding: 0 9px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
   background: var(--color-island);
   box-shadow: var(--uv-cluster-shadow);

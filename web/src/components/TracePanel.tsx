@@ -66,12 +66,12 @@ export function TracePanel({ active, seq, onGoTo }: Props) {
           type="button"
           aria-label="Record trace"
           aria-pressed={recording}
-          className={`shrink-0 rounded-full border px-2 py-[1px] ${recording ? "border-emu-bp text-emu-bp" : "border-glass-white-10 text-ash-lilac"}`}
+          className={`shrink-0 rounded-md border px-2 py-[1px] ${recording ? "border-emu-bp text-emu-bp" : "border-glass-white-10 text-ash-lilac"}`}
           onClick={() => void toggle()}
         >
           Record trace
         </button>
-        <button type="button" aria-label="Export CSV" className="shrink-0 rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac" onClick={() => void exportCsv()}>
+        <button type="button" aria-label="Export CSV" className="shrink-0 rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac" onClick={() => void exportCsv()}>
           Export CSV
         </button>
         {notice ? <span className="truncate text-danger">{notice}</span> : null}

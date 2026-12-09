@@ -107,7 +107,7 @@ export function PatchAsmEditor({ address, initial, onCommit, onCancel, preview }
         event.preventDefault();
         void submit();
       }}
-      className="mt-1 flex shrink-0 flex-col gap-1 rounded border border-horizon-glow/50 bg-night-violet p-2"
+      className="mt-1 flex shrink-0 flex-col gap-1 rounded-md border border-horizon-glow/50 bg-night-violet p-2"
     >
       <div className="flex items-center gap-2">
         <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">{address}</span>
@@ -129,16 +129,16 @@ export function PatchAsmEditor({ address, initial, onCommit, onCancel, preview }
               void submit();
             }
           }}
-          className="min-w-0 flex-1 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
         />
         <button
           type="submit"
           disabled={saving}
-          className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-50"
+          className="rounded-md border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-50"
         >
           {saving ? "Saving…" : "Patch"}
         </button>
-        <button type="button" onClick={onCancel} className="rounded-full border border-glass-white-10 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac">
+        <button type="button" onClick={onCancel} className="rounded-md border border-glass-white-10 px-3 py-[2px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac">
           Cancel
         </button>
       </div>

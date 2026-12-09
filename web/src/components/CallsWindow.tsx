@@ -263,7 +263,7 @@ export function CallsWindow({
             }}
             aria-pressed={tab === entry}
             className={[
-              "rounded-full px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize",
+              "rounded-md px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize",
               tab === entry ? "bg-elevated text-t1" : "text-ash-lilac hover:text-soft-quartz",
             ].join(" ")}
           >
@@ -278,7 +278,7 @@ export function CallsWindow({
             setCursor(0);
           }}
           aria-pressed={Boolean(tree)}
-          className="ml-1 rounded-full border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+          className="ml-1 rounded-md border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
         >
           Tree
         </button>
@@ -292,7 +292,7 @@ export function CallsWindow({
                 aria-pressed={depth === value}
                 aria-label={`Tree depth ${value}`}
                 className={[
-                  "rounded px-1",
+                  "rounded-sm px-1",
                   depth === value ? "bg-glass-white-04 text-soft-quartz" : "hover:text-soft-quartz",
                 ].join(" ")}
               >
@@ -306,7 +306,7 @@ export function CallsWindow({
           aria-label="Close calls"
           title="Close (Esc)"
           onClick={onClose}
-          className="ml-auto rounded px-1 text-[calc(13px*var(--uv-ui-scale))] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
+          className="ml-auto rounded-sm px-1 text-[calc(13px*var(--uv-ui-scale))] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
         >
           ×
         </button>

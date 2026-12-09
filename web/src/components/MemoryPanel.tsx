@@ -81,7 +81,7 @@ export function MemoryPanel({
         <button
           type="button"
           aria-label="Break on write"
-          className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac disabled:opacity-40"
+          className="shrink-0 whitespace-nowrap rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac disabled:opacity-40"
           disabled={low === null}
           onClick={() => low !== null && onWatch(at(low), length, "w")}
         >
@@ -90,7 +90,7 @@ export function MemoryPanel({
         <button
           type="button"
           aria-label="Break on read"
-          className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac disabled:opacity-40"
+          className="shrink-0 whitespace-nowrap rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac disabled:opacity-40"
           disabled={low === null}
           onClick={() => low !== null && onWatch(at(low), length, "r")}
         >
@@ -99,7 +99,7 @@ export function MemoryPanel({
         <button
           type="button"
           aria-label="Make patch"
-          className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac disabled:opacity-40"
+          className="shrink-0 whitespace-nowrap rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac disabled:opacity-40"
           disabled={low === null}
           onClick={() => low !== null && onMakePatch(at(low), length)}
         >
@@ -139,12 +139,12 @@ export function MemoryPanel({
                 setByteEditor(null);
               }
             }}
-            className="w-12 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-soft-quartz focus:border-horizon-glow focus:outline-none"
+            className="w-12 rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-soft-quartz focus:border-horizon-glow focus:outline-none"
           />
-          <button type="submit" className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz">
+          <button type="submit" className="rounded-md border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz">
             Save
           </button>
-          <button type="button" onClick={() => setByteEditor(null)} className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac">
+          <button type="button" onClick={() => setByteEditor(null)} className="rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac">
             Cancel
           </button>
           {byteEditor.error ? <span role="alert" className="text-danger">{byteEditor.error}</span> : null}
@@ -164,7 +164,7 @@ export function MemoryPanel({
                     type="button"
                     data-memory-byte={at(offset)}
                     data-memory-selected={selected ? "true" : undefined}
-                    className={`rounded px-[1px] ${selected ? "bg-emu-cov/30 text-soft-quartz" : "text-soft-quartz"}`}
+                    className={`rounded-sm px-[1px] ${selected ? "bg-emu-cov/30 text-soft-quartz" : "text-soft-quartz"}`}
                     onClick={(event) => {
                       onNotice(null);
                       setSelection((current) =>

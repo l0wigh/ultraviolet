@@ -55,7 +55,7 @@ export function HexDiffStrip({ instruction, patch }: Props) {
       <span className="flex min-w-0 items-center gap-[6px] truncate text-t2">
         {cells.map((cell, index) =>
           cell.changed ? (
-            <span key={index} data-hex-changed="" className="rounded bg-amber/15 px-[5px] text-amber">
+            <span key={index} data-hex-changed="" className="rounded-sm bg-amber/15 px-[5px] text-amber">
               {`${cell.before} -> ${cell.byte}`}
             </span>
           ) : (

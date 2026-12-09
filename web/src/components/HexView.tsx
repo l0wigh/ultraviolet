@@ -430,7 +430,7 @@ export function HexView({
                   void openMenuFor(position, event.clientX, event.clientY);
                 }}
                 className={[
-                  "cursor-text rounded-[2px] px-[1px]",
+                  "cursor-text rounded-sm px-[1px]",
                   selected
                     ? "bg-horizon-glow/50 text-soft-quartz"
                     : tinted
@@ -477,7 +477,7 @@ export function HexView({
                   void openMenuFor(position, event.clientX, event.clientY);
                 }}
                 className={[
-                  "cursor-text rounded-[2px]",
+                  "cursor-text rounded-sm",
                   selected ? "bg-horizon-glow/50 text-soft-quartz" : "hover:text-soft-quartz",
                 ].join(" ")}
               >
@@ -518,7 +518,7 @@ export function HexView({
                     setGoToError(null);
                   }
                 }}
-                className="w-56 rounded-full border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+                className="w-56 rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[2px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
               />
               <button type="button" onClick={() => void runGoTo()} className="text-lilac-beam">
                 Go
@@ -531,7 +531,7 @@ export function HexView({
                 setGoToOpen(true);
                 setGoToError(null);
               }}
-              className="rounded-full border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
+              className="rounded-md border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
             >
               Go to… (Ctrl+G)
             </button>
@@ -633,7 +633,7 @@ export function HexView({
               <button
                 type="button"
                 onClick={() => void navigator.clipboard.writeText([...selectedBytes ?? []].map((b) => toHex(b, 2)).join(" "))}
-                className="rounded-full border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
+                className="rounded-md border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
               >
                 Copy hex
               </button>
@@ -644,7 +644,7 @@ export function HexView({
                     [...selectedBytes ?? []].map((b) => (b >= 0x20 && b <= 0x7e ? String.fromCharCode(b) : ".")).join(""),
                   )
                 }
-                className="rounded-full border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
+                className="rounded-md border border-glass-white-10 px-2 py-[1px] hover:text-soft-quartz"
               >
                 Copy text
               </button>

@@ -378,7 +378,7 @@ export function SidePanel({
             aria-pressed={tab === entry}
 
             className={[
-              "h-[calc(22px*var(--uv-ui-scale))] shrink-0 whitespace-nowrap rounded-[6px] px-2 text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
+              "h-[calc(22px*var(--uv-ui-scale))] shrink-0 whitespace-nowrap rounded-sm px-2 text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
               tab === entry
                 ? "bg-elevated text-t1"
                 : "text-t2 hover:bg-island-head hover:text-t1",
@@ -397,7 +397,7 @@ export function SidePanel({
           data-tabs-more="left"
           aria-label="Scroll tabs left"
           onClick={() => scrollTabs(-1)}
-          className="absolute bottom-[4px] left-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-[6px] bg-linear-to-r from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
+          className="absolute bottom-[4px] left-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-sm bg-linear-to-r from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="M10 3 5 8l5 5" strokeLinecap="round" strokeLinejoin="round" />
@@ -410,7 +410,7 @@ export function SidePanel({
           data-tabs-more="right"
           aria-label="Scroll tabs right"
           onClick={() => scrollTabs(1)}
-          className="absolute bottom-[4px] right-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-[6px] bg-linear-to-l from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
+          className="absolute bottom-[4px] right-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-sm bg-linear-to-l from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="M6 3l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
@@ -449,7 +449,7 @@ export function SidePanel({
           onChange={(event) => setQuery(event.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="min-w-0 w-full h-[calc(26px*var(--uv-ui-scale))] rounded-lg border border-border bg-well px-3 py-0 font-mono text-[calc(11.5px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
+          className="min-w-0 w-full h-[calc(26px*var(--uv-ui-scale))] rounded-md border border-border bg-well px-3 py-0 font-mono text-[calc(11.5px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
         />
       </div>
 
@@ -541,7 +541,7 @@ export function SidePanel({
                 aria-label="Filter by kind"
                 value={kind}
                 onChange={(event) => setKind(event.target.value as typeof kind)}
-                className="rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(10px*var(--uv-ui-scale))] text-ash-lilac"
+                className="rounded-sm border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(10px*var(--uv-ui-scale))] text-ash-lilac"
               >
                 {(["all", "function", "import", "string", "global", "label"] as const).map((value) => (
                   <option key={value} value={value}>
@@ -553,7 +553,7 @@ export function SidePanel({
                 type="button"
                 onClick={() => setSort((current) => (current === "name" ? "address" : "name"))}
                 aria-label={`Sort by ${sort === "name" ? "address" : "name"}`}
-                className="rounded border border-glass-white-10 px-1 hover:text-soft-quartz"
+                className="rounded-sm border border-glass-white-10 px-1 hover:text-soft-quartz"
               >
                 {sort}
               </button>
@@ -705,7 +705,7 @@ export function SidePanel({
                           type="button"
                           aria-label={`Revert ${patch.address}`}
                           onClick={() => onRevertPatch?.(patch.id)}
-                          className="rounded border border-glass-white-10 px-2 text-[calc(10px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+                          className="rounded-md border border-glass-white-10 px-2 text-[calc(10px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
                         >
                           Revert
                         </button>
@@ -720,21 +720,21 @@ export function SidePanel({
                 type="button"
                 onClick={() => onRevertAllPatches?.()}
                 disabled={patches.length === 0}
-                className="shrink-0 whitespace-nowrap rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz disabled:opacity-40"
+                className="shrink-0 whitespace-nowrap rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz disabled:opacity-40"
               >
                 Revert all
               </button>
-              <a href={exportBinaryHref ?? "#"} download className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
+              <a href={exportBinaryHref ?? "#"} download className="rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
                 Export binary
               </a>
-              <a href={exportDifHref ?? "#"} download className="rounded-full border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
+              <a href={exportDifHref ?? "#"} download className="rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
                 Export .dif
               </a>
               {onForkPatched ? (
                 <button
                   type="button"
                   onClick={() => void onForkPatched()}
-                  className="rounded-full border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz"
+                  className="rounded-md border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz"
                 >
                   Fork patched project
                 </button>
@@ -781,7 +781,7 @@ export function SidePanel({
                           event.stopPropagation();
                           openRefs(item);
                         }}
-                        className="shrink-0 rounded border border-border px-[6px] text-[calc(10px*var(--uv-ui-scale))] leading-[16px] text-ash-lilac disabled:opacity-50 disabled:hover:bg-transparent hover:bg-glass-white-04 hover:text-soft-quartz"
+                        className="shrink-0 rounded-md border border-border px-[6px] text-[calc(10px*var(--uv-ui-scale))] leading-[16px] text-ash-lilac disabled:opacity-50 disabled:hover:bg-transparent hover:bg-glass-white-04 hover:text-soft-quartz"
                       >
                         {refCountLabel(item.refs ?? loadedCounts[item.address])}
                       </button>
@@ -794,7 +794,7 @@ export function SidePanel({
                         event.stopPropagation();
                         onShowInHex(item.fileOffset);
                       }}
-                      className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                      className="shrink-0 rounded-sm px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
                     >
                       ⌗
                     </button>
@@ -807,7 +807,7 @@ export function SidePanel({
                         event.stopPropagation();
                         onCopyString(item.value);
                       }}
-                      className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                      className="shrink-0 rounded-sm px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
                     >
                       ⧉
                     </button>
@@ -835,7 +835,7 @@ export function SidePanel({
           role="menu"
           aria-label="Segment edit"
           style={{ position: "fixed", left: segmentMenu.x, top: segmentMenu.y }}
-          className="z-50 min-w-[160px] rounded border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
+          className="z-50 min-w-[160px] rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
         >
           <button
             type="button"
@@ -845,7 +845,7 @@ export function SidePanel({
               setSegmentMenu(null);
               void openSegmentEditor(item, { x, y });
             }}
-            className="block w-full rounded px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
+            className="block w-full rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
           >
             Rename
           </button>

@@ -143,7 +143,7 @@ export function DisasmLineRow({
               onCommentCancel?.();
             }
           }}
-          className="ml-2 w-[220px] rounded border border-glass-white-10 bg-glass-white-04 px-1 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+          className="ml-2 w-[220px] rounded-md border border-glass-white-10 bg-glass-white-04 px-1 text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
         />
       ) : (
         <AsmComment

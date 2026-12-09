@@ -63,7 +63,7 @@ export function Segmented({ label, segments, size = "md", fill = false, bare = f
           title={segment.title}
           data-live={segment.live ? "" : undefined}
           className={[
-            bare ? "rounded-[5px]" : "rounded-[6px]",
+            bare ? "rounded-sm" : "rounded-sm",
             "py-[3px] font-medium transition",
             pad,
             text,

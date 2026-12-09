@@ -148,7 +148,7 @@ function ProjectWorkspace({
   if (failure) {
     return (
       <main className="flex min-h-full items-center justify-center bg-night-violet px-8">
-        <div className="flex max-w-[560px] flex-col gap-4 rounded-2xl border border-danger-line/40 bg-danger-tint/10 p-6">
+        <div className="flex max-w-[560px] flex-col gap-4 rounded-xl border border-danger-line/40 bg-danger-tint/10 p-6">
           <h1 className="font-sora text-[calc(20px*var(--uv-ui-scale))] font-bold text-soft-quartz">This project could not be opened</h1>
           <p role="alert" className="text-body text-danger-soft">
             {failure}
@@ -156,7 +156,7 @@ function ProjectWorkspace({
           <button
             type="button"
             onClick={onHome}
-            className="w-fit rounded-full border border-glass-white-10 px-4 py-[5px] text-body text-soft-quartz"
+            className="w-fit rounded-md border border-glass-white-10 px-4 py-[5px] text-body text-soft-quartz"
           >
             ← Projects
           </button>

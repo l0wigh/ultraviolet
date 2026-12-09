@@ -1315,7 +1315,7 @@ export function Workspace({
         onClick={() => void copy()}
         disabled={!current || content === null}
         aria-label="Copy"
-        className="inline-flex h-[22px] items-center rounded-full border border-border px-[9px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
+        className="inline-flex h-[22px] items-center rounded-md border border-border px-[9px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
       >
         {copyState === "done" ? "Copied" : copyState === "error" ? "Copy failed" : "Copy"}
       </button>
@@ -1336,7 +1336,7 @@ export function Workspace({
             onClick={onHome}
             aria-label="Projects"
             title="Projects"
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border border-border bg-elevated text-[calc(12px*var(--uv-ui-scale))] font-bold text-iris-soft transition hover:border-iris-bright"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-elevated text-[calc(12px*var(--uv-ui-scale))] font-bold text-iris-soft transition hover:border-iris-bright"
           >
             U
           </button>
@@ -1390,7 +1390,7 @@ export function Workspace({
             {current?.name ?? "no function"}
           </span>
           {current ? (
-            <span className="max-[1399px]:hidden shrink-0 rounded-md bg-elevated px-[6px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-iris-soft">{current.address}</span>
+            <span className="max-[1399px]:hidden shrink-0 rounded-sm bg-elevated px-[6px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-iris-soft">{current.address}</span>
           ) : null}
           {/* texte discret ; la pastille ne sert qu'aux états anormaux (arrêt, démarrage, démo) */}
           <span data-engine-label="" className="shrink-0 max-[1599px]:hidden text-[calc(11px*var(--uv-ui-scale))] text-t3">
@@ -1434,7 +1434,7 @@ export function Workspace({
             </svg>
             <span className="truncate text-[calc(12px*var(--uv-ui-scale))]">Search symbols, xrefs, or :cmd…</span>
           </span>
-          <kbd className="shrink-0 rounded border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
+          <kbd className="shrink-0 rounded-sm border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
             Ctrl P
           </kbd>
         </button>
@@ -1915,7 +1915,7 @@ export function Workspace({
                   <button
                     type="button"
                     onClick={() => cacheKey && retry(cacheKey)}
-                    className="rounded-full border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-body font-medium text-soft-quartz transition hover:bg-horizon-glow/25"
+                    className="rounded-md border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-body font-medium text-soft-quartz transition hover:bg-horizon-glow/25"
                   >
                     Retry
                   </button>
@@ -2000,7 +2000,7 @@ export function Workspace({
 
       {/* Dock du bas : un seul îlot `--dock-bg` (barre de patch + ligne de commande) */}
       {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}
-      <div data-dock="" className="uv-island relative min-h-9 shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible" }}>
+      <div data-dock="" className="uv-island relative min-h-9 shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible", borderRadius: "var(--radius-lg)" }}>
       <CommandBar
         actions={<PatchBar target={patchTarget} />}
         result={commandResult}

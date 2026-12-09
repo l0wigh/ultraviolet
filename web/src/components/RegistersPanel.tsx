@@ -91,7 +91,7 @@ export function RegistersPanel({ state, onSetRegister, onFollow }: Props) {
                     spellCheck={false}
                     aria-label={`Value of ${name}`}
                     autoFocus
-                    className="w-full rounded border border-horizon-glow bg-glass-white-04 px-1"
+                    className="w-full rounded-md border border-horizon-glow bg-glass-white-04 px-1"
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     onBlur={() => commit(name)}

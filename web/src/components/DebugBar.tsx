@@ -41,9 +41,9 @@ interface Props {
  * l'icône au lieu de déborder.
  */
 const BUTTON =
-  "flex shrink-0 flex-col items-center justify-center gap-[1px] rounded border border-glass-white-10 px-2 text-[calc(10px*var(--uv-ui-scale))] leading-[12px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40 disabled:hover:text-ash-lilac";
+  "flex shrink-0 flex-col items-center justify-center gap-[1px] rounded-sm border border-glass-white-10 px-2 text-[calc(10px*var(--uv-ui-scale))] leading-[12px] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40 disabled:hover:text-ash-lilac";
 const BUTTON_STYLE = { minHeight: "calc(28px * var(--uv-ui-scale) / 1.0)", minWidth: "calc(44px * var(--uv-ui-scale) / 1.0)" };
-const GROUP = "flex shrink-0 items-stretch gap-1 rounded-md border border-glass-white-10/60 px-1 py-[2px]";
+const GROUP = "flex shrink-0 items-stretch gap-1 rounded-lg border border-glass-white-10/60 px-1 py-[2px]";
 
 /**
  * Icône de commande : SVG 16 px, même facture que la barre du haut. La marge
@@ -219,7 +219,7 @@ export function DebugBar({
           autoComplete="off"
           aria-label="Snapshot name"
           placeholder="snapshot…"
-          className="w-16 rounded border border-glass-white-10 bg-glass-white-04 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz"
+          className="w-16 rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz"
           value={name}
           disabled={snapshotsDisabled}
           onChange={(event) => setName(event.target.value)}
@@ -246,7 +246,7 @@ export function DebugBar({
         <select
           aria-label="Restore snapshot"
           title={snapshotsDisabled ? "Snapshots are not available for a PE image" : "Restore a snapshot"}
-          className="w-[10ch] shrink-0 rounded border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-40"
+          className="w-[10ch] shrink-0 rounded-md border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-40"
           value=""
           disabled={snapshotsDisabled || snapshots.length === 0}
           onChange={(event) => {

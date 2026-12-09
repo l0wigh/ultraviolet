@@ -51,7 +51,7 @@ export function StringRefsDrawer({ entry, refs, error, functions, onOpen, onClos
           type="button"
           aria-label="Close references"
           onClick={onClose}
-          className="shrink-0 rounded px-1 hover:bg-glass-white-04 hover:text-soft-quartz"
+          className="shrink-0 rounded-sm px-1 hover:bg-glass-white-04 hover:text-soft-quartz"
         >
           ×
         </button>
