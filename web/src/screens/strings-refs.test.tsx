@@ -233,6 +233,33 @@ describe("Strings : suivi (relecture)", () => {
   });
 });
 
+describe("Strings : split transitoire fermé par le bouton et le raccourci", () => {
+  async function openTransientSplit() {
+    window.localStorage.setItem(SPLIT_KEY, "0");
+    const { user } = await openStrings([{ ...total, refs: 2 }]);
+    const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "2 refs" }));
+    const drawer = await screen.findByRole("region", { name: "String references" });
+    await user.click((await within(drawer).findAllByRole("option"))[1]!);
+    await screen.findByLabelText("Split view");
+    return user;
+  }
+
+  it("le bouton Split le ferme sans écrire dans localStorage", async () => {
+    const user = await openTransientSplit();
+    await user.click(screen.getByRole("button", { name: /^Split/ }));
+    await waitFor(() => expect(screen.queryByLabelText("Split view")).toBeNull());
+    expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0");
+  });
+
+  it("Ctrl+Shift+S le ferme sans écrire dans localStorage", async () => {
+    await openTransientSplit();
+    fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(screen.queryByLabelText("Split view")).toBeNull());
+    expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0");
+  });
+});
+
 describe("Strings : ligne C en Rizin", () => {
   it("après un clic sur une ref, la ligne C de l'instruction est surlignée", async () => {
     const { user } = await openStrings([{ ...total, refs: 1 }], {

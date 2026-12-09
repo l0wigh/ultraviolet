@@ -1014,7 +1014,10 @@ export function Workspace({
       if (focusIsEditable()) return;
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        setRefSplit(null);
+        if (split && !splitPref) {
+          setRefSplit(null);
+          return;
+        }
         setSplit((current) => {
           const next = !current;
           try {
@@ -1080,7 +1083,7 @@ export function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [asmSelected, cLine, ensureSyncMap, split, syncMap, tab]);
+  }, [asmSelected, cLine, ensureSyncMap, split, splitPref, syncMap, tab]);
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
@@ -1469,7 +1472,8 @@ export function Workspace({
                   pressed: split && (tab === "c" || tab === "disassembly"),
                   onClick: () => {
                     if (split && (tab === "c" || tab === "disassembly")) {
-                      applySplit(false);
+                      if (splitPref) applySplit(false);
+                      else setRefSplit(null);
                       return;
                     }
                     applySplit(true);
