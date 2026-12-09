@@ -1,7 +1,7 @@
 /**
  * Variables locales : ce que `translate` propose, et ce que le service refuse.
  *
- * Mesuré sur `ls` (docs/LOCAL-VARIABLES-NOTES.md) : rev.ng garde le type qu'il a
+ * Mesuré sur `ls` (docs/LOCAL-VARIABLES-NOTES.md) : le modèle garde le type qu'il a
  * inféré pour un temporaire `var_N` ; le C ne suit pas, donc le service doit
  * refuser plutôt que d'accepter sur la seule avancée d'epoch.
  */

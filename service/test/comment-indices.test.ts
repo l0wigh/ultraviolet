@@ -1,7 +1,7 @@
 /**
- * Régression : rev.ng meurt (code=139) si les `Index` de `Comments` ne sont pas
+ * Régression : l'ancien moteur mourait (code=139) si les `Index` de `Comments` ne sont pas
  * contigus à partir de 0. Retirer le premier commentaire créé d'une liste de
- * deux laissait `Index: 1` seule — reproduit sur le vrai rev.ng avec
+ * deux laissait `Index: 1` seule — reproduit sur l'ancien moteur avec
  * `sample-vm` (docs/smoke-disasm.md §2).
  *
  * Toute écriture de la liste passe donc par un diff qui retire la liste entière

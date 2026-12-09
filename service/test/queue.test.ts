@@ -1,10 +1,10 @@
 /**
- * File d'attente, limite de temps et annulation — testées avec un faux rev.ng.
+ * File d'attente, limite de temps et annulation — testées avec un faux analyseur.
  *
  * Ce que l'on prouve, indépendamment du moteur :
  *  - une seule analyse tourne à la fois (la seconde reste `queued`) ;
  *  - le timeout marque `failed` avec le message du contrat ET tue le groupe de
- *    processus (aucun `revng` fantôme qui continue de consommer le CPU) ;
+ *    processus (aucun analyseur fantôme qui continue de consommer le CPU) ;
  *  - l'annulation d'une analyse en cours marque `cancelled` et tue aussi le groupe.
  */
 import { afterEach, describe, expect, test } from "bun:test";

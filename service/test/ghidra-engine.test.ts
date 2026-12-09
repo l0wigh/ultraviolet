@@ -66,7 +66,7 @@ const FIXTURE = {
 	stats: { functionsWithTokenAddresses: 1 },
 };
 
-/** `AddressMap` de test : base PIE de rev.ng, sans lire de binaire. */
+/** `AddressMap` de test : base PIE canonique, sans lire de binaire. */
 const map: AddressMap = {
 	delta: 0x300000,
 	base: 0x400000,
@@ -110,7 +110,7 @@ describe("lecture du model.json ghidra", () => {
 describe("rebasage des adresses ghidra", () => {
 	test("ghidra → service : -imageBase +base", () => {
 		const model = parseGhidraModel(JSON.stringify(FIXTURE))!;
-		// Ghidra : main à 0x104d10, base d'image 0x100000, base rev.ng 0x400000.
+		// Ghidra : main à 0x104d10, base d'image 0x100000, base canonique 0x400000.
 		expect(toServiceAddress(model, map, 0x104d10)).toBe(0x404d10);
 	});
 

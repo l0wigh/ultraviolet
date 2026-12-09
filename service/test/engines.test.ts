@@ -1,7 +1,7 @@
 /**
  * Socle du moteur Rizin (docs/CONTRACT-rizin.md) : adaptateur d'adresses,
  * abstraction `Engine`, champ `engine` par projet, et `501` sur les routes non
- * couvertes. rev.ng doit rester **strictement inchangé**.
+ * couvertes.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
@@ -42,7 +42,7 @@ function execut(): Uint8Array {
 describe("import : le moteur est un choix fermé", () => {
 	test("un moteur inconnu est refusé (400 invalid-engine)", async () => {
 		const h = makeHarness();
-		const response = await h.service.create(uploadRequest(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), "bin", "revng"));
+		const response = await h.service.create(uploadRequest(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), "bin", "bogus"));
 		expect(response.status).toBe(400);
 		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid-engine");
 	});
@@ -156,7 +156,7 @@ describe("champ engine", () => {
 		const created = await service.create(uploadRequest(bytes(), "b.bin", "rizin"));
 		const project = (await created.json()) as { engine?: string; status: string };
 		expect(project.engine).toBe("rizin");
-		// Avenant 1 : même cycle de vie que rev.ng — `queued` au 201, puis
+		// Avenant 1 : même cycle de vie que ghidra — `queued` au 201, puis
 		// `analyzing` (préchargement en arrière-plan), puis `ready`/`failed`.
 		expect(["queued", "analyzing"]).toContain(project.status);
 	});

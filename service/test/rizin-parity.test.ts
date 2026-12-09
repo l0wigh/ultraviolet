@@ -141,7 +141,7 @@ describe("index/segments : uniquement les PT_LOAD", () => {
 		{ address: 0x404d10, name: "main", size: 7568 },
 	];
 
-	test("4 entrées, nommées comme rev.ng, permissions du PT_LOAD", () => {
+	test("4 entrées, nommées comme les autres moteurs, permissions du PT_LOAD", () => {
 		const segments = loadedSegments(raw, sections as never, functions);
 		expect(segments).toHaveLength(4);
 		expect(segments.map((entry) => entry.name)).toEqual([".rela.dyn", ".text", ".rodata", ".data.rel.ro"]);

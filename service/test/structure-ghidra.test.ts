@@ -220,7 +220,7 @@ describe("route /edits — opérations structurelles", () => {
 		expect(existsSync(join(harness.dir, "calls.log"))).toBe(false);
 	});
 
-	// Le refus `422 unsupported-for-engine` (rizin, rev.ng) est vérifié en
+	// Le refus `422 unsupported-for-engine` (rizin) est vérifié en
 	// **preuve réelle** : ouvrir un projet rizin dans ce harness demanderait un
 	// processus rizin persistant, hors du périmètre de ces tests unitaires.
 });

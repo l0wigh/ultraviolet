@@ -35,7 +35,6 @@ done
 
 		const { UltravioletService } = await import("../src/service");
 		const options = {
-			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 30_000,
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,

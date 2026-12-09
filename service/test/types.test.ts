@@ -37,7 +37,7 @@ describe("analyseur d'expression de type", () => {
 		expect(parse("int8_t **")).toMatchObject({ ok: true, spelled: { name: "int8_t", pointers: 2 } });
 		expect(parse("const int8_t *")).toMatchObject({ ok: true, spelled: { name: "int8_t", isConst: true, pointers: 1 } });
 		expect(parse("int8_t const *")).toMatchObject({ ok: true, spelled: { name: "int8_t", isConst: true } });
-		// rev.ng n'a pas de primitif `char` : le nom est refusé en unknown-type.
+		// Le modèle n'a pas de primitif `char` : le nom est refusé en unknown-type.
 		expect(build("char")).toMatchObject({ ok: false, code: "unknown-type" });
 		expect(parse("uint8_t[16]")).toMatchObject({ ok: true, spelled: { name: "uint8_t", arrayLength: 16 } });
 		expect(parse("  int32_t   *  ")).toMatchObject({ ok: true, spelled: { pointers: 1 } });
@@ -235,7 +235,7 @@ describe("traduction des cibles prouvées", () => {
 		const target = parseLocation("/local-variable/0x4000f0:Code_x86_64/3")!;
 		const result = translate("retype", target, "int32_t *", model, context);
 		if (!result.ok) throw new Error(result.message);
-		// La variable n'a jamais été renommée : aucune entrée à retirer (rev.ng
+		// La variable n'a jamais été renommée : aucune entrée à retirer (le modèle
 		// refuse un Remove sur une entrée absente).
 		expect(result.translation.changes).toHaveLength(1);
 		expect(diffOf(result.translation.changes)).toBe(

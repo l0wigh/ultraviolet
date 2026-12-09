@@ -339,7 +339,7 @@ describe("ghidra — routes de navigation", () => {
 
 // ---------------------------------------------------------------------------
 // S1.2 — `GET /xrefs/address` pour ghidra : références **vers** une adresse, au
-// format `AddressRef` de rev.ng (le panneau Xrefs de l'interface n'a rien à
+// format `AddressRef` commun (le panneau Xrefs de l'interface n'a rien à
 // savoir du moteur).
 // ---------------------------------------------------------------------------
 describe("ghidraAddressRefs", () => {

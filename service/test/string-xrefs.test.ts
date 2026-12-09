@@ -16,7 +16,7 @@ import {
 } from "../src/read-index";
 import { rebaseDelta } from "../src/binary";
 
-/** Marque un operande RIP-relatif comme rev.ng l'écrit. */
+/** Marque un operande RIP-relatif au format du modèle. */
 const operand = (target: string): string =>
 	`<span data-token="asm.memory-operand">[</span><span data-token="asm.register">rip</span> <span data-token="asm.memory-operand">+</span> <span data-token="asm.helper">offset_to(</span><span data-token="asm.immediate-value">${target}</span><span data-token="asm.helper">)</span><span data-token="asm.memory-operand">]</span>`;
 
@@ -134,7 +134,7 @@ describe("tables de pointeurs et rebasage", () => {
 		expect(parseRelativeRelocations(elfWithRelocations())).toEqual([{ entry: 0x20fe0, target: 0x19e42 }]);
 	});
 
-	test("rebasage PIE : addend + décalage = adresse rev.ng de la chaîne", () => {
+	test("rebasage PIE : addend + décalage = adresse canonique de la chaîne", () => {
 		const delta = 0x400000;
 		const [relocation] = parseRelativeRelocations(elfWithRelocations());
 		const strings = [entry("0x419e42", "ptr target")];

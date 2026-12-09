@@ -85,7 +85,7 @@ describe("relais PLT : correspondance prouvée par la cellule GOT", () => {
 		});
 	});
 
-	test("le préfixe `repne` de rev.ng ne cache pas le saut du relais", () => {
+	test("le préfixe `repne` ne cache pas le saut du relais", () => {
 		// Cas réel de `ls` : « repne jmp qword ptr [rip + offset_to(0x421f90)] ».
 		const functionId = "0x2900:Code_x86_64";
 		const page = asmPage(functionId, [
@@ -146,7 +146,7 @@ describe("relais PLT : correspondance prouvée par la cellule GOT", () => {
 		).toBeNull();
 	});
 
-	test("une référence directe /dynamic-function de rev.ng fait aussi foi", () => {
+	test("une référence directe /dynamic-function fait aussi foi", () => {
 		const functionId = "0x2900:Code_x86_64";
 		const page = asmPage(functionId, [
 			{

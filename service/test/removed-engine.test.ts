@@ -1,5 +1,5 @@
 /**
- * Projets d'un moteur retiré (contrat « retrait de rev.ng », R1).
+ * Projets d'un moteur retiré (contrat du retrait de l'ancien moteur, R1).
  *
  * Un projet importé avant le retrait n'a pas de champ `engine` (ou en porte un
  * qui n'existe plus). Il n'est **pas migré** : il apparaît en échec, ne s'ouvre

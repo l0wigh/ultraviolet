@@ -18,7 +18,7 @@ import {
 import type { AddressMap } from "../src/engines/address-map";
 import type { Edit, EditHistory } from "../src/edits";
 
-/** Même AddressMap que les autres tests : base rev.ng 0x400000, PIE. */
+/** Même AddressMap que les autres tests : base canonique 0x400000, PIE. */
 const map: AddressMap = {
 	delta: 0x300000,
 	base: 0x400000,

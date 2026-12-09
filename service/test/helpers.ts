@@ -1,9 +1,9 @@
 /**
- * Outils de test : faux binaires rev.ng et service isolé dans un dossier temporaire.
+ * Outils de test : faux binaires d'analyse et service isolé dans un dossier temporaire.
  *
  * Les tests n'ont jamais besoin du vrai moteur : un script qui dort suffit à
  * exercer la file, le timeout et l'annulation (le contrat ne dépend pas de ce que
- * fait rev.ng, seulement du fait qu'il peut être long, tué ou annulé).
+ * fait l'analyseur, seulement du fait qu'il peut être long, tué ou annulé).
  */
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -111,7 +111,7 @@ export function isAlive(pid: number): boolean {
 	}
 }
 
-/** PID écrits par le faux rev.ng dans le dossier du projet (parent puis enfant). */
+/** PID écrits par le faux analyseur dans le dossier du projet (parent puis enfant). */
 /**
  * Lanceur rizin de test : une analyse factice qui réussit (ou qui dort), pour
  * les harnais qui construisent `UltravioletService` directement.

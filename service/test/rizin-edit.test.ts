@@ -51,8 +51,8 @@ describe("cibles d'édition", () => {
 		expect(parseRzTarget(VAR)).toEqual({ kind: "var", functionAddress: 0x404d10, name: "var_b8h" });
 	});
 
-	test("une cible rev.ng de fonction ou un nom de variable inventé est refusé", () => {
-		// Cible rev.ng (autre moteur), instruction, et variable ghidra non Rizin.
+	test("une cible /function/ d'un autre moteur ou un nom de variable inventé est refusé", () => {
+		// Cible /function/ (autre moteur), instruction, et variable ghidra non Rizin.
 		expect(parseRzTarget("/instruction/0x404d10:Code_x86_64")).toBeNull();
 		expect(parseRzTarget("n'importe quoi")).toBeNull();
 		// Une cible `/rz-var/` bien formée mais inconnue d'`afv` est acceptée par le

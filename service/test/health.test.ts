@@ -51,7 +51,7 @@ describe("GET /api/uv/health", () => {
 
 	test("la réponse ne porte plus de trace du moteur retiré", async () => {
 		const body = await health();
-		expect(JSON.stringify(body)).not.toContain("revng");
+		expect(JSON.stringify(body)).not.toMatch(/rev\W?ng/i);
 		expect(body).not.toHaveProperty("engine");
 	});
 });

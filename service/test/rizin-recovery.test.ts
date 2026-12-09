@@ -139,7 +139,7 @@ describe("relance du processus rizin", () => {
 });
 
 describe("arrêt du moteur au changement de projet", () => {
-	test("un seul processus rizin, zéro après un projet rev.ng, un après réouverture", async () => {
+	test("un seul processus rizin, zéro après un autre projet, un après réouverture", async () => {
 		const dir = workdir();
 		const { binary } = fakeRizin(dir);
 		process.env.UV_RIZIN_BINARY = binary;
@@ -167,7 +167,7 @@ describe("arrêt du moteur au changement de projet", () => {
 			const rizinProject = (await (await service.create(uploadRequest(elfi, "a.bin", "rizin"))).json()) as {
 				id: string;
 			};
-			const revngProject = (await (await service.create(uploadRequest(elfi, "b.bin", "rizin"))).json()) as {
+			const otherProject = (await (await service.create(uploadRequest(elfi, "b.bin", "rizin"))).json()) as {
 				id: string;
 			};
 			// Avenant 1 : le projet rizin est préchargé dans la file (`queued` →
@@ -179,7 +179,7 @@ describe("arrêt du moteur au changement de projet", () => {
 			const rizinStatus = (await (await service.get(rizinProject.id)).json()) as { status: string };
 			expect(rizinStatus.status).toBe("ready");
 			await waitFor(async () => {
-				const body = (await (await service.get(revngProject.id)).text()) as string;
+				const body = (await (await service.get(otherProject.id)).text()) as string;
 				return (JSON.parse(body) as { status: string }).status === "ready";
 			}, 60_000);
 
@@ -190,8 +190,8 @@ describe("arrêt du moteur au changement de projet", () => {
 			const pid = Number(readFileSync(`${binaryPath}.pid`, "utf8"));
 			expect(isAlive(pid)).toBe(true);
 
-			// 2. Projet rev.ng ouvert : plus aucun processus rizin.
-			expect((await service.open(revngProject.id)).status).toBe(200);
+			// 2. Autre projet ouvert : plus aucun processus rizin pour le premier.
+			expect((await service.open(otherProject.id)).status).toBe(200);
 			expect(isAlive(pid)).toBe(false);
 
 			// 3. Réouverture du projet rizin : un seul processus.
@@ -240,9 +240,9 @@ describe("adaptateur d'adresses sur /bin/ls", () => {
 		expect(map.delta).toBe(0x400000);
 		for (const entry of cases(bytes)) {
 			// la conversion est exactement le delta mesuré, et l'aller-retour ne perd rien
-			expect({ label: entry.label, revng: map.toCanonical(entry.file) }).toEqual({
+			expect({ label: entry.label, canonical: map.toCanonical(entry.file) }).toEqual({
 				label: entry.label,
-				revng: entry.file + map.delta,
+				canonical: entry.file + map.delta,
 			});
 			expect(map.toEngine(map.toCanonical(entry.file))).toBe(entry.file);
 		}

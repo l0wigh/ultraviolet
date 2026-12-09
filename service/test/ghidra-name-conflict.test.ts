@@ -2,7 +2,7 @@
  * `uv-ghidra-name-conflict` : Ghidra accepte un renommage vers un nom existant
  * **sans rien appliquer**. Le service répondait donc 200, journalisait une entrée
  * `before === after` et `canUndo` passait à `true` sans modification. Le contrat
- * (`docs/CONTRACT-edit.md`) attend `409 name-conflict`, comme rev.ng.
+ * (`docs/CONTRACT-edit.md`) attend `409 name-conflict`, comme rizin.
  */
 import { describe, expect, test } from "bun:test";
 import type { AddressMap } from "../src/engines/address-map";
