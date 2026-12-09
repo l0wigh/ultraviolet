@@ -25,7 +25,6 @@ import { service } from "../api/service";
 
 /** Clé de mémorisation du panneau ouvert/plie. */
 /** Replié par défaut : nouvelle clé (« true » = déplié), l'ancienne valeur n'est pas reprise. */
-export const COMMAND_BAR_OPEN_KEY = "uv.commandBar.expanded";
 /** Clé d'historique, suffixée par projet. */
 export const commandHistoryKey = (projectId: string): string => `uv.commandHistory.${projectId}`;
 /** Mode du dock (`uv` ou `rz`), mémorisé par projet Rizin. */
@@ -92,8 +91,6 @@ export function CommandBar({
   result = null,
   actions = null,
 }: CommandBarProps) {
-  const storedOpen = typeof window !== "undefined" ? window.localStorage.getItem(COMMAND_BAR_OPEN_KEY) : null;
-  const [open, setOpen] = useState(storedOpen === "true");
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [storedMode, setStoredMode] = useState<CommandMode>(() => readMode(projectId, engine));
@@ -124,10 +121,6 @@ export function CommandBar({
   const busy = useRef(false);
 
   useEffect(() => {
-    window.localStorage.setItem(COMMAND_BAR_OPEN_KEY, open ? "true" : "false");
-  }, [open]);
-
-  useEffect(() => {
     setHistory(readHistory(projectId));
     setHistoryIndex(null);
     setStoredMode(readMode(projectId, engine));
@@ -148,10 +141,9 @@ export function CommandBar({
     [projectId],
   );
 
-  // `:` (Workspace) : on ouvre le panneau et on donne le focus.
+  // `:` (Workspace) : on donne le focus au champ.
   useEffect(() => {
     if (focusSignal === 0) return;
-    setOpen(true);
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [focusSignal]);
 
@@ -185,10 +177,6 @@ export function CommandBar({
    * annulée. Un échec ne montre rien et ne bloque jamais la saisie.
    */
   useEffect(() => {
-    if (!open) {
-      setCompletion(null);
-      return;
-    }
     const segment = mode === "rizin" ? (input.split(";").pop() ?? "") : input;
     // `rz>` : liste blanche courte, l'aide du tiroir suffit (pas de complétion native)
     if (mode === "rz" || segment.trim().length === 0) {
@@ -216,7 +204,7 @@ export function CommandBar({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [input, mode, open]);
+  }, [input, mode]);
 
   // l'entrée sélectionnée reste visible dans le popup (8 lignes max)
   useEffect(() => {
@@ -247,8 +235,6 @@ export function CommandBar({
       if (line.length === 0 || busy.current) return;
       busy.current = true;
       setRunning(true);
-      // la sortie doit se voir : une commande lancée replié déplie la barre
-      setOpen(true);
       setInput("");
       setHistoryIndex(null);
       const nextHistory = [...readHistory(projectId), line].slice(-HISTORY_LIMIT);
@@ -442,7 +428,6 @@ export function CommandBar({
 
   const prefill = useCallback((text: string) => {
     setInput(text);
-    setOpen(true);
     setDrawer(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }, []);
@@ -488,7 +473,7 @@ export function CommandBar({
   return (
     <section
       aria-label="Command bar"
-      data-command-bar={open ? "open" : "closed"}
+      data-command-bar=""
       data-command-mode={mode}
       className="relative shrink-0"
     >
@@ -594,18 +579,6 @@ export function CommandBar({
         : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 min-[1100px]:flex-nowrap">
         <div className="flex min-w-0 flex-1 basis-[420px] items-center gap-2" data-dock-command="">
-          <button
-            type="button"
-            aria-label={open ? "Collapse command bar" : "Expand command bar"}
-            aria-expanded={open}
-            onClick={() => {
-              setOpen((current) => !current);
-              if (open) onReleaseFocus?.();
-            }}
-            className="rounded border border-glass-white-10 px-2 text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
-          >
-            {open ? "▾" : "▸"}
-          </button>
           {engine === "rizin" ? (
             <button
               type="button"
@@ -688,7 +661,6 @@ export function CommandBar({
                   title={`Prefill “${chip}”`}
                   onClick={() => {
                     setInput(chip === "help" ? "help" : `${chip} `);
-                    setOpen(true);
                     inputRef.current?.focus();
                   }}
                   className="shrink-0 rounded-full border border-glass-white-10 px-2 font-mono text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz max-[1099px]:hidden"
@@ -706,7 +678,7 @@ export function CommandBar({
         {actions}
       </div>
 
-      {open && popupOpen ? (
+      {popupOpen ? (
         <ul
           role="listbox"
           aria-label="Command completions"
@@ -741,7 +713,7 @@ export function CommandBar({
         </ul>
       ) : null}
 
-      {open && currentHelp ? (
+      {currentHelp ? (
         <p data-completion-help="" className="border-t border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
           <span className="font-mono text-ash-lilac">{currentHelp.usage}</span>
           {" · "}

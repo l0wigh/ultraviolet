@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
-import { COMMAND_BAR_OPEN_KEY, commandHistoryKey, readHistory, writeHistory } from "../components/CommandBar";
+import { commandHistoryKey, readHistory, writeHistory } from "../components/CommandBar";
 import { FakeService } from "../test/fake-service";
 
 let fake: FakeService | null = null;
@@ -160,30 +160,19 @@ it("Tab complète « fu » en « func »", async () => {
   await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("func "));
 });
 
-it("la barre est repliée par défaut : un champ seul, sans message permanent", async () => {
+it("la barre est un champ seul par défaut : un champ seul, sans message permanent", async () => {
   await open("rizin");
   const bar = document.querySelector("[data-command-bar]") as HTMLElement;
-  expect(bar.getAttribute("data-command-bar")).toBe("closed");
   expect(screen.getByLabelText("Command line")).toBeTruthy();
   expect(document.querySelector("[data-command-output]")).toBeNull();
   expect(bar.textContent).not.toMatch(/commands for/);
   expect(screen.queryByLabelText("Clear output")).toBeNull();
 });
 
-it("le panneau se déplie, se plie, et l'état est mémorisé", async () => {
-  const { user } = await open();
-  await user.click(screen.getByRole("button", { name: "Expand command bar" }));
-  expect(window.localStorage.getItem(COMMAND_BAR_OPEN_KEY)).toBe("true");
-  expect(document.querySelector("[data-command-bar]")!.getAttribute("data-command-bar")).toBe("open");
-  await user.click(screen.getByRole("button", { name: "Collapse command bar" }));
-  await waitFor(() => expect(document.querySelector("[data-command-output]")).toBeNull());
-  expect(window.localStorage.getItem(COMMAND_BAR_OPEN_KEY)).toBe("false");
-});
-
-it("l'état déplié est repris à la réouverture", async () => {
-  window.localStorage.setItem(COMMAND_BAR_OPEN_KEY, "true");
-  await open();
-  expect(document.querySelector("[data-command-bar]")!.getAttribute("data-command-bar")).toBe("open");
+it("aucun bouton de repli : le popup est le seul panneau", async () => {
+  await open("rizin");
+  expect(screen.queryByRole("button", { name: /command bar/i })).toBeNull();
+  expect(window.localStorage.getItem("uv.commandBar.expanded")).toBeNull();
 });
 
 it("l'historique est borné à 200 entrées", () => {
