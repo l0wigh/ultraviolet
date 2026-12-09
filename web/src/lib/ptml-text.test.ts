@@ -12,9 +12,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { sanitizePtml } from "./sanitize";
-import rawC404000 from "../../public/samples/c/0x404000.html?raw";
-import rawC404870 from "../../public/samples/c/0x404870.html?raw";
-import rawAsm404000 from "../../public/samples/disassembly/0x404000.html?raw";
+import rawC404000 from "../test/fixtures/ptml/c-0x404000.html?raw";
+import rawC404870 from "../test/fixtures/ptml/c-0x404870.html?raw";
+import rawAsm404000 from "../test/fixtures/ptml/asm-0x404000.html?raw";
 
 /** Texte tel que rev.ng le produit (sortie brute, sans balisage). */
 const EXPECTED_C_404000 = `_ABI(SystemV_x86_64)

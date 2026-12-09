@@ -156,50 +156,10 @@ it("les labels de bloc et les séparateurs sont rendus, et les flèches visent l
 
 /* --- rev.ng : la référence d'un saut est portée par l'opérande ------------ */
 
-const REVNG_JUMPS = [
-  { address: "0x5000", mnemonic: "jne", kind: "cjump" as const, target: "0x5010" },
-  { address: "0x5010", mnemonic: "nop" },
-];
 
-async function openRevng(extra = REVNG_JUMPS) {
-  const service = new FakeService({
-    projects: [{ ...project, engine: "revng" }],
-    functionCount: 2,
-    artifactDelayMs: 0,
-    disasmExtra: extra,
-  }).install();
-  fake = service;
-  window.location.hash = "#/project/p1";
-  const view = render(<App />);
-  const user = userEvent.setup();
-  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: "ASM" }));
-  await waitFor(() => expect(view.container.querySelector('[data-row="0x5000"]')).toBeTruthy(), { timeout: 5000 });
-  return { service, view, user };
-}
 
-it("rev.ng : une référence portée par l'opérande donne bien une flèche", async () => {
-  const { view } = await openRevng();
-  const arrow = await waitFor(() => {
-    const element = view.container.querySelector('[data-arrow-to="0x5010"]') as SVGPathElement | null;
-    expect(element).toBeTruthy();
-    return element!;
-  });
-  expect(arrow.getAttribute("data-arrow-from")).toBe("0x5000");
-});
 
-it("rev.ng : Entrée suit le saut, Échap revient sur l'instruction de départ", async () => {
-  const { view, user } = await openRevng();
-  await user.click(view.container.querySelector('[data-row="0x5000"]') as HTMLElement);
-  (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
-  fireEvent.keyDown(window, { key: "Enter" });
-  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x5010"));
-  expect(window.location.hash).toMatch(/\/at\/0x5010$/);
 
-  fireEvent.keyDown(window, { key: "Escape" });
-  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x5000"));
-  expect(window.location.hash).toMatch(/\/at\/0x5000$/);
-});
 
 it("rizin : Échap après Entrée sur un appel revient sur l'appel", async () => {
   const { view, user, pane } = await openAsm("rizin");
@@ -263,25 +223,7 @@ it("rizin : clic sur un call, Entrée, Échap revient sur le call (pas sur l'at 
   expect(window.location.hash).toMatch(/\/at\/0x1008$/);
 });
 
-it("rev.ng : clic sur un call, Entrée, Échap revient sur le call", async () => {
-  const { view, user } = await openRevng();
-  // un saut interne d'abord, pour que l'URL porte un /at/
-  await user.click(view.container.querySelector('[data-row="0x5000"]') as HTMLElement);
-  (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
-  fireEvent.keyDown(window, { key: "Enter" });
-  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x5010"));
 
-  // le call simulé est à 0x5014 (index 5 du désassemblage rev.ng)
-  await user.click(view.container.querySelector('[data-row="0x5014"]') as HTMLElement);
-  expect(selectedAddress(view.container)).toBe("0x5014");
-  (view.container.querySelector('[data-pane="asm"]') as HTMLElement).focus();
-  fireEvent.keyDown(window, { key: "Enter" });
-  await waitFor(() => expect(window.location.hash).toContain("0x1010"));
-
-  fireEvent.keyDown(window, { key: "Escape" });
-  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x5014"));
-  expect(window.location.hash).toMatch(/\/at\/0x5014$/);
-});
 
 it("clic sur une flèche : l'origine est l'instruction qui saute", async () => {
   const { view } = await openAsm("rizin");

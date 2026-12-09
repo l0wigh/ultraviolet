@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FunctionSummary } from "../api";
+import { IndexBuildingError } from "../api/functions";
 
 /**
  * Charge la liste des fonctions d'une source déjà résolue.
@@ -31,7 +32,16 @@ export function useFunctions(source: { listFunctions: (signal?: AbortSignal) => 
         if (controller.signal.aborted) return;
         setFunctions(list);
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
+        // 202 « index en construction » : message court, `reload()` réessaiera
+        if (!controller.signal.aborted) {
+          setError(
+            cause instanceof IndexBuildingError
+              ? cause.message
+              : cause instanceof Error
+                ? cause.message
+                : String(cause),
+          );
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }

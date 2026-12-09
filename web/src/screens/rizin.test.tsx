@@ -256,7 +256,7 @@ describe("avenant 1", () => {
     fake = new FakeService({
       projects: [
         rizinProject,
-        { ...rizinProject, id: "p2", name: "plain", engine: "revng" as const },
+        { ...rizinProject, id: "p2", name: "plain", engine: "rizin" as const },
       ],
       functionCount: 2,
     }).install();

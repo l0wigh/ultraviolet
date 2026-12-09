@@ -64,7 +64,6 @@ async function openAsm() {
       rizin={rizin}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as never}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}

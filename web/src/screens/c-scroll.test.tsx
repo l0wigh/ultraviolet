@@ -43,7 +43,7 @@ const historyEntry = {
   at: "2026-01-01T10:00:00.000Z",
 };
 
-async function openProject(engine: "revng" | "rizin" | "ghidra") {
+async function openProject(engine: "rizin" | "ghidra") {
   const project = { ...base, id: "p1", name: "ls", engine };
   const service = new FakeService({
     projects: [project],
@@ -69,7 +69,7 @@ async function undo(user: ReturnType<typeof userEvent.setup>, service: FakeServi
   );
 }
 
-for (const engine of ["revng", "rizin", "ghidra"] as const) {
+for (const engine of [ "rizin", "ghidra"] as const) {
   it(`garde le défilement du C après une édition (${engine})`, async () => {
     const { service, view, user } = await openProject(engine);
     const pane = view.container.querySelector('[data-pane="c"]') as HTMLElement;

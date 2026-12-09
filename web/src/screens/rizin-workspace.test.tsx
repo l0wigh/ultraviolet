@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Workspace } from "./Workspace";
 import type { RizinSource } from "../api/rizin";
-import type { FunctionSummary, ProjectSource } from "../api/types";
+import type { FunctionSummary } from "../api/types";
 import { parseDisasmRows } from "../lib/disasm";
 
 beforeEach(() => {
@@ -67,7 +67,6 @@ function renderRizin() {
       rizin={rizin}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -133,7 +132,6 @@ it("accepte un C dont la fonction est nommée sans suffixe d'architecture", asyn
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -191,7 +189,6 @@ it("n'écrit jamais un caractère deux fois, même avec des spans en double", as
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -220,7 +217,6 @@ it("sur la fixture réelle, chaque ligne affichée est exactement la ligne du co
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -252,7 +248,6 @@ it("sur la fixture réelle, chaque instruction affiche exactement mnémonique + 
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -295,7 +290,6 @@ it("le clic sur la cible d'un appel navigue toujours", async () => {
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -325,7 +319,6 @@ it("affiche les avertissements repliés, puis dépliés", async () => {
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -378,7 +371,6 @@ it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async 
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
@@ -442,7 +434,6 @@ function renderWithCalls(instructions: unknown[]) {
       rizin={source}
       functions={[...functions, { id: CALLEE, name: "sub__slen", address: "0x401020" } as unknown as FunctionSummary]}
       selectedId={FUNCTION_ID}
-      source={{} as unknown as ProjectSource}
       status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}

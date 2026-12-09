@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { sanitizePtml, tokenInventory } from "./sanitize";
-import rawC from "../../public/samples/c/0x404870.html?raw";
-import rawAsm from "../../public/samples/disassembly/0x404870.html?raw";
+import rawC from "../test/fixtures/ptml/c-0x404870.html?raw";
+import rawAsm from "../test/fixtures/ptml/asm-0x404870.html?raw";
 
 describe("real PTML (emit-c, ls binary)", () => {
   it("keeps the code, its tokens and its path references", () => {

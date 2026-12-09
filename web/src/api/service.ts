@@ -11,7 +11,6 @@ import { normalizeEditState } from "../lib/edit-state";
 import type {
   CommandCompletion,
   CommandHelp,
-  PatchForkResult,
   PatchList,
   PatchMutation,
   PatchPreview,

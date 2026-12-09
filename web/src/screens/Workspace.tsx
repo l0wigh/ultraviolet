@@ -250,7 +250,6 @@ export function Workspace({
   const previousFocus = useRef<HTMLElement | null>(null);
   /** Patchs d'octets du projet et état de synchronisation du moteur. */
   const [patches, setPatches] = useState<Patch[]>([]);
-  const [engineSync, setEngineSync] = useState<"live" | "stale">("live");
   /** Bandeau « patch pas dans le C » fermé pour la session (par projet et moteur). */
   const [bannerDismissed, setBannerDismissed] = useState(() => readBannerDismissed(projectId, engine));
   useEffect(() => setBannerDismissed(readBannerDismissed(projectId, engine)), [projectId, engine]);
@@ -512,7 +511,6 @@ export function Workspace({
       .then((payload) => {
         if (cancelled) return;
         setPatches(payload.patches ?? []);
-        setEngineSync(payload.engineSync ?? "live");
       })
       .catch(() => {
         if (!cancelled) setPatches([]);
@@ -523,9 +521,8 @@ export function Workspace({
   }, [demo, projectId, reloadTick, status?.epoch]);
 
   /** Applique une réponse de patch : liste, synchronisation et effets. */
-  const applyPatchResult = useCallback((payload: { patches: Patch[]; engineSync: "live" | "stale"; effects?: { reload?: boolean; functionsChanged?: boolean } }) => {
+  const applyPatchResult = useCallback((payload: { patches: Patch[]; effects?: { reload?: boolean; functionsChanged?: boolean } }) => {
     setPatches(payload.patches ?? []);
-    setEngineSync(payload.engineSync ?? "live");
     if (payload.effects?.reload) {
       cache.current.clear();
       setReloadTick((tick) => tick + 1);
@@ -548,7 +545,6 @@ export function Workspace({
     try {
       const payload = await service.revertAllPatches();
       setPatches(payload.patches ?? []);
-      setEngineSync(payload.engineSync ?? "live");
       setReloadTick((tick) => tick + 1);
     } catch (cause) {
       setCommandNotice(cause instanceof Error ? cause.message : String(cause));
@@ -559,7 +555,7 @@ export function Workspace({
   const patchAsm = useCallback(
     async (address: string, asm: string) => {
       const payload = await service.createPatch({ kind: "asm", address, asm });
-      applyPatchResult(payload as { patches: Patch[]; engineSync: "live" | "stale"; effects?: { reload?: boolean } });
+      applyPatchResult(payload as { patches: Patch[]; effects?: { reload?: boolean } });
     },
     [applyPatchResult],
   );

@@ -17,7 +17,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openAsm(engine: "rizin" | "ghidra" | "revng", split = false) {
+async function openAsm(engine: "rizin" | "ghidra", split = false) {
   if (split) window.localStorage.setItem("ultraviolet.split", "1");
   fake = new FakeService({
     projects: [
@@ -45,7 +45,6 @@ async function openAsm(engine: "rizin" | "ghidra" | "revng", split = false) {
 }
 
 const CASES = [
-  { label: "rev.ng", engine: "revng", split: false },
   { label: "Ghidra", engine: "ghidra", split: false },
   { label: "Rizin", engine: "rizin", split: false },
   { label: "Rizin, mode split", engine: "rizin", split: true },

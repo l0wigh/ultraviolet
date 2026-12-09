@@ -11,8 +11,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PtmlView } from "./PtmlView";
-import rawC from "../../public/samples/c/0x404870.html?raw";
-import rawAsm from "../../public/samples/disassembly/0x404870.html?raw";
+import rawC from "../test/fixtures/ptml/c-0x404870.html?raw";
+import rawAsm from "../test/fixtures/ptml/asm-0x404870.html?raw";
 
 afterEach(() => {
   vi.restoreAllMocks();

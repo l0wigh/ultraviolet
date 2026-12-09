@@ -771,8 +771,8 @@ export class FakeService {
       // moteur demandé à l'import (`default` ou `rizin`)
       const requested = form.get("engine");
       // le service réel refuse tout moteur hors contrat
-      if (requested !== "revng" && requested !== "rizin" && requested !== "ghidra") {
-        return this.error("invalid-engine", 'engine must be "revng", "rizin" or "ghidra"', 400);
+      if (requested !== "rizin" && requested !== "ghidra") {
+        return this.error("invalid-engine", 'engine must be "rizin" or "ghidra"', 400);
       }
       project.engine = requested;
       // `analysis` : ghidra seulement, `default` par défaut ; une valeur

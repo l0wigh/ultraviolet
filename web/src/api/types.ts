@@ -204,8 +204,6 @@ export interface Patch {
 
 export interface PatchList {
   patches: Patch[];
-  /** `stale` : le moteur (rev.ng) ne reflète pas les patchs dans son C/ASM. */
-  engineSync: "live" | "stale";
 }
 
 /** Aperçu d'un patch `dryRun` (éditeur d'assembleur). */
@@ -226,7 +224,6 @@ export interface PatchEffects {
 export interface PatchMutation {
   patch: Patch;
   patches: Patch[];
-  engineSync: "live" | "stale";
   effects: PatchEffects;
 }
 

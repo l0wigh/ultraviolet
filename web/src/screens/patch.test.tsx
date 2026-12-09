@@ -24,7 +24,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin" | "revng", id = "p1") => ({
+const project = (engine: "ghidra" | "rizin", id = "p1") => ({
   id,
   name: "revchall",
   size: 4096,
@@ -48,7 +48,7 @@ const patch: Patch = {
 };
 
 /** Ouvre le projet et l'onglet Disassembly, puis le listing à 0x10017c0. */
-async function openListing(engine: "ghidra" | "rizin" | "revng" = "ghidra", patches: Patch[] = []) {
+async function openListing(engine: "ghidra" | "rizin" = "ghidra", patches: Patch[] = []) {
   const service = new FakeService({
     projects: [project(engine)],
     functionCount: 2,
@@ -239,13 +239,13 @@ it("l'onglet Patches liste, révoque et expose les exports", async () => {
 
 it("le bandeau stale n'apparaît qu'avec au moins un patch", async () => {
   // sans patch : aucun bandeau, même en stale
-  const without = await openListing("revng");
+  const without = await openListing("rizin");
   await waitFor(() => expect(without.view.container.querySelector("[data-patch-banner]")).toBeNull());
   without.view.unmount();
   fake?.uninstall();
   window.localStorage.clear();
 
-  const { view, user } = await openListing("revng", [patch]);
+  const { view, user } = await openListing("rizin", [patch]);
   // design v2 : le bandeau vit en haut du panneau C
   await user.click(screen.getByRole("button", { name: "C" }));
   await waitFor(() => expect(view.container.querySelector("[data-patch-banner]")).toBeTruthy());
