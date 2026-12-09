@@ -190,7 +190,7 @@ it("« Show in hex » depuis l'onglet Strings ouvre la vue sur l'octet", async (
     },
   });
 
-  await user.click(screen.getByRole("button", { name: /strings/ }));
+  await user.click(screen.getByRole("button", { name: /strings/i }));
   await waitFor(() => expect(screen.getByText("needle")).toBeTruthy());
 
   const line = screen.getByText("needle").closest('[role="option"]') as HTMLElement;

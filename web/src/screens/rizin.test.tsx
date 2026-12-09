@@ -181,7 +181,7 @@ it("garde Strings et les appelants (X) disponibles en Rizin", async () => {
   const { view, user } = await openRizin({ index: { strings: [{ address: "0x4120a8", fileOffset: 1, section: ".rodata", encoding: "ascii", value: "total %d", length: 8 }] } });
 
   // Strings : onglet présent et alimenté
-  await user.click(screen.getByRole("button", { name: /^strings/ }));
+  await user.click(screen.getByRole("button", { name: /^strings/i }));
   await waitFor(() => expect(screen.getByText("total %d")).toBeTruthy());
 
   // X sur l'instruction courante : panneau Xrefs de Rizin, plus de « Called by »
@@ -197,7 +197,7 @@ it("dégrise imports, names, exports et segments du panneau latéral en Rizin", 
   for (const name of ["functions", "imports", "strings", "names", "exports", "segments"]) {
     const button = screen.getByRole("button", { name: new RegExp(`^${name}`, "i") }) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
-    expect(button.getAttribute("title")).toBeNull();
+    expect(button.getAttribute("title")).toBe(button.getAttribute("aria-label"));
   }
   // « Show PLT stubs » reste masqué en Rizin (pas de relais PLT)
   expect(screen.queryByLabelText("Show PLT stubs")).toBeNull();

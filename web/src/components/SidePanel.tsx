@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDefaultStubName, isHiddenRelay, relaySuffix } from "../lib/relays";
 import type {
   AddressRef,
@@ -25,6 +25,47 @@ import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
 export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches";
 const SIDE_TABS: SideTab[] = ["functions", "imports", "strings", "names", "exports", "segments", "patches"];
+
+const TAB_LABEL: Record<SideTab, string> = {
+  functions: "Functions",
+  imports: "Imports",
+  strings: "Strings",
+  names: "Names",
+  exports: "Exports",
+  segments: "Segments",
+  patches: "Patches",
+};
+/** Onglets principaux : leur libellé reste affiché dès ~300 px de barre latérale. */
+const MAIN_TABS: SideTab[] = ["functions", "imports", "strings"];
+
+const TAB_ICON: Record<SideTab, ReactNode> = {
+  functions: <path d="M10.5 3C8.5 3 8 4 7.5 8s-1 5-2.5 5M5 7.5h5" />,
+  imports: <path d="M8 2.5v7m0 0L5 6.5M8 9.5l3-3M3 13h10" />,
+  strings: <path d="M3 4.5h10M3 8h7M3 11.5h10" />,
+  names: <path d="M2.5 8.5V3.5h5l6 6-5 5-6-6ZM5.5 6h.01" />,
+  exports: <path d="M8 9.5v-7m0 0L5 5.5M8 2.5l3 3M3 13h10" />,
+  segments: <path d="M2.5 4.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1ZM6.5 3.5v9" />,
+  patches: <path d="M10.5 2.5l3 3-7.5 7.5H3v-3Z M9 4l3 3" />,
+};
+
+function TabIcon({ tab, className = "" }: { tab: SideTab; className?: string }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+    >
+      {TAB_ICON[tab]}
+    </svg>
+  );
+}
 
 /** Clé de mémorisation de la case « Show PLT stubs ». */
 export const SHOW_STUBS_KEY = "ultraviolet.showPltStubs";
@@ -151,35 +192,7 @@ export function SidePanel({
     if (button && !button.disabled) button.focus();
     else button?.closest<HTMLElement>('[role="listbox"]')?.focus();
   }, [refsShown]);
-  const tabsRef = useRef<HTMLDivElement | null>(null);
-  /** Onglets cachés par le défilement horizontal, de chaque côté (indice discret). */
-  const [tabsOverflow, setTabsOverflow] = useState({ left: false, right: false });
-  const measureTabs = useCallback(() => {
-    const bar = tabsRef.current;
-    if (!bar) return;
-    const left = bar.scrollLeft > 1;
-    const right = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1;
-    setTabsOverflow((current) => (current.left === left && current.right === right ? current : { left, right }));
-  }, []);
-  // les compteurs changent la largeur des onglets : on remesure à chaque rendu (état gardé, pas de boucle)
-  useEffect(measureTabs);
-  useEffect(() => {
-    const bar = tabsRef.current;
-    if (!bar || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measureTabs);
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, [measureTabs]);
   const roving = useRovingTabindex(SIDE_TABS.indexOf(tab), SIDE_TABS.length);
-  const scrollTabs = (direction: -1 | 1) => {
-    const bar = tabsRef.current;
-    if (bar) bar.scrollBy?.({ left: direction * Math.max(80, bar.clientWidth * 0.6), behavior: "smooth" });
-  };
-  // une seule ligne, défilement horizontal : l'onglet actif reste visible
-  useEffect(() => {
-    const active = tabsRef.current?.querySelector('[aria-pressed="true"]') as HTMLElement | null;
-    active?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [tab]);
   const [query, setQuery] = useState("");
   /** Filtre de type de l'onglet Names. */
   const [kind, setKind] = useState<"all" | NameEntry["kind"]>("all");
@@ -352,72 +365,57 @@ export function SidePanel({
                 ? "Filter patches"
                 : "Filter segments";
 
+  /** Les libellés des onglets principaux ne s'ajoutent que si l'onglet actif est lui-même principal : sinon la ligne déborderait. */
+  const labelMain = MAIN_TABS.includes(tab);
   return (
     <aside className="flex h-full w-full min-h-0 min-w-0 flex-1 shrink-0 flex-col">
-      <div className="relative min-w-0 shrink-0 border-b border-glass-white-10">
-      <div className="relative mx-2 my-1 min-w-0 max-w-full rounded-lg border border-border bg-well p-[4px]">
-      <div
-        ref={(node) => {
-          tabsRef.current = node;
-          roving.ref.current = node;
-        }}
-        onKeyDown={roving.onKeyDown}
-        data-side-tabs
-        onScroll={measureTabs}
-        className="side-tabs side-tabs-row h-[calc(22px*var(--uv-ui-scale))] min-w-0 max-w-full items-center"
-      >
-        {SIDE_TABS.map((entry, index) => (
-          <button
-            key={entry}
-            type="button"
-            {...roving.itemProps(index)}
-            onClick={() => {
-              setTab(entry);
-              setQuery("");
-            }}
-            aria-pressed={tab === entry}
-
-            className={[
-              "h-[calc(22px*var(--uv-ui-scale))] shrink-0 whitespace-nowrap rounded-sm px-2 text-[calc(11px*var(--uv-ui-scale))] font-medium capitalize transition",
-              tab === entry
-                ? "bg-elevated text-t1"
-                : "text-t2 hover:bg-island-head hover:text-t1",
-            ].join(" ")}
+      <div className="@container min-w-0 shrink-0 border-b border-glass-white-10">
+        <div className="mx-2 my-1 min-w-0 max-w-full rounded-lg border border-border bg-well p-[2px]">
+          <div
+            ref={roving.ref}
+            onKeyDown={roving.onKeyDown}
+            data-side-tabs
+            className="side-tabs-rail flex h-[calc(24px*var(--uv-ui-scale))] min-w-0 max-w-full items-center justify-between gap-px overflow-hidden"
           >
-            {entry}
-            {counts[entry] !== null && counts[entry] !== undefined ? (
-              <span className="ml-1 text-dim-fog">{counts[entry]}</span>
-            ) : null}
-          </button>
-        ))}
-      </div>
-      {tabsOverflow.left ? (
-        <button
-          type="button"
-          data-tabs-more="left"
-          aria-label="Scroll tabs left"
-          onClick={() => scrollTabs(-1)}
-          className="absolute bottom-[4px] left-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-sm bg-linear-to-r from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-            <path d="M10 3 5 8l5 5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      ) : null}
-      {tabsOverflow.right ? (
-        <button
-          type="button"
-          data-tabs-more="right"
-          aria-label="Scroll tabs right"
-          onClick={() => scrollTabs(1)}
-          className="absolute bottom-[4px] right-[4px] top-[4px] z-10 flex w-[calc(22px*var(--uv-ui-scale))] items-center justify-center rounded-sm bg-linear-to-l from-well via-well to-transparent text-ash-lilac transition hover:text-soft-quartz"
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-            <path d="M6 3l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      ) : null}
-      </div>
+            {SIDE_TABS.map((entry, index) => {
+              const active = tab === entry;
+              const label = TAB_LABEL[entry];
+              const count = counts[entry];
+              const hasCount = count !== null && count !== undefined;
+              const labelled = !active && labelMain && MAIN_TABS.includes(entry);
+              const name = hasCount ? `${label} ${count}` : label;
+              return (
+                <button
+                  key={entry}
+                  type="button"
+                  {...roving.itemProps(index)}
+                  onClick={() => {
+                    setTab(entry);
+                    setQuery("");
+                  }}
+                  aria-pressed={active}
+                  aria-label={name}
+                  title={name}
+                  data-side-tab={entry}
+                  className={[
+                    "inline-flex h-full shrink-0 items-center justify-center gap-[3px] whitespace-nowrap rounded-md text-[calc(10.5px*var(--uv-ui-scale))] font-medium transition",
+                    active
+                      ? "bg-elevated px-[6px] text-t1 shadow-[inset_0_0_0_1px_var(--color-border-top)]"
+                      : labelled
+                        ? "w-[calc(19px*var(--uv-ui-scale))] px-0 text-t3 hover:bg-glass-white-10 hover:text-t1 @min-[310px]:w-auto @min-[310px]:px-[6px]"
+                        : "w-[calc(19px*var(--uv-ui-scale))] px-0 text-t3 hover:bg-glass-white-10 hover:text-t1 @min-[310px]:w-[calc(22px*var(--uv-ui-scale))]",
+                  ].join(" ")}
+                >
+                  <TabIcon tab={entry} className={active ? "hidden @min-[310px]:block" : labelled ? "@min-[310px]:hidden" : ""} />
+                  <span className={active ? "" : labelled ? "hidden @min-[310px]:inline" : "hidden"}>
+                    {label}
+                  </span>
+                  {active && hasCount ? <span className="font-mono text-[calc(10px*var(--uv-ui-scale))] text-iris-soft">{count}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {tab === "functions" || tab === "names" ? (

@@ -46,7 +46,7 @@ async function openStrings(options: FakeServiceOptions = {}) {
   const view = render(<App />);
   const user = userEvent.setup();
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: /strings/ }));
+  await user.click(screen.getByRole("button", { name: /strings/i }));
   await waitFor(() => expect(screen.getByText("total %d")).toBeTruthy());
   return { service: fake, view, user };
 }

@@ -75,7 +75,7 @@ describe("barre latérale à onglets", () => {
     // Functions (par défaut)
     expect(within(view.container).getAllByRole("option").map((o) => o.textContent).join(" ")).toContain("demo_entry");
 
-    await user.click(screen.getByRole("button", { name: /imports/ }));
+    await user.click(screen.getByRole("button", { name: /imports/i }));
     await waitFor(() => expect(screen.getByText("strlen")).toBeTruthy());
     expect(screen.getByText("free")).toBeTruthy();
 
@@ -85,7 +85,7 @@ describe("barre latérale à onglets", () => {
     expect(screen.getByText("strlen")).toBeTruthy();
 
     // Strings : valeur, adresse, offset, section ; clic = copie
-    await user.click(screen.getByRole("button", { name: /strings/ }));
+    await user.click(screen.getByRole("button", { name: /strings/i }));
     await waitFor(() => expect(screen.getByText("total %d")).toBeTruthy());
     const row = screen.getByText("total %d").closest('[role="option"]') as HTMLElement;
     expect(row.textContent).toContain("0x4120a8");
@@ -236,7 +236,7 @@ describe("changement de projet pendant une indexation", () => {
     const view = render(<App />);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: /strings/ }));
+    await user.click(await screen.findByRole("button", { name: /strings/i }));
     const indexing = await screen.findByText(/Indexing…/);
     expect(indexing).toBeTruthy();
 
@@ -313,7 +313,7 @@ describe("performance", () => {
     const { service, view } = await openWorkspace({ index: { strings } });
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /strings/ }));
+    await user.click(screen.getByRole("button", { name: /strings/i }));
     await waitFor(() => expect(view.container.querySelector('[aria-label="String list"]')).toBeTruthy());
 
     const rows = view.container.querySelectorAll('[aria-label="String list"] [role="option"]');

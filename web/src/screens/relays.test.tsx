@@ -51,7 +51,7 @@ async function open(options: FakeServiceOptions = {}) {
 }
 
 function tab(name: string): HTMLElement {
-  return screen.getByRole("button", { name: new RegExp(`^${name}`) });
+  return screen.getByRole("button", { name: new RegExp(`^${name}`, "i") });
 }
 
 it("masque les relais PLT dans Functions et Names, sauf s'ils sont renommés", async () => {

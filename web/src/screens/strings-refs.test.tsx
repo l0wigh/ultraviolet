@@ -57,7 +57,7 @@ async function openStrings(
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
   await waitFor(() => expect(view.container.querySelector("header[data-epoch]:not([data-epoch=''])")).toBeTruthy(), { timeout: 5000 });
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: /strings/ }));
+  await user.click(screen.getByRole("button", { name: /strings/i }));
   return { user, view };
 }
 

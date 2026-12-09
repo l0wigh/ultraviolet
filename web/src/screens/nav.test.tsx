@@ -112,7 +112,7 @@ it("Ctrl+X n'agit pas quand le focus est dans un champ", async () => {
 it("l'onglet Names filtre, trie et met en avant les noms renommés", async () => {
   const { user } = await openDisasm();
 
-  await user.click(screen.getByRole("button", { name: /^names/ }));
+  await user.click(screen.getByRole("button", { name: /^names/i }));
   const list = await screen.findByLabelText("Name list");
   await waitFor(() => expect(within(list).getByText("demo_entry")).toBeTruthy());
 
@@ -138,13 +138,13 @@ it("l'onglet Names filtre, trie et met en avant les noms renommés", async () =>
 
 it("l'onglet Exports annonce l'absence d'export", async () => {
   const { user } = await openDisasm();
-  await user.click(screen.getByRole("button", { name: /^exports/ }));
+  await user.click(screen.getByRole("button", { name: /^exports/i }));
   expect(await screen.findByText("No exports in this binary")).toBeTruthy();
 });
 
 it("l'onglet Exports liste les exports fournis par le service", async () => {
   const { user } = await openDisasm({ exports: [{ name: "main", address: "0x401000" }] });
-  await user.click(screen.getByRole("button", { name: /^exports/ }));
+  await user.click(screen.getByRole("button", { name: /^exports/i }));
   const list = await screen.findByLabelText("Export list");
   await waitFor(() => expect(list.textContent).toContain("main"));
 });
@@ -157,7 +157,7 @@ it("un clic sur un segment ouvre le hex viewer à son début", async () => {
     binary: { size: 4096 },
   });
 
-  await user.click(screen.getByRole("button", { name: /^segments/ }));
+  await user.click(screen.getByRole("button", { name: /^segments/i }));
   const list = await screen.findByLabelText("Segment list");
   await waitFor(() => expect(list.textContent).toContain(".rodata"));
 
