@@ -324,6 +324,8 @@ export interface ServiceOptions {
 	engineLogMaxBytes?: number;
 	engineQueueTimeoutMs?: number;
 	analysisTimeoutMs?: number;
+	/** Délai minimal avant de retenter un `axlj` en échec. */
+	refCountRetryMs?: number;
 	maxUploadBytes?: number;
 	revngBin?: string;
 	engineBase?: string;
@@ -479,6 +481,7 @@ export class UltravioletService {
 			log: (message) => console.error(`[index] ${message}`),
 		});
 		this.#analysisTimeoutMs = options.analysisTimeoutMs ?? ANALYSIS_TIMEOUT_MS;
+		this.#rzRefCounts = new RefCountCache(options.refCountRetryMs);
 		this.#maxUploadBytes = options.maxUploadBytes ?? MAX_UPLOAD_BYTES;
 		this.#revngBin = options.revngBin ?? REVNG_BIN;
 		this.#engineBase = options.engineBase ?? ENGINE_BASE;
@@ -2847,7 +2850,7 @@ export class UltravioletService {
 	 * Un seul `axlj` par génération d'édition, mis en cache (jamais un `axtj` par
 	 * chaîne). La liste n'attend pas plus de 1,5 s : sans comptes, pas de `refs`.
 	 */
-	readonly #rzRefCounts = new RefCountCache();
+	readonly #rzRefCounts: RefCountCache;
 
 	#rzStringRefCounts(active: { id: string; engine: RizinEngine }) {
 		return this.#rzRefCounts.get(

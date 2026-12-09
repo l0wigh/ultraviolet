@@ -28,37 +28,49 @@ export function withRefCounts(strings: StringEntry[], counts: RefCounts | null):
 	if (counts === null) return strings;
 	return strings.map((entry) => {
 		const address = parseAddress(entry.address);
-		return { ...entry, refs: address === null ? 0 : (counts.get(address) ?? 0) };
+		if (address === null) return entry;
+		return { ...entry, refs: counts.get(address) ?? 0 };
 	});
 }
 
 interface Entry {
 	value: RefCounts | null | undefined;
+	failedAt: number;
 	done: Promise<void>;
 }
+
+const DEFAULT_RETRY_MS = 5000;
 
 /**
  * Comptes par projet et génération : calculés une fois, jamais attendus plus
  * de `waitMs` par la liste (elle part sans `refs`, les comptes suivent à
- * l'appel suivant). Un échec est mémorisé comme « indisponible » (`null`).
+ * l'appel suivant). Un échec rend « indisponible » (`null`) pendant `retryMs`
+ * au plus, puis le prochain appel retente.
  */
 export class RefCountCache {
 	readonly #entries = new Map<string, Entry>();
+	readonly #retryMs: number;
+
+	constructor(retryMs: number = DEFAULT_RETRY_MS) {
+		this.#retryMs = retryMs;
+	}
 
 	async get(project: string, generation: number, compute: () => Promise<RefCounts>, waitMs: number): Promise<RefCounts | null> {
 		const key = `${project}:${generation}`;
 		let entry = this.#entries.get(key);
+		if (entry?.value === null && Date.now() - entry.failedAt >= this.#retryMs) entry = undefined;
 		if (!entry) {
 			for (const stale of [...this.#entries.keys()]) {
 				if (stale.startsWith(`${project}:`)) this.#entries.delete(stale);
 			}
-			const created: Entry = { value: undefined, done: Promise.resolve() };
+			const created: Entry = { value: undefined, failedAt: 0, done: Promise.resolve() };
 			created.done = compute().then(
 				(counts) => {
 					created.value = counts;
 				},
 				() => {
 					created.value = null;
+					created.failedAt = Date.now();
 				},
 			);
 			this.#entries.set(key, created);

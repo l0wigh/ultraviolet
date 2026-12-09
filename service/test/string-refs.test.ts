@@ -37,6 +37,12 @@ describe("comptage des références de chaînes", () => {
 		expect(counts.get(0x498010)).toBe(0);
 	});
 
+	test("adresse illisible : refs absent, jamais 0", () => {
+		const out = withRefCounts([string("pas-une-adresse", "x"), string("0x498004", "usage")], new Map([[0x498004, 2]]));
+		expect("refs" in out[0]!).toBe(false);
+		expect(out[1]!.refs).toBe(2);
+	});
+
 	test("comptes indisponibles : le champ refs est absent, jamais 0", () => {
 		const out = withRefCounts(STRINGS, null);
 		expect(out).toHaveLength(3);
@@ -45,8 +51,8 @@ describe("comptage des références de chaînes", () => {
 });
 
 describe("cache des comptes (RefCountCache)", () => {
-	test("un échec rend null (refs absent) et n'est pas relancé pour la même génération", async () => {
-		const cache = new RefCountCache();
+	test("un échec rend null, sans relance avant le délai minimal", async () => {
+		const cache = new RefCountCache(40);
 		let calls = 0;
 		const failing = async () => {
 			calls += 1;
@@ -55,6 +61,21 @@ describe("cache des comptes (RefCountCache)", () => {
 		expect(await cache.get("p", 0, failing, 50)).toBeNull();
 		expect(await cache.get("p", 0, failing, 50)).toBeNull();
 		expect(calls).toBe(1);
+	});
+
+	test("après le délai, un nouvel appel retente et une erreur passagère ne masque plus les refs", async () => {
+		const cache = new RefCountCache(30);
+		let calls = 0;
+		const flaky = async () => {
+			calls += 1;
+			if (calls === 1) throw new Error("transitoire");
+			return new Map([[1, 7]]);
+		};
+		expect(await cache.get("p", 0, flaky, 50)).toBeNull();
+		await Bun.sleep(60);
+		expect((await cache.get("p", 0, flaky, 50))?.get(1)).toBe(7);
+		expect(await cache.get("p", 0, flaky, 50)).not.toBeNull();
+		expect(calls).toBe(2);
 	});
 
 	test("un calcul lent n'est pas attendu au-delà du délai, puis les comptes sont servis à l'appel suivant", async () => {
