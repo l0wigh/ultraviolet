@@ -1,38 +1,38 @@
 /**
- * Adaptateur d'adresses entre un moteur et **notre** espace (celui de rev.ng).
+ * Adaptateur d'adresses entre un moteur et **notre** espace (celui de l'ancien moteur).
  *
- * Rizin travaille avec les adresses du fichier (`0x4d10` pour une PIE) ; rev.ng
+ * Rizin travaille avec les adresses du fichier (`0x4d10` pour une PIE) ; l'ancien moteur
  * charge les PIE à `0x400000` (`0x404d10`). Toute conversion du projet Rizin
  * passe par ici : c'est le risque n°1 de l'étude (docs/RIZIN-STUDY.md §5).
  *
  * Règles, mesurées sur le binaire et non supposées :
- *  - **PIE** (`e_type = ET_DYN`) : rev.ng la charge à `0x400000`, donc
+ *  - **PIE** (`e_type = ET_DYN`) : on la charge à `0x400000`, donc
  *    `delta = 0x400000 - (plus basse vaddr des PT_LOAD)` ;
  *  - **non-PIE** (`ET_EXEC`) : les vaddr sont déjà absolues, `delta = 0` ;
  *  - **PE** : les adresses de section incluent déjà l'ImageBase, `delta = 0`.
  */
 
-const REVNG_PIE_BASE = 0x400000;
+const CANONICAL_PIE_BASE = 0x400000;
 
 export interface AddressMap {
-	/** `revng = rizin + delta`. */
+	/** `canonique = rizin + delta`. */
 	readonly delta: number;
 	/**
 	 * Base de chargement à donner à Rizin (`-B`) pour que **toutes** ses sorties
-	 * soient déjà dans notre espace : `toRevng(plus basse vaddr PT_LOAD)`.
+	 * soient déjà dans notre espace : `toCanonical(plus basse vaddr PT_LOAD)`.
 	 * Mesurée, jamais supposée (0x400000 sur `ls`, 0x10000 sur un EXEC chargé là).
 	 */
 	readonly base: number;
 	/** Format détecté (`elf`, `pe`, `unknown`) : utile aux tests et aux logs. */
 	readonly format: BinaryFormat;
-	/** Adresse moteur (fichier) → adresse rev.ng. */
-	toRevng(address: number): number;
-	/** Adresse rev.ng → adresse moteur. */
+	/** Adresse moteur (fichier) → adresse canonique. */
+	toCanonical(address: number): number;
+	/** Adresse canonique → adresse moteur. */
 	toEngine(address: number): number;
-	/** Adresse rev.ng → offset fichier, via les segments chargés (`null` si non adossée). */
+	/** Adresse canonique → offset fichier, via les segments chargés (`null` si non adossée). */
 	toFileOffset(address: number): number | null;
-	/** Offset fichier → adresse rev.ng (`null` hors segment). */
-	toRevngFromOffset(offset: number): number | null;
+	/** Offset fichier → adresse canonique (`null` hors segment). */
+	toCanonicalFromOffset(offset: number): number | null;
 }
 
 interface LoadSegment {
@@ -111,7 +111,7 @@ export interface LoadBase {
 	format: BinaryFormat;
 	/** Ce que l'on passe à `rizin -B`. */
 	base: number;
-	/** `revng = rizin + delta`. */
+	/** `canonique = rizin + delta`. */
 	delta: number;
 	/** PE uniquement : `ImageBase` de l'en-tête optionnel. */
 	imageBase: number | null;
@@ -139,7 +139,7 @@ export function peImageBase(bytes: Uint8Array): number | null {
  * Base de chargement **par format**, en un seul endroit (avenant du bloc
  * `rizin-6`). C'est la seule fonction qui décide ce que reçoit `-B` :
  *
- *  - **ELF PIE** (`ET_DYN`) : rev.ng le charge à `0x400000`, donc
+ *  - **ELF PIE** (`ET_DYN`) : on le charge à `0x400000`, donc
  *    `base = 0x400000` (adresses ramenées dans notre espace) ;
  *  - **ELF non-PIE** (`ET_EXEC`) : les `vaddr` sont déjà absolues,
  *    `base = plus basse vaddr PT_LOAD`, `delta = 0` — et cela **sans** les
@@ -161,7 +161,7 @@ export function loadBase(bytes: Uint8Array): LoadBase {
 	const segments = parseLoadSegments(bytes);
 	const lowest = segments.length > 0 ? Math.min(...segments.map((segment) => segment.virtualAddress)) : 0;
 	if (elfType === 3) {
-		return { format: "elf", base: REVNG_PIE_BASE, delta: REVNG_PIE_BASE - lowest, imageBase: null, elfType };
+		return { format: "elf", base: CANONICAL_PIE_BASE, delta: CANONICAL_PIE_BASE - lowest, imageBase: null, elfType };
 	}
 	return { format: "elf", base: lowest, delta: 0, imageBase: null, elfType };
 }
@@ -181,7 +181,7 @@ export function buildAddressMap(bytes: Uint8Array): AddressMap {
 	// Une seule source pour la base : `loadBase` (ELF PIE, ELF non-PIE, PE).
 	const { base, delta, format } = loadBase(bytes);
 
-	const toRevng = (address: number): number => address + delta;
+	const toCanonical = (address: number): number => address + delta;
 	const toEngine = (address: number): number => address - delta;
 	const toFileOffset = (address: number): number | null => {
 		const engineAddress = toEngine(address);
@@ -194,14 +194,14 @@ export function buildAddressMap(bytes: Uint8Array): AddressMap {
 		}
 		return null;
 	};
-	const toRevngFromOffset = (offset: number): number | null => {
+	const toCanonicalFromOffset = (offset: number): number | null => {
 		for (const segment of segments) {
 			if (segment.fileSize === 0) continue;
 			if (offset >= segment.fileOffset && offset < segment.fileOffset + segment.fileSize) {
-				return toRevng(segment.virtualAddress + (offset - segment.fileOffset));
+				return toCanonical(segment.virtualAddress + (offset - segment.fileOffset));
 			}
 		}
 		return null;
 	};
-	return { delta, base, format, toRevng, toEngine, toFileOffset, toRevngFromOffset };
+	return { delta, base, format, toCanonical, toEngine, toFileOffset, toCanonicalFromOffset };
 }

@@ -7,7 +7,7 @@
  *    courant ou `sub_404670`, `data.000199a6` → `data_4199a6`, `str.COLORTERM`
  *    → `str_COLORTERM`) ;
  *  - formage des réponses `RzDisasm` / `RzDecompile` / `StringEntry` / xrefs,
- *    avec le **vocabulaire de coloration de rev.ng** (`c.*` et `asm.*`).
+ *    avec le **vocabulaire de coloration de l'ancien moteur** (`c.*` et `asm.*`).
  *
  * Les adresses ne sont **pas** réécrites ici : le moteur démarre Rizin à notre
  * base (`-B`), donc `pdfj`, `pdgj`, `izj` et `axtj` sortent déjà dans l'espace
@@ -49,7 +49,7 @@ export interface RzNameContext {
 	refNames?: ReadonlyMap<string, number>;
 }
 
-/** Jeton d'assemblage, au vocabulaire de rev.ng. */
+/** Jeton d'assemblage, au vocabulaire de l'ancien moteur. */
 export interface RzToken {
 	text: string;
 	token: string;
@@ -81,7 +81,7 @@ export interface RzDisasm {
 	instructions: RzInstruction[];
 }
 
-/** Noms de jetons C de rev.ng (l'interface les rend en `data-token`). */
+/** Noms de jetons C de l'ancien moteur (l'interface les rend en `data-token`). */
 export type CToken =
 	| "c.keyword"
 	| "c.type"
@@ -353,7 +353,7 @@ const hex = (value: unknown): string | null => {
 
 /** Préfixes de mnémonique : le mot suivant est le vrai mnémonique. */
 const MNEMONIC_PREFIXES = new Set(["rep", "repe", "repne", "repnz", "repz", "lock", "bnd", "notrack"]);
-/** Qualificatifs de taille : `asm.helper` dans le vocabulaire de rev.ng. */
+/** Qualificatifs de taille : `asm.helper` dans le vocabulaire de l'ancien moteur. */
 const SIZE_HELPERS = new Set([
 	"byte",
 	"word",
@@ -475,7 +475,7 @@ export function formatDisassembly(
 		const fail = typeof op.fail === "number" ? op.fail : null;
 		const target = jump !== null && jump > 0 ? jump : kind === "call" ? null : fail;
 		const targetFunction = target !== null ? context.functionAt(target) : null;
-		// Cible de saut **intra-fonction** : rendue `bb_0x…` comme rev.ng, sans
+		// Cible de saut **intra-fonction** : rendue `bb_0x…` comme avant, sans
 		// changer `target`, et le texte des tokens suit (invariant conservé).
 		if (
 			bounds &&
@@ -525,7 +525,7 @@ export function formatDisassembly(
 	return { function: functionId, name, instructions };
 }
 
-/** Annotation de rz-ghidra → jeton C de rev.ng (avenant 1, table obligatoire). */
+/** Annotation de rz-ghidra → jeton C de l'ancien moteur (avenant 1, table obligatoire). */
 const C_TOKENS: Record<string, CToken> = {
 	// `syntax_highlight` de `pdgj`
 	keyword: "c.keyword",
@@ -616,7 +616,7 @@ export function resolveSpans(candidates: SpanCandidate[]): NonNullable<RzDecompi
  * `code` (`start`/`end`), pas des numéros de ligne :
  *  - `offset` → l'adresse d'instruction liée à la ligne où tombe le caractère ;
  *  - `syntax_highlight` et les annotations typées → `spans` avec un `token` du
- *    vocabulaire de rev.ng (`c.*`), `start`/`end` ramenés à la ligne ;
+ *    vocabulaire de l'ancien moteur (`c.*`), `start`/`end` ramenés à la ligne ;
  *  - les littéraux `"…"` (hors commentaires) → `c.string_literal`, détecté ici.
  *
  * `code` **garde son indentation d'origine** : on ne touche qu'aux symboles.
@@ -792,10 +792,10 @@ export function formatDecompile(
 	};
 }
 
-/** `izj` de Rizin → `StringEntry[]` du contrat rev.ng. */
+/** `izj` de Rizin → `StringEntry[]` du contrat l'ancien moteur. */
 export function formatStrings(
 	entries: Array<Record<string, unknown>>,
-	toRevng: (address: number) => number,
+	toCanonical: (address: number) => number,
 	toFileOffset: (address: number) => number | null,
 ): Array<{ address: string; fileOffset: number; section?: string; encoding: "ascii" | "utf-16le"; value: string; length: number }> {
 	const strings: Array<{
@@ -810,7 +810,7 @@ export function formatStrings(
 		const vaddr = typeof entry.vaddr === "number" ? entry.vaddr : null;
 		const value = typeof entry.string === "string" ? entry.string : null;
 		if (vaddr === null || value === null) continue;
-		const address = toRevng(vaddr);
+		const address = toCanonical(vaddr);
 		const fileOffset = toFileOffset(address);
 		if (fileOffset === null) continue;
 		const encoding = entry.type === "utf16le" ? "utf-16le" : "ascii";
@@ -829,15 +829,15 @@ export function formatStrings(
 /** `axtj` de Rizin → appelants au format de `CONTRACT-read.md`. */
 export function formatXrefs(
 	entries: Array<Record<string, unknown>>,
-	toRevng: (address: number) => number,
+	toCanonical: (address: number) => number,
 	nameOf: (address: number) => string,
 ): Array<{ function: string; name: string; count: number; lines?: number[] }> {
 	const byFunction = new Map<string, { function: string; name: string; count: number }>();
 	for (const entry of entries) {
 		const from = typeof entry.from === "number" ? entry.from : null;
 		if (from === null) continue;
-		const address = toRevng(from);
-		const functionAddress = typeof entry.fcn_addr === "number" ? toRevng(entry.fcn_addr) : address;
+		const address = toCanonical(from);
+		const functionAddress = typeof entry.fcn_addr === "number" ? toCanonical(entry.fcn_addr) : address;
 		const key = `0x${functionAddress.toString(16)}`;
 		const existing = byFunction.get(key);
 		if (existing) {

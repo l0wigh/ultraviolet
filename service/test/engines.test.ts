@@ -8,7 +8,7 @@ import { rmSync } from "node:fs";
 import { buildAddressMap, isPieElf, parseLoadSegments } from "../src/engines/address-map";
 import { functionAddress, functionLocation } from "../src/engines/engine";
 import { createApp } from "../src/app";
-import { makeHarness, uploadRequest, waitFor } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 import type { DaemonHandle } from "../src/engine";
 
 /** ELF64 PIE minimal : deux PT_LOAD, le premier à vaddr 0, `.text` à l'offset 0x200. */
@@ -40,34 +40,49 @@ function execut(): Uint8Array {
 	return bytes;
 }
 
+describe("import : le moteur est un choix fermé", () => {
+	test("un moteur inconnu est refusé (400 invalid-engine)", async () => {
+		const h = makeHarness();
+		const response = await h.service.create(uploadRequest(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), "bin", "revng"));
+		expect(response.status).toBe(400);
+		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid-engine");
+	});
+
+	test("sans champ engine, l'import part sur rizin", async () => {
+		const h = makeHarness();
+		const response = await h.service.create(uploadRequest(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), "bin"));
+		expect(((await response.json()) as { engine: string }).engine).toBe("rizin");
+	});
+});
+
 describe("adaptateur d'adresses", () => {
 	test("PIE : delta = 0x400000 - plus basse vaddr", () => {
 		const map = buildAddressMap(pie());
 		expect(map.delta).toBe(0x400000);
-		expect(map.toRevng(0x4d10)).toBe(0x404d10);
+		expect(map.toCanonical(0x4d10)).toBe(0x404d10);
 		expect(map.toEngine(0x404d10)).toBe(0x4d10);
 	});
 
 	test("non-PIE : delta = 0, les vaddr sont déjà absolues", () => {
 		const map = buildAddressMap(execut());
 		expect(map.delta).toBe(0);
-		expect(map.toRevng(0x401000)).toBe(0x401000);
+		expect(map.toCanonical(0x401000)).toBe(0x401000);
 	});
 
 	test("PIE chargée à 0x10000 : le delta n'est pas supposé valoir 0x400000", () => {
 		const map = buildAddressMap(pie(2, 0x10000));
 		expect(map.delta).toBe(0x400000 - 0x10000);
-		expect(map.toRevng(0x10000)).toBe(0x400000);
+		expect(map.toCanonical(0x10000)).toBe(0x400000);
 	});
 
 	test("fichier ↔ virtuel : offset dans le segment, hors segment", () => {
 		const map = buildAddressMap(pie());
 		expect(map.toFileOffset(0x400100)).toBe(0x100);
-		expect(map.toRevngFromOffset(0x100)).toBe(0x400100);
+		expect(map.toCanonicalFromOffset(0x100)).toBe(0x400100);
 		// 0x2000 tombe dans le second PT_LOAD (offset 0x500, vaddr 0x1000).
 		expect(map.toFileOffset(0x401000)).toBe(0x500);
 		expect(map.toFileOffset(0x500000)).toBeNull();
-		expect(map.toRevngFromOffset(0x7ff)).toBeNull();
+		expect(map.toCanonicalFromOffset(0x7ff)).toBeNull();
 	});
 
 	test("parseLoadSegments ne garde que PT_LOAD, et détecte la PIE", () => {
@@ -100,6 +115,7 @@ async function setup() {
 	const harness = makeHarness({ fake: "succeeding" });
 	const { UltravioletService } = await import("../src/service");
 	const service = new UltravioletService({
+		...fakeRizinWiring(),
 		revngBin: harness.engine.paths.succeeding,
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,
@@ -128,12 +144,12 @@ const bytes = (): Uint8Array => {
 };
 
 describe("champ engine", () => {
-	test("défaut revng, et revng est relu pour un projet sans champ", async () => {
+	test("sans champ engine, le projet part sur rizin", async () => {
 		const { service, app } = await setup();
 		const created = await service.create(uploadRequest(bytes(), "a.bin"));
 		expect(created.status).toBe(201);
 		const project = (await created.json()) as { engine?: string; status: string };
-		expect(project.engine).toBe("revng");
+		expect(project.engine).toBe("rizin");
 		expect(project.status).toBe("queued");
 
 		// `GET /api/uv/projects` renvoie un tableau.
@@ -141,7 +157,7 @@ describe("champ engine", () => {
 			engine?: string;
 		}>;
 		expect(Array.isArray(list)).toBe(true);
-		expect(list[0]?.engine ?? "revng").toBe("revng");
+		expect(list[0]?.engine).toBe("rizin");
 	});
 
 	test("engine=rizin est accepté et passe par la file de préchargement", async () => {

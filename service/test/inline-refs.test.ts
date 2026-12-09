@@ -21,10 +21,10 @@ const map: AddressMap = {
 	delta: 0,
 	base: 0x1000000,
 	format: "elf",
-	toRevng: (address) => address,
+	toCanonical: (address) => address,
 	toEngine: (address) => address,
 	toFileOffset: () => null,
-	toRevngFromOffset: () => null,
+	toCanonicalFromOffset: () => null,
 };
 
 const TABLES = {

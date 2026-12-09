@@ -23,10 +23,10 @@ const map: AddressMap = {
 	delta: 0x300000,
 	base: 0x400000,
 	format: "elf",
-	toRevng: (address) => address + 0x300000,
+	toCanonical: (address) => address + 0x300000,
 	toEngine: (address) => address - 0x300000,
 	toFileOffset: (address) => address - 0x400000,
-	toRevngFromOffset: (offset) => offset + 0x400000,
+	toCanonicalFromOffset: (offset) => offset + 0x400000,
 };
 
 const FIXTURE = {

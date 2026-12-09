@@ -14,7 +14,7 @@
 import type { Subprocess } from "bun";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { killProcessGroup } from "../engine";
+import { killProcessGroup } from "../process";
 import { buildAddressMap, isPieElf } from "../engines/address-map";
 import { applyOverlay, patchSignature, type Patch } from "../patches";
 import type { EmuReply, EmuState } from "./protocol";

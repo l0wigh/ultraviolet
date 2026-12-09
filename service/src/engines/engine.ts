@@ -1,9 +1,7 @@
 /**
  * Abstraction `Engine` (docs/CONTRACT-rizin.md §2).
  *
- * Le service ne parle plus directement à rev.ng : il parle à un `Engine`.
- * `RevngEngine` enveloppe l'existant **sans changer son comportement** (c'est un
- * adaptateur) ; `RizinEngine` pilote un `rizin -q0` persistant ; `GhidraEngine`
+ * Le service parle à un `Engine` : `RizinEngine` pilote un `rizin -q0` persistant ; `GhidraEngine`
  * lance une analyse `analyzeHeadless` et lit le `model.json` produit.
  */
 
@@ -16,7 +14,7 @@ export interface EngineFunction {
 	size: number;
 }
 
-export type EngineName = "revng" | "rizin" | "ghidra";
+export type EngineName = "rizin" | "ghidra";
 
 export interface Engine {
 	readonly name: EngineName;
@@ -26,7 +24,7 @@ export interface Engine {
 	stop(projectId: string): Promise<void>;
 	/** Santé du processus pour ce projet. */
 	health(projectId: string): Promise<boolean>;
-	/** Fonctions du binaire, adresses dans l'espace rev.ng. */
+	/** Fonctions du binaire, adresses dans l'espace canonique. */
 	functions(projectId: string): Promise<EngineFunction[]>;
 }
 

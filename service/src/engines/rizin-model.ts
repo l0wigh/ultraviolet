@@ -1,5 +1,5 @@
 /**
- * Modèle Rizin de parité (`rizin-p1`) : les routes de rev.ng servies au **même
+ * Modèle Rizin de parité (`rizin-p1`) : les routes de l'ancien moteur servies au **même
  * format**, à partir des commandes Rizin.
  *
  * Sources (aucune donnée inventée) :
@@ -122,7 +122,7 @@ export function parseRizinFunctions(raw: Array<Record<string, unknown>>): RzFunc
 	return functions.sort((left, right) => left.address - right.address);
 }
 
-/** Imports (`iij`) : cibles `/dynamic-function/<nom>`, comme rev.ng. */
+/** Imports (`iij`) : cibles `/dynamic-function/<nom>`, comme avant. */
 export function parseRizinImports(raw: Array<Record<string, unknown>>): RzImport[] {
 	const imports: RzImport[] = [];
 	for (const entry of raw) {
@@ -212,7 +212,7 @@ export function parseRizinSections(raw: Array<Record<string, unknown>>): RzSecti
  * `PT_LOAD`, pas celles d'une section.
  *
  * Sur `ls`, les quatre `PT_LOAD` portent `.rela.dyn`, `.text`, `.rodata` et
- * `.data.rel.ro`, comme rev.ng.
+ * `.data.rel.ro`, comme avant.
  */
 export function loadedSegments(
 	raw: Array<Record<string, unknown>>,
@@ -234,7 +234,7 @@ export function loadedSegments(
 		const end = start + Math.max(memorySize, fileSize);
 		if (end <= start) return;
 		// Section principale : la plus grande section **adossée à des octets du
-		// fichier** (on écarte les `NOBITS` comme `.bss`, que rev.ng ne prend pas
+		// fichier** (on écarte les `NOBITS` comme `.bss`, que l'ancien moteur ne prend pas
 		// pour nommer le segment) ; à défaut, la plus grande tout court.
 		const inside = sections.filter(
 			(section) =>
@@ -360,7 +360,7 @@ export function calleesFromDisassembly(options: {
 	const indirectSites: string[] = [];
 	const byAddress = new Map(functions.map((entry) => [entry.address, entry] as const));
 	// `call fcn.00404670` sur `ls` vise le stub PLT de `free` : sans cette
-	// table, la cible sortirait comme fonction (rev.ng, lui, rend l'import).
+	// table, la cible sortirait comme fonction (l'ancien moteur, lui, rend l'import).
 	const byPlt = new Map(imports.filter((entry) => entry.address !== null).map((entry) => [entry.address!, entry.name] as const));
 	const callees = new Map<string, CalleeEntry>();
 	const dataRefs = new Map<string, DataRefEntry>();

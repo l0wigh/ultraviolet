@@ -60,15 +60,15 @@ describe("rizin : aflj parsé", () => {
 
 describe("ghidra : model.json rebasé", () => {
 	// Ghidra écrit `entry` en hexadécimal sans préfixe, dans son espace
-	// (imageBase 0x100000) ; `toRevng` rebase vers l'espace du service (+0x300000),
+	// (imageBase 0x100000) ; `toCanonical` rebase vers l'espace du service (+0x300000),
 	// comme sur /bin/ls.
-	const map = { toRevng: (address: number) => address + 0x300000 };
+	const map = { toCanonical: (address: number) => address + 0x300000 };
 	const symbols = symbolsFromGhidra(
 		[
 			{ entry: "00104d10", name: "main", size: 0x400 },
 			{ entry: "00104260", name: "helper", size: 0x100 },
 		],
-		map.toRevng,
+		map.toCanonical,
 	);
 
 	test("les adresses sont celles du service", () => {

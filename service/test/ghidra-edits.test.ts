@@ -23,10 +23,10 @@ const map: AddressMap = {
 	delta: 0x300000,
 	base: 0x400000,
 	format: "elf",
-	toRevng: (address) => address + 0x300000,
+	toCanonical: (address) => address + 0x300000,
 	toEngine: (address) => address - 0x300000,
 	toFileOffset: () => null,
-	toRevngFromOffset: () => null,
+	toCanonicalFromOffset: () => null,
 };
 
 describe("conversion des cibles vers l'espace Ghidra", () => {

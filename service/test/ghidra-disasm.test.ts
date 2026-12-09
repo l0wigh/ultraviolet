@@ -83,10 +83,10 @@ const map: AddressMap = {
 	delta: 0x300000,
 	base: 0x400000,
 	format: "elf",
-	toRevng: (address) => address + 0x300000,
+	toCanonical: (address) => address + 0x300000,
 	toEngine: (address) => address - 0x300000,
 	toFileOffset: () => null,
-	toRevngFromOffset: () => null,
+	toCanonicalFromOffset: () => null,
 };
 
 const model = parseGhidraModel(JSON.stringify(MODEL))!;
@@ -170,10 +170,10 @@ describe("réécriture des adresses d'opérandes", () => {
 		delta: 0x300000,
 		base: 0x400000,
 		format: "elf",
-		toRevng: (address) => address + 0x300000,
+		toCanonical: (address) => address + 0x300000,
 		toEngine: (address) => address - 0x300000,
 		toFileOffset: () => null,
-		toRevngFromOffset: () => null,
+		toCanonicalFromOffset: () => null,
 	};
 	const parsed = parseGhidraModel(JSON.stringify(REBASE))!;
 	const result = ghidraDisasm(parsed, rebaseMap, "/function/0x404000:Code_x86_64")!;

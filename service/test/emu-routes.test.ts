@@ -83,7 +83,7 @@ async function context(engine: "revng" | "rizin" | "ghidra", env: Record<string,
 	const app = createApp(service, join(harness.dir, "web"));
 	// Le projet est créé sur **revng** : seuls rizin et ghidra ont un moteur
 	// qu'on ne peut pas monter en E2 ; leur table de noms est injectée.
-	const created = await service.create(uploadRequest(BINARY, "sample", "revng"));
+	const created = await service.create(uploadRequest(BINARY, "sample", "rizin"));
 	const body = (await created.json()) as { id: string };
 	await waitFor(async () => {
 		const project = (await (await service.get(body.id)).json()) as { status: string };
@@ -107,7 +107,7 @@ afterEach(() => {
 
 describe("cycle de vie par les routes", () => {
 	test("start, state, stop", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		const started = await post(ctx, "/api/uv/emu/start", { stdin: "AAAA\n" });
 		expect(started.status).toBe(200);
 		const body = (await started.json()) as { state: { status: string; pc: string; seq: number } };
@@ -170,7 +170,7 @@ describe("pas à pas et points d'arrêt", () => {
 	});
 
 	test("le long-poll rend la main au bout du délai", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as { state: { seq: number } };
 		const begin = Date.now();
 		const response = await ctx.app.fetch(
@@ -183,7 +183,7 @@ describe("pas à pas et points d'arrêt", () => {
 	});
 
 	test("bpList et suppression", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		await post(ctx, "/api/uv/emu/start", {});
 		await post(ctx, "/api/uv/emu/breakpoints", { address: "0x1001846" });
 		const listed = (await (await ctx.app.fetch(new Request("http://127.0.0.1/api/uv/emu/breakpoints"))).json()) as {
@@ -199,7 +199,7 @@ describe("pas à pas et points d'arrêt", () => {
 
 describe("mémoire, pile, sortie, cartes", () => {
 	test("memRead, memWrite, stack, maps, output, events", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		await post(ctx, "/api/uv/emu/start", {});
 
 		const memory = (await (await ctx.app.fetch(
@@ -235,7 +235,7 @@ describe("mémoire, pile, sortie, cartes", () => {
 	});
 
 	test("une adresse non mappée donne 400 emu_bad_address", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		await post(ctx, "/api/uv/emu/start", {});
 		// Le faux démon refuse `emu_bad_address` sur une taille absurde.
 		const response = await ctx.app.fetch(
@@ -274,7 +274,7 @@ describe("pcSymbol", () => {
 
 describe("to-patch", () => {
 	test("crée un patch par la couche existante, source emu", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		await post(ctx, "/api/uv/emu/start", {});
 		const response = await post(ctx, "/api/uv/emu/to-patch", { address: "0x404870", size: 4 });
 		expect(response.status).toBe(200);
@@ -291,7 +291,7 @@ describe("to-patch", () => {
 	});
 
 	test("une session absente donne 409 emu_not_running", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		const response = await post(ctx, "/api/uv/emu/to-patch", { address: "0x404870", size: 4 });
 		expect(response.status).toBe(409);
 		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("emu_not_running");
@@ -321,7 +321,7 @@ describe("session started after patch → session binary has patched bytes (each
 	];
 	for (const [name, body, check] of paths) {
 		test(`patch ${name} avant le démarrage`, async () => {
-			const ctx = await context("revng");
+			const ctx = await context("rizin");
 			const patched = await post(ctx, "/api/uv/patches", body);
 			expect(patched.status).toBe(200);
 			const started = await post(ctx, "/api/uv/emu/start", {});
@@ -331,7 +331,7 @@ describe("session started after patch → session binary has patched bytes (each
 	}
 
 	test("emu/to-patch puis nouvelle session", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		await post(ctx, "/api/uv/emu/start", {});
 		expect(sessionDiff(ctx)).toEqual([]);
 		await post(ctx, "/api/uv/emu/to-patch", { address: "0x404870", size: 4 });
@@ -343,7 +343,7 @@ describe("session started after patch → session binary has patched bytes (each
 	});
 
 	test("patch during session → stale signal exposed by API", async () => {
-		const ctx = await context("revng");
+		const ctx = await context("rizin");
 		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as { state: { patchesStale?: boolean } };
 		expect(started.state.patchesStale).toBe(false);
 		await post(ctx, "/api/uv/patches", { kind: "bytes", address: ADDRESS, bytes: "90" });

@@ -7,7 +7,8 @@
  */
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { startAnalyzer } from "../src/process";
 import { UltravioletService, type ServiceOptions } from "../src/service";
 
 export type FakeKind = "sleeping" | "succeeding" | "failing";
@@ -25,10 +26,11 @@ const script = (dir: string, name: string, body: string): string => {
 };
 
 /**
- * Les faux rev.ng écrivent leurs PID dans le dossier de travail (qui est le
- * dossier du projet) : le test peut donc vérifier que le groupe est bien mort.
- * Le script « sleeping » lance en plus un enfant, pour prouver que tuer le seul
- * PID parent ne suffirait pas.
+ * Faux **analyseur** : un script qui dort, réussit ou échoue, à la place du
+ * moteur. Il écrit ses PID dans le dossier de travail (le dossier du projet) :
+ * le test peut donc vérifier que le groupe est bien mort. Le script « sleeping »
+ * lance en plus un enfant, pour prouver que tuer le seul PID parent ne
+ * suffirait pas.
  */
 export function makeFakeEngine(dir: string): FakeEngine {
 	return {
@@ -36,11 +38,11 @@ export function makeFakeEngine(dir: string): FakeEngine {
 		paths: {
 			sleeping: script(
 				dir,
-				"revng-sleeping",
-				'echo $$ > revng.pid\nsleep 600 &\necho $! >> revng.pid\nwait',
+				"analyzer-sleeping",
+				'echo $$ > analyzer.pid\nsleep 600 &\necho $! >> analyzer.pid\nwait',
 			),
-			succeeding: script(dir, "revng-ok", 'echo $$ > revng.pid\nexit 0'),
-			failing: script(dir, "revng-fail", 'echo $$ > revng.pid\necho pipebox exploded >&2\nexit 3'),
+			succeeding: script(dir, "analyzer-ok", 'echo $$ > analyzer.pid\nexit 0'),
+			failing: script(dir, "analyzer-fail", 'echo $$ > analyzer.pid\necho pipebox exploded >&2\nexit 3'),
 		},
 	};
 }
@@ -57,12 +59,19 @@ export interface Harness {
 export function makeHarness(options: ServiceOptions & { fake?: FakeKind } = {}): Harness {
 	const dir = mkdtempSync(join(tmpdir(), "uv-service-test-"));
 	const engine = makeFakeEngine(dir);
-	const projectsDir = join(dir, "projects");
-	const cacheDir = join(dir, "cache");
-	const stateFile = join(dir, "state.json");
+	// Imposables : un test peut réutiliser un dossier de projets et un état
+	// existants (projet antérieur au champ `engine`, par exemple).
+	const projectsDir = options.projectsDir ?? join(dir, "projects");
+	const cacheDir = options.cacheDir ?? join(dir, "cache");
+	const stateFile = options.stateFile ?? join(dir, "state.json");
+	const fake = engine.paths[options.fake ?? "succeeding"];
 	const service = new UltravioletService({
-		revngBin: engine.paths[options.fake ?? "succeeding"],
-		analysisTimeoutMs: 5_000,
+		// Rizin est le moteur par défaut : c'est **lui** que la file lance, donc
+		// c'est son lanceur qu'on remplace par le faux analyseur.
+		rizinStarter: ({ path, timeoutMs }) =>
+			startAnalyzer({ command: [fake, "project", "init", path], cwd: dirname(path), timeoutMs }),
+		// Ouvrir un projet rizin démarre le moteur : un faux rizin répond au pipe.
+		rizinBin: writeFakeRizin(dir),
 		...options,
 		projectsDir,
 		cacheDir,
@@ -103,8 +112,57 @@ export function isAlive(pid: number): boolean {
 }
 
 /** PID écrits par le faux rev.ng dans le dossier du projet (parent puis enfant). */
+/**
+ * Lanceur rizin de test : une analyse factice qui réussit (ou qui dort), pour
+ * les harnais qui construisent `UltravioletService` directement.
+ */
+/** Faux rizin : répond au protocole de pipe du moteur (commandes usuelles). */
+export function writeFakeRizin(dir: string): string {
+	return script(
+		dir,
+		"rizin-fake",
+		`for dernier in "$@"; do :; done
+printf "%s" "$$" > "\${dernier}.pid"
+printf '\\0'
+while IFS= read -r line; do
+  case "$line" in
+    ij) printf '%s\\0' '{"core":{"file":"b","size":32},"bin":{"baddr":4194304}}' ;;
+    aa|aaa|Po*|Ps*|afn*|CC*) printf 'ok\\0' ;;
+    drpj) printf '%s\\0' '{"alias_info":[],"reg_info":[{"name":"rax"}]}' ;;
+    arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
+    aflj) printf '%s\\0' '[{"offset":4195088,"name":"main","size":48}]' ;;
+    izj) printf '%s\\0' '[{"vaddr":4195016,"string":"BONJOUR","size":7,"section":".dynstr","type":"ascii"}]' ;;
+    axlj) printf '%s\\0' '[]' ;;
+    *) printf '\\0' ;;
+  esac
+done`,
+	);
+}
+
+/**
+ * Câblage complet d'un moteur rizin factice : analyse (file) et pipe.
+ * À étaler dans les options du service : `...fakeRizinWiring()`.
+ */
+export const fakeRizinWiring = () => {
+	const dir = mkdtempSync(join(tmpdir(), "uv-rizin-"));
+	const engine = makeFakeEngine(dir);
+	return {
+		rizinBin: writeFakeRizin(dir),
+		rizinStarter: ({ path, timeoutMs }: { path: string; timeoutMs: number }) =>
+			startAnalyzer({ command: [engine.paths.succeeding], cwd: dirname(path), timeoutMs }),
+	};
+};
+
+export const fakeRizinStarter =
+	(kind: "succeeding" | "sleeping" = "succeeding") =>
+	({ path, timeoutMs }: { path: string; timeoutMs: number }) => {
+		const dir = mkdtempSync(join(tmpdir(), "uv-analyzer-"));
+		const engine = makeFakeEngine(dir);
+		return startAnalyzer({ command: [engine.paths[kind]], cwd: dirname(path), timeoutMs });
+	};
+
 export const readPids = (projectDir: string): number[] => {
-	const file = join(projectDir, "revng.pid");
+	const file = join(projectDir, "analyzer.pid");
 	if (!existsSync(file)) return [];
 	return readFileSync(file, "utf8")
 		.split("\n")

@@ -28,23 +28,6 @@ function sorted(symbols: EmuSymbol[]): EmuSymbol[] {
 		.sort((left, right) => left.start - right.start);
 }
 
-/** Index rev.ng : `functions.json` (`address` en `0x…`, `size` facultatif). */
-export function symbolsFromRevng(
-	functions: readonly { address: string; name: string; size?: number }[],
-): EmuSymbol[] {
-	const symbols: EmuSymbol[] = [];
-	for (const entry of functions) {
-		const start = Number.parseInt(entry.address.replace(/^0x/i, ""), 16);
-		if (!Number.isFinite(start)) continue;
-		symbols.push({
-			start,
-			name: entry.name,
-			...(typeof entry.size === "number" && entry.size > 0 ? { end: start + entry.size } : {}),
-		});
-	}
-	return sorted(symbols);
-}
-
 /** Index rizin : fonctions `aflj` déjà parsées (adresses numériques). */
 export function symbolsFromRizin(
 	functions: readonly { address: number; name: string; size?: number }[],
@@ -60,17 +43,17 @@ export function symbolsFromRizin(
 
 /**
  * Index ghidra : `entry` en hexadécimal **sans** `0x`, dans l'espace du moteur ;
- * `toRevng` rebase vers l'espace du service (comme partout ailleurs).
+ * `toCanonical` rebase vers l'espace du service (comme partout ailleurs).
  */
 export function symbolsFromGhidra(
 	functions: readonly { entry: string; name: string; size?: number }[],
-	toRevng: (address: number) => number,
+	toCanonical: (address: number) => number,
 ): EmuSymbol[] {
 	const symbols: EmuSymbol[] = [];
 	for (const entry of functions) {
 		const engineAddress = Number.parseInt(entry.entry, 16);
 		if (!Number.isFinite(engineAddress)) continue;
-		const start = toRevng(engineAddress);
+		const start = toCanonical(engineAddress);
 		symbols.push({
 			start,
 			name: entry.name,

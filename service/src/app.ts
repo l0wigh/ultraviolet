@@ -12,13 +12,12 @@ import { apiError, json } from "./types";
 /**
  * Routes couvertes pour un projet Rizin (contrat `rizin-4`) : le reste répond
  * `501 not-implemented-for-engine`. `xrefs` et `index/strings` sont couverts
- * parce que le contrat les demande au **même format** que rev.ng.
+ * parce que le contrat les demande au **même format** que l'ancien moteur.
  */
 /**
  * Moteur ghidra : lecture (`index/*`) et **navigation** (`xrefs`, `xrefs/from`,
- * `callgraph`, `search`) sont couvertes, au même format que rev.ng. Tout le
- * reste répond `501 not-implemented-for-engine`, **relais `/api/uv/engine/*`
- * compris** : Ghidra n'a pas de daemon HTTP.
+ * `callgraph`, `search`) sont couvertes, au même format que rizin. Tout le
+ * reste répond `501 not-implemented-for-engine`.
  */
 const GH_COVERED = new Set([
 	"/api/uv/health",
@@ -64,7 +63,6 @@ const GH_COVERED = new Set([
 	"/api/uv/command/complete",
 	"/api/uv/patches",
 	"/api/uv/patches/export",
-	"/api/uv/patches/fork",
 	// Émulation : routes agnostiques du moteur (voir le bloc `/api/uv/emu/` plus bas).
 	"/api/uv/emu",
 ]);
@@ -105,7 +103,6 @@ const RZ_COVERED = new Set([
 	"/api/uv/command/complete",
 	"/api/uv/patches",
 	"/api/uv/patches/export",
-	"/api/uv/patches/fork",
 ]);
 
 const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open))?$/;
@@ -241,12 +238,6 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				);
 			}
 
-			// --- relais moteur : préfixe retiré, query conservée
-			if (path === "/api/uv/engine" || path.startsWith("/api/uv/engine/")) {
-				const rest = path.slice("/api/uv/engine".length) || "/";
-				return service.relay(`${rest}${url.search}`, request);
-			}
-
 			// --- API du service
 			// --- émulation (contrat `docs/CONTRACT-emu.md`)
 			if (path === "/api/uv/emu" || path.startsWith("/api/uv/emu/")) {
@@ -335,10 +326,6 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/patches/export") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.patchExport(url.searchParams.get("format"));
-			}
-			if (path === "/api/uv/patches/fork") {
-				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
-				return service.patchFork(request);
 			}
 			if (path.startsWith("/api/uv/patches/")) {
 				if (method !== "DELETE") return apiError("method-not-allowed", "Method not allowed", 405);

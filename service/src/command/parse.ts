@@ -224,7 +224,7 @@ export function commandHelp(): Array<{ name: string; aliases: string[]; usage: s
 			name: spec.name,
 			aliases: spec.aliases,
 			usage: spec.usage,
-			engines: ["ghidra", "rizin", "revng"],
+			engines: ["ghidra", "rizin"],
 			description: COMMAND_DOCS[spec.name]?.description ?? "",
 			example: COMMAND_DOCS[spec.name]?.example ?? "",
 		})),

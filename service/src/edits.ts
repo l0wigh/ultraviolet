@@ -1,5 +1,5 @@
 /**
- * Édition du modèle rev.ng : traduction d'une intention (« renommer cette
+ * Édition du modèle référence : traduction d'une intention (« renommer cette
  * cible », « commenter cette cible ») en diff `apply-diff`, et historique
  * annuler/rétablir.
  *
@@ -114,7 +114,7 @@ export function validateComment(value: unknown): ValidationResult {
 // ------------------------------------------------------------------- YAML
 
 /**
- * Sous-ensemble YAML suffisant pour le modèle rev.ng : mappings, séquences,
+ * Sous-ensemble YAML suffisant pour le modèle référence : mappings, séquences,
  * scalaires simples et chaînes entre guillemets. Le modèle est produit par le
  * moteur, toujours indenté de 2 espaces, sans ancres ni types exotiques.
  */
@@ -228,7 +228,7 @@ export function parseYaml(text: string): YamlValue {
 	return parseBlock(0, lines[0]!.indent).value;
 }
 
-// ------------------------------------------------------------- modèle rev.ng
+// ------------------------------------------------------------- modèle l'ancien moteur
 
 export interface StatementComment {
 	index: number;
@@ -390,7 +390,7 @@ export type ResolvedTarget =
 	| { kind: "returnValue"; definitionId: string }
 	| { kind: "typeDefinition"; definitionId: string; typeKind: string }
 	| { kind: "instruction"; functionId: string; address: string }
-	/** Cible que rev.ng émet APRÈS création d'un commentaire de ligne :
+	/** Cible que l'ancien moteur émet APRÈS création d'un commentaire de ligne :
 	 * `/statement-comment/<fonction>/<index>`, `data-allowed-actions="comment"`. */
 	| { kind: "statementComment"; functionId: string; index: number }
 	/** Variable locale d'une fonction : identifiée par son index PTML. */
@@ -470,7 +470,7 @@ export type Change =
 	| { kind: "map-add"; path: string; entry: Record<string, unknown> }
 	| { kind: "map-remove"; path: string; name: string; entry?: Record<string, unknown> }
 	/**
-	 * Entrée de liste retirée par **clé du modèle** : rev.ng attend
+	 * Entrée de liste retirée par **clé du modèle** : l'ancien moteur attend
 	 * `Remove: {Entry: …}` pour `/Functions`, là où `LocalVariables` attend
 	 * `Remove: {Name: …}`. Prouvé sur le vrai daemon (message
 	 * `missing required key 'Entry'`).
@@ -489,7 +489,7 @@ function yamlBlock(value: Record<string, unknown>, depth: number): string[] {
 			continue;
 		}
 		// Le YAML du modèle rend les scalaires en chaînes ("8", "true") : on les
-		// réémet en nombre/booléen, sinon rev.ng reçoit des types incompatibles.
+		// réémet en nombre/booléen, sinon l'ancien moteur reçoit des types incompatibles.
 		let scalarValue: unknown = entry;
 		if (typeof scalarValue === "string" && /^-?\d+$/.test(scalarValue)) scalarValue = Number(scalarValue);
 		if (scalarValue === "true" || scalarValue === "false") scalarValue = scalarValue === "true";
@@ -595,7 +595,7 @@ export function serializeDiff(changes: Change[]): string {
 // -------------------------------------------------------------- traduction
 
 /**
- * rev.ng exige des `Index` de commentaires contigus à partir de 0 : après la
+ * l'ancien moteur exige des `Index` de commentaires contigus à partir de 0 : après la
  * suppression de l'élément 0 d'une liste de deux, l'élément restant garde
  * `Index: 1` et le moteur meurt (code=139) au `disassemble` suivant
  * (docs/smoke-disasm.md §2). Toute écriture de la liste passe donc par un diff
@@ -733,7 +733,7 @@ function describeTarget(target: ResolvedTarget, model: ModelIndex): string {
 	}
 }
 
-/** Cherche un autre porteur du même nom (conflit que rev.ng accepte, cf. notes §4). */
+/** Cherche un autre porteur du même nom (conflit que l'ancien moteur accepte, cf. notes §4). */
 function findNameConflict(
 	target: ResolvedTarget,
 	model: ModelIndex,
@@ -855,7 +855,7 @@ function translateRetype(
 		const local = context.locals?.get(path);
 		if (!local) {
 			return unsupported(
-				`The local variable ${path} is not in the current C of the function: rev.ng may have renumbered it.`,
+				`The local variable ${path} is not in the current C of the function: l'ancien moteur may have renumbered it.`,
 			);
 		}
 		const listPath = `/Functions/${target.functionId}/LocalVariables`;
@@ -878,7 +878,7 @@ function translateRetype(
 
 	if (target.kind === "stackFrameVariable") {
 		return unsupported(
-			"Stack variables are not supported yet: rev.ng edits them through the stack frame's struct type, which this service has not proven.",
+			"Stack variables are not supported yet: l'ancien moteur edits them through the stack frame's struct type, which this service has not proven.",
 		);
 	}
 	if (target.kind === "structField") {
@@ -937,13 +937,13 @@ function translateTarget(
 				const local = context?.locals?.get(path);
 				if (!local) {
 					return unsupported(
-						`The local variable ${path} is not in the current C of the function: rev.ng may have renumbered it.`,
+						`The local variable ${path} is not in the current C of the function: l'ancien moteur may have renumbered it.`,
 					);
 				}
 				const listPath = `/Functions/${target.functionId}/LocalVariables`;
 				const entry: Record<string, unknown> = { Name: value, Location: local.location };
 				if (local.type) entry.Type = local.type;
-				// Une variable jamais renommée n'a aucune entrée à retirer : rev.ng
+				// Une variable jamais renommée n'a aucune entrée à retirer : l'ancien moteur
 				// refuse alors un `Remove` (« Subtree removal failed », mesuré).
 				const changes: Change[] = hasLocalEntry(model, target.functionId, local.name)
 					? [
@@ -978,7 +978,7 @@ function translateTarget(
 			}
 			case "stackFrameVariable":
 				return unsupported(
-					"Stack variables cannot be renamed yet: rev.ng edits them through the stack frame's struct type, which this service has not proven.",
+					"Stack variables cannot be renamed yet: l'ancien moteur edits them through the stack frame's struct type, which this service has not proven.",
 				);
 			case "structField":
 				return unsupported(
@@ -1010,7 +1010,7 @@ function translateTarget(
 			return unsupported(`Unknown line comment ${target.index} on "${target.functionId}".`);
 		}
 		// Une fois l'adresse retrouvée, le traitement est celui d'une cible
-		// `/instruction/...` : rev.ng adresse ses commentaires de ligne par
+		// `/instruction/...` : l'ancien moteur adresse ses commentaires de ligne par
 		// adresse, l'index n'est qu'une clé de liste.
 		return translate(
 			"comment",

@@ -15,7 +15,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { DaemonHandle } from "../src/engine";
-import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, type Harness, fakeRizinStarter, fakeRizinWiring } from "./helpers";
 import { initialState, startFakeDaemon, type FakeModelState, type RunningFakeDaemon } from "./fake-model-daemon";
 
 interface Started {
@@ -85,6 +85,7 @@ async function setup(): Promise<Context> {
 
 	const { UltravioletService } = await import("../src/service");
 	const service = new UltravioletService({
+		...fakeRizinWiring(),
 		revngBin: harness.engine.paths.succeeding,
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,

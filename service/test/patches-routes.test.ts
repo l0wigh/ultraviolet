@@ -234,7 +234,7 @@ describe("fork", () => {
 		expect(response.status).toBe(201);
 		const created = (await response.json()) as { id: string; name: string; engine: string };
 		expect(created.name).toBe("sample-fork");
-		expect(created.engine).toBe("revng");
+		expect(created.engine).toBe("rizin");
 		await waitFor(async () => JSON.parse(await (await context.harness.service.get(created.id)).text()).status === "ready");
 		await context.harness.service.open(created.id);
 

@@ -12,10 +12,10 @@ export interface Project {
 	sha256: string;
 	status: ProjectStatus;
 	/**
-	 * Moteur du projet, choisi à l'import (contrat rizin §1). Absent = `revng` :
-	 * c'est le cas de tous les projets créés avant ce bloc.
+	 * Moteur du projet, choisi à l'import. Absent ou inconnu : projet d'un moteur
+	 * retiré, présenté `failed` et qui ne s'ouvre plus (`engine-removed`).
 	 */
-	engine?: "revng" | "rizin" | "ghidra";
+	engine?: "rizin" | "ghidra";
 	/**
 	 * Profondeur d'analyse **ghidra**, choisie à l'import (contrat
 	 * `docs/CONTRACT-analysis.md`). Absent = `default` : c'est le cas de tous

@@ -1,3 +1,4 @@
+import { fakeRizinWiring } from "./helpers";
 /**
  * Listing linéaire — contrat `docs/CONTRACT-disasm.md` § « Listing linéaire ».
  *
@@ -129,6 +130,7 @@ function harness(
 	};
 	const engines: string[] = [];
 	const service = new UltravioletService({
+		...fakeRizinWiring(),
 		revngBin: "/bin/true",
 		projectsDir,
 		cacheDir: join(dir, "cache"),
@@ -204,7 +206,7 @@ describe("listing linéaire", () => {
 	// et l'adresse interrogée est au **milieu** de la fonction.
 	test("instruction au milieu d'une fonction : les trois moteurs la rattachent", async () => {
 		const ranges = [{ id: "/function/0x406e80:Code_x86_64", ranges: [[0x406e80, 0x406ebf] as [number, number]] }];
-		for (const engine of ["ghidra", "rizin", "revng"]) {
+		for (const engine of ["ghidra", "rizin"]) {
 			const { service, engines } = harness({ ranges });
 			await service.open("p1");
 			const response = await service.disasmLinear(params({ address: "0x406e90", after: "1" }));
