@@ -28,17 +28,44 @@ const project = {
   size: 1000,
   sha256: "a".repeat(64),
   status: "ready" as const,
+  engine: "rizin" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
 };
 
+
+/**
+ * 40 instructions à partir de 0x5000 (pas de 4), une sur sept sans instruction :
+ * la vue ASM rizin reçoit exactement le jeu que ce test décrit.
+ */
+const RZ_INSTRUCTIONS = Array.from({ length: 40 }, (_, index) => {
+  const address = `0x${(0x5000 + index * 4).toString(16)}`;
+  if (index % 7 === 6) return { address, mnemonic: "", operands: "" };
+  const kind = index === 12 ? ("call" as const) : ("other" as const);
+  return {
+    address,
+    bytes: "90",
+    mnemonic: index === 12 ? "call" : "nop",
+    operands: index === 12 ? "0x5030" : "",
+    kind,
+    ...(index === 12 ? { target: "0x5030" } : {}),
+    ...(index === 12 ? { comment: "" } : {}),
+  };
+});
+
 async function openDisasm(options: FakeServiceOptions = {}) {
-  fake = new FakeService({ projects: [project], functionCount: 3, artifactDelayMs: 0, ...options }).install();
+  fake = new FakeService({
+    projects: [project],
+    functionCount: 3,
+    artifactDelayMs: 0,
+    rzInstructions: RZ_INSTRUCTIONS,
+    ...options,
+  }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
   const user = userEvent.setup();
-  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy(), { timeout: 5000 });
   await user.click(screen.getByRole("button", { name: "ASM" }));
   await waitFor(() => expect(view.container.querySelector('[data-row="0x5000"]')).toBeTruthy(), { timeout: 5000 });
   return { service: fake, view, user };
