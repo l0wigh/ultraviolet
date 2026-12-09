@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { FunctionSummary, ProjectSource, SourceStatus } from "../api";
+import type { FunctionSummary } from "../api";
 
 /**
  * Charge la liste des fonctions d'une source déjà résolue.
@@ -10,9 +10,8 @@ import type { FunctionSummary, ProjectSource, SourceStatus } from "../api";
  * `reload()` force une relecture : après une édition, l'epoch change et les noms
  * de fonctions ont pu changer.
  */
-export function useFunctions(source: ProjectSource, enabled = true) {
+export function useFunctions(source: { listFunctions: (signal?: AbortSignal) => Promise<FunctionSummary[]> }, enabled = true) {
   const [functions, setFunctions] = useState<FunctionSummary[]>([]);
-  const [status, setStatus] = useState<SourceStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(enabled);
   const [tick, setTick] = useState(0);
@@ -31,7 +30,6 @@ export function useFunctions(source: ProjectSource, enabled = true) {
         const list = await source.listFunctions(controller.signal);
         if (controller.signal.aborted) return;
         setFunctions(list);
-        setStatus(source.status);
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
@@ -41,5 +39,5 @@ export function useFunctions(source: ProjectSource, enabled = true) {
     return () => controller.abort();
   }, [source, enabled, tick]);
 
-  return { functions, status, error, loading, reload };
+  return { functions, status: null, error, loading, reload };
 }

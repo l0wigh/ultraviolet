@@ -9,7 +9,7 @@ import { renderCLiteral } from "../lib/number-dom";
 import { parseLiteral, renderLiteral } from "../lib/number";
 import { serviceDisasmSource } from "../api/disasm";
 import type { RizinSource } from "../api/rizin";
-import type { Engine, ProjectSource } from "../api/types";
+import type { Engine } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
 import { fromRzInstruction, type AsmLine } from "../lib/branch";
@@ -82,10 +82,7 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
  * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
  * (`/function/0x…:Code_x86_64`). Une fonction n'a pas de type à changer.
  */
-function editableActions(
-  target: string | null,
-  engine: Engine = "revng",
-): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
+function editableActions(target: string | null): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
   const none = { rename: false, retype: false, comment: false, signature: false };
   if (!target) return none;
   if (target.startsWith("/rz-var/")) return { ...none, rename: true, retype: true };
@@ -99,7 +96,7 @@ function editableActions(
   // la fonction elle-même : renommage et commentaire ; la signature complète
   // (paramètres, types, retour, varargs) n'existe qu'en ghidra
   if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
-    return { ...none, rename: true, comment: true, signature: engine !== "revng" };
+    return { ...none, rename: true, comment: true, signature: true };
   }
   return none;
 }
@@ -131,7 +128,6 @@ export interface RizinWorkspaceProps {
   functionId: string;
   functionName?: string;
   rizin: RizinSource;
-  source: ProjectSource;
   epochToken: string | number;
   /** Ouvre une autre fonction. */
   onNavigate: (functionId: string, address?: string, from?: string) => void;
@@ -259,7 +255,7 @@ export function RizinWorkspace({
   engineLabel = "Rizin",
   cHeaderExtra = null,
   codeTools = null,
-  engine = "revng",
+  engine = "rizin",
   graph: graphProp,
   onGraphChange,
   onOpenListing,
@@ -994,7 +990,7 @@ export function RizinWorkspace({
     const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
     if (span) {
       const target = span.getAttribute("data-span-target") ?? "";
-      const allowed = editableActions(target, engine);
+      const allowed = editableActions(target);
       if (!allowed.rename && !allowed.retype && !allowed.signature && engine !== "rizin") return;
       event.preventDefault();
       event.stopPropagation();
