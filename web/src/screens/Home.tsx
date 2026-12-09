@@ -44,8 +44,6 @@ function matchesFilter(project: Project, filter: ProjectFilter): boolean {
 
 /** Ce que chaque moteur apporte, vérifié dans le code et le README. */
 export const ENGINE_HELP: Record<Engine, string> = {
-  revng:
-    "Decompiled C, disassembly and hex view. After patching bytes, fork the patched project to refresh the C.",
   rizin:
     "Disassembly with Rizin, C from the Ghidra decompiler. Rename, retype and comment from the right-click menu; the C follows patches.",
   ghidra:
@@ -65,7 +63,6 @@ function isActive(project: Project): boolean {
 }
 
 const ENGINES: { id: Engine; label: string }[] = [
-  { id: "revng", label: "rev.ng" },
   { id: "rizin", label: "Rizin + rz-ghidra" },
   { id: "ghidra", label: "Ghidra" },
 ];
@@ -495,7 +492,7 @@ export function Home({ onOpen, demo = false }: Props) {
                                 {project.name}
                               </span>
                               <span className="shrink-0 rounded-sm bg-elevated px-[6px] py-px font-mono text-[calc(10.5px*var(--uv-ui-scale))] text-iris-soft">
-                                {ENGINE_LABEL[project.engine ?? "revng"]}
+                                {ENGINE_LABEL[project.engine ?? "rizin"]}
                               </span>
                             </div>
                             <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
@@ -585,7 +582,7 @@ export function Home({ onOpen, demo = false }: Props) {
                 <dt>FORMAT</dt>
                 <dd className="m-0">one image, one command, no cloud</dd>
                 <dt>ENGINES</dt>
-                <dd className="m-0">rev.ng · Rizin + rz-ghidra (default) · Ghidra</dd>
+                <dd className="m-0">Rizin + rz-ghidra (default) · Ghidra</dd>
               </dl>
               <p className="m-0 mt-1 text-t1">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
               <p className="m-0">
@@ -598,15 +595,7 @@ export function Home({ onOpen, demo = false }: Props) {
               >
                 <span>
                   <span data-engine-credit="true">Credits:{" "}</span>
-                  <a
-                    href="https://github.com/revng/revng"
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="text-iris-soft underline decoration-iris-bright/60 underline-offset-3 hover:text-t1"
-                  >
-                    rev.ng
-                  </a>{" "}
-                  (GPLv2) · Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
+                  Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
                 </span>
                 <span>docker volume persisted</span>
               </p>

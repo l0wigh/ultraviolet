@@ -1,6 +1,6 @@
 /**
  * Moteur Ghidra : il se choisit à l'import, se badge, et réutilise les panneaux
- * de rev.ng (C, désassemblage, menu contextuel et « Change type… » avec
+ * de Rizin (C, désassemblage, menu contextuel et « Change type… » avec
  * l'autocomplétion de `GET /api/uv/types`).
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -12,7 +12,7 @@ import { editorSeed } from "../lib/editor-seed";
 import { pressKey } from "../test/keys";
 
 /** Moteur choisi dans le sélecteur segmenté de l'accueil (design v3). */
-const ENGINE_LABEL = { revng: "rev.ng", rizin: "Rizin + rz-ghidra", ghidra: "Ghidra" } as const;
+const ENGINE_LABEL = { rizin: "Rizin + rz-ghidra", ghidra: "Ghidra" } as const;
 async function pickEngine(user: ReturnType<typeof userEvent.setup>, id: keyof typeof ENGINE_LABEL) {
   const group = await screen.findByRole("group", { name: "Analysis engine" });
   await user.click(within(group).getByRole("button", { name: ENGINE_LABEL[id] }));
@@ -464,8 +464,8 @@ it("clic droit sur une globale → Rename et Change type…, POST sur /global/0x
  * rafraîchissement après succès, double soumission.
  * ------------------------------------------------------------------------- */
 
-/** Projet rev.ng, pour vérifier que le renommage de segment reste à ghidra. */
-const revngProject = { ...ghidraProject, id: "r1", name: "revng-ls", engine: "revng" as const };
+/** Projet rizin, pour vérifier que le renommage de segment reste à ghidra. */
+const rizinOnlyProject = { ...ghidraProject, id: "r1", name: "rizin-ls", engine: "rizin" as const };
 
 it("Rename d'une globale est prérempli avec le texte du jeton cliqué", async () => {
   // le service connaît un autre nom pour cette globale : le jeton doit gagner
@@ -564,8 +564,8 @@ it("Rename de segment : POST /edits avec le start repris tel quel", async () => 
   });
 });
 
-it("pas de Rename de segment sur un projet rev.ng", async () => {
-  const service = new FakeService({ projects: [revngProject], functionCount: 2 }).install();
+it("pas de Rename de segment sur un projet rizin", async () => {
+  const service = new FakeService({ projects: [rizinOnlyProject], functionCount: 2 }).install();
   fake = service;
   window.location.hash = "#/project/r1";
   const view = render(<App />);
@@ -706,8 +706,8 @@ it("clic droit sur le nom de fonction → « Edit signature… » à côté de R
   await user.keyboard("{Escape}");
 });
 
-it("pas de « Edit signature… » sur un projet rev.ng", async () => {
-  const service = new FakeService({ projects: [revngProject], functionCount: 2 }).install();
+it("pas de « Edit signature… » sur un projet rizin", async () => {
+  const service = new FakeService({ projects: [rizinOnlyProject], functionCount: 2 }).install();
   fake = service;
   window.location.hash = "#/project/r1";
   const view = render(<App />);
@@ -715,7 +715,7 @@ it("pas de « Edit signature… » sur un projet rev.ng", async () => {
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
 
   const anySpan = view.container.querySelector("[data-span-target]") as HTMLElement | null;
-  if (!anySpan) return; // le C rev.ng n'expose pas de cible ici : rien à proposer non plus
+  if (!anySpan) return; // le C rizin n'expose pas de cible ici : rien à proposer non plus
   fireEvent.contextMenu(anySpan, { clientX: 10, clientY: 10 });
   await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Edit signature…" })).toBeNull());
 });
@@ -858,7 +858,7 @@ it("envoie analysis=default quand la case est décochée", async () => {
   });
 });
 
-it("n'envoie rien pour analysis en rizin ou rev.ng", async () => {
+it("n'envoie rien pour analysis en rizin", async () => {
   fake = new FakeService({ projects: [], functionCount: 1 }).install();
   window.location.hash = "#/";
   const view = render(<App />);
