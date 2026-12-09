@@ -88,7 +88,6 @@ export function Home({ onOpen, demo = false }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [dragging, setDragging] = useState(false);
   /** Moteur d'analyse choisi à l'import (`rizin` par défaut). */
   const [engine, setEngine] = useState<Engine>("rizin");
   /**
@@ -182,13 +181,6 @@ export function Home({ onOpen, demo = false }: Props) {
   const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (file) void upload(file);
-  };
-
-  const onDrop = (event: React.DragEvent<HTMLElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    const file = event.dataTransfer.files?.[0];
     if (file) void upload(file);
   };
 
@@ -357,12 +349,6 @@ export function Home({ onOpen, demo = false }: Props) {
             ) : (
               <section
                 aria-label="Import a binary"
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={onDrop}
                 className="uv-island flex-1"
               >
                 <div className="uv-island-head">
@@ -371,33 +357,35 @@ export function Home({ onOpen, demo = false }: Props) {
                 </div>
 
                 <div className="flex flex-1 flex-col gap-4 p-4">
-                  <div
-                    data-dropzone=""
-                    data-dragging={dragging ? "" : undefined}
-                    className={[
-                      "flex items-center gap-3 rounded-[9px] border border-dashed bg-well px-[14px] py-4 transition",
-                      dragging ? "border-iris-bright bg-elevated" : "border-border-top",
-                    ].join(" ")}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-border bg-elevated text-iris-soft"
-                    >
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path d="M8 10V3M8 3L5.2 5.8M8 3l2.8 2.8M2.5 11.5v1A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-1" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] font-medium text-t1">
-                        {uploading ? "Uploading…" : "Drop a binary here, or choose a file."}
-                      </p>
-                      <p className="m-0 mt-[2px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
-                        Original file stays read-only; patches saved to patches.json
-                      </p>
+                  <input
+                    ref={input}
+                    type="file"
+                    aria-label="Binary file"
+                    className="sr-only"
+                    onChange={onPick}
+                    disabled={uploading}
+                  />
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => input.current?.click()}
+                        disabled={uploading}
+                        className="h-8 rounded-[7px] border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
+                      >
+                        {uploading ? "Uploading…" : "Import a binary…"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpen("demo")}
+                        className={`inline-flex h-8 items-center rounded-[7px] border border-border bg-well px-3 ${small} font-medium text-t2 hover:border-iris-bright hover:text-t1`}
+                      >
+                        Open demo
+                      </button>
                     </div>
-                    <kbd className="shrink-0 rounded border border-border bg-elevated px-[5px] py-px font-mono text-[calc(10px*var(--uv-ui-scale))] text-t2">
-                      ELF / PE
-                    </kbd>
+                    <p className="m-0 font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
+                      Original file stays read-only; patches saved to patches.json
+                    </p>
                   </div>
 
                   <div className="flex flex-col gap-[7px]">
@@ -436,35 +424,10 @@ export function Home({ onOpen, demo = false }: Props) {
                     ) : null}
                   </div>
 
-                  <input
-                    ref={input}
-                    type="file"
-                    aria-label="Binary file"
-                    className="sr-only"
-                    onChange={onPick}
-                    disabled={uploading}
-                  />
-                  <div className="mt-auto flex flex-wrap items-center justify-between gap-[10px] border-t border-border pt-2">
+                  <div className="mt-auto border-t border-border pt-2">
                     <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
                       Local container ready · a few minutes, over 30 for large static binaries
                     </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onOpen("demo")}
-                        className={`inline-flex h-8 items-center rounded-[7px] border border-border bg-well px-3 ${small} font-medium text-t2 hover:border-iris-bright hover:text-t1`}
-                      >
-                        Open demo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => input.current?.click()}
-                        disabled={uploading}
-                        className="h-8 rounded-[7px] border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
-                      >
-                        Choose a binary
-                      </button>
-                    </div>
                   </div>
                 </div>
               </section>

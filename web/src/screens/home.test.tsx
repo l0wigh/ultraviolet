@@ -121,7 +121,14 @@ describe("Home — import", () => {
     expect(await screen.findByText("Analyzing")).toBeTruthy();
   });
 
-  it("importe par glisser-déposer", async () => {
+  it("n'a plus de zone de dépôt", async () => {
+    const { container } = render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    expect(container.querySelector("[data-dropzone]")).toBeNull();
+    expect(screen.queryByText(/Drop a binary here/i)).toBeNull();
+  });
+
+  it("un dépôt de fichier sur la carte ne lance aucun import", async () => {
     const service = install();
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
@@ -130,8 +137,29 @@ describe("Home — import", () => {
       dataTransfer: { files: [new File(["ELF"], "dropme", { type: "application/octet-stream" })] },
     });
 
-    await waitFor(() => expect(screen.getByText(/Imported dropme/i)).toBeTruthy());
-    expect(service.calls.some((call) => call.method === "POST")).toBe(true);
+    expect(service.calls.some((call) => call.method === "POST")).toBe(false);
+    expect(screen.queryByText(/Imported dropme/i)).toBeNull();
+  });
+
+  it("« Import a binary… » est le premier bouton de la carte, avant le choix du moteur", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+
+    const card = screen.getByLabelText("Import a binary");
+    const buttons = within(card).getAllByRole("button");
+    expect(buttons[0].textContent).toBe("Import a binary…");
+    const engine = within(card).getByRole("button", { name: /Rizin/ });
+    expect(buttons[0].compareDocumentPosition(engine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("le bouton « Import a binary… » ouvre le sélecteur de fichier", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    const click = vi.spyOn(screen.getByLabelText("Binary file"), "click");
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Import a binary…" }));
+
+    expect(click).toHaveBeenCalledTimes(1);
   });
 
   it("affiche clairement l'erreur 413", async () => {
