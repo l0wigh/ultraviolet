@@ -2421,7 +2421,10 @@ export function RizinWorkspace({
           </button>
         </div>
       ) : null}
+      </div>
 
+      {/* popups à la souris (position fixed) : hors de l'îlot du bas, sinon ils le rendent « non vide »
+          et sa barre de 2 px (bordures) apparaît entre le code et la barre de commande */}
       {editMenu ? (() => {
         const m = editMenu;
         const isAddress = m.target.startsWith("/address/");
@@ -2780,7 +2783,6 @@ export function RizinWorkspace({
           y={preview.preview.y}
         />
       ) : null}
-      </div>
     </div>
   );
 }
