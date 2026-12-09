@@ -9,7 +9,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { DaemonHandle } from "../src/engine";
 import {
 	detectFormat,
 	parseElfSections,
@@ -21,8 +20,7 @@ import {
 } from "../src/binary";
 import { createApp } from "../src/app";
 import { extractBlockRanges, extractInstructionAddresses } from "../src/read-index";
-import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
-import { startReadDaemon, type ReadDaemon } from "./fake-read-daemon";
+import { fakeRizinRichBin, makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 /** Écrit des valeurs dans un tampon, sans dépendre de l'endianness de l'hôte. */
 function writer(bytes: Uint8Array) {
@@ -42,17 +40,35 @@ const ELF64_SIZE = 4096;
 const ELF64_TEXT_ADDRESS = 0x400200;
 const ELF64_BSS_ADDRESS = 0x402000;
 
-/** ELF64 avec `.text` (PROGBITS, ALLOC|EXEC) et `.bss` (NOBITS). */
+/**
+ * ELF64 avec `.text` (PROGBITS, ALLOC|EXEC) et `.bss` (NOBITS), plus un
+ * `PT_LOAD` qui charge le fichier à `0x400000` : sans en-tête de programme, la
+ * carte d'adresses ne sait pas traduire une adresse en offset (base 0), et ni
+ * les chaînes ni `locate` ne peuvent répondre.
+ */
 function elf64Fixture(): Uint8Array {
 	const bytes = new Uint8Array(ELF64_SIZE);
 	const out = writer(bytes);
 	out.ascii(0, "\x7fELF");
 	out.u8(4, 2); // ELFCLASS64
 	out.u8(5, 1); // little-endian
+	out.u64(0x20, 0x40); // e_phoff
 	out.u64(0x28, 0x100); // e_shoff
+	out.u16(0x36, 56); // e_phentsize
+	out.u16(0x38, 1); // e_phnum
 	out.u16(0x3a, 64); // e_shentsize
 	out.u16(0x3c, 4); // e_shnum
 	out.u16(0x3e, 3); // e_shstrndx
+	// segment 0 : PT_LOAD, R+X, fichier entier chargé à 0x400000
+	const ph = 0x40;
+	out.u32(ph, 1); // PT_LOAD
+	out.u32(ph + 4, 5); // PF_R | PF_X
+	out.u64(ph + 8, 0); // p_offset
+	out.u64(ph + 0x10, 0x400000); // p_vaddr
+	out.u64(ph + 0x18, 0x400000); // p_paddr
+	out.u64(ph + 0x20, ELF64_SIZE); // p_filesz
+	out.u64(ph + 0x28, ELF64_SIZE); // p_memsz
+	out.u64(ph + 0x30, 0x1000); // p_align
 	// table des noms
 	out.ascii(0x300, "\0.text\0.bss\0.shstrtab\0");
 	// section 1 : .text
@@ -167,36 +183,43 @@ afterEach(() => {
 
 interface Context {
 	harness: Harness;
-	daemon: ReadDaemon;
 	projectId: string;
 	app: ReturnType<typeof createApp>;
 }
 
+/**
+ * Sections et segments **tels que rizin les décrit** (`iSj`, `iSSj`) pour
+ * l'ELF fabriqué ci-dessus : ce sont eux que la route sert désormais, les
+ * en-têtes du fichier ne servant plus qu'au format. La chaîne vient de `izj`,
+ * à l'adresse de `HELLO_WORLD` dans cet ELF.
+ */
+const I_SJ = JSON.stringify([
+	{ name: ".text", vaddr: 0x400200, paddr: 0x200, size: 0x40, vsize: 0x40, perm: "r-x" },
+	{ name: ".bss", vaddr: 0x402000, paddr: 0x402000, size: 0, vsize: 0x100, perm: "rw-" },
+	{ name: ".shstrtab", vaddr: 0xffffffffffffffff, paddr: 0x300, size: 0x1a, vsize: 0x1a, perm: "---" },
+]);
+const I_SSJ = JSON.stringify([
+	{ name: "LOAD0", vaddr: 0x400000, paddr: 0, size: 4096, vsize: 4096, perm: "r-x" },
+]);
+const IZJ = JSON.stringify([
+	{ vaddr: 0x400400, string: "HELLO_WORLD", size: 11, section: ".rodata", type: "ascii" },
+]);
+
 async function setupBinary(): Promise<Context> {
-	const daemon = startReadDaemon();
-	const harness = makeHarness({ fake: "succeeding" });
+	const harness = makeRichHarness({ fake: "succeeding" });
 	const service = new (await import("../src/service")).UltravioletService({
-		revngBin: harness.engine.paths.succeeding,
+		...fakeRizinRichBin({ iSj: I_SJ, iSSj: I_SSJ, izj: IZJ }),
 		analysisTimeoutMs: 5_000,
 		projectsDir: harness.projectsDir,
 		cacheDir: harness.cacheDir,
 		stateFile: harness.stateFile,
-		engineBase: `http://127.0.0.1:${daemon.port}`,
-		daemonStarter: (): DaemonHandle => ({
-			pid: 7777,
-			exited: new Promise<number>(() => undefined),
-			logPath: "/tmp/uv-hex-test.log",
-			stop: async () => undefined,
-		}),
-		daemonWaiter: async () => true,
 	});
 	const context: Context = {
 		harness: { ...harness, service },
-		daemon,
 		projectId: "",
 		app: createApp(service, `${harness.dir}/web`),
 	};
-	const response = await service.create(uploadRequest(elf64Fixture(), "elf64.bin"));
+	const response = await service.create(uploadRequest(elf64Fixture(), "elf64.bin", "rizin"));
 	const { id } = (await response.json()) as { id: string };
 	await waitFor(async () => {
 		const body = await (await service.get(id)).text();
@@ -204,14 +227,9 @@ async function setupBinary(): Promise<Context> {
 	});
 	context.projectId = id;
 	await service.open(id);
-	await waitFor(async () => {
-		const body = (await (await service.indexStatus()).json()) as { state: string };
-		return body.state === "ready";
-	}, 15_000);
 
 	cleanups.push(async () => {
 		await service.shutdown();
-		daemon.stop();
 		rmSync(harness.dir, { recursive: true, force: true });
 	});
 	return context;
@@ -301,17 +319,26 @@ describe("routes du hex viewer", () => {
 			size: number;
 			sha256: string;
 			format: string;
-			sections: Array<{ name: string; fileOffset: number; address: string | null; flags: string }>;
+			sections: Array<{ name: string; fileOffset: number; fileSize: number; address?: string; perms: string }>;
 			segments: Array<{ address: string; memorySize: number; fileOffset: number; fileSize: number; flags: string }>;
 		};
 		expect(body.name).toBe("elf64.bin");
 		expect(body.size).toBe(ELF64_SIZE);
 		expect(body.format).toBe("ELF64");
 		expect(body.sha256).toMatch(/^[0-9a-f]{64}$/);
-		expect(body.sections.map((section) => section.name)).toEqual([".text", ".bss", ".shstrtab"]);
-		expect(body.sections[0]).toMatchObject({ fileOffset: 0x200, address: "0x400200", flags: "r-x" });
-		// Le segment couvre `.text` (r-x) : ses permissions viennent de la section,
-		// plus de `r--` uniforme (défaut corrigé au bloc Navigation).
+		// Sections **de rizin** (`iSj`) : tri par adresse, d'où la section sans
+		// adresse (`.shstrtab`, `vaddr` UT64_MAX) en tête, et permissions `perms`.
+		expect(body.sections.map((section) => section.name)).toEqual([".shstrtab", ".text", ".bss"]);
+		const text = body.sections.find((section) => section.name === ".text")!;
+		expect(text).toEqual({ name: ".text", fileOffset: 0x200, fileSize: 0x40, address: "0x400200", perms: "r-x" });
+		const bss = body.sections.find((section) => section.name === ".bss")!;
+		expect(bss.fileSize).toBe(0); // SHT_NOBITS : rien dans le fichier
+		expect(bss.address).toBe("0x402000");
+		expect(bss.perms).toBe("rw-");
+		const names = body.sections.find((section) => section.name === ".shstrtab")!;
+		expect(names.address).toBeUndefined(); // non chargée
+		expect(names.perms).toBe("---");
+		// Le `PT_LOAD` chargé (`iSSj`), nommé d'après sa section principale.
 		expect(body.segments).toEqual([
 			{ address: "0x400000", memorySize: 4096, fileOffset: 0, fileSize: 4096, flags: "r-x" },
 		]);

@@ -181,7 +181,16 @@ export const projectJson = async (service: UltravioletService, id: string): Prom
  * elles, chaque commande attend son délai de 20 s et les tests tombent en
  * timeout au lieu d'échouer sur une assertion.
  */
-export function writeFakeRizinRich(dir: string, aflj = '[{"offset":4195088,"name":"main","size":48}]'): string {
+export function writeFakeRizinRich(
+	dir: string,
+	answers: { aflj?: string; izj?: string; iSj?: string; iSSj?: string } = {},
+): string {
+	const aflj = answers.aflj ?? '[{"offset":4195088,"name":"main","size":48}]';
+	const izj =
+		answers.izj ??
+		'[{"vaddr":4195016,"string":"BONJOUR","size":7,"section":".dynstr","type":"ascii"}]';
+	const iSj = answers.iSj ?? '[{"name":".text","vaddr":4194304,"vsize":4096,"paddr":0,"size":4096,"perm":"r-x"}]';
+	const iSSj = answers.iSSj ?? "[]";
 	return script(
 		dir,
 		"rizin-rich",
@@ -191,14 +200,15 @@ printf '\\0'
 while IFS= read -r line; do
   case "$line" in
     ij) printf '%s\\0' '{"core":{"file":"b","size":32},"bin":{"baddr":4194304}}' ;;
-    iSj) printf '%s\\0' '[{"name":".text","vaddr":4194304,"vsize":4096}]' ;;
+    iSj) printf '%s\\0' '${iSj}' ;;
+    iSSj) printf '%s\\0' '${iSSj}' ;;
     pdj*) printf '%s\\0' '[{"offset":4212848,"size":1,"bytes":"90","disasm":"nop","opcode":"nop"}]' ;;
     wx*) printf 'ok\\0' ;;
     aa|aaa|Po*|Ps*|afn*|CC*) printf 'ok\\0' ;;
     drpj) printf '%s\\0' '{"alias_info":[],"reg_info":[{"name":"rax"}]}' ;;
     arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
     aflj) printf '%s\\0' '${aflj}' ;;
-    izj) printf '%s\\0' '[{"vaddr":4195016,"string":"BONJOUR","size":7,"section":".dynstr","type":"ascii"}]' ;;
+    izj) printf '%s\\0' '${izj}' ;;
     *j) printf '%s\\0' '[]' ;;
     *) printf '\\0' ;;
   esac
@@ -218,9 +228,9 @@ export const fakeRizinRichWiring = () => {
 };
 
 /** Seul le binaire rizin factice : le préchargement réel du service reste en place. */
-export const fakeRizinRichBin = (aflj?: string) => {
+export const fakeRizinRichBin = (answers: { aflj?: string; izj?: string; iSj?: string; iSSj?: string } = {}) => {
 	const dir = mkdtempSync(join(tmpdir(), "uv-rizin-rich-"));
-	return { rizinBin: writeFakeRizinRich(dir, aflj) };
+	return { rizinBin: writeFakeRizinRich(dir, answers) };
 };
 
 /** `makeHarness`, mais le moteur rizin répond à toutes les commandes de lecture. */
