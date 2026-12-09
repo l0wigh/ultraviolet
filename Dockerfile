@@ -127,8 +127,7 @@ ENV UV_EMU_PYTHON=/opt/uv-emu/bin/python \
 # que la couche d'installation reste dans le cache quand seul le code change.
 COPY emu/ /app/emu/
 
-# 3. Métadonnées utiles au service (/api/uv/health) et au script hôte.
-COPY docker/ /app/docker/
+# 3. Contrat du service, embarqué dans l'image pour référence.
 COPY docs/CONTRACT-bloc1.md /app/docs/CONTRACT-bloc1.md
 
 # Utilisateur non root : le service et les moteurs n'écrivent que dans le dossier
