@@ -118,8 +118,8 @@ describe("Strings : bouton N refs", () => {
 });
 
 describe("Strings : saut vers l'ASM", () => {
-  it("un clic sur une ref ouvre la fonction appelante sur /at/0x… avec le split actif", async () => {
-    const { user } = await openStrings([{ ...total, refs: 2 }]);
+  it("un clic sur une ref ouvre la fonction appelante sur /at/0x… sans basculer en Split", async () => {
+    const { user } = await openStrings([{ ...total, refs: 2 }], { engine: "rizin" });
     const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "2 refs" }));
     const drawer = await screen.findByRole("region", { name: "String references" });
@@ -128,17 +128,18 @@ describe("Strings : saut vers l'ASM", () => {
     await waitFor(() =>
       expect(window.location.hash).toBe(`#/project/p1/fn/${encodeURIComponent("/function/0x1010:Code_x86_64")}/at/0x1018`),
     );
-    expect(await screen.findByLabelText("Split view")).toBeTruthy();
+    expect(document.querySelector(".split-view")).toBeNull();
   });
 
-  it("le split est transitoire : le réglage de l'utilisateur n'est pas modifié", async () => {
+  it("le réglage Split de l'utilisateur n'est jamais modifié par un clic de ref", async () => {
     window.localStorage.setItem(SPLIT_KEY, "0");
-    const { user } = await openStrings([{ ...total, refs: 2 }]);
+    const { user } = await openStrings([{ ...total, refs: 2 }], { engine: "rizin" });
     const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "2 refs" }));
     const drawer = await screen.findByRole("region", { name: "String references" });
     await user.click((await within(drawer).findAllByRole("option"))[1]!);
-    await screen.findByLabelText("Split view");
+    await waitFor(() => expect(window.location.hash).toContain("/at/0x1018"));
+    expect(document.querySelector(".split-view")).toBeNull();
     expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0");
   });
 
@@ -220,78 +221,72 @@ describe("Strings : suivi (relecture)", () => {
     expect((active as HTMLButtonElement).disabled).not.toBe(true);
     expect(screen.getByRole("listbox", { name: "String list" }).contains(active)).toBe(true);
   });
-
-  it("le split ouvert par une ref revient au réglage mémorisé en changeant de navigation", async () => {
-    window.localStorage.setItem(SPLIT_KEY, "0");
-    const { user } = await openStrings([{ ...total, refs: 2 }]);
-    const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "2 refs" }));
-    const drawer = await screen.findByRole("region", { name: "String references" });
-    await user.click((await within(drawer).findAllByRole("option"))[1]!);
-    await screen.findByLabelText("Split view");
-    window.location.hash = `#/project/p1/fn/${encodeURIComponent("/function/0x1000:Code_x86_64")}`;
-    await waitFor(() => expect(screen.queryByLabelText("Split view")).toBeNull());
-    expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0");
-  });
 });
 
-describe("Strings : split transitoire fermé par le bouton et le raccourci", () => {
-  async function openTransientSplit() {
-    window.localStorage.setItem(SPLIT_KEY, "0");
-    const { user } = await openStrings([{ ...total, refs: 2 }]);
+describe("Strings : clic sur une ref en Rizin, le mode de vue est conservé", () => {
+  const ONE = [{ kind: "data" as const, function: "/function/0x1000:Code_x86_64", address: "0x1008", text: "lea rdi, [0x4120a8]" }];
+
+  async function clickRef(refs = ONE, beforeOpen?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+    const { user, view } = await openStrings([{ ...total, refs: 1 }], { engine: "rizin", refs });
+    if (beforeOpen) await beforeOpen(user);
     const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "2 refs" }));
+    await user.click(within(row).getByRole("button", { name: "1 ref" }));
     const drawer = await screen.findByRole("region", { name: "String references" });
-    await user.click((await within(drawer).findAllByRole("option"))[1]!);
-    await screen.findByLabelText("Split view");
-    return user;
+    await user.click((await within(drawer).findAllByRole("option"))[0]!);
+    await waitFor(() => expect(window.location.hash).toContain("/at/"));
+    return { user, view };
   }
 
-  it("le bouton Split le ferme sans écrire dans localStorage", async () => {
-    const user = await openTransientSplit();
-    await user.click(screen.getByRole("button", { name: /^Split/ }));
-    await waitFor(() => expect(screen.queryByLabelText("Split view")).toBeNull());
-    expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0");
-  });
-
-  it("Ctrl+Shift+S le ferme sans écrire dans localStorage", async () => {
-    await openTransientSplit();
-    fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true });
-    await waitFor(() => expect(screen.queryByLabelText("Split view")).toBeNull());
-    expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0");
-  });
-});
-
-describe("Strings : ligne C en Rizin", () => {
-  it("après un clic sur une ref, la ligne C de l'instruction est surlignée", async () => {
-    const { user } = await openStrings([{ ...total, refs: 1 }], {
-      engine: "rizin",
-      refs: [{ kind: "data", function: "/function/0x1000:Code_x86_64", address: "0x1008", text: "lea rdi, [0x4120a8]" }],
+  it("mode C : reste en C (pas de Split) et surligne la ligne qui utilise la string", async () => {
+    const { view } = await clickRef(ONE, async (user) => {
+      await user.click(screen.getByRole("button", { name: "C" }));
     });
-    const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "1 ref" }));
-    const drawer = await screen.findByRole("region", { name: "String references" });
-    await user.click((await within(drawer).findAllByRole("option"))[0]!);
-    const pane = await screen.findByLabelText("Rizin C");
     await waitFor(() => {
-      const line = pane.querySelector('[data-c-line="3"]') as HTMLElement | null;
-      expect(line?.className).toContain("bg-ultraviolet-core/30");
+      const line = view.container.querySelector('[data-pane="c"] [data-c-line="3"]') as HTMLElement | null;
+      expect(line?.getAttribute("data-ref-mark")).toBe("true");
+      expect(line?.className).toContain("bg-horizon-glow/20");
+    });
+    expect(document.querySelector(".split-view")).toBeNull();
+    expect(view.container.querySelector('[data-pane="asm"]')).toBeNull();
+    expect(view.container.querySelectorAll('[data-pane="c"] [data-ref-mark="true"]')).toHaveLength(1);
+  });
+
+  it("mode ASM : reste en ASM (pas de Split) et surligne l'instruction", async () => {
+    const { view } = await clickRef(ONE, async (user) => {
+      await user.click(screen.getByRole("button", { name: "ASM" }));
+    });
+    await waitFor(() => {
+      const rowEl = view.container.querySelector('[data-pane="asm"] [data-row="0x1008"]') as HTMLElement | null;
+      expect(rowEl?.getAttribute("data-ref-mark")).toBe("true");
+      expect(rowEl?.className).toContain("bg-horizon-glow/20");
+    });
+    expect(document.querySelector(".split-view")).toBeNull();
+    expect(view.container.querySelector('[data-pane="c"]')).toBeNull();
+  });
+
+  it("mode Split : reste en Split, surlignage dans le C et dans l'ASM", async () => {
+    window.localStorage.setItem(SPLIT_KEY, "1");
+    const { view } = await clickRef();
+    await waitFor(() => expect(document.querySelector(".split-view")).toBeTruthy());
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-pane="c"] [data-c-line="3"]')?.getAttribute("data-ref-mark")).toBe("true");
+      expect(view.container.querySelector('[data-pane="asm"] [data-row="0x1008"]')?.getAttribute("data-ref-mark")).toBe("true");
+    });
+    expect(window.localStorage.getItem(SPLIT_KEY)).toBe("1");
+  });
+
+  it("une instruction sans ligne C propre surligne la ligne mappée précédente", async () => {
+    const { view } = await clickRef([{ kind: "data", function: "/function/0x1000:Code_x86_64", address: "0x100c", text: "ret" }]);
+    await waitFor(() => {
+      const line = view.container.querySelector('[data-pane="c"] [data-c-line="3"]') as HTMLElement | null;
+      expect(line?.getAttribute("data-ref-mark")).toBe("true");
     });
   });
 
-  it("une instruction sans ligne C propre prend la ligne mappée précédente", async () => {
-    const { user } = await openStrings([{ ...total, refs: 1 }], {
-      engine: "rizin",
-      refs: [{ kind: "data", function: "/function/0x1000:Code_x86_64", address: "0x100c", text: "ret" }],
-    });
-    const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "1 ref" }));
-    const drawer = await screen.findByRole("region", { name: "String references" });
-    await user.click((await within(drawer).findAllByRole("option"))[0]!);
-    const pane = await screen.findByLabelText("Rizin C");
-    await waitFor(() => {
-      const line = pane.querySelector('[data-c-line="3"]') as HTMLElement | null;
-      expect(line?.className).toContain("bg-ultraviolet-core/30");
-    });
+  it("le surlignage reste jusqu'à la prochaine navigation, puis disparaît", async () => {
+    const { view } = await clickRef();
+    await waitFor(() => expect(view.container.querySelector("[data-ref-mark]")).toBeTruthy());
+    window.location.hash = `#/project/p1/fn/${encodeURIComponent("/function/0x1000:Code_x86_64")}`;
+    await waitFor(() => expect(view.container.querySelector("[data-ref-mark]")).toBeNull());
   });
 });

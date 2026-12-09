@@ -193,6 +193,12 @@ export interface RizinWorkspaceProps {
   requestedAddress?: string | null;
   /** Magasin `/display` (injectable pour les tests). */
   displayStore?: DisplayStore;
+  /**
+   * Instruction qui utilise la string d'une ref cliquée (tiroir « N refs ») : sa
+   * ligne est mise en valeur, en C comme en ASM (et dans les deux panneaux du
+   * split), jusqu'à la prochaine navigation (changement d'adresse demandée).
+   */
+  refMark?: { id: string; address: string } | null;
   /** Split view (état venu de l'espace de travail). */
   split?: boolean;
   /** Vue choisie dans la **barre unique** de `Workspace`. */
@@ -264,6 +270,7 @@ export function RizinWorkspace({
   indexSource,
   onEdit,
   requestedAddress,
+  refMark = null,
   split = false,
   view = "disassembly",
   onSwitchView,
@@ -1637,6 +1644,7 @@ export function RizinWorkspace({
         key={instruction.address}
         data-row={instruction.address}
         data-selected={isSelected ? "true" : "false"}
+        data-ref-mark={instruction.address.toLowerCase() === markAddress ? "true" : undefined}
         data-uv-patched={patched ? "true" : undefined}
         title={patched ? `patched: ${patched.original} → ${patched.patched}` : undefined}
         data-emu-pc={instruction.address === emuPc ? "true" : undefined}
@@ -1649,7 +1657,13 @@ export function RizinWorkspace({
         onContextMenu={handleRowContextMenu}
         className={[
           "flex w-max min-w-full items-baseline whitespace-pre uv-code",
-          instruction.address === emuPc ? "bg-emu-pc/20" : isSelected ? "bg-elevated" : "",
+          instruction.address === emuPc
+            ? "bg-emu-pc/20"
+            : instruction.address.toLowerCase() === markAddress
+              ? "rounded-sm bg-horizon-glow/20"
+              : isSelected
+                ? "bg-elevated"
+                : "",
           patched ? "uv-patched" : "",
         ]
           .filter(Boolean)
@@ -1908,6 +1922,23 @@ export function RizinWorkspace({
    *  (La calculer dans la boucle des 1 300 lignes faisait un balayage complet
    *  par ligne — coût quadratique, vue figée sur les grosses fonctions.) */
   const syncLine = selected ? cLineFor(selected) : null;
+  /** Mise en valeur d'une ref de string : valable tant que l'adresse demandée est la sienne. */
+  const markAddress =
+    refMark !== null &&
+    refMark.id === functionId &&
+    requestedAddress != null &&
+    refMark.address === requestedAddress.toLowerCase()
+      ? refMark.address
+      : null;
+  const markLine = markAddress ? cLineFor(markAddress) : null;
+
+  // C seul : défilement jusqu'à la ligne qui utilise la string
+  useEffect(() => {
+    if (split || tab !== "c" || markLine === null) return;
+    const pane = cFullScroller.current;
+    const line = pane?.querySelector(`[data-c-line="${markLine + 1}"]`) as HTMLElement | null;
+    followIntoView(pane, line);
+  }, [split, tab, markLine, decompiled]);
 
   // split : la vue C suit la ligne surlignée (seulement si elle sort de l'écran)
   useEffect(() => {
@@ -2055,7 +2086,14 @@ export function RizinWorkspace({
                           ? "true"
                           : undefined
                       }
-                      className={inSync ? "bg-ultraviolet-core/30" : "block min-h-[18px]"}
+                      data-ref-mark={markLine === line ? "true" : undefined}
+                      className={
+                        markLine === line
+                          ? "block min-h-[18px] rounded-sm bg-horizon-glow/20"
+                          : inSync
+                            ? "bg-ultraviolet-core/30"
+                            : "block min-h-[18px]"
+                      }
                     >
                       {links.length > 0 ? (
                         <button
@@ -2168,7 +2206,12 @@ export function RizinWorkspace({
                 codeLines.map((text, line) => {
                   const links = decompiled.lines[line]?.addresses ?? [];
                   return (
-                    <div key={line} data-c-line={line + 1} className="block min-h-[18px]">
+                    <div
+                      key={line}
+                      data-c-line={line + 1}
+                      data-ref-mark={markLine === line ? "true" : undefined}
+                      className={markLine === line ? "block min-h-[18px] rounded-sm bg-horizon-glow/20" : "block min-h-[18px]"}
+                    >
                       {links.length > 0 ? (
                         <button type="button" onClick={() => setSelected(links[0])} className="w-full text-left">
                           {renderCodeLine(text, line)}

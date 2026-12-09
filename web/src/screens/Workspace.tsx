@@ -178,6 +178,8 @@ export function Workspace({
    * xref local) la posent sans créer d'entrée.
    */
   const [disasmTarget, setDisasmTarget] = useState<string | null>(at);
+  /** `/at/` posé par un clic de ref de string : la vue (C, ASM, Split) ne change pas. */
+  const keepViewAt = useRef<string | null>(null);
   useEffect(() => {
     setDisasmTarget(at);
     // Un `/at/` désigne toujours une instruction : la vue qui l'affiche est le
@@ -189,7 +191,9 @@ export function Workspace({
       tabRef.current === "listing" &&
       emuActiveRef.current &&
       at?.toLowerCase() === emuRef.current?.state?.pc?.toLowerCase();
-    if (at && !followed) setTab("disassembly");
+    const kept = keepViewAt.current !== null && keepViewAt.current === at?.toLowerCase();
+    keepViewAt.current = null;
+    if (at && !followed && !kept) setTab("disassembly");
   }, [at]);
   /** Split view : deux vues côte à côte, désactivé par défaut, état mémorisé. */
   /**
@@ -205,10 +209,13 @@ export function Workspace({
       return false;
     }
   });
-  /** Split ouvert par un clic de ref : vaut pour cette fonction et cette adresse seulement. */
-  const [refSplit, setRefSplit] = useState<{ id: string; at: string } | null>(null);
-  const split =
-    splitPref || (refSplit !== null && refSplit.id === selectedId && refSplit.at === (at ?? "").toLowerCase());
+  const split = splitPref;
+  /**
+   * Instruction qui utilise la string dont on vient de cliquer une ref (tiroir
+   * « N refs » de l'onglet Strings). La vue garde son mode (C, ASM, Split) ; le
+   * code met cette zone en valeur tant qu'on ne navigue pas ailleurs.
+   */
+  const [refMark, setRefMark] = useState<{ id: string; address: string } | null>(null);
   /**
    * Documents déjà chargés, **indexés par projet, epoch, fonction et artefact**.
    *
@@ -237,7 +244,6 @@ export function Workspace({
   const [cLine, setCLine] = useState<number | null>(null);
 
   const applySplit = (value: boolean) => {
-    setRefSplit(null);
     setSplit(value);
     try {
       window.localStorage.setItem(SPLIT_KEY, value ? "1" : "0");
@@ -539,7 +545,7 @@ export function Workspace({
    * Le début de la fonction, lui, ouvre toujours le C.
    */
   const openFunctionAt = useCallback(
-    (functionId: string, address?: string | null, from?: string | null) => {
+    (functionId: string, address?: string | null, from?: string | null, keepView = false) => {
       const entry = functions.find((entry) => entry.id === functionId)?.address ?? null;
       const wanted = hexAddress(address);
       // Suivre un saut : l'entrée courante est réécrite en `/at/<origine>` (par
@@ -579,9 +585,12 @@ export function Workspace({
       pushed.current += 1;
       onSelect(functionId, inside ? wanted : null);
       setDisasmTarget(inside ? wanted : null);
-      setTab(inside ? "disassembly" : "c");
+      // clic de ref : on reste dans le mode choisi (C ou ASM, Split inclus)
+      const stay = keepView && (tabRef.current === "c" || tabRef.current === "disassembly") ? tabRef.current : null;
+      keepViewAt.current = stay && inside ? wanted.toLowerCase() : null;
+      setTab(stay ?? (inside ? "disassembly" : "c"));
       // `g` vers une instruction : le focus passe à la vue, pas au C
-      if (inside) focusPane("asm");
+      if (inside && stay !== "c") focusPane("asm");
     },
     [at, focusPane, functions, onReplaceSelection, onSelect, selectedId],
   );
@@ -1014,10 +1023,6 @@ export function Workspace({
       if (focusIsEditable()) return;
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        if (split && !splitPref) {
-          setRefSplit(null);
-          return;
-        }
         setSplit((current) => {
           const next = !current;
           try {
@@ -1472,8 +1477,7 @@ export function Workspace({
                   pressed: split && (tab === "c" || tab === "disassembly"),
                   onClick: () => {
                     if (split && (tab === "c" || tab === "disassembly")) {
-                      if (splitPref) applySplit(false);
-                      else setRefSplit(null);
+                      applySplit(false);
                       return;
                     }
                     applySplit(true);
@@ -1648,10 +1652,10 @@ export function Workspace({
           }}
           onOpenRef={(ref) => {
             if (!functions.some((entry) => entry.id === ref.function)) return;
-            // le split montre la ligne C de l'instruction, pour cette navigation
-            // seulement : le réglage mémorisé de l'utilisateur reste inchangé
-            setRefSplit({ id: ref.function, at: ref.address.toLowerCase() });
-            openFunctionAt(ref.function, ref.address);
+            // la vue garde son mode (C, ASM, Split) : pas de bascule en Split ;
+            // l'instruction qui utilise la string est mise en valeur
+            setRefMark({ id: ref.function, address: ref.address.toLowerCase() });
+            openFunctionAt(ref.function, ref.address, null, true);
           }}
           onCopyString={(value) => void copyToClipboard(value)}
           onShowInHex={(offset) => {
@@ -1756,6 +1760,7 @@ export function Workspace({
                 source={source}
                 epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
                 split={split}
+                refMark={refMark}
                 view={tab === "c" ? "c" : "disassembly"}
                 onSwitchView={(next) => setTab(next)}
                 requestedAddress={disasmTarget}
