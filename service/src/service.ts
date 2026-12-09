@@ -299,6 +299,19 @@ export function translateQuestionMath(line: string): string {
 /** Troncature des sorties de la barre de commandes (256 Kio). */
 const COMMAND_OUTPUT_LIMIT = 256 * 1024;
 
+/** Message du contrat pour un projet créé avec un moteur qui n'existe plus. */
+const ENGINE_REMOVED = "Engine removed. Delete this project and import the binary again.";
+
+/**
+ * Projet créé avec un moteur qui n'existe plus : le champ est absent (projets
+ * antérieurs) ou porte une valeur inconnue. Aucune migration : la vue le montre
+ * en échec et `open` refuse.
+ *
+ * Le test ne nomme **volontairement** aucun moteur : « ni rizin ni ghidra ».
+ */
+const isRemovedEngine = (project: { engine?: string }): boolean =>
+	project.engine !== "rizin" && project.engine !== "ghidra";
+
 export interface ServiceOptions {
 	/** Racine des sessions d'émulation (`/data/emu`). */
 	emuDir?: string;
@@ -541,9 +554,9 @@ export class UltravioletService {
 		}
 
 		const requestedEngine = form.get("engine");
-		const engineValue = typeof requestedEngine === "string" && requestedEngine.length > 0 ? requestedEngine : "revng";
-		if (engineValue !== "revng" && engineValue !== "rizin" && engineValue !== "ghidra") {
-			return apiError("invalid-engine", 'engine must be "revng", "rizin" or "ghidra"', 400);
+		const engineValue = typeof requestedEngine === "string" && requestedEngine.length > 0 ? requestedEngine : "rizin";
+		if (engineValue !== "rizin" && engineValue !== "ghidra") {
+			return apiError("invalid-engine", 'engine must be "rizin" or "ghidra"', 400);
 		}
 		// Profondeur d'analyse ghidra (`full` = analyseurs supplémentaires).
 		// Validée **toujours**, pour ne pas accepter silencieusement une valeur
@@ -2444,6 +2457,9 @@ export class UltravioletService {
 	async open(id: string): Promise<Response> {
 		const project = this.#store.get(id);
 		if (!project) return apiError("project-not-found", "Project not found", 404);
+		if (isRemovedEngine(project)) {
+			return apiError("engine-removed", ENGINE_REMOVED, 409);
+		}
 		if (project.status !== "ready") {
 			return apiError("project-not-ready", `Project is ${project.status}; only a ready project can be opened`, 409);
 		}
@@ -7050,10 +7066,19 @@ export class UltravioletService {
 
 	/** Vue renvoyée par l'API : `elapsedMs` est recalculé tant que l'analyse tourne. */
 	#view(project: Project): Project {
-		// `engine` est **toujours** présent, y compris pour les projets antérieurs
-		// au champ (lus comme `revng`) : l'interface n'a pas à deviner.
-		const engine =
-			project.engine === "rizin" ? "rizin" : project.engine === "ghidra" ? "ghidra" : "revng";
+		// Projet d'un moteur retiré : on ne migre pas, on le montre en échec. La
+		// vue est calculée, jamais écrite dans le store.
+		if (isRemovedEngine(project)) {
+			return {
+				...project,
+				engine: "rizin",
+				status: "failed",
+				error: ENGINE_REMOVED,
+				analysis: "default",
+			};
+		}
+		// `engine` est toujours `rizin` ou `ghidra` : l'interface n'a pas à deviner.
+		const engine = project.engine === "ghidra" ? "ghidra" : "rizin";
 		// `analysis` n'a de sens que pour ghidra : les autres moteurs n'en
 		// portent pas, et l'interface lit `default` comme « comme avant ».
 		const analysis: AnalysisMode =

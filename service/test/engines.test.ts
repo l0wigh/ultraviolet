@@ -40,6 +40,21 @@ function execut(): Uint8Array {
 	return bytes;
 }
 
+describe("import : le moteur est un choix fermé", () => {
+	test("un moteur inconnu est refusé (400 invalid-engine)", async () => {
+		const h = makeHarness();
+		const response = await h.service.create(uploadRequest(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), "bin", "revng"));
+		expect(response.status).toBe(400);
+		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid-engine");
+	});
+
+	test("sans champ engine, l'import part sur rizin", async () => {
+		const h = makeHarness();
+		const response = await h.service.create(uploadRequest(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), "bin"));
+		expect(((await response.json()) as { engine: string }).engine).toBe("rizin");
+	});
+});
+
 describe("adaptateur d'adresses", () => {
 	test("PIE : delta = 0x400000 - plus basse vaddr", () => {
 		const map = buildAddressMap(pie());
@@ -128,12 +143,12 @@ const bytes = (): Uint8Array => {
 };
 
 describe("champ engine", () => {
-	test("défaut revng, et revng est relu pour un projet sans champ", async () => {
+	test("sans champ engine, le projet part sur rizin", async () => {
 		const { service, app } = await setup();
 		const created = await service.create(uploadRequest(bytes(), "a.bin"));
 		expect(created.status).toBe(201);
 		const project = (await created.json()) as { engine?: string; status: string };
-		expect(project.engine).toBe("revng");
+		expect(project.engine).toBe("rizin");
 		expect(project.status).toBe("queued");
 
 		// `GET /api/uv/projects` renvoie un tableau.
@@ -141,7 +156,7 @@ describe("champ engine", () => {
 			engine?: string;
 		}>;
 		expect(Array.isArray(list)).toBe(true);
-		expect(list[0]?.engine ?? "revng").toBe("revng");
+		expect(list[0]?.engine).toBe("rizin");
 	});
 
 	test("engine=rizin est accepté et passe par la file de préchargement", async () => {

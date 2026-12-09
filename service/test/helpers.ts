@@ -57,9 +57,11 @@ export interface Harness {
 export function makeHarness(options: ServiceOptions & { fake?: FakeKind } = {}): Harness {
 	const dir = mkdtempSync(join(tmpdir(), "uv-service-test-"));
 	const engine = makeFakeEngine(dir);
-	const projectsDir = join(dir, "projects");
-	const cacheDir = join(dir, "cache");
-	const stateFile = join(dir, "state.json");
+	// Imposables : un test peut réutiliser un dossier de projets et un état
+	// existants (projet antérieur au champ `engine`, par exemple).
+	const projectsDir = options.projectsDir ?? join(dir, "projects");
+	const cacheDir = options.cacheDir ?? join(dir, "cache");
+	const stateFile = options.stateFile ?? join(dir, "state.json");
 	const service = new UltravioletService({
 		revngBin: engine.paths[options.fake ?? "succeeding"],
 		analysisTimeoutMs: 5_000,
