@@ -172,3 +172,59 @@ export const readPids = (projectDir: string): number[] => {
 
 export const projectJson = async (service: UltravioletService, id: string): Promise<Record<string, unknown>> =>
 	JSON.parse(await (await service.get(id)).text()) as Record<string, unknown>;
+
+/**
+ * Faux rizin **complet**. Ajouté ici (en fin de fichier) sans toucher à
+ * `writeFakeRizin` : mêmes réponses, plus celles dont le cache de lecture, le
+ * listing linéaire, le hex et les patchs ont besoin — `iSj` (sections), `pdj`
+ * (désassemblage), `wx`, et `[]` pour toute interrogation `…j` inconnue. Sans
+ * elles, chaque commande attend son délai de 20 s et les tests tombent en
+ * timeout au lieu d'échouer sur une assertion.
+ */
+export function writeFakeRizinRich(dir: string): string {
+	return script(
+		dir,
+		"rizin-rich",
+		`for dernier in "$@"; do :; done
+printf "%s" "$$" > "\${dernier}.pid"
+printf '\\0'
+while IFS= read -r line; do
+  case "$line" in
+    ij) printf '%s\\0' '{"core":{"file":"b","size":32},"bin":{"baddr":4194304}}' ;;
+    iSj) printf '%s\\0' '[{"name":".text","vaddr":4194304,"vsize":4096}]' ;;
+    pdj*) printf '%s\\0' '[{"offset":4212848,"size":1,"bytes":"90","disasm":"nop","opcode":"nop"}]' ;;
+    wx*) printf 'ok\\0' ;;
+    aa|aaa|Po*|Ps*|afn*|CC*) printf 'ok\\0' ;;
+    drpj) printf '%s\\0' '{"alias_info":[],"reg_info":[{"name":"rax"}]}' ;;
+    arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
+    aflj) printf '%s\\0' '[{"offset":4195088,"name":"main","size":48}]' ;;
+    izj) printf '%s\\0' '[{"vaddr":4195016,"string":"BONJOUR","size":7,"section":".dynstr","type":"ascii"}]' ;;
+    *j) printf '%s\\0' '[]' ;;
+    *) printf '\\0' ;;
+  esac
+done`,
+	);
+}
+
+/** Câblage complet (analyse + pipe) avec le faux rizin **complet**. */
+export const fakeRizinRichWiring = () => {
+	const dir = mkdtempSync(join(tmpdir(), "uv-rizin-rich-"));
+	const engine = makeFakeEngine(dir);
+	return {
+		rizinBin: writeFakeRizinRich(dir),
+		rizinStarter: ({ path, timeoutMs }: { path: string; timeoutMs: number }) =>
+			startAnalyzer({ command: [engine.paths.succeeding], cwd: dirname(path), timeoutMs }),
+	};
+};
+
+/** Seul le binaire rizin factice : le préchargement réel du service reste en place. */
+export const fakeRizinRichBin = () => {
+	const dir = mkdtempSync(join(tmpdir(), "uv-rizin-rich-"));
+	return { rizinBin: writeFakeRizinRich(dir) };
+};
+
+/** `makeHarness`, mais le moteur rizin répond à toutes les commandes de lecture. */
+export function makeRichHarness(options: ServiceOptions & { fake?: FakeKind } = {}): Harness {
+	const dir = mkdtempSync(join(tmpdir(), "uv-rizin-rich-"));
+	return makeHarness({ ...options, rizinBin: writeFakeRizinRich(dir) });
+}
