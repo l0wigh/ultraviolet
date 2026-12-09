@@ -11,7 +11,7 @@
  * d'`xrefs` ; plus une version de format dans `read-cache.json`.
  */
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	cleanRizinSymbols,
@@ -22,7 +22,7 @@ import {
 	hasRizinPrefix,
 	type RzNameContext,
 } from "../src/engines/rizin-format";
-import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, fakeRizinRichBin } from "./helpers";
 
 const MAIN = "/function/0x404d10:Code_x86_64";
 const context: RzNameContext = {
@@ -129,33 +129,14 @@ describe("texte : str.8.32 ne fuit plus", () => {
 describe("cache de lecture : version de format", () => {
 	test("un cache d'une autre version est ignoré et reconstruit", async () => {
 		const harness = makeHarness({ fake: "succeeding" });
-		const fakeRizin = `${harness.dir}/rizin-names`;
-		// Le faux moteur rend des noms Rizin **bruts** : c'est ce que le cache
-		// des versions précédentes avait enregistré tel quel.
-		const script = `#!/usr/bin/env bash
-for dernier in "$@"; do :; done
-printf "%s" "$$" > "\${dernier}.pid"
-printf '\\0'
-while IFS= read -r line; do
-  case "$line" in
-    ij) printf '%s\\0' '{"core":{"file":"b","size":32},"bin":{"baddr":4194304}}' ;;
-    aa|aaa|Po*|Ps*|afn*|CC*) printf 'ok\\0' ;;
-    drpj) printf '%s\\0' '{"alias_info":[],"reg_info":[{"name":"rax"}]}' ;;
-    arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
-    aflj) printf '%s\\0' '[{"offset":4195088,"name":"sym.imp.puts","size":48},{"offset":4195120,"name":"entry.fini0","size":16}]' ;;
-    izj) printf '%s\\0' '[]' ;;
-    axlj) printf '%s\\0' '[]' ;;
-    *) printf '\\0' ;;
-  esac
-done
-`;
-		writeFileSync(fakeRizin, script);
-		chmodSync(fakeRizin, 0o755);
-		process.env.UV_RIZIN_BINARY = fakeRizin;
+		// Faux moteur **complet**, avec les noms Rizin bruts que les anciennes
+		// versions du cache enregistraient telles quelles.
+		const AFLJ =
+			'[{"offset":4195088,"name":"sym.imp.puts","size":48},{"offset":4195120,"name":"entry.fini0","size":16}]';
 
 		const { UltravioletService } = await import("../src/service");
 		const service = new UltravioletService({
-		...fakeRizinWiring(),
+		...fakeRizinRichBin(AFLJ),
 			revngBin: harness.engine.paths.succeeding,
 			analysisTimeoutMs: 30_000,
 			projectsDir: harness.projectsDir,

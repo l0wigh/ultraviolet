@@ -181,7 +181,7 @@ export const projectJson = async (service: UltravioletService, id: string): Prom
  * elles, chaque commande attend son délai de 20 s et les tests tombent en
  * timeout au lieu d'échouer sur une assertion.
  */
-export function writeFakeRizinRich(dir: string): string {
+export function writeFakeRizinRich(dir: string, aflj = '[{"offset":4195088,"name":"main","size":48}]'): string {
 	return script(
 		dir,
 		"rizin-rich",
@@ -197,7 +197,7 @@ while IFS= read -r line; do
     aa|aaa|Po*|Ps*|afn*|CC*) printf 'ok\\0' ;;
     drpj) printf '%s\\0' '{"alias_info":[],"reg_info":[{"name":"rax"}]}' ;;
     arj) printf '%s\\0' '{"rax":0,"rip":0}' ;;
-    aflj) printf '%s\\0' '[{"offset":4195088,"name":"main","size":48}]' ;;
+    aflj) printf '%s\\0' '${aflj}' ;;
     izj) printf '%s\\0' '[{"vaddr":4195016,"string":"BONJOUR","size":7,"section":".dynstr","type":"ascii"}]' ;;
     *j) printf '%s\\0' '[]' ;;
     *) printf '\\0' ;;
@@ -218,9 +218,9 @@ export const fakeRizinRichWiring = () => {
 };
 
 /** Seul le binaire rizin factice : le préchargement réel du service reste en place. */
-export const fakeRizinRichBin = () => {
+export const fakeRizinRichBin = (aflj?: string) => {
 	const dir = mkdtempSync(join(tmpdir(), "uv-rizin-rich-"));
-	return { rizinBin: writeFakeRizinRich(dir) };
+	return { rizinBin: writeFakeRizinRich(dir, aflj) };
 };
 
 /** `makeHarness`, mais le moteur rizin répond à toutes les commandes de lecture. */
