@@ -3,7 +3,7 @@
  * adresse ↔ offset (docs/CONTRACT-hex.md).
  *
  * Les octets sont lus dans le fichier du projet, **hors** de la file du moteur :
- * aucune de ces fonctions ne touche au daemon l'ancien moteur.
+ * aucune de ces fonctions ne touche au moteur d'analyse.
  *
  * Sections : parseur écrit à la main pour ELF (32 et 64 bits) et PE (PE32 et
  * PE32+). Une bibliothèque comme `elfy` ou `pe-library` aurait ajouté une

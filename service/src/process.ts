@@ -100,23 +100,6 @@ function pipeToLog(stream: ReadableStream<Uint8Array> | number | undefined, log:
 }
 
 /**
- * `revng` lance des outils externes ; on l'exécute derrière un shell qui coupe
- * les core dumps puis `exec` (même PID, donc le kill de groupe reste valable).
- */
-const noCoreDumps = (args: string[]): string[] => [
-	"bash",
-	"-c",
-	'ulimit -c 0 2>/dev/null; exec "$@"',
-	"--",
-	...args,
-];
-
-/**
- * Lance `revng project --cache-dir <cache> init <binaire>` dans `cwd`.
- * Résout `done` exactement une fois : succès, échec, timeout ou annulation.
- */
-
-/**
  * Lance un analyseur externe et rend un handle : PID, promesse de résultat
  * (`ready` / `failed` / `cancelled`) et annulation.
  *

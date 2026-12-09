@@ -1,12 +1,10 @@
 /**
- * Orchestration : file d'attente unique, cycle de vie des projets, daemon unique.
+ * Orchestration : file d'attente unique et cycle de vie des projets (Rizin, Ghidra).
  *
  * Règles du contrat (docs/CONTRACT-bloc1.md) appliquées ici :
- *  - une seule analyse à la fois (le moteur est mono-cœur et sature la machine) ;
- *  - une seule daemon à la fois : le storage local de rev.ng ne gère qu'un
- *    projet, donc `open` arrête le daemon précédent avant d'en démarrer un autre ;
- *  - l'état survit au redémarrage (`store`) ;
- *  - le relais ne transmet jamais `x-project-id`.
+ *  - une seule analyse à la fois (le moteur sature la machine) ;
+ *  - `open` ferme le moteur du projet précédent avant d'ouvrir le suivant ;
+ *  - l'état survit au redémarrage (`store`).
  */
 import { countRefsByIndexMap, countRizinRefs, RefCountCache, withRefCounts } from "./string-refs";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -16,19 +14,13 @@ import {
 	ANALYSIS_TIMEOUT_MS,
 	FULL_ANALYSIS_TIMEOUT_MS,
 	CACHE_DIR,
-	DAEMON_START_TIMEOUT_MS,
-	ENGINE_BASE,
-	ENGINE_DIGEST,
-	ENGINE_LOG_MAX_BYTES,
-	ENGINE_QUEUE_TIMEOUT_MS,
 	LOGS_DIR,
 	MAX_UPLOAD_BYTES,
 	PROJECTS_DIR,
-	REVNG_BIN,
 	SERVICE_VERSION,
 	STATE_FILE,
 } from "./config";
-import { startAnalysis, startDaemon, waitForDaemon, type AnalysisHandle, type AnalysisOutcome, type DaemonHandle } from "./engine";
+import type { AnalysisHandle, AnalysisOutcome } from "./process";
 import {
 	EditHistoryStore,
 	currentType,
@@ -164,7 +156,6 @@ import {
 	pcSymbolFor,
 	pointerSymbol,
 	symbolsFromGhidra,
-	symbolsFromRevng,
 	symbolsFromRizin,
 	type EmuSymbol,
 } from "./emu/names";
@@ -227,14 +218,6 @@ import {
 	type SegmentEntry,
 } from "./nav";
 import { buildTypeObject, canonicalTypeSpacing, formatTypeObject, parseTypeExpression, PRIMITIVES, type TypeEntry, type TypeObject } from "./model-types";
-import {
-	changesToDiff,
-	collateralChanges,
-	renameTypedef,
-	splitParameters,
-	touchesArgument,
-	withParameterType,
-} from "./revng-ctype";
 import {
 	MAX_SEARCH_LIMIT,
 	parseAddress,
@@ -333,14 +316,11 @@ export interface ServiceOptions {
 	cacheDir?: string;
 	stateFile?: string;
 	logsDir?: string;
-	engineLogMaxBytes?: number;
 	engineQueueTimeoutMs?: number;
 	analysisTimeoutMs?: number;
 	/** Délai minimal avant de retenter un `axlj` en échec. */
 	refCountRetryMs?: number;
 	maxUploadBytes?: number;
-	revngBin?: string;
-	engineBase?: string;
 	/** Listing linéaire injectable (tests) ; par défaut un rizin sans analyse. */
 	/** Plages de fonctions injectables (tests) : `[début, dernière adresse]`. */
 	linearFunctionRanges?: (
@@ -355,9 +335,7 @@ export interface ServiceOptions {
 			after: number,
 		): Promise<LinearRawLine[]>;
 	};
-	daemonStartTimeoutMs?: number;
 	version?: string;
-	engineDigest?: string;
 	/**
 	 * Injectable pour les tests : lance l'analyse **rizin** (faux analyseur).
 	 * En production, la file passe par `#startRizinPreload`.
@@ -365,12 +343,6 @@ export interface ServiceOptions {
 	rizinStarter?: (project: { id: string; name: string; path: string; timeoutMs: number }) => AnalysisHandle;
 	/** Binaire rizin (les tests branchent un faux répondant de pipe). */
 	rizinBin?: string;
-	/** Injectable pour les tests : démarre une analyse et rend un handle. */
-	analysisStarter?: typeof startAnalysis;
-	/** Injectable pour les tests : démarre le daemon. */
-	daemonStarter?: typeof startDaemon;
-	/** Injectable pour les tests : attend le daemon. */
-	daemonWaiter?: typeof waitForDaemon;
 }
 
 /** Comparaison de signatures tolérante aux espaces (`char*` = `char *`). */
@@ -387,12 +359,8 @@ export class UltravioletService {
 	readonly #cacheDir: string;
 	readonly #logsDir: string;
 	readonly #history: EditHistoryStore;
-	readonly #engineLogMaxBytes: number;
-	readonly #engineQueueTimeoutMs: number;
 	readonly #analysisTimeoutMs: number;
 	readonly #maxUploadBytes: number;
-	readonly #revngBin: string;
-	readonly #engineBase: string;
 	readonly #linearRangesInjected:
 		| ((engine: EngineName) => Promise<Array<{ id: string; ranges: Array<[number, number]> }>>)
 		| null;
@@ -405,35 +373,13 @@ export class UltravioletService {
 			after: number,
 		): Promise<LinearRawLine[]>;
 	}) | null;
-	readonly #daemonStartTimeoutMs: number;
 	readonly #version: string;
-	readonly #engineDigest: string;
-	readonly #analysisStarter: typeof startAnalysis;
 	readonly #rizinStarter: ServiceOptions["rizinStarter"];
 	readonly #rizinBin: string;
-	readonly #daemonStarter: typeof startDaemon;
-	readonly #daemonWaiter: typeof waitForDaemon;
 
 	#queue: string[] = [];
 	#current: { id: string; handle: AnalysisHandle } | null = null;
-	#daemon: DaemonHandle | null = null;
-	#daemonAlive = false;
-	/**
-	 * Projet réellement servi par le daemon courant. Indispensable : un daemon
-	 * vivant peut être celui d'un AUTRE projet (c'était le bug : `open(B)`
-	 * répondait 200 et le relais servait le modèle de A).
-	 */
-	#daemonProjectId: string | null = null;
-	/** Projet visé par le démarrage en cours (un seul à la fois). */
-	#startingProjectId: string | null = null;
-	/** Redémarrage en cours : évite que dix requêtes relancent dix daemons. */
-	#restarting: Promise<boolean> | null = null;
 	#activeProjectId: string | null = null;
-	/** File du moteur : une requête en vol, priorité aux requêtes interactives. */
-	#engineBusy = false;
-	#interactiveQueue: Array<() => void> = [];
-	#backgroundQueue: Array<() => void> = [];
-	/** Index de lecture (docs/CONTRACT-read.md). */
 
 	#emu: EmuManager | null = null;
 	readonly #emuDir: string;
@@ -454,24 +400,15 @@ export class UltravioletService {
 		// automatiquement un `projectsDir` surchargé (tests, autre volume).
 		this.#logsDir =
 			options.logsDir ?? (options.projectsDir ? join(dirname(options.projectsDir), "logs") : LOGS_DIR);
-		this.#engineLogMaxBytes = options.engineLogMaxBytes ?? ENGINE_LOG_MAX_BYTES;
-		this.#engineQueueTimeoutMs = options.engineQueueTimeoutMs ?? ENGINE_QUEUE_TIMEOUT_MS;
 		this.#history = new EditHistoryStore(this.#projectsDir);
 		this.#analysisTimeoutMs = options.analysisTimeoutMs ?? ANALYSIS_TIMEOUT_MS;
 		this.#rzRefCounts = new RefCountCache(options.refCountRetryMs);
 		this.#maxUploadBytes = options.maxUploadBytes ?? MAX_UPLOAD_BYTES;
-		this.#revngBin = options.revngBin ?? REVNG_BIN;
-		this.#engineBase = options.engineBase ?? ENGINE_BASE;
 		this.#linearInjected = options.linearDisassembler ?? null;
 		this.#linearRangesInjected = options.linearFunctionRanges ?? null;
-		this.#daemonStartTimeoutMs = options.daemonStartTimeoutMs ?? DAEMON_START_TIMEOUT_MS;
 		this.#version = options.version ?? SERVICE_VERSION;
-		this.#engineDigest = options.engineDigest ?? ENGINE_DIGEST;
-		this.#analysisStarter = options.analysisStarter ?? startAnalysis;
 		this.#rizinStarter = options.rizinStarter;
 		this.#rizinBin = options.rizinBin ?? process.env.UV_RIZIN_BINARY ?? "rizin";
-		this.#daemonStarter = options.daemonStarter ?? startDaemon;
-		this.#daemonWaiter = options.daemonWaiter ?? waitForDaemon;
 
 		mkdirSync(this.#projectsDir, { recursive: true });
 		mkdirSync(this.#cacheDir, { recursive: true });
@@ -557,7 +494,7 @@ export class UltravioletService {
 	#createFromBytes(
 		name: string,
 		bytes: Uint8Array,
-		engine: "revng" | "rizin" | "ghidra",
+		engine: EngineName,
 		analysis: AnalysisMode,
 	): Response {
 		const id = this.#newId();
@@ -571,7 +508,7 @@ export class UltravioletService {
 			size: bytes.byteLength,
 			sha256: createHash("sha256").update(bytes).digest("hex"),
 			// Rizin a maintenant un vrai préchargement (avenant 1) : analyse en
-			// arrière-plan dans la même file que rev.ng, donc `queued` comme lui.
+			// arrière-plan dans la file commune, donc `queued` comme ghidra.
 			status: "queued",
 			createdAt: new Date().toISOString(),
 			// `full` allonge l'analyse : plancher de 60 min, sans changer le délai
@@ -641,12 +578,12 @@ export class UltravioletService {
 		return new Response(null, { status: 204 });
 	}
 
-	/** Moteur d'un projet (les projets antérieurs sont `revng`). */
+	/**
+	 * Moteur d'un projet. Un projet d'un moteur retiré se lit `rizin` ici : il ne
+	 * s'ouvre de toute façon pas (`open` répond `409 engine-removed`).
+	 */
 	#engineOf(projectId: string): EngineName {
-		const engine = this.#store.get(projectId)?.engine;
-		if (engine === "rizin") return "rizin";
-		if (engine === "ghidra") return "ghidra";
-		return "revng";
+		return this.#store.get(projectId)?.engine === "ghidra" ? "ghidra" : "rizin";
 	}
 
 	/** Moteur du projet actif (`null` si aucun projet ouvert). */
@@ -689,7 +626,7 @@ export class UltravioletService {
 	}
 
 	/**
-	 * Analyse Ghidra en arrière-plan : même cycle que rev.ng et Rizin
+	 * Analyse Ghidra en arrière-plan : même cycle que Rizin
 	 * (`analyzing` → `ready`). On attend la **sortie du processus** puis on
 	 * vérifie `model.json` : aucun sondage, et le délai du projet s'applique.
 	 */
@@ -1088,7 +1025,7 @@ export class UltravioletService {
 				fn.locals.find((entry) => entry.name === local[1])?.type ??
 				fn.highvars.find((entry) => entry.name === local[1])?.type ??
 				null;
-			// Un **seul** formateur de type, comme pour rev.ng : sans cela la même
+			// Un **seul** formateur de type, partagé par les moteurs : sans cela la même
 			// variable s'affiche `char * *` ici et `char **` ailleurs.
 			return type === null ? null : canonicalTypeSpacing(type);
 		}
@@ -1215,7 +1152,7 @@ export class UltravioletService {
 		}
 	}
 
-	/** Réponse `EditState` (même forme que rev.ng). */
+	/** Réponse `EditState` (même forme pour tous les moteurs). */
 	#rzEditState(projectId: string): Record<string, unknown> {
 		return editStatePayload(this.#rzJournalLoad(projectId), "rizin");
 	}
@@ -2155,7 +2092,7 @@ export class UltravioletService {
 
 	/**
 	 * Version du cache de lecture. Un cache d'une autre version est **ignoré**
-	 * et reconstruit, comme `INDEX_FORMAT_VERSION` côté rev.ng : sans cela, un
+	 * et reconstruit, par numéro de version du format : sans cela, un
 	 * `read-cache.json` écrit par un service antérieur sert des noms Rizin
 	 * (`sym.imp.puts`) que la version courante nettoie.
 	 */
@@ -2415,7 +2352,7 @@ export class UltravioletService {
 			const previous = this.#activeProjectId;
 			if (previous) await this.closeProjectEngine(previous);
 		}
-		// Un projet rizin n'a pas de daemon rev.ng : c'est le processus rizin qui sert.
+		// Projet rizin : c'est le processus rizin qui sert.
 		if (this.#engineOf(id) === "rizin") {
 			this.#activeProjectId = id;
 			try {
@@ -2467,75 +2404,7 @@ export class UltravioletService {
 
 	// ---------------------------------------------------------------- relais
 
-	/**
-	 * Une seule requête à la fois vers le daemon, avec deux priorités.
-	 *
-	 * Les travaux d'index tournent en priorité `background` : ils ne prennent la
-	 * main que si aucune requête interactive n'attend, et rendent la main entre
-	 * deux lots. Un `emit-c` demandé par l'interface passe donc devant l'index —
-	 * c'est la règle « l'indexation ne bloque jamais l'affichage du code ».
-	 */
-	async #withEngineLock<T>(
-		run: () => Promise<T>,
-		priority: "interactive" | "background" = "interactive",
-	): Promise<T | Response> {
-		const acquired = await this.#acquireEngine(priority, this.#engineQueueTimeoutMs);
-		if (!acquired) {
-			return apiError(
-				"engine-busy",
-				"The engine is busy with another request. Retry when it is free.",
-				503,
-			);
-		}
-		try {
-			return await run();
-		} finally {
-			acquired();
-		}
-	}
 
-	/** Rend le jeton, ou null si le délai d'attente est dépassé. */
-	async #acquireEngine(
-		priority: "interactive" | "background",
-		timeoutMs: number,
-	): Promise<(() => void) | null> {
-		const release = (): void => {
-			this.#engineBusy = false;
-			const next = this.#interactiveQueue.length > 0 ? this.#interactiveQueue : this.#backgroundQueue;
-			const waiter = next.shift();
-			if (waiter) {
-				this.#engineBusy = true;
-				waiter();
-			}
-		};
-
-		const canTake = (): boolean =>
-			!this.#engineBusy && (priority === "interactive" || this.#interactiveQueue.length === 0);
-
-		if (canTake()) {
-			this.#engineBusy = true;
-			return release;
-		}
-
-		const queue = priority === "interactive" ? this.#interactiveQueue : this.#backgroundQueue;
-		let granted = false;
-		const grantedPromise = new Promise<boolean>((resolve) => {
-			const waiter = (): void => {
-				granted = true;
-				resolve(true);
-			};
-			queue.push(waiter);
-			setTimeout(() => {
-				if (granted) return;
-				const index = queue.indexOf(waiter);
-				if (index >= 0) queue.splice(index, 1);
-				resolve(false);
-			}, timeoutMs);
-		});
-
-		const ok = await grantedPromise;
-		return ok ? release : null;
-	}
 
 	// -------------------------------------------------------------- lecture
 
@@ -2643,7 +2512,7 @@ export class UltravioletService {
 			});
 		}
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		// Projet Rizin : `izj`, même format que rev.ng (contrat `rizin-4`).
+		// Projet Rizin : `izj`, au format du contrat (`rizin-4`).
 		if (this.#engineOf(activeId) === "rizin") {
 			const cached = this.#readReadCache(activeId);
 			if (cached) {
@@ -3324,12 +3193,11 @@ export class UltravioletService {
 		return readPatchFile(this.#patchPath(projectId));
 	}
 
-	/** `engineSync` : rev.ng ne voit pas les patchs à chaud (contrat). */
-	#patchView(projectId: string): { patches: Patch[]; engineSync: "live" | "stale" } {
+	/** Patchs du projet, triés par offset. */
+	#patchView(projectId: string): { patches: Patch[] } {
 		const file = this.#patchesOf(projectId);
 		return {
 			patches: [...file.patches].sort((left, right) => left.offset - right.offset),
-			engineSync: this.#engineOf(projectId) === "revng" ? "stale" : "live",
 		};
 	}
 
@@ -3539,7 +3407,6 @@ export class UltravioletService {
 		return json({
 			patch: merged.patch,
 			patches: view.patches,
-			engineSync: view.engineSync,
 			effects: { reload: true, functionsChanged: before !== null && after !== null && before !== after },
 		});
 	}
@@ -3615,7 +3482,6 @@ export class UltravioletService {
 			const after = await this.#functionCount(activeId);
 			return json({
 				patches: [],
-				engineSync: this.#patchView(activeId).engineSync,
 				effects: { reload: true, functionsChanged: before !== null && after !== null && before !== after },
 			});
 		}
@@ -3628,32 +3494,10 @@ export class UltravioletService {
 		return json({
 			patch: wanted,
 			patches: remaining,
-			engineSync: this.#patchView(activeId).engineSync,
 			effects: { reload: true, functionsChanged: before !== null && after !== null && before !== after },
 		});
 	}
 
-	/**
-	 * `POST /api/uv/patches/fork` — nouveau projet, même moteur, octets patchés
-	 * (le fork rev.ng, qui ne sait pas patcher à chaud).
-	 */
-	async patchFork(request: Request): Promise<Response> {
-		const activeId = this.#activeProjectId;
-		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		const project = this.#store.get(activeId);
-		if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		let name = `${project.name}-patched`;
-		try {
-			const body = (await request.json()) as { name?: unknown };
-			if (typeof body?.name === "string" && body.name.trim() !== "") name = basename(body.name.trim());
-		} catch {
-			// Corps absent : nom par défaut.
-		}
-		const source = join(this.#projectsDir, activeId, project.name);
-		const patched = applyOverlay(readWholeFile(source), 0, this.#patchesOf(activeId).patches);
-		const engine = project.engine ?? (this.#engineOf(activeId) as "revng" | "rizin" | "ghidra");
-		return this.#createFromBytes(name, patched, engine, project.analysis ?? "default");
-	}
 
 	/**
 	 * Applique tous les patchs du projet au processus du listing linéaire (cache
@@ -3688,7 +3532,7 @@ export class UltravioletService {
 	/**
 	 * Répercute des octets dans le moteur actif.
 	 * rizin : `wx` puis rebuild (l'index et le redémarrage rejouent les patchs) ;
-	 * ghidra : pas encore (P2) ; rev.ng : rien (vues marquées « stale »).
+	 * ghidra : pas encore (P2).
 	 */
 	async #syncEngine(activeId: string, address: string, hex: string): Promise<Response | null> {
 		const engine = this.#engineOf(activeId);
@@ -3945,7 +3789,7 @@ export class UltravioletService {
 			}
 			return json({ epoch: 0, engine: "ghidra", target, callers: ghidraCallers(context.model, context.map, address) });
 		}
-		// Projet Rizin : `axtj`, même format que rev.ng (contrat `rizin-4`).
+		// Projet Rizin : `axtj`, au format du contrat (`rizin-4`).
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
@@ -5232,11 +5076,11 @@ export class UltravioletService {
 	 * Plages des fonctions du moteur actif, **par moteur** : `[première adresse,
 	 * dernière adresse]` (bornes incluses).
 	 *
-	 * `size` ne suffit pas : l'index rizin et le modèle rev.ng n'en donnent pas
+	 * `size` ne suffit pas : l'index rizin n'en donne pas
 	 * toujours, et `entry0` de rizin n'en a pas du tout — d'où des instructions
 	 * du milieu de fonction sans propriétaire. rizin répond par ses **blocs**
-	 * (`afbj`, ce qui gère aussi les fonctions non contiguës), rev.ng par
-	 * `ranges.json` (rangs de blocs de l'index), ghidra par `entry + size`.
+	 * (`afbj`, ce qui gère aussi les fonctions non contiguës), ghidra par
+	 * `entry + size`.
 	 */
 	async #linearRanges(activeId: string): Promise<Array<{ id: string; ranges: Array<[number, number]> }>> {
 		const engine = this.#engineOf(activeId);
@@ -5305,7 +5149,7 @@ export class UltravioletService {
 		// Hors segment chargé : 404, sans lancer quoi que ce soit.
 		// Adresse chargée ? C'est **rizin** qui répond (`iSj`), donc exactement la
 		// source du désassemblage : pas de rebasage à refaire côté service, et la
-		// même réponse quel que soit le moteur du projet (ghidra, rizin, rev.ng).
+		// même réponse quel que soit le moteur du projet (ghidra, rizin).
 		const disassembler = this.#linearDisassembler();
 		const mapped = disassembler.mapped
 			? await disassembler.mapped(activeId, path, address)
@@ -5351,7 +5195,7 @@ export class UltravioletService {
 		const activeLinesId = this.#activeProjectId;
 		if (activeLinesId && this.#engineOf(activeLinesId) === "ghidra") {
 			// Contrat `DisasmLines` (adresse, section, octets) : le modèle Ghidra
-			// le fournit directement, sans index de lecture rev.ng.
+			// le fournit directement, sans index de lecture.
 			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
@@ -5432,7 +5276,7 @@ export class UltravioletService {
 			return json({ epoch: 0, engine: "rizin", address: `0x${parsed.toString(16)}`, refs });
 		}
 		if (this.#engineOf(activeId) === "ghidra") {
-			// Même contrat `AddressRef` que rizin/rev.ng : le panneau Xrefs de
+			// Même contrat `AddressRef` que rizin : le panneau Xrefs de
 			// l'interface n'a rien à savoir du moteur.
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
@@ -5690,44 +5534,8 @@ export class UltravioletService {
 		return apiError("not-implemented-for-engine", "Not implemented for this engine.", 501);
 	}
 
-	#editStateFor(projectId: string, epoch: number): EditState {
-		const history = this.#history.load(projectId);
-		return {
-			epoch,
-			undo: history.undo,
-			redo: history.redo,
-			canUndo: history.undo.length > 0,
-			canRedo: history.redo.length > 0,
-		};
-	}
 
-	/** Applique un diff ; traduit les refus du daemon en erreurs du contrat. */
-	/** Fonction qui porte ce prototype : c'est elle dont on lit le C. */
-	#functionUsingDefinition(model: ModelIndex, definitionId: string): string | null {
-		const document = model.raw as { Functions?: Array<{ Entry?: string; Prototype?: { Definition?: string } }> } | null;
-		for (const entry of document?.Functions ?? []) {
-			if ((entry.Prototype?.Definition ?? "") !== `/TypeDefinitions/${definitionId}`) continue;
-			const location = entry.Entry ?? "";
-			if (location) return `/function/${location}`;
-		}
-		return null;
-	}
 
-	/** Type de l'argument `index` tel que la signature C l'écrit. */
-	#argumentTypeInC(page: string, index: number): string | null {
-		const text = ptmlToText(page);
-		for (const line of text.split("\n")) {
-			const match = /\(([^()]*)\)\s*\{\s*$/.exec(line.trim());
-			if (!match) continue;
-			const parameters = splitParameters(match[1] ?? "");
-			const parameter = parameters[index]?.trim();
-			if (!parameter) return null;
-			// `uint8_t **argument_1` → `uint8_t **` : on retire le nom du paramètre.
-			const withoutName = parameter.replace(/\s*[A-Za-z_]\w*\s*$/, "").trim();
-			return canonicalTypeSpacing(withoutName === "" ? parameter : withoutName);
-		}
-		return null;
-	}
 
 	// --------------------------------------------------------------- interne
 
@@ -5863,16 +5671,6 @@ const readJson = async (request: Request): Promise<Record<string, unknown> | Res
 		return apiError("invalid-request", "The body must be a JSON object.", 400);
 	}
 };
-
-/** Message lisible à partir d'une erreur du daemon (objet JSON ou traceback texte). */
-function describeEngineError(body: unknown): string {
-	if (typeof body === "object" && body !== null) {
-		const record = body as { message?: unknown };
-		if (typeof record.message === "string") return record.message;
-	}
-	if (typeof body === "string" && body.trim()) return body.trim().slice(0, 500);
-	return "The engine refused the edit.";
-}
 
 /**
  * Dernière ligne `ApplyEdit: ERROR …` du log d'édition : c'est la cause exacte à
