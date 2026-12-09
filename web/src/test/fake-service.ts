@@ -105,6 +105,8 @@ export interface FakeServiceOptions {
   resolveTo?: Record<string, { function?: string; address?: string; kind?: "function" | "instruction" | "data" | "none" }>;
   /** Xrefs par adresse (sinon une entrée pour 0x2000). */
   addressRefs?: Record<string, { kind: "call" | "jump" | "data"; function: string; address: string; text: string }[]>;
+  /** Fait échouer `/api/uv/xrefs/address` (500). */
+  addressRefsFail?: boolean;
 
   /** Types proposés par `GET /api/uv/types` (autocomplétion de « Change type… »). */
   types?: TypeEntry[];
@@ -252,6 +254,7 @@ export class FakeService {
   private displayFormats = new Map<string, string>();
   private readonly resolveTo: NonNullable<FakeServiceOptions["resolveTo"]>;
   private readonly addressRefs: NonNullable<FakeServiceOptions["addressRefs"]>;
+  private readonly addressRefsFail: boolean;
   private readonly sharedLocations: string[];
   private readonly sharedWith: number;
   /** Compteurs des lectures binaires (preuve « une seule en vol »). */
@@ -350,6 +353,7 @@ export class FakeService {
       ];
     this.resolveTo = options.resolveTo ?? {};
     this.addressRefs = options.addressRefs ?? {};
+    this.addressRefsFail = options.addressRefsFail ?? false;
     this.binaryDelayMs = options.binaryDelayMs ?? 0;
     this.artifactDelays = options.artifactDelays ?? {};
     this.rzError = options.rzError;
@@ -1062,6 +1066,7 @@ export class FakeService {
       }
 
       if (path.startsWith("/api/uv/xrefs/address")) {
+        if (this.addressRefsFail) return this.error("internal", "References unavailable", 500);
         const address = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("address") ?? "");
         const configured = this.addressRefs[address] ?? this.addressRefs[address.toLowerCase()];
         return this.json({

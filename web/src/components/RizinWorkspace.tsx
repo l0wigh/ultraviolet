@@ -700,13 +700,13 @@ export function RizinWorkspace({
       const wanted = Number.parseInt(address, 16);
       if (!Number.isFinite(wanted)) return null;
       let best: { line: number; address: number } | null = null;
-      decompiled.lines.forEach((line, index) => {
+      for (const [index, line] of decompiled.lines.entries()) {
         for (const entry of line.addresses) {
           const value = Number.parseInt(entry, 16);
           if (value <= wanted && (best === null || value > best.address)) best = { line: index, address: value };
         }
-      });
-      return (best as { line: number } | null)?.line ?? null;
+      }
+      return best?.line ?? null;
     },
     [decompiled],
   );

@@ -142,7 +142,9 @@ export function SidePanel({
     if (refsShown !== null || returnFocusTo.current === null) return;
     const address = returnFocusTo.current;
     returnFocusTo.current = null;
-    document.querySelector<HTMLButtonElement>(`[data-string-refs="${address}"]`)?.focus();
+    const button = document.querySelector<HTMLButtonElement>(`[data-string-refs="${address}"]`);
+    if (button && !button.disabled) button.focus();
+    else button?.closest<HTMLElement>('[role="listbox"]')?.focus();
   }, [refsShown]);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   /** Onglets cachés par le défilement horizontal, de chaque côté (indice discret). */

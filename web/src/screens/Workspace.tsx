@@ -198,13 +198,17 @@ export function Workspace({
    * retombe à `false` qu'au rechargement ou à l'ouverture d'un autre projet.
    */
   const [graph, setGraph] = useState(false);
-  const [split, setSplit] = useState<boolean>(() => {
+  const [splitPref, setSplit] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(SPLIT_KEY) === "1";
     } catch {
       return false;
     }
   });
+  /** Split ouvert par un clic de ref : vaut pour cette fonction et cette adresse seulement. */
+  const [refSplit, setRefSplit] = useState<{ id: string; at: string } | null>(null);
+  const split =
+    splitPref || (refSplit !== null && refSplit.id === selectedId && refSplit.at === (at ?? "").toLowerCase());
   /**
    * Documents déjà chargés, **indexés par projet, epoch, fonction et artefact**.
    *
@@ -233,6 +237,7 @@ export function Workspace({
   const [cLine, setCLine] = useState<number | null>(null);
 
   const applySplit = (value: boolean) => {
+    setRefSplit(null);
     setSplit(value);
     try {
       window.localStorage.setItem(SPLIT_KEY, value ? "1" : "0");
@@ -1009,6 +1014,7 @@ export function Workspace({
       if (focusIsEditable()) return;
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
+        setRefSplit(null);
         setSplit((current) => {
           const next = !current;
           try {
@@ -1639,7 +1645,7 @@ export function Workspace({
             if (!functions.some((entry) => entry.id === ref.function)) return;
             // le split montre la ligne C de l'instruction, pour cette navigation
             // seulement : le réglage mémorisé de l'utilisateur reste inchangé
-            setSplit(true);
+            setRefSplit({ id: ref.function, at: ref.address.toLowerCase() });
             openFunctionAt(ref.function, ref.address);
           }}
           onCopyString={(value) => void copyToClipboard(value)}

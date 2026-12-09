@@ -30,7 +30,7 @@ const REFS = [
 
 async function openStrings(
   strings: StringEntry[],
-  options: { engine?: "rizin"; refs?: AddressRef[] } = {},
+  options: { engine?: "rizin"; refs?: AddressRef[]; fail?: boolean } = {},
 ) {
   fake = new FakeService({
     projects: [
@@ -50,6 +50,7 @@ async function openStrings(
     artifactDelayMs: 0,
     index: { strings },
     addressRefs: { "0x4120a8": options.refs ?? REFS },
+    addressRefsFail: options.fail ?? false,
   }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -190,6 +191,45 @@ describe("Strings : focus du tiroir", () => {
     await screen.findByText("No references");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("region", { name: "String references" })).toBeNull());
+  });
+});
+
+describe("Strings : suivi (relecture)", () => {
+  it("une erreur de chargement remplace « Loading… » dans l'en-tête", async () => {
+    const { user } = await openStrings([{ ...total, refs: 2 }], { fail: true });
+    const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "2 refs" }));
+    const drawer = await screen.findByRole("region", { name: "String references" });
+    await within(drawer).findByRole("alert");
+    expect(within(drawer).queryByText(/Loading…/)).toBeNull();
+    expect(within(drawer).getByText(/Error/)).toBeTruthy();
+  });
+
+  it("0 ref découvert au détail : la fermeture rend le focus à un élément focusable", async () => {
+    const { user } = await openStrings([total], { refs: [] });
+    const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "refs" }));
+    const drawer = await screen.findByRole("region", { name: "String references" });
+    await screen.findByText("No references");
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "String references" })).toBeNull());
+    const active = document.activeElement as HTMLElement;
+    expect(active).not.toBe(document.body);
+    expect((active as HTMLButtonElement).disabled).not.toBe(true);
+    expect(screen.getByRole("listbox", { name: "String list" }).contains(active)).toBe(true);
+  });
+
+  it("le split ouvert par une ref revient au réglage mémorisé en changeant de navigation", async () => {
+    window.localStorage.setItem(SPLIT_KEY, "0");
+    const { user } = await openStrings([{ ...total, refs: 2 }]);
+    const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "2 refs" }));
+    const drawer = await screen.findByRole("region", { name: "String references" });
+    await user.click((await within(drawer).findAllByRole("option"))[1]!);
+    await screen.findByLabelText("Split view");
+    window.location.hash = `#/project/p1/fn/${encodeURIComponent("/function/0x1000:Code_x86_64")}`;
+    await waitFor(() => expect(screen.queryByLabelText("Split view")).toBeNull());
+    expect(window.localStorage.getItem(SPLIT_KEY)).toBe("0");
   });
 });
 
