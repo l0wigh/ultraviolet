@@ -101,10 +101,10 @@ const map: AddressMap = {
 	delta: 0x300000,
 	base: 0x400000,
 	format: "elf",
-	toRevng: (address) => address + 0x300000,
+	toCanonical: (address) => address + 0x300000,
 	toEngine: (address) => address - 0x300000,
 	toFileOffset: () => null,
-	toRevngFromOffset: () => null,
+	toCanonicalFromOffset: () => null,
 };
 
 const model = parseGhidraModel(JSON.stringify(MODEL))!;
@@ -264,10 +264,10 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		delta: 0x300000,
 		base: 0x400000,
 		format: "elf",
-		toRevng: (address) => address + 0x300000,
+		toCanonical: (address) => address + 0x300000,
 		toEngine: (address) => address - 0x300000,
 		toFileOffset: () => null,
-		toRevngFromOffset: () => null,
+		toCanonicalFromOffset: () => null,
 	};
 	const syntaxModel = parseGhidraModel(JSON.stringify(SYNTAX_MODEL))!;
 	const result = ghidraDecompile(syntaxModel, syntaxMap, "/function/0x406e80:Code_x86_64")!;
@@ -369,10 +369,10 @@ describe("cibles des variables du décompilateur", () => {
 		delta: 0x300000,
 		base: 0x400000,
 		format: "elf",
-		toRevng: (address) => address + 0x300000,
+		toCanonical: (address) => address + 0x300000,
 		toEngine: (address) => address - 0x300000,
 		toFileOffset: () => null,
-		toRevngFromOffset: () => null,
+		toCanonicalFromOffset: () => null,
 	};
 	const hvModel = parseGhidraModel(JSON.stringify(HV_MODEL))!;
 	const hv = ghidraDecompile(hvModel, hvMap, "/function/0x406e80:Code_x86_64")!;
@@ -439,10 +439,10 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 		delta: 0x300000,
 		base: 0x400000,
 		format: "elf",
-		toRevng: (address) => address + 0x300000,
+		toCanonical: (address) => address + 0x300000,
 		toEngine: (address) => address - 0x300000,
 		toFileOffset: () => null,
-		toRevngFromOffset: () => null,
+		toCanonicalFromOffset: () => null,
 	};
 	const snapshot = {
 		name: "fn",
@@ -597,10 +597,10 @@ describe("type de retour", () => {
 		delta: 0x300000,
 		base: 0x400000,
 		format: "elf",
-		toRevng: (address) => address + 0x300000,
+		toCanonical: (address) => address + 0x300000,
 		toEngine: (address) => address - 0x300000,
 		toFileOffset: () => null,
-		toRevngFromOffset: () => null,
+		toCanonicalFromOffset: () => null,
 	};
 
 	test("`returnType` est lu dans le modèle", () => {
@@ -681,10 +681,10 @@ describe("cible du type de retour dans la signature", () => {
 		delta: 0x300000,
 		base: 0x400000,
 		format: "elf",
-		toRevng: (address) => address + 0x300000,
+		toCanonical: (address) => address + 0x300000,
 		toEngine: (address) => address - 0x300000,
 		toFileOffset: () => null,
-		toRevngFromOffset: () => null,
+		toCanonicalFromOffset: () => null,
 	};
 	const parsed = parseGhidraModel(JSON.stringify(MODEL_RET_TOKEN))!;
 	const result = ghidraDecompile(parsed, retMap2, "/function/0x406e80:Code_x86_64")!;
@@ -753,10 +753,10 @@ describe("cible des données globales dans le C", () => {
 		delta: 0x300000,
 		base: 0x400000,
 		format: "elf",
-		toRevng: (address) => address + 0x300000,
+		toCanonical: (address) => address + 0x300000,
 		toEngine: (address) => address - 0x300000,
 		toFileOffset: () => null,
-		toRevngFromOffset: () => null,
+		toCanonicalFromOffset: () => null,
 	};
 	const result = ghidraDecompile(parsedGlobal, globalMap, "/function/0x4044aa:Code_x86_64")!;
 	const codeLines = result.code.split("\n");

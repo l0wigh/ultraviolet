@@ -11,7 +11,7 @@
  * 2. **Inversion** : un `undo` rejoue l'action avec la valeur `before` du
  *    journal ; un `redo` rejoue la valeur `after`. Aucune autre différence.
  * 3. **Cohérence** : avant d'annuler, on vérifie que l'état courant correspond
- *    bien à `after` — sinon `409 history-conflict`, comme rev.ng.
+ *    bien à `after` — sinon `409 history-conflict`, comme avant.
  */
 import type { AddressMap } from "./address-map";
 import { parseHex } from "./ghidra-model";

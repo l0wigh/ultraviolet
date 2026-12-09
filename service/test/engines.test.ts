@@ -59,30 +59,30 @@ describe("adaptateur d'adresses", () => {
 	test("PIE : delta = 0x400000 - plus basse vaddr", () => {
 		const map = buildAddressMap(pie());
 		expect(map.delta).toBe(0x400000);
-		expect(map.toRevng(0x4d10)).toBe(0x404d10);
+		expect(map.toCanonical(0x4d10)).toBe(0x404d10);
 		expect(map.toEngine(0x404d10)).toBe(0x4d10);
 	});
 
 	test("non-PIE : delta = 0, les vaddr sont déjà absolues", () => {
 		const map = buildAddressMap(execut());
 		expect(map.delta).toBe(0);
-		expect(map.toRevng(0x401000)).toBe(0x401000);
+		expect(map.toCanonical(0x401000)).toBe(0x401000);
 	});
 
 	test("PIE chargée à 0x10000 : le delta n'est pas supposé valoir 0x400000", () => {
 		const map = buildAddressMap(pie(2, 0x10000));
 		expect(map.delta).toBe(0x400000 - 0x10000);
-		expect(map.toRevng(0x10000)).toBe(0x400000);
+		expect(map.toCanonical(0x10000)).toBe(0x400000);
 	});
 
 	test("fichier ↔ virtuel : offset dans le segment, hors segment", () => {
 		const map = buildAddressMap(pie());
 		expect(map.toFileOffset(0x400100)).toBe(0x100);
-		expect(map.toRevngFromOffset(0x100)).toBe(0x400100);
+		expect(map.toCanonicalFromOffset(0x100)).toBe(0x400100);
 		// 0x2000 tombe dans le second PT_LOAD (offset 0x500, vaddr 0x1000).
 		expect(map.toFileOffset(0x401000)).toBe(0x500);
 		expect(map.toFileOffset(0x500000)).toBeNull();
-		expect(map.toRevngFromOffset(0x7ff)).toBeNull();
+		expect(map.toCanonicalFromOffset(0x7ff)).toBeNull();
 	});
 
 	test("parseLoadSegments ne garde que PT_LOAD, et détecte la PIE", () => {

@@ -12,11 +12,11 @@ import { apiError, json } from "./types";
 /**
  * Routes couvertes pour un projet Rizin (contrat `rizin-4`) : le reste répond
  * `501 not-implemented-for-engine`. `xrefs` et `index/strings` sont couverts
- * parce que le contrat les demande au **même format** que rev.ng.
+ * parce que le contrat les demande au **même format** que l'ancien moteur.
  */
 /**
  * Moteur ghidra : lecture (`index/*`) et **navigation** (`xrefs`, `xrefs/from`,
- * `callgraph`, `search`) sont couvertes, au même format que rev.ng. Tout le
+ * `callgraph`, `search`) sont couvertes, au même format que l'ancien moteur. Tout le
  * reste répond `501 not-implemented-for-engine`, **relais `/api/uv/engine/*`
  * compris** : Ghidra n'a pas de daemon HTTP.
  */

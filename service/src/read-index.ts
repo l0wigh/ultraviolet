@@ -5,7 +5,7 @@
  * Sources choisies par essais réels sur le daemon (docs/READ-NOTES.md) :
  *  - fonctions et imports : le modèle YAML (`Functions`, `ImportedDynamicFunctions`,
  *    `ImportedLibraries`) ;
- *  - chaînes : rev.ng ne les expose pas (`detect-c-strings` est une analyse sans
+ *  - chaînes : l'ancien moteur ne les expose pas (`detect-c-strings` est une analyse sans
  *    artefact accessible, `emit-strings` n'existe pas dans le pipeline) → le
  *    service lit le binaire et s'appuie sur les `Segments` du modèle
  *    (`StartAddress`, `StartOffset`, `FileSize`) pour l'adresse et l'offset ;
@@ -334,7 +334,7 @@ export function extractStringLiterals(text: string): LiteralUse[] {
  * Adresses d'instruction d'une page de désassemblage PTML.
  *
  * La forme est `/instruction/<fonction>/<bloc>/<adresse>:Code_x86_64` dans les
- * attributs de contexte des spans : c'est la seule liste d'adresses que rev.ng
+ * attributs de contexte des spans : c'est la seule liste d'adresses que l'ancien moteur
  * expose, et elle sert à délimiter les fonctions.
  */
 export function extractInstructionAddresses(html: string, functionId?: string): number[] {
@@ -352,7 +352,7 @@ export function extractInstructionAddresses(html: string, functionId?: string): 
 
 /**
  * Étendues des blocs de base d'une fonction : pour chaque bloc, de sa première
- * à sa dernière instruction. C'est la seule étendue que rev.ng permet de
+ * à sa dernière instruction. C'est la seule étendue que l'ancien moteur permet de
  * prouver (les blocs sont contigus, la fonction ne l'est pas).
  */
 export function extractBlockRanges(html: string, functionId: string): Array<[number, number]> {
@@ -375,12 +375,12 @@ export function extractBlockRanges(html: string, functionId: string): Array<[num
 }
 
 /**
- * Variables locales d'une page `emit-c`, telles que rev.ng les adresse :
+ * Variables locales d'une page `emit-c`, telles que l'ancien moteur les adresse :
  * `/local-variable/<fonction>/<index>` → nom affiché + jeu d'adresses des
  * instructions **de cette fonction** qui l'utilisent.
  *
  * C'est la seule identité qu'accepte le modèle (`LocalVariable.Location`) :
- * elle doit correspondre exactement, sinon rev.ng ignore l'entrée et reprend
+ * elle doit correspondre exactement, sinon l'ancien moteur ignore l'entrée et reprend
  * le nom automatique (vérifié : un jeu incomplet ne change rien au C).
  */
 export function extractLocalVariables(
@@ -398,7 +398,7 @@ export function extractLocalVariables(
 		}
 		const context = /data-action-context-location="([^"]*)"/.exec(attributes)?.[1] ?? null;
 		if (/data-token="c\.type"/.test(attributes)) {
-			// Le type écrit par rev.ng juste avant une déclaration : sert de valeur
+			// Le type écrit par l'ancien moteur juste avant une déclaration : sert de valeur
 			// courante (`before`) et de point de départ pour un retype.
 			const text = /<span[^>]*data-token="c\.type"[^>]*>([^<]+)</.exec(html.slice(token.index ?? 0))?.[1];
 			if (text) lastTypeText = text.trim();
@@ -435,7 +435,7 @@ export function extractLocalVariables(
 /**
  * Adresses visées par les opérandes du désassemblage.
  *
- * rev.ng écrit la cible **absolue** dans un span d'aide : `offset_to(0x419c8b)`
+ * l'ancien moteur écrit la cible **absolue** dans un span d'aide : `offset_to(0x419c8b)`
  * (vérifié sur `ls`, où 0x419c8b est bien la chaîne « QUOTING_STYLE » et
  * 0x4199a6 le milieu de « GNU coreutils »). Aucun calcul de déplacement RIP
  * n'est donc nécessaire : les accès relatifs à RIP sont déjà résolus.
@@ -557,7 +557,7 @@ export interface DynamicRef {
  * Sources **prouvées** (docs/READ-NOTES.md §5) :
  *  - `call`  : `data-location-references="/function/<id>"` sur l'étiquette appelée ;
  *  - `jump`  : `data-location-references="/basic-block/<fn>/<adresse>"` (`jmp bb_0x404ff0`) ;
- *  - `data`  : `offset_to(0x…)` (adresse absolue calculée par rev.ng).
+ *  - `data`  : `offset_to(0x…)` (adresse absolue calculée par l'ancien moteur).
  */
 export function parseDisassembly(
 	html: string,
@@ -584,13 +584,13 @@ export function parseDisassembly(
 		const chunk = html.slice(mark.index, end);
 		// Texte réel de l'instruction, balises retirées : c'est lui que porte
 		// chaque référence de cette instruction (contrat, champ `text`).
-		// rev.ng préfixe le contenu de l'instruction par son étiquette d'adresse
+		// l'ancien moteur préfixe le contenu de l'instruction par son étiquette d'adresse
 		// (« 404e5b: lea rdi, … ») : on la retire, l'adresse est déjà un champ.
 		const text = ptmlToText(chunk)
 			.replace(/\s+/g, " ")
 			.trim()
 			.replace(/^[0-9a-fA-Fx]+:\s*/, "");
-		// Commentaire de ligne : rev.ng le rend dans un span
+		// Commentaire de ligne : l'ancien moteur le rend dans un span
 		// `data-token="comment"` porteur de `data-action-context-location="/statement-comment/…"`.
 		const commentSpan = /data-action-context-location="\/statement-comment\/[^"]*"[^>]*>([^<]*)</g;
 		const commentBody = [...chunk.matchAll(commentSpan)].map((match) => unescapeCString(match[1]!.trim())).join(" ").trim();
@@ -650,7 +650,7 @@ export function parseDisassembly(
 /**
  * Mnémonique d'une instruction, préfixes x86 retirés.
  *
- * rev.ng écrit le préfixe dans le texte : le relais PLT de `ls` sort en
+ * l'ancien moteur écrit le préfixe dans le texte : le relais PLT de `ls` sort en
  * « repne jmp qword ptr […] » (octet `notrack`), et un `endbr64` peut suivre un
  * `nop`. Sans ce décapage, aucun relais n'était reconnu.
  */
@@ -670,7 +670,7 @@ export function mnemonicOf(text: string): string {
  *     `endbr64`/`nop` et d'un unique `jmp` dont l'opérande `offset_to(0x…)`
  *     désigne une cellule GOT chargée par une relocation d'import
  *     (`parseElfImportSlots`) → le relais ne peut que sauter vers cet import ;
- *  2. **référence directe** : si rev.ng émet une `data-location-references`
+ *  2. **référence directe** : si l'ancien moteur émet une `data-location-references`
  *     `/dynamic-function/<nom>` sur ce saut, elle fait foi.
  *
  * Dans les deux cas la fonction ne doit contenir **aucun** autre transfert de
@@ -699,7 +699,7 @@ export function detectImportRelay(
 	if (!jump) return null;
 	const address = functionId.split(":")[0]!;
 
-	// 2. Référence directe à l'import émise par rev.ng (rare, mais fiable).
+	// 2. Référence directe à l'import émise par l'ancien moteur (rare, mais fiable).
 	const dynamic = dynamicRefs.filter((reference) => reference.address === jump!.address);
 	if (dynamic.length === 1) {
 		return { address, importTarget: `/dynamic-function/${dynamic[0]!.name}`, text: jump.text, site: jump.address };
@@ -818,7 +818,7 @@ export function parseRelativeRelocations(bytes: Uint8Array): Array<{ entry: numb
  *
  * Source : les relocations ELF `R_X86_64_JUMP_SLOT` (7) et `R_X86_64_GLOB_DAT`
  * (6) de type SHT_RELA dont le symbole est **indéfini** (importé). C'est la
- * preuve qui relie le `jmp [rip + …]` d'un relais PLT à son import : rev.ng
+ * preuve qui relie le `jmp [rip + …]` d'un relais PLT à son import : l'ancien moteur
  * n'émet aucune `data-location-references` pour ce saut, mais l'opérande
  * `offset_to(0x…)` donne la cellule GOT, et la relocation donne le symbole.
  */

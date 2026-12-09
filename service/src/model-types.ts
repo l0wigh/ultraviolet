@@ -1,5 +1,5 @@
 /**
- * Types du modèle rev.ng v15 : liste des primitifs, analyse d'une expression de
+ * Types du modèle l'ancien moteur v15 : liste des primitifs, analyse d'une expression de
  * type C et construction de l'objet `Type` attendu par `apply-diff`.
  *
  * Formes et valeurs prouvées par essais réels (docs/TYPES-NOTES.md) : le schéma
@@ -26,7 +26,7 @@ export interface TypeEntry {
 	size?: number;
 }
 
-/** Primitifs rev.ng tels que le C les écrit, avec leur objet `Type`. */
+/** Primitifs l'ancien moteur tels que le C les écrit, avec leur objet `Type`. */
 export const PRIMITIVES: Array<{ name: string; kind: TypeEntry["kind"]; size: number; type: TypeObject }> = [
 	{ name: "void", kind: "primitive", size: 0, type: { Kind: "PrimitiveType", PrimitiveKind: "Void", Size: 0 } },
 	{ name: "int8_t", kind: "primitive", size: 1, type: { Kind: "PrimitiveType", PrimitiveKind: "Signed", Size: 1 } },

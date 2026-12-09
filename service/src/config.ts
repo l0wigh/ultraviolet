@@ -1,7 +1,7 @@
 /**
  * Configuration du service, entièrement pilotée par l'environnement.
  * Les valeurs par défaut correspondent à l'image « tout-en-un » (bloc 1) :
- * données sous /data, service sur 7777, daemon rev.ng sur 127.0.0.1:8000.
+ * données sous /data, service sur 7777, daemon l'ancien moteur sur 127.0.0.1:8000.
  */
 
 const int = (value: string | undefined, fallback: number): number => {
@@ -30,12 +30,12 @@ export const FULL_ANALYSIS_TIMEOUT_MS = int(process.env.UV_FULL_ANALYSIS_TIMEOUT
 export const MAX_UPLOAD_BYTES = int(process.env.UV_MAX_UPLOAD_MB, 200) * 1024 * 1024;
 /** Port d'écoute du service dans le conteneur. */
 export const SERVICE_PORT = int(process.env.UV_SERVICE_PORT, 7777);
-/** Port du daemon rev.ng : jamais publié, seulement joignable dans le conteneur. */
+/** Port du daemon référence : jamais publié, seulement joignable dans le conteneur. */
 export const ENGINE_PORT = int(process.env.UV_ENGINE_PORT, 8000);
 export const ENGINE_HOST = process.env.UV_ENGINE_HOST ?? "127.0.0.1";
 export const ENGINE_BASE = `http://${ENGINE_HOST}:${ENGINE_PORT}`;
 
-/** Binaire rev.ng. Surchargeable pour les tests (faux revng qui dort). */
+/** Binaire l'ancien moteur. Surchargeable pour les tests (faux revng qui dort). */
 export const REVNG_BIN = process.env.UV_REVNG_BIN ?? "revng";
 /** Racine des fichiers statiques de l'interface. */
 export const WEB_ROOT = process.env.UV_WEB_ROOT ?? `${import.meta.dir}/../../web/dist`;

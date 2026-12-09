@@ -104,7 +104,7 @@ describe("loadBase : ELF", () => {
 		expect(base.base).toBe(0x8048000);
 		expect(base.delta).toBe(0);
 		const map = buildAddressMap(elf64({ type: 2, loadAddress: 0x8048000, sectionHeaders: true }));
-		expect(map.toRevng(0x8048000)).toBe(0x8048000);
+		expect(map.toCanonical(0x8048000)).toBe(0x8048000);
 	});
 });
 
@@ -141,11 +141,11 @@ describe("loadBase : PE", () => {
 		const bytes = pe({ magic: 0x20b, imageBase: 0x140000000, sections: [{ rva: 0x1000, size: 0x1000 }] });
 		const map = buildAddressMap(bytes);
 		// Une adresse PE est déjà la nôtre : aucune conversion, aucun décalage.
-		expect(map.toRevng(0x140001630)).toBe(0x140001630);
+		expect(map.toCanonical(0x140001630)).toBe(0x140001630);
 		expect(map.toEngine(0x140001630)).toBe(0x140001630);
 		// L'offset fichier passe par la section (PointerToRawData = 0x400).
 		expect(map.toFileOffset(0x140001630)).toBe(0x400 + 0x630);
-		expect(map.toRevngFromOffset(0x400 + 0x630)).toBe(0x140001630);
+		expect(map.toCanonicalFromOffset(0x400 + 0x630)).toBe(0x140001630);
 	});
 
 	test("ni ELF ni PE : base 0, format inconnu", () => {
@@ -162,9 +162,9 @@ describe("non-régression ELF", () => {
 		expect(map.format).toBe("elf");
 		expect(map.base).toBe(0x400000);
 		expect(map.delta).toBe(0x400000);
-		expect(map.toRevng(0x4d10)).toBe(0x404d10);
+		expect(map.toCanonical(0x4d10)).toBe(0x404d10);
 		expect(map.toEngine(0x404d10)).toBe(0x4d10);
 		expect(map.toFileOffset(0x404d10)).toBe(0x4d10);
-		expect(map.toRevngFromOffset(0x4d10)).toBe(0x404d10);
+		expect(map.toCanonicalFromOffset(0x4d10)).toBe(0x404d10);
 	});
 });

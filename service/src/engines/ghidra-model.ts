@@ -227,7 +227,7 @@ export function ghidraFunctions(model: GhidraModel, map: AddressMap): EngineFunc
 // ---------------------------------------------------------------------------
 // Bloc B — lecteurs des routes simples (`index/imports|exports|segments|names|
 // strings`). Toutes les adresses passent par `toServiceAddress` : le service ne
-// manipule qu'un seul espace, comme pour rev.ng et Rizin.
+// manipule qu'un seul espace, comme avant et Rizin.
 // ---------------------------------------------------------------------------
 
 /** Segment `MemoryMap` de Ghidra (permissions réelles, bloc initialisé ou non). */
@@ -445,7 +445,7 @@ export function ghidraStrings(
 
 // ---------------------------------------------------------------------------
 // Bloc C — navigation (`xrefs`, `xrefs/from`, `callgraph`, `search`).
-// Mêmes formes de sortie que rev.ng et Rizin (`service/src/nav.ts`,
+// Mêmes formes de sortie que l'ancien moteur et Rizin (`service/src/nav.ts`,
 // `service/src/read-index.ts`), mêmes identifiants `/function/0x…:Code_x86_64`,
 // et toutes les adresses passent par `toServiceAddress`.
 // ---------------------------------------------------------------------------
@@ -586,7 +586,7 @@ export function ghidraRefCounts(model: GhidraModel, map: AddressMap): Map<number
 
 /**
  * Références **vers** une adresse (`GET /xrefs/address`), au format `AddressRef`
- * de rev.ng : une entrée par site référent, avec le texte réel de l'instruction
+ * de référence : une entrée par site référent, avec le texte réel de l'instruction
  * pris dans `model.disasm` (vide s'il est introuvable — jamais inventé).
  *
  * `kind` suit le type de référence de Ghidra : `isCall` → `call`, un type de
@@ -810,7 +810,7 @@ export function searchGhidraModel(
 	return hits;
 }
 
-/** Longueur maximale d'un extrait renvoyé par `search` (comme rev.ng). */
+/** Longueur maximale d'un extrait renvoyé par `search` (comme avant). */
 const SEARCH_LINE_LENGTH = 200;
 
 // ---------------------------------------------------------------------------
@@ -1020,7 +1020,7 @@ export function appliedMemberValue(
 
 /**
  * État d'édition (`GET /api/uv/edits`) pour un projet ghidra, tiré du journal
- * `edits.json` — même forme que la réponse rev.ng/rizin : `undo` ordonné du plus
+ * `edits.json` — même forme que la réponse l'ancien moteur/rizin : `undo` ordonné du plus
  * ancien au plus récent, `redo` du plus récent au plus ancien.
  */
 export function ghidraEditState(history: { undo: Edit[]; redo: Edit[] }): Record<string, unknown> {
@@ -1040,7 +1040,7 @@ export function ghidraEditState(history: { undo: Edit[]; redo: Edit[] }): Record
  * Ghidra **accepte silencieusement** un renommage vers un nom existant puis
  * n'applique rien : le service répondait 200, journalisait une entrée
  * `before === after` et `canUndo` passait à `true` sans aucune modification.
- * Le contrat attend `409 name-conflict` (comportement rev.ng), donc on le
+ * Le contrat attend `409 name-conflict` (comportement l'ancien moteur), donc on le
  * détecte **avant** d'appeler le moteur.
  *
  * Périmètre du conflit : les membres de la même fonction (paramètres, locales,
@@ -1522,7 +1522,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		const xref = instruction === null ? undefined : targetByAddress.get(`0x${instruction.toString(16)}`);
 		const kind = line.isCall || xref?.isCall ? "call" : mnemonicKind(line.mnemonic);
 		const to = xref?.to ?? null;
-		// Adresses d'opérandes dans **notre** espace, comme rev.ng et rizin :
+		// Adresses d'opérandes dans **notre** espace, comme avant et rizin :
 		// sinon l'utilisateur lit des adresses qui n'existent nulle part ailleurs
 		// (`G` échoue, xrefs et hex ne correspondent pas).
 		const operands = rebaseOperandAddresses(model, map, line.operands ?? "");

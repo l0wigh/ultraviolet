@@ -2,11 +2,11 @@
  * `GhidraEngine` — moteur Ghidra, **analyse en une passe** (pas de processus
  * persistant, contrairement à Rizin) : `analyzeHeadless` importe le binaire,
  * lance `ExportModel.java` et écrit `model.json` dans le dossier du projet.
- * Le service lit ensuite ce fichier, comme il lit l'index de rev.ng.
+ * Le service lit ensuite ce fichier, comme il lit l'index de l'ancien moteur.
  *
  * Choix assumés :
  * - `start` **ne bloque pas** : la route `/open` répond dès que l'analyse est
- *   lancée, comme pour rev.ng (`queued`/`analyzing` → `ready`). `health` ne dit
+ *   lancée, comme avant (`queued`/`analyzing` → `ready`). `health` ne dit
  *   `true` qu'une fois `model.json` complet.
  * - Lancement **sans shell** (`spawn` tableau d'arguments), donc pas d'`exec`
  *   cassé par l'`entrypoint.sh` de l'image amont : on appelle directement le

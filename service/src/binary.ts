@@ -3,7 +3,7 @@
  * adresse ↔ offset (docs/CONTRACT-hex.md).
  *
  * Les octets sont lus dans le fichier du projet, **hors** de la file du moteur :
- * aucune de ces fonctions ne touche au daemon rev.ng.
+ * aucune de ces fonctions ne touche au daemon l'ancien moteur.
  *
  * Sections : parseur écrit à la main pour ELF (32 et 64 bits) et PE (PE32 et
  * PE32+). Une bibliothèque comme `elfy` ou `pe-library` aurait ajouté une
@@ -295,10 +295,10 @@ export function parseSections(bytes: Uint8Array): BinarySection[] {
 }
 
 /**
- * Réexprime les adresses de sections dans l'espace de rev.ng.
+ * Réexprime les adresses de sections dans l'espace de l'ancien moteur.
  *
  * Les en-têtes d'une PIE donnent des adresses non rebasées (`.text` → `0x4ce0`)
- * alors que rev.ng la charge à `0x400000`. Le décalage est mesuré sur une
+ * alors que on la charge à `0x400000`. Le décalage est mesuré sur une
  * section adossée à un segment, puis appliqué à **toutes** les sections
  * chargées, `.bss` compris (elle n'a pas d'octets dans le fichier mais elle a
  * bien une adresse en mémoire).
@@ -320,7 +320,7 @@ export function rebaseSections(sections: BinarySection[], segments: BinarySegmen
 	);
 }
 
-/** Décalage entre l'espace ELF (non rebasé) et l'espace rev.ng. */
+/** Décalage entre l'espace ELF (non rebasé) et l'espace canonique. */
 export function rebaseDelta(sections: BinarySection[], segments: BinarySegment[]): number {
 	for (const section of sections) {
 		if (section.address === null || section.fileSize === 0) continue;

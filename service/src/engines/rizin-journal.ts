@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-/** Entrée du journal, même forme que `Edit` côté rev.ng. */
+/** Entrée du journal, même forme que `Edit` côté référence. */
 /** Actions structurelles portées sur rizin (B2). */
 /** Commande rizin native tapée dans la barre (mutations déjà validées par la garde). */
 export type RzNativeAction = "native";
@@ -108,7 +108,7 @@ export function journalStep(
 	return { entry, value: entry.after ?? "" };
 }
 
-/** Réponse `EditState`, identique en forme à celle de rev.ng. */
+/** Réponse `EditState`, identique en forme à celle de l'ancien moteur. */
 export function editStatePayload(journal: RzJournal, engine: "rizin"): Record<string, unknown> {
 	const undo = journal.entries.slice(0, journal.cursor);
 	const redo = journal.entries.slice(journal.cursor);

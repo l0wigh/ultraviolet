@@ -526,8 +526,19 @@ export class UltravioletService {
 
 	// ---------------------------------------------------------------- lecture
 
+	/**
+	 * `GET /api/uv/health` — versions annoncées par l'image, jamais devinées :
+	 * `unknown` quand la variable d'environnement n'est pas posée (build local).
+	 */
 	health(): Response {
-		return json({ ok: true, version: this.#version, engine: this.#engineDigest });
+		return json({
+			ok: true,
+			version: this.#version,
+			engines: {
+				rizin: process.env.UV_RIZIN_VERSION ?? "unknown",
+				ghidra: process.env.UV_GHIDRA_VERSION ?? "unknown",
+			},
+		});
 	}
 
 	list(): Response {
@@ -2133,7 +2144,7 @@ export class UltravioletService {
 		const exports = rawExports
 			.map((entry) => {
 				if (entry.address >= lowest) return entry;
-				const rebased = addressMap.toRevngFromOffset(entry.paddr);
+				const rebased = addressMap.toCanonicalFromOffset(entry.paddr);
 				return rebased === null ? null : { ...entry, address: rebased };
 			})
 			.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
@@ -3023,7 +3034,7 @@ export class UltravioletService {
 		if (engine === "ghidra") {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return [];
-			return symbolsFromGhidra(context.model.functions, (address) => context.map.toRevng(address));
+			return symbolsFromGhidra(context.model.functions, (address) => context.map.toCanonical(address));
 		}
 		const epoch = await this.#currentEpoch(projectId);
 		if (epoch instanceof Response) return [];
@@ -4080,7 +4091,7 @@ export class UltravioletService {
 					return apiError("invalid-range", `offset must be an integer between 0 and ${size - 1}.`, 400);
 				}
 				offset = parsed;
-				address = context.map.toRevngFromOffset(parsed);
+				address = context.map.toCanonicalFromOffset(parsed);
 			}
 			const segment = address === null ? null : ghidraSegmentAt(context.model, context.map, address);
 			const owner = address === null ? null : ghidraFunctionAt(context.model, context.map, address);

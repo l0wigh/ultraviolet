@@ -142,7 +142,7 @@ describe("index/strings et xrefs : izj réel", () => {
 		const path = "/bin/ls";
 		if (!existsSync(path)) throw new Error(`binaire de test absent : ${path}`);
 		// `ls` : le delta est mesuré (0x400000) — `izj` est déjà rebasé, on ne
-		// réapplique donc pas `toRevng` ; on vérifie la conversion en offset.
+		// réapplique donc pas `toCanonical` ; on vérifie la conversion en offset.
 		const map = buildAddressMap(readWholeFile(path));
 		expect(map.delta).toBe(0x400000);
 		const strings = formatStrings(izj, (address) => address, (address) => map.toFileOffset(address));
@@ -155,7 +155,7 @@ describe("index/strings et xrefs : izj réel", () => {
 			expect(address).toBeGreaterThanOrEqual(0x400000);
 			const offset = map.toFileOffset(address);
 			expect(offset).not.toBeNull();
-			expect(map.toRevngFromOffset(offset!)).toBe(address);
+			expect(map.toCanonicalFromOffset(offset!)).toBe(address);
 			expect(entry.fileOffset).toBeGreaterThanOrEqual(0);
 			expect(entry.encoding === "ascii" || entry.encoding === "utf-16le").toBe(true);
 		}

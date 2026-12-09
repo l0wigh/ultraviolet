@@ -250,11 +250,11 @@ describe("adaptateur d'adresses sur /bin/ls", () => {
 		expect(map.delta).toBe(0x400000);
 		for (const entry of cases(bytes)) {
 			// la conversion est exactement le delta mesuré, et l'aller-retour ne perd rien
-			expect({ label: entry.label, revng: map.toRevng(entry.file) }).toEqual({
+			expect({ label: entry.label, revng: map.toCanonical(entry.file) }).toEqual({
 				label: entry.label,
 				revng: entry.file + map.delta,
 			});
-			expect(map.toEngine(map.toRevng(entry.file))).toBe(entry.file);
+			expect(map.toEngine(map.toCanonical(entry.file))).toBe(entry.file);
 		}
 	});
 
@@ -263,10 +263,10 @@ describe("adaptateur d'adresses sur /bin/ls", () => {
 		const bytes = readWholeFile(path);
 		const map = buildAddressMap(bytes);
 		for (const entry of cases(bytes)) {
-			const offset = map.toFileOffset(map.toRevng(entry.file));
+			const offset = map.toFileOffset(map.toCanonical(entry.file));
 			expect(offset).not.toBeNull();
 			// Le contenu au décalage fichier est lu, et l'aller-retour retombe juste.
-			expect(map.toRevngFromOffset(offset!)).toBe(map.toRevng(entry.file));
+			expect(map.toCanonicalFromOffset(offset!)).toBe(map.toCanonical(entry.file));
 		}
 	});
 });

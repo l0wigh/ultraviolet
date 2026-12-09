@@ -13,7 +13,7 @@ export function countRizinRefs(raw: Array<Record<string, unknown>>): RefCounts {
 	return counts;
 }
 
-/** rev.ng : l'index `address-xrefs.json` (clé = adresse visée) contient déjà les sites. */
+/** référence : l'index `address-xrefs.json` (clé = adresse visée) contient déjà les sites. */
 export function countRefsByIndexMap(index: Record<string, AddressRef[]>): RefCounts {
 	const counts: RefCounts = new Map();
 	for (const [key, refs] of Object.entries(index)) {
