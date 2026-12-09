@@ -33,6 +33,7 @@ import { AsmGraph } from "./AsmGraph";
 import { buildCfg } from "../lib/cfg";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
+import { editorTargetKind } from "../lib/editor-target";
 import { InlineEditor } from "./InlineEditor";
 import { TypeEditor } from "./TypeEditor";
 import { SignatureEditor } from "./SignatureEditor";
@@ -762,6 +763,8 @@ export function RizinWorkspace({
     value: string;
     /** Retour d'une signature rizin : valeur séparée, jamais re-découpée. */
     returnType?: string;
+    /** Nom actuel de la cible, pour le badge de la card (« _ » compris). */
+    targetName?: string;
     error: string | null;
     saving: boolean;
     types: TypeEntry[];
@@ -843,6 +846,8 @@ export function RizinWorkspace({
     address: string;
     value: string;
     name?: string;
+    /** Nom actuel de la globale ou du flag, pour le badge de la card. */
+    targetName?: string;
     saving: boolean;
     error: string | null;
     types: TypeEntry[];
@@ -878,6 +883,8 @@ export function RizinWorkspace({
         tokenText ??
         document.querySelector<HTMLElement>(`[data-span-target="${target}"]`)?.textContent ??
         "";
+      /** Nom affiché dans le badge de la card : le jeton cliqué, à défaut la cible. */
+      const shown = text || target.replace(/^\/[a-z-]+\//, "");
       // signature : le service la donne en canonique ; à défaut on reprend la
       // ligne de la signature affichée dans le C (span de la fonction)
       const signatureLine = (() => {
@@ -888,11 +895,11 @@ export function RizinWorkspace({
       })();
       if (action === "signature" && engine === "rizin") {
         const seed = signatureSeed({ serviceSignature: payload?.signature ?? null, cLine: signatureLine });
-        setEditor({ action, target, value: seed.rest, returnType: seed.returnType, error: null, saving: false, types });
+        setEditor({ action, target, value: seed.rest, returnType: seed.returnType, targetName: shown, error: null, saving: false, types });
         return;
       }
       const current = editorSeed({ action, target, tokenText: text, current: payload ?? {}, signatureLine });
-      setEditor({ action, target, value: current, error: null, saving: false, types });
+      setEditor({ action, target, value: current, targetName: shown, error: null, saving: false, types });
     },
     [decompiled, engine],
   );
@@ -1070,7 +1077,7 @@ export function RizinWorkspace({
           : kind === "rename-global" || kind === "rename-flag"
             ? info.globalName ?? ""
             : info.globalType ?? "int";
-      setGlobalEditor({ kind, target, address, value, name: undefined, saving: false, error: null, types });
+      setGlobalEditor({ kind, target, address, value, name: undefined, targetName: kind === "rename-global" || kind === "rename-flag" ? info.globalName ?? address : address, saving: false, error: null, types });
     },
     [loadTypes],
   );
@@ -2356,7 +2363,7 @@ export function RizinWorkspace({
       ) : null}
 
       {editor ? (
-        <div className="shrink-0 border-b border-glass-white-10 p-2">
+        <div className={editor.action === "signature" && engine === "rizin" ? "shrink-0 border-b border-glass-white-10 p-2" : "shrink-0 border-b border-border bg-well/60 p-3"}>
           {editor.action === "signature" && engine === "rizin" ? (
             <SignatureEditor
               value={editor.value}
@@ -2374,6 +2381,8 @@ export function RizinWorkspace({
             <InlineEditor
               variant="inline"
               action={editor.action}
+              targetKind={editorTargetKind(editor.target)}
+              targetName={editor.targetName}
               value={editor.value}
               error={editor.error}
               saving={editor.saving}
@@ -2388,10 +2397,12 @@ export function RizinWorkspace({
       ) : null}
 
       {functionNameEditor ? (
-        <div className="shrink-0 border-b border-glass-white-10 p-2">
+        <div className="shrink-0 border-b border-border bg-well/60 p-3">
           <InlineEditor
             variant="inline"
             action="rename"
+            targetKind="fn"
+            targetName={functionNameEditor.target.replace(/^\/address\//, "")}
             label="Function name"
             value={functionNameEditor.value}
             error={functionNameEditor.error}
@@ -2407,9 +2418,11 @@ export function RizinWorkspace({
       ) : null}
 
       {globalEditor ? (
-        <div className="shrink-0 border-b border-glass-white-10 p-2" data-global-editor={globalEditor.kind}>
+        <div className="shrink-0 border-b border-border bg-well/60 p-3" data-global-editor={globalEditor.kind}>
           <InlineEditor
             variant="inline"
+            targetKind={globalEditor.kind === "rename-flag" ? "flag" : globalEditor.kind === "create-name" ? "addr" : "global"}
+            targetName={globalEditor.targetName}
             action={globalEditor.kind === "retype-global" || globalEditor.kind === "convert-global" || globalEditor.kind === "create-type" ? "retype" : "rename"}
             label={
               globalEditor.kind === "create-name"
@@ -2433,7 +2446,7 @@ export function RizinWorkspace({
       ) : null}
 
       {typeEditor ? (
-        <div className="shrink-0 border-b border-glass-white-10 p-2" data-type-editor-panel={typeEditor.mode}>
+        <div className="shrink-0 border-b border-border bg-well/60 p-3" data-type-editor-panel={typeEditor.mode}>
           <TypeEditor
             title={
               typeEditor.mode === "edit"
@@ -2442,6 +2455,7 @@ export function RizinWorkspace({
                   ? "New struct"
                   : "New type"
             }
+            {...(typeEditor.mode === "edit" && typeEditor.name ? { targetKind: "type" as const, targetName: typeEditor.name } : {})}
             value={typeEditor.declaration}
             error={typeEditor.error}
             saving={typeEditor.saving}

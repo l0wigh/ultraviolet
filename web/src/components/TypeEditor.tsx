@@ -3,6 +3,17 @@
  * de texte, Entrée/Ctrl+Entrée pour valider (Échap annule). Pas de prompt natif.
  */
 import { useEffect, useRef } from "react";
+import {
+  CANCEL_CLASS,
+  CARD_BODY_CLASS,
+  CARD_CLASS,
+  CARD_HEAD_CLASS,
+  CARD_TITLE_CLASS,
+  fieldBorder,
+  KeyCap,
+  SAVE_CLASS,
+  TargetBadge,
+} from "./InlineEditor";
 
 export interface TypeEditorProps {
   title: string;
@@ -10,6 +21,9 @@ export interface TypeEditorProps {
   error?: string | null;
   saving?: boolean;
   disabled?: boolean;
+  /** Badge de cible de l'en-tête (absent pour une création). */
+  targetKind?: string;
+  targetName?: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
   onCancel: () => void;
@@ -21,6 +35,8 @@ export function TypeEditor({
   error = null,
   saving = false,
   disabled = false,
+  targetKind,
+  targetName,
   onChange,
   onSubmit,
   onCancel,
@@ -37,11 +53,15 @@ export function TypeEditor({
         event.preventDefault();
         onSubmit();
       }}
-      className="flex w-full flex-col gap-2 rounded-xl border border-horizon-glow/50 bg-night-violet p-3 shadow-lg"
+      className={`${CARD_CLASS} w-full max-w-[440px]`}
     >
-      <label className="text-[calc(11px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog" htmlFor="type-declaration">
-        {title}
-      </label>
+      <div className={CARD_HEAD_CLASS}>
+        <label className={CARD_TITLE_CLASS} htmlFor="type-declaration">
+          {title}
+        </label>
+        <TargetBadge kind={targetKind} name={targetName} />
+      </div>
+      <div className={CARD_BODY_CLASS}>
       <textarea
         id="type-declaration"
         ref={ref}
@@ -64,29 +84,30 @@ export function TypeEditor({
             event.currentTarget.form?.requestSubmit();
           }
         }}
-        className="w-full rounded-md border border-glass-white-10 bg-glass-white-04 px-2 py-[5px] font-mono text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz focus:border-horizon-glow focus:outline-none"
+        aria-invalid={error ? true : undefined}
+        className={`w-full resize-y rounded-md border bg-well px-2.5 py-1.5 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[1.45] text-t1 focus:outline-none ${fieldBorder(error)}`}
       />
       {error ? (
-        <p role="alert" className="text-[calc(12px*var(--uv-ui-scale))] text-danger">
+        <p
+          role="alert"
+          className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-tint/15 px-2 py-1.5 text-[calc(11.5px*var(--uv-ui-scale))] leading-[1.35] text-danger"
+        >
           {error}
         </p>
       ) : null}
-      <div className="flex items-center gap-2">
-        <button
-          type="submit"
-          disabled={disabled}
-          className="rounded-md border border-horizon-glow/60 bg-horizon-glow/15 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-soft-quartz disabled:opacity-50"
-        >
+      <div className="flex items-center gap-1.5 pt-0.5">
+        <button type="submit" disabled={disabled} className={SAVE_CLASS}>
           {saving ? "Saving…" : "Save type"}
         </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-md border border-glass-white-10 px-3 py-[3px] text-[calc(12px*var(--uv-ui-scale))] text-ash-lilac"
-        >
+        <button type="button" onClick={onCancel} className={CANCEL_CLASS}>
           Cancel
         </button>
-        <span className="ml-auto text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">Ctrl+Enter to save</span>
+        <span className="ml-auto inline-flex items-center gap-1 text-[calc(11px*var(--uv-ui-scale))] text-t3">
+          <KeyCap>Ctrl+Enter</KeyCap>
+          <span>save</span>
+          <KeyCap>Esc</KeyCap>
+        </span>
+      </div>
       </div>
     </form>
   );
