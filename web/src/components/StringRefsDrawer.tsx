@@ -41,8 +41,11 @@ export function StringRefsDrawer({ entry, refs, error, functions, onOpen, onClos
       className="flex max-h-[40%] min-h-0 shrink-0 flex-col border-t border-border bg-well focus:outline-none"
     >
       <div className="flex items-center gap-2 px-3 py-1 font-mono text-[calc(11px*var(--uv-ui-scale))] text-t3">
-        <span className="min-w-0 flex-1 truncate" title={entry.value}>
-          {refs ? `${count} ${count === 1 ? "ref" : "refs"}` : error ? "Error" : "Loading…"} · {entry.value}
+        <span data-string-refs-value="" className="min-w-0 flex-1 truncate text-soft-quartz" title={entry.value}>
+          {entry.value}
+        </span>
+        <span className="shrink-0 text-dim-fog">
+          {refs ? `${count} ${count === 1 ? "ref" : "refs"}` : error ? "" : "Loading…"}
         </span>
         <button
           type="button"

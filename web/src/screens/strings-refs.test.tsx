@@ -195,14 +195,16 @@ describe("Strings : focus du tiroir", () => {
 });
 
 describe("Strings : suivi (relecture)", () => {
-  it("une erreur de chargement remplace « Loading… » dans l'en-tête", async () => {
+  it("une erreur de chargement laisse la valeur en titre et le message en dessous", async () => {
     const { user } = await openStrings([{ ...total, refs: 2 }], { fail: true });
     const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "2 refs" }));
     const drawer = await screen.findByRole("region", { name: "String references" });
     await within(drawer).findByRole("alert");
     expect(within(drawer).queryByText(/Loading…/)).toBeNull();
-    expect(within(drawer).getByText(/Error/)).toBeTruthy();
+    // la valeur est le titre, jamais collée à un statut « Error »
+    expect(drawer.querySelector("[data-string-refs-value]")?.textContent).toBe("total %d");
+    expect(drawer.textContent ?? "").not.toContain("Error ·");
   });
 
   it("0 ref découvert au détail : la fermeture rend le focus à un élément focusable", async () => {

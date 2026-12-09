@@ -1624,6 +1624,7 @@ export function Workspace({
             >
         <SidePanel
           engine={engine}
+          demo={demo}
           functions={functions}
           selectedId={selectedId}
           onSelect={(id) => {

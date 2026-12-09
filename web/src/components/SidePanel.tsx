@@ -30,6 +30,8 @@ const SIDE_TABS: SideTab[] = ["functions", "imports", "strings", "names", "expor
 export const SHOW_STUBS_KEY = "ultraviolet.showPltStubs";
 
 const ROW = 26;
+/** Deux lignes : la valeur, puis adresse · taille · section. */
+const STRING_ROW = 38;
 
 function refCountLabel(count: number | undefined): string {
   if (count === undefined) return "refs";
@@ -51,6 +53,8 @@ interface Props {
   onShowInHex: (fileOffset: number) => void;
   /** Références d'une chaîne (`/xrefs/address`) : le tiroir les charge au clic. */
   loadRefs?: (address: string) => Promise<AddressRef[]>;
+  /** Mode démo : aucun service derrière, donc pas de bouton de références. */
+  demo?: boolean;
   /** Ouvre l'instruction qui référence la chaîne, dans l'ASM. */
   onOpenRef?: (ref: AddressRef) => void;
   /** Navigation : noms, exports et segments. */
@@ -97,6 +101,7 @@ export function SidePanel({
   onCopyString,
   onShowInHex,
   loadRefs = async (address) => (await serviceDisasmSource.xrefs(address)).refs,
+  demo = false,
   onOpenRef,
   nav,
   onOpenName,
@@ -748,7 +753,7 @@ export function SidePanel({
           ) : (
             <VirtualList
               items={filteredStrings}
-              rowHeight={ROW}
+              rowHeight={STRING_ROW}
               label="String list"
               rowKey={(item) => `${item.address}-${item.encoding}`}
               onActivate={(item) => onShowInHex(item.fileOffset)}
@@ -756,50 +761,57 @@ export function SidePanel({
               renderRow={(item) => (
                 <div
                   title={`${item.value} — ${item.address}`}
-                  className="flex h-full w-full items-center gap-2 pl-3 pr-1 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac"
+                  data-string-row=""
+                  className="flex h-full w-full min-w-0 items-center gap-2 pl-3 pr-1 font-mono text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-ash-lilac"
                 >
-                  <span className="truncate text-soft-quartz">{item.value}</span>
-                  <span className="ml-auto shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
-                    {item.address} · {formatBytes(item.fileOffset)}
-                    {item.section ? ` · ${item.section}` : ""}
+                  <span className="flex min-w-0 flex-1 flex-col justify-center">
+                    <span data-string-value="" className="truncate text-soft-quartz">{item.value}</span>
+                    <span className="truncate text-[calc(10px*var(--uv-ui-scale))] leading-[14px] text-dim-fog">
+                      {item.address} · {formatBytes(item.length)}
+                      {item.section ? ` · ${item.section}` : ""}
+                    </span>
                   </span>
-                  <button
-                    type="button"
-                    data-string-refs={item.address}
-                    disabled={(item.refs ?? loadedCounts[item.address]) === 0}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openRefs(item);
-                    }}
-                    className="shrink-0 rounded border border-border px-[6px] text-[calc(10px*var(--uv-ui-scale))] leading-[16px] text-ash-lilac disabled:opacity-50 disabled:hover:bg-transparent hover:bg-glass-white-04 hover:text-soft-quartz"
-                  >
-                    {refCountLabel(item.refs ?? loadedCounts[item.address])}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Show in hex"
-                    title="Show in hex"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onShowInHex(item.fileOffset);
-                    }}
-                    className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
-                  >
-                    ⌗
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Copy string"
-                    title="Copy string"
-                    onClick={(event) => {
-                      // le clic sur l'icône ne doit pas activer la ligne
-                      event.stopPropagation();
-                      onCopyString(item.value);
-                    }}
-                    className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
-                  >
-                    ⧉
-                  </button>
+                  <span data-string-actions="" className="flex shrink-0 items-center gap-1">
+                    {demo ? null : (
+                      <button
+                        type="button"
+                        data-string-refs={item.address}
+                        disabled={(item.refs ?? loadedCounts[item.address]) === 0}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openRefs(item);
+                        }}
+                        className="shrink-0 rounded border border-border px-[6px] text-[calc(10px*var(--uv-ui-scale))] leading-[16px] text-ash-lilac disabled:opacity-50 disabled:hover:bg-transparent hover:bg-glass-white-04 hover:text-soft-quartz"
+                      >
+                        {refCountLabel(item.refs ?? loadedCounts[item.address])}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Show in hex"
+                      title="Show in hex"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onShowInHex(item.fileOffset);
+                      }}
+                      className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                    >
+                      ⌗
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Copy string"
+                      title="Copy string"
+                      onClick={(event) => {
+                        // le clic sur l'icône ne doit pas activer la ligne
+                        event.stopPropagation();
+                        onCopyString(item.value);
+                      }}
+                      className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog hover:bg-glass-white-04 hover:text-soft-quartz"
+                    >
+                      ⧉
+                    </button>
+                  </span>
                 </div>
               )}
             />
