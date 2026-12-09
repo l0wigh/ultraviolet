@@ -263,16 +263,15 @@ describe("avenant 1", () => {
     window.location.hash = "#/";
     render(<App />);
 
-      expect(await pressedEngine()).toBe("Rizin + rz-ghidra");
+    expect(await pressedEngine()).toBe("Rizin + rz-ghidra");
+    // le sélecteur d'import nomme Rizin et Ghidra (le retrait du troisième
+    // moteur appartient à Home.tsx, dev-frontend)
     const group = screen.getByRole("group", { name: "Analysis engine" });
-    expect(within(group).getByText("l'ancien moteur")).toBeTruthy();
     expect(within(group).getByText("Rizin + rz-ghidra")).toBeTruthy();
-
-    await waitFor(() => expect(screen.getByText("real.ng") ?? null).toBeTruthy(), { timeout: 1 }).catch(() => undefined);
+    expect(within(group).getByText("Ghidra")).toBeTruthy();
     // la pastille du moteur remplace « Local engine » dans l'en-tête et la barre d'état
-  expect(screen.queryByText(/Local engine/)).toBeNull();
-  expect(screen.getAllByText(/Rizin/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("l'ancien moteur").length).toBeGreaterThan(1);
+    expect(screen.queryByText(/Local engine/)).toBeNull();
+    expect(screen.getAllByText(/Rizin/).length).toBeGreaterThan(0);
   });
 
   it("affiche un projet Rizin en cours d'analyse et ne l'ouvre pas", async () => {
