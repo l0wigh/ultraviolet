@@ -274,7 +274,7 @@ describe("tokens v3", () => {
 
   it("les valeurs sombres sont exactement celles du DESIGN-SOURCE", () => {
     const expected: Record<string, string> = {
-      shell: "#05020c", island: "#0f0a1b", "island-head": "#140e24", well: "#090612",
+      shell: "#05020c", island: "#0f0a1b", "island-head": "#21173b", well: "#090612",
       elevated: "#1b1330", "dock-bg": "#120c21", border: "#2a1e47", "border-top": "#3e2d68",
       t1: "#f5f3ff", t2: "#a9a1c4", t3: "#70668f", "iris-bright": "#a78bfa", "iris-soft": "#c4b5fd",
       mint: "#5eead4", amber: "#fbbf24", flare: "#ff4fd8", "indigo-curve": "#818cf8",
@@ -282,6 +282,22 @@ describe("tokens v3", () => {
     const theme = css.slice(css.indexOf("@theme static {"), css.indexOf("html[data-theme=\"light\"] {"));
     for (const [name, value] of Object.entries(expected)) {
       expect(theme).toMatch(new RegExp(`--color-${name}:\\s*${value};`));
+    }
+  });
+
+  it("le head des cards à titre est un métal uni par mode", () => {
+    const theme = css.slice(css.indexOf("@theme static {"), css.indexOf("html[data-theme=\"light\"] {"));
+    const light = css.slice(css.indexOf("html[data-theme=\"light\"] {"));
+    expect(theme).toMatch(/--color-island-head:\s*#21173b;/);
+    expect(light).toMatch(/--color-island-head:\s*#fdfcff;/);
+  });
+
+  it("uv-island et uv-cluster n'ajoutent aucun reflet intérieur", () => {
+    for (const name of ["uv-island", "uv-cluster"]) {
+      const start = css.indexOf(`@utility ${name} {`);
+      const block = css.slice(start, css.indexOf("\n}", start));
+      expect(block, name).not.toMatch(/inset/);
+      expect(block, name).toMatch(/box-shadow:\s*var\(--uv-(island|cluster)-shadow\)/);
     }
   });
 
