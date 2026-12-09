@@ -695,7 +695,18 @@ export function RizinWorkspace({
       const found = decompiled.lines.findIndex((line) =>
         line.addresses.some((entry) => entry.toLowerCase() === address.toLowerCase()),
       );
-      return found >= 0 ? found : null;
+      if (found >= 0) return found;
+      // instruction sans expression C propre : ligne de la précédente mappée
+      const wanted = Number.parseInt(address, 16);
+      if (!Number.isFinite(wanted)) return null;
+      let best: { line: number; address: number } | null = null;
+      decompiled.lines.forEach((line, index) => {
+        for (const entry of line.addresses) {
+          const value = Number.parseInt(entry, 16);
+          if (value <= wanted && (best === null || value > best.address)) best = { line: index, address: value };
+        }
+      });
+      return (best as { line: number } | null)?.line ?? null;
     },
     [decompiled],
   );

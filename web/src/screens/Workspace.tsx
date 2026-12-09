@@ -1635,6 +1635,13 @@ export function Workspace({
             setHexTarget(entry.fileOffset);
             setTab("hex");
           }}
+          onOpenRef={(ref) => {
+            if (!functions.some((entry) => entry.id === ref.function)) return;
+            // le split montre la ligne C de l'instruction, pour cette navigation
+            // seulement : le réglage mémorisé de l'utilisateur reste inchangé
+            setSplit(true);
+            openFunctionAt(ref.function, ref.address);
+          }}
           onCopyString={(value) => void copyToClipboard(value)}
           onShowInHex={(offset) => {
             setHexTarget(offset);
