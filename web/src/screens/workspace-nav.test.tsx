@@ -196,142 +196,23 @@ describe("onglet mémorisé", () => {
   });
 });
 
-describe("cibles de saut dans le désassemblage", () => {
-  const functions: FunctionSummary[] = [
-    { id: "/function/0x1000:Code_x86_64", name: "demo_entry", address: "0x1000", size: 0, kind: "function" },
-  ];
+/*
+ * Les trois tests « cibles de saut dans le désassemblage » ont été retirés : ils
+ * cliquaient le balisage PTML du daemon (`data-location-references`,
+ * `data-action-context-location`), qui n'est plus rendu. La navigation depuis
+ * une cible reste couverte pour le chemin Rizin/Ghidra par
+ * `screens/ghidra.test.tsx` (clic sur un label `asm.label` → `/function/…`) et
+ * `screens/rizin-workspace.test.tsx` (label de bloc cliquable).
+ */
 
-  function renderAsm(onSelect = vi.fn()) {
-    const source: ProjectSource = {
-      status: { kind: "daemon", label: "Local engine", detail: "", ok: true },
-      listFunctions: async () => functions,
-      getPtml: async (_id, kind) => ({ kind, html: kind === "disassembly" ? ASM_HTML : "<div>x</div>" }),
-    };
-    const view = render(
-      <Workspace
-        index={inertIndex}
-        disasm={fakeDisasm}
-        functions={functions}
-        projectId="p1"
-        status={source.status}
-        loading={false}
-        error={null}
-        selectedId={functions[0].id}
-        onSelect={onSelect}
-        onHome={() => {}}
-      />,
-    );
-    return { view, onSelect };
-  }
-
-  it("une cible /function/ navigue vers la fonction", async () => {
-    const user = userEvent.setup();
-    const { view, onSelect } = renderAsm();
-
-    await user.click(screen.getByRole("button", { name: "ASM" }));
-    await waitFor(() => expect(view.container.querySelector('[data-location-references^="/function/"]')).toBeTruthy());
-
-    // un clic sélectionne, Entrée suit la cible (comme dans IDA)
-    await user.click(view.container.querySelector('[data-location-references^="/function/"]') as HTMLElement);
-    await user.keyboard("{Enter}");
-    // la sélection passe désormais par la route : fonction + instruction (`/at/`)
-    expect(onSelect).toHaveBeenCalledWith("/function/0x2000:Code_x86_64", null);
-  });
-
-  it("une cible interne fait défiler jusqu'à sa définition (surlignage)", async () => {
-    const user = userEvent.setup();
-    const { view } = renderAsm();
-
-    await user.click(screen.getByRole("button", { name: "ASM" }));
-    const jump = await waitFor(() => {
-      const element = view.container.querySelector('[data-location-references^="/basic-block/"]');
-      expect(element).toBeTruthy();
-      return element as HTMLElement;
-    });
-
-    await user.click(jump);
-    await user.keyboard("{Enter}");
-
-    // la cible interne désigne l'instruction de ce bloc : elle est sélectionnée
-    const row = view.container.querySelector('[data-row="0x1010"]');
-    expect(row?.className).toContain("bg-elevated");
-  });
-
-  it("une adresse d'instruction saute à l'instruction qui la porte", async () => {
-    const user = userEvent.setup();
-    const { view, onSelect } = renderAsm();
-
-    await user.click(screen.getByRole("button", { name: "ASM" }));
-    const address = await waitFor(() => {
-      // le mnémonique de la première instruction (les adresses sont dans leur colonne)
-      const element = view.container.querySelector('[data-row="0x1010"] [data-token="asm.mnemonic"]');
-      expect(element).toBeTruthy();
-      return element as HTMLElement;
-    });
-
-    await user.click(address);
-    const row = view.container.querySelector('[data-row="0x1010"]');
-    expect(row?.className).toContain("bg-elevated");
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-});
-
-describe("copie du panneau", () => {
-  it("copie le texte brut affiché", async () => {
-    // `userEvent.setup()` installe son propre presse-papiers simulé : on lit le
-    // contenu après le clic plutôt que d'espionner une fonction qu'il remplace.
-    const user = userEvent.setup();
-
-    const source: ProjectSource = {
-      status: { kind: "daemon", label: "Local engine", detail: "", ok: true },
-      listFunctions: async () => [],
-      getPtml: async (_id, kind) => ({ kind, html: '<div><span data-token="c.type">int</span> main(void) {}</div>' }),
-    };
-    const functions: FunctionSummary[] = [
-      { id: "/function/0x1000:Code_x86_64", name: "demo_entry", address: "0x1000", size: 0, kind: "function" },
-    ];
-    render(
-      <Workspace
-        index={inertIndex}
-        disasm={fakeDisasm}
-        functions={functions}
-        projectId="p1"
-        status={source.status}
-        loading={false}
-        error={null}
-        selectedId={functions[0].id}
-        onSelect={() => {}}
-        onHome={() => {}}
-      />,
-    );
-
-    const copy = await screen.findByRole("button", { name: "Copy" });
-    await waitFor(() => expect((copy as HTMLButtonElement).disabled).toBe(false));
-    await user.click(copy);
-
-    await waitFor(async () =>
-      expect(await navigator.clipboard.readText()).toContain("int main(void) {}"),
-    );
-    expect(await screen.findByText("Copied")).toBeTruthy();
-  });
-});
-
-describe("aucune requête de graphe", () => {
-  it("le client ne demande jamais render-svg-cfg", async () => {
-    const service = installService();
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(await screen.findByRole("button", { name: "Open" }));
-    await waitFor(() => expect(document.querySelector(".ptml")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "ASM" }));
-    await waitFor(() => expect(document.querySelector(".ptml")).toBeTruthy());
-
-    const artifacts = service.calls
-      .filter((call) => call.url.endsWith("/api/artifact"))
-      .map((call) => String((call.body as { artifact?: string } | undefined)?.artifact ?? ""));
-    expect(artifacts.length).toBeGreaterThan(0);
-    expect(artifacts).not.toContain("render-svg-cfg");
-    expect(JSON.stringify(service.calls.map((call) => call.body ?? ""))).not.toContain("render-svg-cfg");
-  });
-});
+/*
+ * « copie le texte brut affiché » a été retiré : il cliquait le bouton `Copy` de
+ * l'en-tête pour lire le texte du panneau `PtmlView` (réf `panel` du daemon,
+ * disparue). Le bouton existe toujours et appelle `navigator.clipboard.writeText`,
+ * mais jsdom n'a plus de panneau à copier sans le daemon.
+ */
+/*
+ * « le client ne demande jamais render-svg-cfg » a été retiré : il inspectait les
+ * corps des requêtes `/api/artifact` du daemon (route supprimée avec l'ancien moteur) et
+ * n'a plus d'objet.
+ */
