@@ -50,6 +50,16 @@ export interface FakeServiceOptions {
   artifactDelayMs?: number;
   /** Délai du désassemblage rizin/ghidra (ms). */
   rzDisasmDelayMs?: number;
+  /** Instructions servies par `/rz/disasm` (remplace la liste par défaut). */
+  rzInstructions?: {
+    address: string;
+    bytes?: string;
+    mnemonic?: string;
+    operands?: string;
+    kind?: "call" | "jump" | "cjump" | "ret" | "other";
+    target?: string;
+    comment?: string;
+  }[];
   /** Erreur à renvoyer pour `rz/comment` ou `rz/rename` (code HTTP + message). */
   rzError?: { status: number; code: string; message: string };
   /** Latence des artefacts par objet (`/function/…`), pour des réponses désordonnées. */
@@ -282,6 +292,7 @@ export class FakeService {
     this.engineFails = options.engineFails ?? false;
     this.artifactDelayMs = options.artifactDelayMs ?? 0;
     this.rzDisasmDelayMs = options.rzDisasmDelayMs ?? 0;
+    this.rzInstructions = options.rzInstructions;
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
@@ -408,6 +419,8 @@ export class FakeService {
 
   /** Délai (ms) avant de répondre au désassemblage rizin/ghidra. */
   rzDisasmDelayMs = 0;
+  /** Instructions personnalisées de `/rz/disasm` (tests de la vue ASM). */
+  rzInstructions: FakeServiceOptions["rzInstructions"];
 
   /** Effets forcés de la prochaine commande (simule un service plus ancien). */
   /** `output` de la prochaine réponse `nextCommandEffects` (identifiant interne, par ex.). */
@@ -967,6 +980,8 @@ export class FakeService {
           await new Promise((resolve) => window.setTimeout(resolve, this.rzDisasmDelayMs));
         }
         const engineNow = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
+        // jeu d'instructions explicite : il sert quel que soit le moteur
+        if (this.rzInstructions) return this.json(this.rzDisasm(functionId));
         return this.json(engineNow === "ghidra" ? this.ghidraDisasm(functionId) : this.rzDisasm(functionId));
       }
       if (path.startsWith("/api/uv/rz/decompile")) {
@@ -1585,6 +1600,18 @@ export class FakeService {
   private rzDisasm(functionId: string) {
     const name = (this.currentNames().get(functionId) ?? "main").replace("demo_", "");
     const engine = this.activeEngine() ?? this.engineFor("__none__");
+    if (this.rzInstructions) {
+      return {
+        function: functionId,
+        name,
+        instructions: this.rzInstructions.map((instruction) => ({
+          bytes: "90",
+          operands: "",
+          kind: "other" as const,
+          ...instruction,
+        })),
+      };
+    }
     const withComments = (instruction: { address: string; comment?: string }) => {
       const comment = engine.comments.get(instruction.address.toLowerCase());
       return comment ? { ...instruction, comment } : instruction;

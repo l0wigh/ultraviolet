@@ -39,7 +39,7 @@ import { serviceBinarySource } from "../api/binary";
 import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
-import { focusIsEditable } from "../components/PtmlView";
+import { focusIsEditable } from "../lib/focus";
 
 type Tab = "c" | "disassembly" | "hex" | "listing";
 
@@ -1311,13 +1311,12 @@ export function Workspace({
         ) : null}
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-[11px]">
-          {/* min-h-0 : autorise le rétrécissement ; c'est PtmlView qui porte le
-              défilement, ce conteneur ne fait que clipper. La garde de rendu
-              évite qu'une vue en erreur laisse un écran noir. */}
+          {/* min-h-0 : autorise le rétrécissement ; la vue porte le défilement,
+              ce conteneur ne fait que clipper. La garde de rendu évite qu'une
+              vue en erreur laisse un écran noir. */}
           <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
           <div className="flex min-h-0 flex-1 flex-col">
-            {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
-                `PtmlView` et `emit-c` sont réservés au moteur l'ancien moteur. */}
+            {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`). */}
             {tab === "listing" && listingAddress ? (
               <WorkIsland title="Listing" meta={listingAddress} aside={codeTools}>
               <LinearListing

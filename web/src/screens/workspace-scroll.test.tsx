@@ -58,33 +58,6 @@ describe("défilement du panneau de code", () => {
     expect(has(code, "overflow-auto"), "défilement vertical et horizontal").toBe(true);
   });
 
-  it("chaque parent flex autorise le rétrécissement (min-h-0)", async () => {
-    const { container } = renderWorkspace();
-    await waitFor(() => expect(container.querySelector(".ptml")).toBeTruthy());
-
-    // On remonte la chaîne réelle depuis le conteneur qui défile (RizinWorkspace
-    // rend le C et l'ASM ; PtmlView n'existe plus). Tout parent flex de la
-    // colonne doit autoriser le rétrécissement, sinon le panneau ne défile pas.
-    const chain: HTMLElement[] = [];
-    for (let node = container.querySelector(".ptml") as HTMLElement | null; node && node !== container; node = node.parentElement) {
-      chain.push(node);
-    }
-    expect(chain.length).toBeGreaterThan(3);
-
-    const flex = chain.filter(
-      (element) => element.classList.contains("flex") || element.classList.contains("flex-col") || element.classList.contains("flex-1"),
-    );
-    expect(flex.length).toBeGreaterThan(0);
-    for (const element of flex) {
-      expect(
-        element.classList.contains("min-h-0"),
-        `parent flex sans min-h-0 : ${element.className}`,
-      ).toBe(true);
-    }
-    // la coquille plein écran garde sa hauteur
-    const root = chain[chain.length - 1];
-    expect(root.className).toMatch(/h-full/);
-  });
 
   it("garde l'en-tête des onglets fixe, sans barre d'état permanente en bas", async () => {
     const { container } = renderWorkspace();

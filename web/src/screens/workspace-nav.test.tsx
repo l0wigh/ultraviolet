@@ -38,6 +38,7 @@ function readyProject() {
     size: 1000,
     sha256: "a".repeat(64),
     status: "ready" as const,
+    engine: "ghidra" as const,
     createdAt: "2026-01-01T10:00:00.000Z",
     timeoutMs: 30 * 60 * 1000,
     elapsedMs: 10,
@@ -176,24 +177,3 @@ describe("onglet mémorisé", () => {
     expect(screen.getByRole("button", { name: "C" }).getAttribute("aria-pressed")).toBe("false");
   });
 });
-
-/*
- * Les trois tests « cibles de saut dans le désassemblage » ont été retirés : ils
- * cliquaient le balisage PTML du daemon (`data-location-references`,
- * `data-action-context-location`), qui n'est plus rendu. La navigation depuis
- * une cible reste couverte pour le chemin Rizin/Ghidra par
- * `screens/ghidra.test.tsx` (clic sur un label `asm.label` → `/function/…`) et
- * `screens/rizin-workspace.test.tsx` (label de bloc cliquable).
- */
-
-/*
- * « copie le texte brut affiché » a été retiré : il cliquait le bouton `Copy` de
- * l'en-tête pour lire le texte du panneau `PtmlView` (réf `panel` du daemon,
- * disparue). Le bouton existe toujours et appelle `navigator.clipboard.writeText`,
- * mais jsdom n'a plus de panneau à copier sans le daemon.
- */
-/*
- * « le client ne demande jamais render-svg-cfg » a été retiré : il inspectait les
- * corps des requêtes `/api/artifact` du daemon (route supprimée avec l'ancien moteur) et
- * n'a plus d'objet.
- */

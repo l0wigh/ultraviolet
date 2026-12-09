@@ -1,9 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { CELL_H, CELL_W, WAREZ_LOGO, WAREZ_LOGO_COMPACT, WarezLogo, warezCells, warezViewBox } from "./WarezLogo";
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { FunctionList } from "./FunctionList";
-import { PtmlView } from "./PtmlView";
 import { inertIndex } from "../test/inert-index";
 import { Workspace } from "../screens/Workspace";
 import { Home } from "../screens/Home";
@@ -35,21 +33,6 @@ describe("FunctionList", () => {
   });
 });
 
-describe("PtmlView", () => {
-  const html = [
-    '<div><span data-token="c.type">uint64_t</span> <span data-token="c.function" data-action-context-location="/function/0x1111:Code_x86_64" data-allowed-actions="rename,comment">main</span>()</div>',
-    "<script>window.__pwned = true</script>",
-  ].join("\n");
-
-  it("renders coloured PTML and navigates on click", async () => {
-    const onNavigate = vi.fn();
-    const { container } = render(<PtmlView html={html} onNavigate={onNavigate} />);
-    expect(container.querySelector('[data-token="c.type"]')?.textContent).toBe("uint64_t");
-    expect((window as unknown as { __pwned?: boolean }).__pwned).toBeUndefined();
-    await userEvent.click(screen.getByText("main"));
-    expect(onNavigate).toHaveBeenCalledWith("/function/0x1111:Code_x86_64");
-  });
-});
 
 
 describe("workspace status bar", () => {
