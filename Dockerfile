@@ -1,9 +1,9 @@
 # Ultraviolet — image « tout-en-un » (bloc 1)
 #
-# Une seule image : moteur rev.ng épinglé + service local Bun + interface
-# construite. Le service écoute sur 7777 DANS le conteneur ; la publication côté
-# hôte est restreinte à 127.0.0.1:7777 par le script `ultraviolet`. Le daemon
-# rev.ng (127.0.0.1:8000) n'est jamais publié.
+# Une seule image : Rizin + rz-ghidra, Ghidra, l'émulateur, le service local Bun
+# et l'interface construite. Le service écoute sur 7777 DANS le conteneur ; la
+# publication côté hôte est restreinte à 127.0.0.1:7777 par le script
+# `ultraviolet`.
 #
 #   docker build -t ultraviolet:local .
 #   docker run -d --name ultraviolet -p 127.0.0.1:7777:7777 \
@@ -20,25 +20,20 @@ FROM rizin/rizin@sha256:44cb7d8896f11e0b8db26bc344fa1a57d8784868438c0e44bfa9106c
 # `analyzeHeadless`, sans shell).
 FROM blacktop/ghidra@sha256:206756a6efabd18a4acc9e3c424ede3efe87abc0839e8fc1cbdc070d81ed2696 AS ghidra-runtime
 
-# Digest épinglé : voir docker/revng.digest (jamais `latest`).
-FROM revng/revng@sha256:aaafb2bc57cdc4d6f499b99453a48dfd622ef5611f5eb57927e43b80d03063ac AS revng-runtime
-
 # Base finale : l'image Ghidra. Son décompilateur natif est lié à une glibc
-# récente (GLIBC_2.38, GLIBCXX_3.4.32) : la base rev.ng ne peut pas l'exécuter
-# (`decompile: version GLIBC_2.38 not found`, mesuré). La compatibilité va dans
-# l'autre sens (binaire ancien sur glibc récente), donc rev.ng, Rizin et Bun
-# sont copiés dans la base Ghidra.
+# récente (GLIBC_2.38, GLIBCXX_3.4.32) : une base plus ancienne ne peut pas
+# l'exécuter (`decompile: version GLIBC_2.38 not found`, mesuré). La
+# compatibilité va dans l'autre sens (binaire ancien sur glibc récente), donc
+# Rizin et Bun sont copiés dans la base Ghidra.
 FROM ghidra-runtime
 
 ARG BUN_VERSION=1.4.3
-ARG UV_ENGINE_DIGEST=aaafb2bc57cd
 
 ENV DEBIAN_FRONTEND=noninteractive \
     UV_DATA_DIR=/data \
     UV_SERVICE_PORT=7777 \
-    UV_ENGINE_DIGEST=${UV_ENGINE_DIGEST} \
     HOME=/data/home \
-    PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/revng/root/bin:/ghidra/support
+    PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/ghidra/support
 
 # Bun (installateur officiel : pas de paquet Debian). curl et unzip servent aussi
 # au HEALTHCHECK et à l'installateur.
@@ -49,11 +44,6 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && bun --version
 
-# rev.ng : arborescence complète (/revng/root embarque ses propres Python et
-# bibliothèques), copiée depuis son image épinglée.
-COPY --from=revng-runtime /revng /revng
-ENV UV_ENGINE_DIGEST=${UV_ENGINE_DIGEST}
-
 # Rizin et rz-ghidra : binaire, bibliothèques et plugins (dont analysis_ghidra.so).
 COPY --from=rizin-runtime /usr/bin/rizin /usr/bin/rizin
 COPY --from=rizin-runtime /usr/lib/librz_*.so* /usr/lib/
@@ -62,15 +52,24 @@ COPY --from=rizin-runtime /usr/lib/rizin /usr/lib/rizin
 # /usr/share/rizin, afc/avgt et les structs typés n'ont aucun effet dans rz-ghidra
 # (`Invalid atomic type int`, « no calling convention set », afcl ne liste que reg).
 COPY --from=rizin-runtime /usr/share/rizin /usr/share/rizin
-ENV UV_RIZIN_BINARY=/usr/bin/rizin
+# Version de l'outil, relevée dans l'image épinglée ci-dessus :
+#   docker run --rm --entrypoint sh rizin/rizin@sha256:44cb7d88… -c 'rizin -v'
+#   → rizin 0.9.1 @ linux-x86-64
+ENV UV_RIZIN_BINARY=/usr/bin/rizin \
+    UV_RIZIN_VERSION=0.9.1
 
 # Ghidra : binaires, scripts et JVM embarquée (Temurin 25). La variable
 # `UV_GHIDRA_ANALYZE` est celle que lit `GhidraEngine` ; `/ghidra/support` est
 # ajouté au PATH pour un lancement manuel.
+# Version relevée dans l'image épinglée ci-dessus :
+#   docker run --rm --entrypoint sh blacktop/ghidra@sha256:206756a6… \
+#     -c 'grep -iE "^application\.(version|release\.name)" /ghidra/Ghidra/application.properties'
+#   → application.version=12.2 / application.release.name=PUBLIC
 ENV JAVA_HOME=/opt/java/openjdk \
     UV_GHIDRA_HOME=/ghidra \
     UV_GHIDRA_ANALYZE=/ghidra/support/analyzeHeadless \
-    UV_GHIDRA_SCRIPTS=/app/ghidra-scripts
+    UV_GHIDRA_SCRIPTS=/app/ghidra-scripts \
+    UV_GHIDRA_VERSION=12.2
 
 WORKDIR /app
 
@@ -95,7 +94,7 @@ COPY service/ghidra-scripts/ /app/ghidra-scripts/
 #        modifier `uv_emu.py` ne réinstalle alors plus l'environnement Python.
 COPY emu/requirements.txt /app/emu/requirements.txt
 
-# Émulation (Qiling/Unicorn) : venv isolé, jamais le Python de rev.ng.
+# Émulation (Qiling/Unicorn) : venv Python isolé, dédié à l'émulateur.
 # `--no-deps` d'abord : `python-fx` (dépendance transitive déclarée par qiling)
 # tire `pillow`, qui n'a pas de wheel pour Python 3.14 et ne compile pas.
 # Les versions sont épinglées dans emu/requirements.txt (pip freeze de E0.2).
@@ -128,12 +127,12 @@ ENV UV_EMU_PYTHON=/opt/uv-emu/bin/python \
 # que la couche d'installation reste dans le cache quand seul le code change.
 COPY emu/ /app/emu/
 
-# 3. Métadonnées utiles au service (/api/uv/health) et au script hôte.
-COPY docker/ /app/docker/
+# 3. Contrat du service, embarqué dans l'image pour référence.
 COPY docs/CONTRACT-bloc1.md /app/docs/CONTRACT-bloc1.md
 
-# Utilisateur non root : rev.ng n'écrit que dans le dossier du projet et dans le
-# cache passé en `--cache-dir`, tous deux sous /data, donc un simple chown suffit.
+# Utilisateur non root : le service et les moteurs n'écrivent que dans le dossier
+# du projet et dans le cache passé en `--cache-dir`, tous deux sous /data, donc un
+# simple chown suffit.
 RUN useradd --system --uid 10001 --home-dir /data/home --create-home uv \
  && mkdir -p /data/projects /data/cache /data/home \
  && chown -R uv:uv /data /app \

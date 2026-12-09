@@ -2,7 +2,7 @@
 # Ultraviolet — script hôte : start | stop | update | status | logs
 #
 # Une seule image, une seule commande. Le conteneur publie uniquement
-# 127.0.0.1:${UV_PORT:-7777} ; le moteur rev.ng reste interne au conteneur.
+# 127.0.0.1:${UV_PORT:-7777} ; le service et les moteurs restent internes.
 #
 # Variables d'environnement :
 #   UV_PORT    port local (défaut 7777)
