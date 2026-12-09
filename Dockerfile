@@ -52,15 +52,24 @@ COPY --from=rizin-runtime /usr/lib/rizin /usr/lib/rizin
 # /usr/share/rizin, afc/avgt et les structs typés n'ont aucun effet dans rz-ghidra
 # (`Invalid atomic type int`, « no calling convention set », afcl ne liste que reg).
 COPY --from=rizin-runtime /usr/share/rizin /usr/share/rizin
-ENV UV_RIZIN_BINARY=/usr/bin/rizin
+# Version de l'outil, relevée dans l'image épinglée ci-dessus :
+#   docker run --rm --entrypoint sh rizin/rizin@sha256:44cb7d88… -c 'rizin -v'
+#   → rizin 0.9.1 @ linux-x86-64
+ENV UV_RIZIN_BINARY=/usr/bin/rizin \
+    UV_RIZIN_VERSION=0.9.1
 
 # Ghidra : binaires, scripts et JVM embarquée (Temurin 25). La variable
 # `UV_GHIDRA_ANALYZE` est celle que lit `GhidraEngine` ; `/ghidra/support` est
 # ajouté au PATH pour un lancement manuel.
+# Version relevée dans l'image épinglée ci-dessus :
+#   docker run --rm --entrypoint sh blacktop/ghidra@sha256:206756a6… \
+#     -c 'grep -iE "^application\.(version|release\.name)" /ghidra/Ghidra/application.properties'
+#   → application.version=12.2 / application.release.name=PUBLIC
 ENV JAVA_HOME=/opt/java/openjdk \
     UV_GHIDRA_HOME=/ghidra \
     UV_GHIDRA_ANALYZE=/ghidra/support/analyzeHeadless \
-    UV_GHIDRA_SCRIPTS=/app/ghidra-scripts
+    UV_GHIDRA_SCRIPTS=/app/ghidra-scripts \
+    UV_GHIDRA_VERSION=12.2
 
 WORKDIR /app
 
