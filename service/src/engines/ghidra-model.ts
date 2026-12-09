@@ -572,6 +572,18 @@ export function ghidraStringUses(model: GhidraModel, map: AddressMap, address: n
 	return [...byFunction.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
+/** Nombre de xrefs par adresse de service, en une passe (compte des chaînes). */
+export function ghidraRefCounts(model: GhidraModel, map: AddressMap): Map<number, number> {
+	const counts = new Map<number, number>();
+	for (const xref of model.xrefs) {
+		const to = parseHex(xref.to);
+		if (to === null || parseHex(xref.from) === null) continue;
+		const target = toServiceAddress(model, map, to);
+		counts.set(target, (counts.get(target) ?? 0) + 1);
+	}
+	return counts;
+}
+
 /**
  * Références **vers** une adresse (`GET /xrefs/address`), au format `AddressRef`
  * de rev.ng : une entrée par site référent, avec le texte réel de l'instruction

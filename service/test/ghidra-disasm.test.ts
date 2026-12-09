@@ -9,6 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	ghidraAddressRefs,
+	ghidraRefCounts,
 	ghidraDisasm,
 	parseGhidraModel,
 } from "../src/engines/ghidra-model";
@@ -206,5 +207,20 @@ describe("réécriture des adresses d'opérandes", () => {
 		expect(parsedRefs.length).toBe(1);
 		expect(parsedRefs[0]!.text).toBe("LEA RSI,[0x41d838]");
 		expect(parsedRefs[0]!.function).toBe("/function/0x404000:Code_x86_64");
+	});
+
+	test("`ghidraRefCounts` compte les xrefs par adresse de service, en une passe", () => {
+		const withRefs = {
+			...REBASE,
+			xrefs: [
+				{ from: "00104000", to: "0011d838", type: "READ" },
+				{ from: "0010400c", to: "0011d838", type: "READ" },
+				{ from: "00104011", to: "0011d900", type: "READ" },
+			],
+		};
+		const counts = ghidraRefCounts(parseGhidraModel(JSON.stringify(withRefs))!, rebaseMap);
+		expect(counts.get(0x41d838)).toBe(2);
+		expect(counts.get(0x41d900)).toBe(1);
+		expect(counts.get(0x41d999)).toBeUndefined();
 	});
 });
