@@ -12,6 +12,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
+import { RZ_DISASM_FIXTURE } from "../test/rz-fixture";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 
 let fake: FakeService | null = null;
@@ -30,6 +31,7 @@ const project = {
   size: 1000,
   sha256: "a".repeat(64),
   status: "ready" as const,
+    engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -47,6 +49,7 @@ async function open(options: FakeServiceOptions = {}) {
     projects: [project],
     functionCount: 3,
     artifactDelayMs: 0,
+    rzInstructions: RZ_DISASM_FIXTURE,
     artifactDelays: DELAYS,
     ...options,
   }).install();

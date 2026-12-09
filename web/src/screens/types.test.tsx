@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
+import { RZ_DISASM_FIXTURE } from "../test/rz-fixture";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 
 let fake: FakeService | null = null;
@@ -36,6 +37,7 @@ async function openWorkspace(options: FakeServiceOptions = {}) {
     ],
     functionCount: 3,
     artifactDelayMs: 0,
+    rzInstructions: RZ_DISASM_FIXTURE,
     ...options,
   }).install();
   window.location.hash = "#/project/p1";

@@ -980,6 +980,8 @@ export class FakeService {
           await new Promise((resolve) => window.setTimeout(resolve, this.rzDisasmDelayMs));
         }
         const engineNow = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
+        // jeu d'instructions explicite : il sert quel que soit le moteur
+        if (this.rzInstructions) return this.json(this.rzDisasm(functionId));
         return this.json(engineNow === "ghidra" ? this.ghidraDisasm(functionId) : this.rzDisasm(functionId));
       }
       if (path.startsWith("/api/uv/rz/decompile")) {

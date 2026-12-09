@@ -11,6 +11,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
+import { RZ_DISASM_FIXTURE } from "../test/rz-fixture";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 
 let fake: FakeService | null = null;
@@ -28,38 +29,19 @@ const project = {
   size: 1000,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine: "rizin" as const,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
 };
 
 
-/**
- * 40 instructions à partir de 0x5000 (pas de 4), une sur sept sans instruction :
- * la vue ASM rizin reçoit exactement le jeu que ce test décrit.
- */
-const RZ_INSTRUCTIONS = Array.from({ length: 40 }, (_, index) => {
-  const address = `0x${(0x5000 + index * 4).toString(16)}`;
-  if (index % 7 === 6) return { address, mnemonic: "", operands: "" };
-  const kind = index === 12 ? ("call" as const) : ("other" as const);
-  return {
-    address,
-    bytes: "90",
-    mnemonic: index === 12 ? "call" : "nop",
-    operands: index === 12 ? "0x5030" : "",
-    kind,
-    ...(index === 12 ? { target: "0x5030" } : {}),
-    ...(index === 12 ? { comment: "" } : {}),
-  };
-});
-
 async function openDisasm(options: FakeServiceOptions = {}) {
   fake = new FakeService({
     projects: [project],
     functionCount: 3,
     artifactDelayMs: 0,
-    rzInstructions: RZ_INSTRUCTIONS,
+    rzInstructions: RZ_DISASM_FIXTURE,
     ...options,
   }).install();
   window.location.hash = "#/project/p1";

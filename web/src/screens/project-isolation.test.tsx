@@ -11,6 +11,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../App";
+import { RZ_DISASM_FIXTURE } from "../test/rz-fixture";
 import { FakeService } from "../test/fake-service";
 import type { Edit } from "../api/types";
 
@@ -30,6 +31,7 @@ function project(id: string, name: string) {
     size: 1000,
     sha256: "a".repeat(64),
     status: "ready" as const,
+    engine: "ghidra" as const,
     createdAt: "2026-01-01T10:00:00.000Z",
     timeoutMs: 30 * 60 * 1000,
     elapsedMs: 10,
@@ -41,6 +43,7 @@ function install(extra: { alphaEdits?: { undo?: Edit[] }; alphaDelayMs?: number 
   fake = new FakeService({
     projects: [project("pA", "alpha.bin"), project("pB", "beta.bin")],
     artifactDelayMs: 0,
+    rzInstructions: RZ_DISASM_FIXTURE,
     projectContent: {
       pA: { prefix: "alpha_", functionCount: 3, epoch: 1, artifactDelayMs: extra.alphaDelayMs ?? 0, edits: extra.alphaEdits },
       pB: { prefix: "beta_", functionCount: 3, epoch: 1 },
