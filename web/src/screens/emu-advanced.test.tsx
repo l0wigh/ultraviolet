@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 async function openWorkspace(
-  options: { name?: string; switchFunction?: boolean; listing?: boolean; engine?: "rizin" | "ghidra" | "revng" } = {},
+  options: { name?: string; switchFunction?: boolean; listing?: boolean; engine?: "rizin" | "ghidra" } = {},
 ) {
   fake = new FakeService({
     projects: [{ ...project, name: options.name ?? project.name, engine: options.engine ?? project.engine }],

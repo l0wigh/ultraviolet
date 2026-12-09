@@ -20,7 +20,7 @@ const functions: FunctionSummary[] = [
 ];
 
 const source: ProjectSource = {
-  status: { kind: "daemon", label: "Local engine", detail: "/api/uv/engine", ok: true, binary: "demo", epoch: 1 },
+  status: { kind: "index", label: "Local engine", detail: "/api/uv/engine", ok: true, binary: "demo", epoch: 1 },
   listFunctions: async () => functions,
   getPtml: async (_id, kind) => ({ kind, html: "<div><span data-token=\"c.type\">int</span> main(void) {}</div>" }),
 };
@@ -32,7 +32,6 @@ function renderWorkspace() {
       index={inertIndex}
       functions={functions}
       projectName="demo"
-      source={source}
       status={source.status}
       loading={false}
       error={null}

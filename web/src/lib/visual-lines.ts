@@ -16,7 +16,7 @@ export type VisualRow =
 
 /**
  * @param labelOf label fourni par le moteur pour cette adresse (`RzInstruction.label`,
- *   `asm.label` du PTML rev.ng) ; s'il existe, on n'ajoute pas de `loc_…`.
+ *   `asm.label` du PTML l'ancien moteur) ; s'il existe, on n'ajoute pas de `loc_…`.
  */
 export function visualRows(
   lines: AsmLine[],

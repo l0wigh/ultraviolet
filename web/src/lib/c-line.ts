@@ -1,5 +1,5 @@
 /**
- * Localisation d'une ligne C dans un PTML de rev.ng, **sans toucher au DOM**.
+ * Localisation d'une ligne C dans un PTML de l'ancien moteur, **sans toucher au DOM**.
  *
  * Le PTML ne pose pas un élément par ligne : des `div` imbriqués en
  * `display: contents` portent les jetons, et les retours à la ligne vivent

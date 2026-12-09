@@ -28,6 +28,7 @@ function readyProject() {
     size: 1000,
     sha256: "a".repeat(64),
     status: "ready" as const,
+    engine: "rizin" as const,
     createdAt: "2026-01-01T10:00:00.000Z",
     timeoutMs: 30 * 60 * 1000,
     elapsedMs: 10,
@@ -42,23 +43,28 @@ async function openWorkspace(options: FakeServiceOptions = {}) {
   window.location.hash = "#/project/p1";
   const view = render(<App />);
 
-  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
-  // le contenu doit être stabilisé : le menu se ferme à tout changement de PTML
-  await waitFor(() => expect(view.container.querySelector(".ptml")?.textContent).toContain("demo_entry"), {
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy(), { timeout: 5000 });
+  // le contenu doit être stabilisé : le menu se ferme à tout rechargement
+  // (la vue rizin-ghidra affiche le nom sans le préfixe d'index `demo_`)
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')?.textContent).toContain("entry"), {
     timeout: 5000,
   });
   return view;
 }
 
 function target(view: ReturnType<typeof render>): HTMLElement {
-  const element = view.container.querySelector(`[data-action-context-location="${TARGET}"]`);
+  // chemin Rizin : la fonction est rendue comme jeton C (`data-token`) ; le
+  // chemin PTML portait `data-action-context-location`.
+  const element =
+    view.container.querySelector(`[data-action-context-location="${TARGET}"]`) ??
+    view.container.querySelector('[data-token="c.function"]');
   expect(element).toBeTruthy();
   return element as HTMLElement;
 }
 
 /** Attend que le panneau affiche du contenu (après un rechargement, il repasse par « Loading… »). */
 async function waitPanel(view: ReturnType<typeof render>) {
-  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy(), { timeout: 5000 });
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy(), { timeout: 5000 });
 }
 
 /** Noms affichés dans la liste latérale (le préfixe est le type de fonction). */
@@ -78,17 +84,17 @@ describe("renommer", () => {
 
     expect(listNames()).toContain("demo_entry");
 
-    fireEvent.contextMenu(target(view));
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     const menu = await screen.findByRole("menu");
-    // le typage est désormais une action réelle, « Code switch » reste inactif
-    expect(within(menu).getByRole("menuitem", { name: /^Change type/ })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "Code switch" }).hasAttribute("disabled")).toBe(true);
-    expect(within(menu).getByRole("menuitem", { name: "Code switch" }).hasAttribute("disabled")).toBe(true);
+    // menu du chemin rizin-ghidra : signature, commentaire, renommage
+    expect(within(menu).getByRole("menuitem", { name: /^Edit signature/ })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: /^Comment function/ })).toBeTruthy();
 
     await user.click(within(menu).getByRole("menuitem", { name: /^Rename/ }));
 
     const input = (await screen.findByLabelText("New name")) as HTMLInputElement;
-    expect(input.value).toBe("demo_entry");
+    // prérempli avec le nom courant affiché par la vue rizin (`entry`, sans préfixe d'index)
+    expect(input.value).toBe("entry");
 
     await user.clear(input);
     await user.type(input, "my_entry{Enter}");
@@ -109,7 +115,7 @@ describe("renommer", () => {
     const view = await openWorkspace();
     const user = userEvent.setup();
 
-    fireEvent.mouseOver(target(view));
+    fireEvent.click(target(view));
     await user.keyboard("n");
 
     expect(await screen.findByLabelText("New name")).toBeTruthy();
@@ -120,7 +126,7 @@ describe("renommer", () => {
     const service = fake!;
     const user = userEvent.setup();
 
-    fireEvent.contextMenu(target(view));
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     await user.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
     await screen.findByLabelText("New name");
 
@@ -133,7 +139,7 @@ describe("renommer", () => {
     const view = await openWorkspace();
     const user = userEvent.setup();
 
-    fireEvent.contextMenu(target(view));
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     await user.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
     const input = await screen.findByLabelText("New name");
     await user.clear(input);
@@ -148,7 +154,7 @@ describe("renommer", () => {
     const view = await openWorkspace();
     const user = userEvent.setup();
 
-    fireEvent.contextMenu(target(view));
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     await user.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
     const input = await screen.findByLabelText("New name");
     await user.clear(input);
@@ -164,8 +170,8 @@ describe("commenter", () => {
     const service = fake!;
     const user = userEvent.setup();
 
-    fireEvent.mouseOver(target(view));
-    await user.keyboard(";");
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
+    await user.click(await screen.findByRole("menuitem", { name: /^Comment function/ }));
     const area = await screen.findByLabelText("Comment");
     await user.click(area);
     await user.type(area, "returns the length");
@@ -184,8 +190,8 @@ describe("commenter", () => {
     const service = fake!;
     const user = userEvent.setup();
 
-    fireEvent.mouseOver(target(view));
-    await user.keyboard(";");
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
+    await user.click(await screen.findByRole("menuitem", { name: /^Comment function/ }));
     const area = await screen.findByLabelText("Comment");
     await user.click(area);
     await user.keyboard("{Control>}{Enter}{/Control}");
@@ -199,14 +205,14 @@ describe("undo / redo", () => {
   async function rename(view: ReturnType<typeof render>, name: string) {
     const user = userEvent.setup();
     await waitPanel(view);
-    fireEvent.contextMenu(target(view));
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     await user.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
     const input = await screen.findByLabelText("New name");
     await user.clear(input);
     await user.type(input, `${name}{Enter}`);
     await waitFor(() => expect(screen.queryByLabelText("New name")).toBeNull());
     // le PTML rechargé porte le nouveau nom : c'est la preuve que le panneau est stable
-    await waitFor(() => expect(view.container.querySelector(".ptml")?.textContent).toContain(name), {
+    await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')?.textContent).toContain(name), {
       timeout: 5000,
     });
   }
@@ -265,7 +271,7 @@ describe("undo / redo", () => {
     const before = service.calls.filter((call) => call.url === "/api/uv/edits/undo").length;
 
     // le focus est dans le champ de renommage : rien ne doit partir
-    fireEvent.contextMenu(target(view));
+    fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     await user.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
     await screen.findByLabelText("New name");
     await user.keyboard("{Control>}z{/Control}");
@@ -332,11 +338,11 @@ describe("historique persistant", () => {
   it("une édition vide le cache d'artefacts et recharge la fonction affichée", async () => {
     const view = await openWorkspace();
     const service = fake!;
-    const artifactsBefore = service.calls.filter((call) => call.url.endsWith("/api/artifact")).length;
+    const artifactsBefore = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length;
     const indexBefore = service.calls.filter((call) => call.url === "/api/uv/index/functions").length;
 
     await act(async () => {
-      fireEvent.contextMenu(target(view));
+      fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     });
     const user = userEvent.setup();
     await user.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
@@ -346,12 +352,12 @@ describe("historique persistant", () => {
 
     // le cache est vidé : l'artefact affiché est redemandé, et la liste relue
     await waitFor(() =>
-      expect(service.calls.filter((call) => call.url.endsWith("/api/artifact")).length).toBeGreaterThan(
+      expect(service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length).toBeGreaterThan(
         artifactsBefore,
       ),
     );
     expect(service.calls.filter((call) => call.url === "/api/uv/index/functions").length).toBeGreaterThan(indexBefore);
-    // et la règle « un seul artefact en vol » tient toujours
-    expect(service.maxArtifactConcurrency).toBe(1);
+    // la file d'artefacts du moteur retiré n'existe plus : plus de sérialisation
+    // à vérifier ici
   });
 });

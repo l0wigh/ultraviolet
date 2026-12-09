@@ -19,7 +19,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin" | "revng") => ({
+const project = (engine: "ghidra" | "rizin") => ({
   id: "p1",
   name: "revchall",
   size: 4096,
@@ -31,7 +31,7 @@ const project = (engine: "ghidra" | "rizin" | "revng") => ({
   elapsedMs: 10,
 });
 
-async function open(engine: "ghidra" | "rizin" | "revng") {
+async function open(engine: "ghidra" | "rizin") {
   fake = new FakeService({ projects: [project(engine)], functionCount: 2 }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -59,8 +59,8 @@ describe("dock inversé", () => {
 });
 
 describe("bascule uv> / rz>", () => {
-  it("n'existe pas hors Rizin (rev.ng et Ghidra restent en uv>)", async () => {
-    for (const engine of ["revng", "ghidra"] as const) {
+  it("n'existe pas hors Rizin (Ghidra reste en uv>)", async () => {
+    for (const engine of [ "ghidra"] as const) {
       const { view } = await open(engine);
       expect(screen.queryByLabelText(/^Command mode/)).toBeNull();
       expect(screen.getByText("uv>")).toBeTruthy();
@@ -97,7 +97,7 @@ describe("bascule uv> / rz>", () => {
 
 describe("tiroir d'aide", () => {
   it("« ? » liste les commandes uv> ; un clic préremplit sans exécuter", async () => {
-    const { service, user } = await open("revng");
+    const { service, user } = await open("rizin");
     await user.click(screen.getByLabelText("Help: uv commands"));
     const drawer = await screen.findByRole("dialog", { name: "uv> commands" });
     expect(drawer.className).toContain("bg-island");
@@ -111,7 +111,7 @@ describe("tiroir d'aide", () => {
   });
 
   it("le focus entre dans le tiroir ; Échap le ferme et rend le focus au champ", async () => {
-    const { user } = await open("revng");
+    const { user } = await open("rizin");
     await user.click(screen.getByLabelText("Help: uv commands"));
     const drawer = await screen.findByRole("dialog", { name: "uv> commands" });
     await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
@@ -121,7 +121,7 @@ describe("tiroir d'aide", () => {
   });
 
   it("un clic hors du tiroir le ferme", async () => {
-    const { user } = await open("revng");
+    const { user } = await open("rizin");
     await user.click(screen.getByLabelText("Help: uv commands"));
     await screen.findByRole("dialog", { name: "uv> commands" });
     fireEvent.mouseDown(document.body);
@@ -187,9 +187,9 @@ describe("sortie rz>", () => {
   });
 });
 
-describe("patch en Split rev.ng", () => {
+describe("patch en Split", () => {
   it("le DisasmView du Split reçoit onCommand : Shift+A / Shift+N envoient la commande", async () => {
-    const { view, user, service } = await open("revng");
+    const { view, user, service } = await open("rizin");
     await user.click(screen.getByRole("button", { name: "Split" }));
     await waitFor(() => expect(view.container.querySelectorAll("[data-split-pane]").length).toBe(2));
     const pane = view.container.querySelector("[data-split-pane='asm']") as HTMLElement;

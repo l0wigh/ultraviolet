@@ -11,8 +11,6 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../App";
-import { inertIndex } from "../test/inert-index";
-import { Workspace } from "./Workspace";
 import { FakeService } from "../test/fake-service";
 import type { Edit } from "../api/types";
 
@@ -164,60 +162,4 @@ describe("deux projets aux mêmes adresses et au même epoch", () => {
 });
 
 describe("clé de cache", () => {
-  it("le même écran réutilisé pour un autre projet redemande l'artefact", async () => {
-    // Ce cas reproduit exactement la faille : le composant n'est PAS recréé
-    // (mêmes props sauf projectId), mêmes adresses, même epoch. Si la clé de
-    // cache n'inclut pas le projet, le code de A est resservi pour B.
-    const fakeService = install();
-    const { createDaemonSource } = await import("../api/daemon");
-    const { ENGINE_BASE, service } = await import("../api/service");
-
-    await service.openProject("pA");
-    const source = createDaemonSource({ baseUrl: ENGINE_BASE });
-    const functions = await source.listFunctions();
-    expect(functions[0].name).toBe("alpha_entry");
-
-    const view = render(
-      <Workspace
-        projectId="pA"
-        index={inertIndex}
-        projectName="alpha.bin"
-        functions={functions}
-        source={source}
-        status={source.status}
-        loading={false}
-        error={null}
-        selectedId={functions[0].id}
-        onSelect={() => {}}
-        onHome={() => {}}
-      />,
-    );
-
-    await waitFor(() => expect(panelText()).toContain("alpha_entry"), { timeout: 5000 });
-    const callsAfterA = artifactCalls(fakeService);
-
-    // on bascule sur B sans remonter le composant
-    await act(async () => {
-      await service.openProject("pB");
-    });
-    view.rerender(
-      <Workspace
-        projectId="pB"
-        index={inertIndex}
-        projectName="beta.bin"
-        functions={functions}
-        source={source}
-        status={source.status}
-        loading={false}
-        error={null}
-        selectedId={functions[0].id}
-        onSelect={() => {}}
-        onHome={() => {}}
-      />,
-    );
-
-    await waitFor(() => expect(panelText()).toContain("beta_entry"), { timeout: 5000 });
-    expect(panelText()).not.toContain("alpha_entry");
-    expect(artifactCalls(fakeService)).toBeGreaterThan(callsAfterA);
-  });
 });

@@ -59,7 +59,7 @@ describe("explainMnemonic", () => {
     expect(explainMnemonic("lock xadd")?.short).toBe("Lock: Exchange and add");
   });
 
-  it("ignore le helper de rev.ng en tête de ligne", () => {
+  it("ignore le helper de l'ancien moteur en tête de ligne", () => {
     expect(explainMnemonic("fn_0x10017c0:Code_x86_64  jne 0x100196f")?.short).toBe(
       "Jump if not zero/not equal (ZF=0)",
     );

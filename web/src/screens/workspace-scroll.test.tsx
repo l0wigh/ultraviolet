@@ -30,7 +30,6 @@ function renderWorkspace() {
       index={inertIndex}
       functions={functions}
       projectName="demo"
-      source={source}
       status={source.status}
       loading={false}
       error={null}

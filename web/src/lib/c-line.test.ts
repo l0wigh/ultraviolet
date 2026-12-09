@@ -1,9 +1,9 @@
 /**
- * Ligne C d'un PTML rev.ng : `Range` construit sur les nœuds de texte, sans
+ * Ligne C d'un PTML l'ancien moteur : `Range` construit sur les nœuds de texte, sans
  * toucher au DOM — et suivi du conteneur défilant.
  *
  * La fixture est le PTML **réel** de `ls`, `main` (`0x404d10`), capturé sur
- * rev.ng : 1 327 lignes, jetons imbriqués en `display: contents`, retours à la
+ * l'ancien moteur : 1 327 lignes, jetons imbriqués en `display: contents`, retours à la
  * ligne dans les nœuds de texte — exactement la structure qui rendait inopérant
  * le marqueur sur « le plus petit élément contenant la ligne ».
  *
@@ -47,7 +47,7 @@ beforeEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("rangeForLine sur le PTML réel de ls (rev.ng)", () => {
+describe("rangeForLine sur le PTML réel de ls (l'ancien moteur)", () => {
   it("couvre exactement le texte de la ligne demandée", () => {
     const host = mountSurface(C_FIXTURE);
     const lines = containerText(host).split("\n");

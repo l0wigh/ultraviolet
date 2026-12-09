@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeAddress } from "../lib/disasm";
-import { forkAndWait, type ForkPhase } from "../lib/fork-patched";
-import { service, type EditState, type FunctionSummary, type ProjectSource, type SourceStatus } from "../api";
-import { DaemonError } from "../api/daemon";
-import { followIntoView } from "../lib/follow";
+import { service, type EditState, type FunctionSummary, type SourceStatus } from "../api";
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
@@ -22,12 +19,8 @@ import { StartDebugDialog } from "../components/StartDebugDialog";
 import { BreakpointDialog } from "../components/BreakpointDialog";
 import { useEmu } from "../lib/use-emu";
 import { emuApi } from "../lib/emu-api";
-import { ResizeHandle } from "../components/ResizeHandle";
 import {
-  DEFAULT_SPLIT,
   SIDEBAR_WIDTH,
-  SPLIT_MAX,
-  SPLIT_MIN,
   readLayout,
   setLayoutPrefs,
   useLayoutPrefs,
@@ -35,11 +28,10 @@ import {
 import { normalizeEditState, redoLabel, undoLabel } from "../lib/edit-state";
 import type { Patch } from "../api/types";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { restoreScroll, type ScrollPosition } from "../lib/scroll";
+import type { ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
 import { serviceRizinSource, type RizinSource } from "../api/rizin";
-import { DisasmView } from "../components/DisasmView";
 import type { DisplayStore } from "../components/useNumberFormats";
 import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
 import { serviceNavSource, type NavSource } from "../api/nav";
@@ -47,10 +39,7 @@ import { serviceBinarySource } from "../api/binary";
 import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
-import { PtmlView, focusIsEditable } from "../components/PtmlView";
-import { CapabilityStore } from "../lib/capabilities";
-import { buildSyncMap, nearestCLine, type SyncMap } from "../lib/sync";
-import { sanitizePtml } from "../lib/sanitize";
+import { focusIsEditable } from "../components/PtmlView";
 
 type Tab = "c" | "disassembly" | "hex" | "listing";
 
@@ -75,7 +64,6 @@ interface Props {
   /** Magasin `/display` (injectable pour les tests). */
   displayStore?: DisplayStore;
   /** Source des documents PTML (moteur du projet ouvert, ou démo). */
-  source: ProjectSource;
   /** Lectures indexées (service ou échantillons en démo). */
   index: IndexSource;
   status: SourceStatus | null;
@@ -103,24 +91,9 @@ interface Props {
   autoRetryDelayMs?: number;
 }
 
-interface Failure {
-  message: string;
-  /** Le moteur est tombé : message d'attente ou bouton Retry. */
-  engine: boolean;
-  /** Bouton Retry affiché (après l'unique tentative automatique). */
-  retriable: boolean;
-}
-
 /** Une adresse `0x…` ou rien : un nom de fonction ne doit jamais devenir un `/at/`. */
 function hexAddress(value: string | null | undefined): string | null {
   return value && /0x[0-9a-f]/i.test(value) ? normalizeAddress(value) : null;
-}
-
-/** Panne du moteur : 502 (erreur interne) ou 503 (redémarrage / indisponible). */
-function isEngineFailure(cause: unknown): boolean {
-  if (cause instanceof DaemonError) return cause.status === 502 || cause.status === 503;
-  const text = cause instanceof Error ? cause.message : String(cause);
-  return /502|503|engine (unavailable|stopped|restarting)/i.test(text);
 }
 
 /**
@@ -143,7 +116,6 @@ export function Workspace({
   projectName,
   analysis = "default",
   displayStore,
-  source,
   index,
   status,
   loading,
@@ -156,19 +128,15 @@ export function Workspace({
   onFunctionsChanged,
   disasm = serviceDisasmSource,
   nav = serviceNavSource,
-  engine = "revng",
+  engine = "rizin",
   rizin = serviceRizinSource,
-  autoRetryDelayMs = AUTO_RETRY_DELAY_MS,
 }: Props) {
   /** Mise en page (L1/L2/L3) : barre latérale, split, polices. */
   const layout = useLayoutPrefs();
-  const [splitRatio, setSplitRatio] = useState(layout.split);
-  useEffect(() => setSplitRatio(layout.split), [layout.split]);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   /** Ligne à mettre en évidence après un résultat de recherche. */
-  const [focusLine, setFocusLine] = useState<number | null>(null);
   /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
   const [hexTarget, setHexTarget] = useState<number | null>(null);
   /**
@@ -223,25 +191,16 @@ export function Workspace({
    * fonction précédente y restait et était réaffiché pour la suivante (C d'une
    * fonction, en-tête d'une autre, lignes d'une troisième dans le split).
    */
-  const documents = useRef(new Map<string, string>());
   /** Documents du split, avec la clé de la fonction à laquelle ils appartiennent. */
-  const [splitDocs, setSplitDocs] = useState<{ key: string; c?: string; disassembly?: string }>({ key: "" });
 
   // autre projet → retour en vue linéaire
   useEffect(() => {
     setGraph(false);
   }, [projectId]);
   /** Surlignage « en face » : lignes C (depuis le désassemblage) et adresses (depuis le C). */
-  const [syncLines, setSyncLines] = useState<number[]>([]);
-  const [syncAddresses, setSyncAddresses] = useState<string[]>([]);
-  const [asmSelected, setAsmSelected] = useState<string | null>(null);
   /** Message de synchronisation (Tab sans correspondance). */
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   /** Correspondance mémorisée pour la fonction courante (évite de re-parser 3 Mo). */
-  const syncCache = useRef<{ key: string; map: SyncMap } | null>(null);
   /** Jeton des demandes de correspondance : une réponse périmée est ignorée. */
-  const syncToken = useRef(0);
-  const [cLine, setCLine] = useState<number | null>(null);
 
   const applySplit = (value: boolean) => {
     setSplit(value);
@@ -255,20 +214,7 @@ export function Workspace({
    * Refus prouvés (`422 unsupported-target`) : valables pour toute la session
    * du projet, donc recréés quand le projet change.
    */
-  const capabilities = useMemo(() => new CapabilityStore(), [projectId]);
-  /** Diagnostics d'affichage : uniquement sur demande explicite (`?debug=1`). */
-  const debug = useMemo(() => new URLSearchParams(window.location.search).get("debug") === "1", []);
   const [tab, setTab] = useState<Tab>("c");
-  const [content, setContent] = useState<{ tab: Tab; value: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const [report, setReport] = useState<{
-    locations: number;
-    dropped: number;
-    actions: number;
-    actionNames: string[];
-    tokens: Record<string, number>;
-  }>({ locations: 0, dropped: 0, actions: 0, actionNames: [], tokens: {} });
 
   /** Cache local : `epoch:artefact:fonction` → document déjà chargé. */
   const cache = useRef(new Map<string, string>());
@@ -304,60 +250,29 @@ export function Workspace({
   const previousFocus = useRef<HTMLElement | null>(null);
   /** Patchs d'octets du projet et état de synchronisation du moteur. */
   const [patches, setPatches] = useState<Patch[]>([]);
-  const [engineSync, setEngineSync] = useState<"live" | "stale">("live");
   /** Bandeau « patch pas dans le C » fermé pour la session (par projet et moteur). */
   const [bannerDismissed, setBannerDismissed] = useState(() => readBannerDismissed(projectId, engine));
   useEffect(() => setBannerDismissed(readBannerDismissed(projectId, engine)), [projectId, engine]);
-  /** Fork & regen : état affiché par le bandeau (un seul fork à la fois). */
-  const [forkPhase, setForkPhase] = useState<ForkPhase>("idle");
-  const [forkError, setForkError] = useState<string | null>(null);
-  const forkRunning = useRef(false);
-  const forkAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => forkAbort.current?.abort(), []);
-  const forkPatched = useCallback(async () => {
-    if (forkRunning.current) return;
-    forkRunning.current = true;
-    setForkError(null);
-    const controller = new AbortController();
-    forkAbort.current = controller;
-    try {
-      const id = await forkAndWait(service, setForkPhase, controller.signal);
-      window.location.hash = `#/project/${id}`;
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      const message = cause instanceof Error ? cause.message : String(cause);
-      setForkError(message);
-      // visible aussi quand le bandeau est fermé (bouton Fork du panneau latéral)
-      setCommandNotice(`Fork failed: ${message}`);
-    } finally {
-      forkRunning.current = false;
-      if (!controller.signal.aborted) setForkPhase("idle");
-    }
-  }, [setCommandNotice]);
   const patchBanner = (
     <PatchBanner
       engine={engine}
       patchCount={patches.length}
-      stale={engineSync === "stale"}
       dismissed={bannerDismissed}
       onDismiss={() => {
         writeBannerDismissed(projectId, engine);
         setBannerDismissed(true);
       }}
-      onFork={() => void forkPatched()}
-      forkPhase={forkPhase}
-      forkError={forkError}
     />
   );
   /** Position de défilement à restaurer après un rechargement (top **et** left). */
   const pendingScroll = useRef<ScrollPosition | null>(null);
-  /** Document affiché : sert à distinguer un rechargement d'un changement de cible. */
-  const shownDoc = useRef<string | null>(null);
-  const demo = status?.kind === "samples";
+  /** Mode démo supprimé : il n'existe plus de projet « samples », donc les
+   *  éditions et les commandes sont toujours actives. */
+  const demo = false;
   /** Pastille d'état du moteur : rien en fonctionnement normal. */
-  // (rizin et ghidra rendent leur propre vue : un échec du chemin PTML de rev.ng ne les concerne pas)
+  // (rizin et ghidra rendent leur propre vue : un échec du chemin PTML de l'ancien moteur ne les concerne pas)
   const engineBadge: { text: string; tone: "info" | "error" } | null =
-    (engine === "revng" && failure?.engine) || error || status?.ok === false
+    error || status?.ok === false
     ? { text: "Engine stopped", tone: "error" }
     : loading
       ? { text: "Starting engine…", tone: "info" }
@@ -369,15 +284,6 @@ export function Workspace({
     () => functions.find((item) => item.id === selectedId) ?? null,
     [functions, selectedId],
   );
-
-  const epoch = status?.epoch ?? 0;
-  /** Clé d'un document : projet, epoch, fonction, artefact. */
-  const docKey = useCallback(
-    (functionId: string, kind: "c" | "disassembly") => `${projectId}:${epoch}:${functionId}:${kind}`,
-    [epoch, projectId],
-  );
-  const currentDocKey = current ? `${projectId}:${epoch}:${current.id}` : "";
-  const cacheKey = current && tab !== "listing" ? `${projectId}:${epoch}:${tab}:${current.id}` : null;
 
   useEffect(
     () => () => {
@@ -530,7 +436,6 @@ export function Workspace({
       // rabattre la vue sur son adresse
       navVersion.current += 1;
       setListingAddress(address);
-      setFocusLine(null);
       setTab("listing");
       if (options.focus) focusPane("listing");
     },
@@ -606,7 +511,6 @@ export function Workspace({
       .then((payload) => {
         if (cancelled) return;
         setPatches(payload.patches ?? []);
-        setEngineSync(payload.engineSync ?? "live");
       })
       .catch(() => {
         if (!cancelled) setPatches([]);
@@ -617,9 +521,8 @@ export function Workspace({
   }, [demo, projectId, reloadTick, status?.epoch]);
 
   /** Applique une réponse de patch : liste, synchronisation et effets. */
-  const applyPatchResult = useCallback((payload: { patches: Patch[]; engineSync: "live" | "stale"; effects?: { reload?: boolean; functionsChanged?: boolean } }) => {
+  const applyPatchResult = useCallback((payload: { patches: Patch[]; effects?: { reload?: boolean; functionsChanged?: boolean } }) => {
     setPatches(payload.patches ?? []);
-    setEngineSync(payload.engineSync ?? "live");
     if (payload.effects?.reload) {
       cache.current.clear();
       setReloadTick((tick) => tick + 1);
@@ -642,7 +545,6 @@ export function Workspace({
     try {
       const payload = await service.revertAllPatches();
       setPatches(payload.patches ?? []);
-      setEngineSync(payload.engineSync ?? "live");
       setReloadTick((tick) => tick + 1);
     } catch (cause) {
       setCommandNotice(cause instanceof Error ? cause.message : String(cause));
@@ -653,7 +555,7 @@ export function Workspace({
   const patchAsm = useCallback(
     async (address: string, asm: string) => {
       const payload = await service.createPatch({ kind: "asm", address, asm });
-      applyPatchResult(payload as { patches: Patch[]; engineSync: "live" | "stale"; effects?: { reload?: boolean } });
+      applyPatchResult(payload as { patches: Patch[]; effects?: { reload?: boolean } });
     },
     [applyPatchResult],
   );
@@ -708,7 +610,7 @@ export function Workspace({
           } as unknown as Awaited<ReturnType<typeof service.runCommand>>;
           if (resolved?.function) {
             // une ligne de la fonction résolue : on garde l'onglet actif et la
-            // ligne demandée devient la sélection (Ghidra, rev.ng)
+            // ligne demandée devient la sélection (Ghidra, l'ancien moteur)
             openFunctionAt(resolved.function, resolved.address ?? address);
             notice("OK", false);
             return neutral;
@@ -803,22 +705,6 @@ export function Workspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [edits, stepHistory]);
 
-  // Restaure le défilement une fois le nouveau contenu monté ; changé de
-  // fonction ou d'onglet, on repart du haut.
-  useLayoutEffect(() => {
-    if (!content || !panel.current) return;
-    const doc = `${current?.id ?? ""}:${content.tab}`;
-    if (shownDoc.current !== doc) {
-      shownDoc.current = doc;
-      pendingScroll.current = null;
-      panel.current.scrollTop = 0;
-      panel.current.scrollLeft = 0;
-      return;
-    }
-    restoreScroll(panel.current, pendingScroll.current);
-    pendingScroll.current = null;
-  }, [content, current?.id]);
-
   /** Copie une valeur (chaîne de l'onglet Strings, ou texte du panneau). */
   const copyToClipboard = useCallback(async (value: string) => {
     try {
@@ -841,254 +727,7 @@ export function Workspace({
     window.setTimeout(() => setCopyState("idle"), 1500);
   }, []);
 
-  const retry = useCallback(
-    (key: string) => {
-      cache.current.delete(key);
-      setFailure(null);
-      setReloadTick((tick) => tick + 1);
-    },
-    [],
-  );
 
-  useEffect(() => {
-    if (tab === "hex") {
-      // l'onglet Hex lit le binaire, pas un artefact du moteur
-      setContent(null);
-      setFailure(null);
-      setBusy(false);
-      return;
-    }
-
-    if (tab === "listing") {
-      // le listing linéaire vient de `/disasm/linear`, pas d'un artefact PTML
-      setContent(null);
-      setFailure(null);
-      setBusy(false);
-      return;
-    }
-
-    if (!current || !cacheKey) {
-      setContent(null);
-      setFailure(null);
-      return;
-    }
-
-    const cached = cache.current.get(cacheKey);
-    if (cached !== undefined) {
-      setContent({ tab, value: cached });
-      setFailure(null);
-      setBusy(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    let cancelled = false;
-    setBusy(true);
-    // rechargement du **même** document (édition) : on garde l'ancien contenu
-    // affiché, sinon la vue se vide et le défilement saute
-    const sameDocument = shownDoc.current === `${current.id}:${tab}`;
-    if (!sameDocument) setContent(null);
-
-    (async () => {
-      try {
-        const value = (await source.getPtml(current.id, tab, controller.signal)).html;
-        if (cancelled) return;
-        cache.current.set(cacheKey, value);
-        documents.current.set(docKey(current.id, tab), value);
-        setFailure(null);
-        setContent({ tab, value });
-      } catch (cause) {
-        if (cancelled || controller.signal.aborted) return;
-        if (isEngineFailure(cause)) {
-          if (!autoRetried.current.has(cacheKey)) {
-            autoRetried.current.add(cacheKey);
-            setFailure({ message: "The engine stopped unexpectedly. Retrying…", engine: true, retriable: false });
-            retryTimer.current = window.setTimeout(() => retry(cacheKey), autoRetryDelayMs);
-          } else {
-            setFailure({ message: "Engine unavailable", engine: true, retriable: true });
-          }
-        } else {
-          setFailure({
-            message: cause instanceof Error ? cause.message : String(cause),
-            engine: false,
-            retriable: true,
-          });
-        }
-      } finally {
-        if (!cancelled) setBusy(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [cacheKey, current, tab, source, retry, reloadTick, autoRetryDelayMs]);
-
-  useEffect(() => {
-    if (!split || !current) return;
-    let cancelled = false;
-    const controller = new AbortController();
-    const key = currentDocKey;
-    const functionId = current.id;
-
-    // nouvelle fonction : rien de l'ancienne ne doit rester affiché
-    setSplitDocs({ key });
-
-    (async () => {
-      for (const kind of ["c", "disassembly"] as const) {
-        const cached = documents.current.get(docKey(functionId, kind));
-        if (cached !== undefined) {
-          setSplitDocs((previous) =>
-            previous.key === key && previous[kind] === cached ? previous : { ...previous, key, [kind]: cached },
-          );
-          continue;
-        }
-        try {
-          const value = (await source.getPtml(functionId, kind, controller.signal)).html;
-          // réponse périmée (autre fonction) : on l'ignore, elle ne sera pas publiée
-          if (cancelled || controller.signal.aborted) return;
-          documents.current.set(docKey(functionId, kind), value);
-          setSplitDocs((previous) => (previous.key === key ? { ...previous, key, [kind]: value } : previous));
-        } catch {
-          return;
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [current, currentDocKey, docKey, source, split]);
-
-  /**
-   * Correspondance C ↔ instructions de la fonction courante.
-   *
-   * Tab a besoin des deux artefacts ; s'ils ne sont pas déjà en mémoire (split
-   * jamais ouvert, onglet jamais visité), on les charge ici, un à la fois, avant
-   * de basculer. La correspondance est mémorisée pour la fonction et l'epoch.
-   */
-  const ensureSyncMap = useCallback(async (): Promise<SyncMap | null> => {
-    if (!current) return null;
-    const key = `${projectId}:${epoch}:${current.id}`;
-    if (syncCache.current?.key === key) return syncCache.current.map;
-    const functionId = current.id;
-    const token = (syncToken.current += 1);
-    for (const kind of ["c", "disassembly"] as const) {
-      const cacheKey = docKey(functionId, kind);
-      if (documents.current.has(cacheKey)) continue;
-      try {
-        const value = (await source.getPtml(functionId, kind)).html;
-        if (token !== syncToken.current) return null; // réponse périmée
-        documents.current.set(cacheKey, value);
-      } catch {
-        return null;
-      }
-    }
-    if (token !== syncToken.current) return null;
-    const c = documents.current.get(docKey(functionId, "c"));
-    const asm = documents.current.get(docKey(functionId, "disassembly"));
-    if (!c || !asm) return null;
-    const map = buildSyncMap(sanitizePtml(c).html, sanitizePtml(asm).html);
-    syncCache.current = { key, map };
-    return map;
-  }, [current, docKey, epoch, projectId, source]);
-
-  /** Correspondance C ↔ instructions, calculée dès que les deux documents sont là. */
-  // split rev.ng : le volet C suit l'instruction sélectionnée, mais c'est
-  // PtmlView qui le fait (Range + API Custom Highlight), sur son propre
-  // conteneur : rien à orchestrer ici, et aucun marqueur DOM à chercher.
-
-
-  const syncMap = useMemo(() => {
-    if (splitDocs.key !== currentDocKey || !splitDocs.c || !splitDocs.disassembly) return null;
-    return buildSyncMap(sanitizePtml(splitDocs.c).html, sanitizePtml(splitDocs.disassembly).html);
-  }, [currentDocKey, splitDocs]);
-
-  // …et le désassemblage suit la ligne C sélectionnée (sens inverse).
-  useEffect(() => {
-    if (!split || cLine === null) return;
-    const address = syncMap?.addressesByLine.get(cLine)?.[0];
-    if (!address) return;
-    const scrollerElement = document.querySelector('.split-view [aria-label="Disassembly"]');
-    const row = document.querySelector(`[data-row="${address}"]`) as HTMLElement | null;
-    if (!scrollerElement || !row) return;
-    followIntoView(scrollerElement as HTMLElement, row);
-  }, [cLine, split, syncMap]);
-
-  // Split : Ctrl/Cmd+Shift+S (le navigateur garde Ctrl+Maj+S pour « enregistrer
-  // la page » ; on prévient la boîte de dialogue quand l'événement est annulable).
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (focusIsEditable()) return;
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        setSplit((current) => {
-          const next = !current;
-          try {
-            window.localStorage.setItem(SPLIT_KEY, next ? "1" : "0");
-          } catch {
-            // stockage indisponible
-          }
-          return next;
-        });
-        return;
-      }
-      // Tab hors split : bascule entre C et Disassembly à la même position.
-      //
-      // Limite assumée : la correspondance vient du PTML des deux vues, donc il
-      // faut que les deux artefacts soient en mémoire. Ils sont chargés ici à la
-      // demande (un à la fois, via la file du moteur) si besoin ; Tab peut donc
-      // attendre le chargement. Sans sélection (aucune instruction pointée,
-      // aucune ligne C cliquée), Tab ne bascule pas et affiche un message.
-      if (event.key === "Tab" && !split && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (focusIsEditable()) return;
-        // en Rizin, c'est `RizinWorkspace` qui gère Tab : un seul gestionnaire,
-        // sinon deux bascules se disputent la même touche.
-        // rizin et ghidra ont leur propre gestion de Tab (RizinWorkspace)
-        if (engine !== "revng") return;
-        event.preventDefault();
-        void (async () => {
-          const map = syncMap ?? (await ensureSyncMap());
-          if (!map) {
-            setSyncNotice("Sync unavailable: the other view is still loading.");
-            return;
-          }
-          if (tab === "disassembly") {
-            if (!asmSelected) {
-              setSyncNotice("Select an instruction first.");
-              return;
-            }
-            // une instruction sans expression C prend la ligne de la précédente
-            const { line, exact } = nearestCLine(map, asmSelected);
-            if (line === null) {
-              setSyncNotice("No C line for this instruction");
-              return;
-            }
-            setSyncNotice(exact ? null : "No C line for this instruction: showing the closest previous one");
-            setFocusLine(line);
-            setTab("c");
-            return;
-          }
-          if (cLine === null) {
-            setSyncNotice("Click a C line first.");
-            return;
-          }
-          const address = map.addressesByLine.get(cLine)?.[0];
-          if (!address) {
-            setSyncNotice("No instruction for this line");
-            return;
-          }
-          setSyncNotice(null);
-          setFocusLine(null);
-          setDisasmTarget(address);
-          setTab("disassembly");
-        })();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [asmSelected, cLine, ensureSyncMap, split, splitPref, syncMap, tab]);
 
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
@@ -1318,7 +957,7 @@ export function Workspace({
       <button
         type="button"
         onClick={() => void copy()}
-        disabled={!current || content === null}
+        disabled={!current}
         aria-label="Copy"
         className="inline-flex h-[22px] items-center rounded-md border border-border px-[9px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz disabled:opacity-40"
       >
@@ -1523,13 +1162,8 @@ export function Workspace({
           {/* Bloc 4 : annuler / rétablir, fond animé, réglages (thème et compteur y vivent) */}
           <div data-topbar-block="actions" className="uv-cluster order-2 min-w-0 justify-self-end max-w-full max-[1099px]:gap-[2px] max-[1099px]:px-[5px] min-[1000px]:order-none">
           <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-            {editBusy ? "Saving…" : busy ? "Loading…" : ""}
+            {editBusy ? "Saving…" : ""}
           </span>
-          {syncNotice ? (
-            <span role="status" className="min-w-0 max-w-[200px] truncate pr-1 text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam" title={syncNotice}>
-              {syncNotice}
-            </span>
-          ) : null}
           {historyNotice ? (
             <span role="alert" className="pr-1 text-[calc(11px*var(--uv-ui-scale))] text-danger" title={historyNotice}>
               {historyNotice}
@@ -1632,7 +1266,6 @@ export function Workspace({
           functions={functions}
           selectedId={selectedId}
           onSelect={(id) => {
-            setFocusLine(null);
             onSelect(id);
           }}
           index={index}
@@ -1670,11 +1303,6 @@ export function Workspace({
           onOpenPatch={(address) => openListing(address)}
           exportBinaryHref={service.patchExportUrl()}
           exportDifHref={service.patchExportUrl("dif")}
-          onForkPatched={
-            engine === "revng"
-              ? forkPatched
-              : undefined
-          }
           loadingFunctions={loading}
           errorFunctions={error}
         />
@@ -1689,7 +1317,7 @@ export function Workspace({
           <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
           <div className="flex min-h-0 flex-1 flex-col">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`) :
-                `PtmlView` et `emit-c` sont réservés au moteur rev.ng. */}
+                `PtmlView` et `emit-c` sont réservés au moteur l'ancien moteur. */}
             {tab === "listing" && listingAddress ? (
               <WorkIsland title="Listing" meta={listingAddress} aside={codeTools}>
               <LinearListing
@@ -1728,7 +1356,7 @@ export function Workspace({
                 }
               />
 </WorkIsland>
-            ) : engine !== "revng" && current && (tab === "c" || tab === "disassembly") ? (
+            ) : current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 graph={graph}
                 onGraphChange={setGraph}
@@ -1757,7 +1385,6 @@ export function Workspace({
                 nav={nav}
                 indexSource={index}
                 onEdit={demo ? undefined : applyEdit}
-                source={source}
                 epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
                 split={split}
                 refMark={refMark}
@@ -1787,203 +1414,10 @@ export function Workspace({
                 initialOffset={hexTarget}
                 onOpenFunction={(id) => {
                   setTab("c");
-                  setFocusLine(null);
                   onSelect(id);
                 }}
               />
 </WorkIsland>
-            ) : split ? (
-              <div className="split-view min-h-0 flex-1" aria-label="Split view">
-                <WorkIsland
-                  title="Decompiled C"
-                  meta={ENGINE_LABEL[engine]}
-                  aside={<>{patchBanner}{codeTools}</>}
-                  pane="c"
-                  basis={`0 0 ${splitRatio * 100}%`}
-                >
-                  <div className="min-h-0 flex-1 overflow-hidden">
-                    {splitDocs.key === currentDocKey && splitDocs.c && current ? (
-                      <PtmlView
-                        html={splitDocs.c}
-                        onNavigate={(id) => openFunctionAt(id)}
-                        onEdit={demo ? undefined : applyEdit}
-                        editBusy={editBusy}
-                        functionId={current.id}
-                        syncLine={syncLines[0] ?? null}
-                        numberStore={disasm}
-                        onLineClick={(line) => {
-                          setCLine(line);
-                          setSyncAddresses(syncMap?.addressesByLine.get(line) ?? []);
-                        }}
-                      />
-                    ) : (
-                      <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
-                    )}
-                  </div>
-                </WorkIsland>
-                <ResizeHandle
-                  label="Resize split"
-                  value={splitRatio}
-                  min={SPLIT_MIN}
-                  max={SPLIT_MAX}
-                  onChange={(value) => {
-                    setSplitRatio(value);
-                    setLayoutPrefs({ split: value });
-                  }}
-                  onReset={() => {
-                    setSplitRatio(DEFAULT_SPLIT);
-                    setLayoutPrefs({ split: DEFAULT_SPLIT });
-                  }}
-                />
-                <WorkIsland
-                  title="Disassembly"
-                  meta={ENGINE_LABEL[engine]}
-                  pane="asm"
-                  basis={`0 0 ${(1 - splitRatio) * 100}%`}
-                >
-                  <div className="min-h-0 flex-1 overflow-hidden">
-                    {splitDocs.key === currentDocKey && splitDocs.disassembly && current ? (
-                      <DisasmView
-                        graph={graph}
-                        onGraphChange={setGraph}
-                        emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
-                emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
-                emuFlags={
-                  emu.active && emu.state?.status === "paused"
-                    ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
-                    : null
-                }
-                        emuBreakpoints={emu.breakpointAddresses}
-                emuCoverage={emu.coverageOn ? emu.coverage : []}
-                        onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
-                        onEmuCursor={setEmuCursor}
-                        onEmuPcMissing={handleEmuPcMissing}
-                        projectId={projectId}
-                        html={splitDocs.disassembly}
-                        functionId={current.id}
-                        functionName={current.name}
-                        disasm={disasm}
-                        nav={nav}
-                        index={index}
-                        functions={functions}
-                        requestedAddress={disasmTarget}
-                        epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
-                        syncAddresses={syncAddresses}
-                        onSelectedAddress={(address) => {
-                          setAsmSelected(address);
-                          {
-                            // tableau égal : on garde la référence, sinon l'effet de
-                            // DisasmView (qui dépend de ce callback) reboucle à l'infini
-                            const next = address ? (syncMap?.linesByAddress.get(address) ?? []) : [];
-                            setSyncLines((previous) =>
-                              previous.length === next.length && previous.every((line, index) => line === next[index])
-                                ? previous
-                                : next,
-                            );
-                          }
-                        }}
-                        onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
-                        onEdit={demo ? undefined : applyEdit}
-                        editBusy={editBusy}
-                        onBack={goBack}
-                        onOpenData={(address) => openListing(address)}
-                        onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
-                        patches={patches}
-                        onPatchAsm={demo ? undefined : patchAsm}
-                        onPatchTarget={setPatchTarget}
-                      />
-                    ) : (
-                      <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
-                    )}
-                  </div>
-                </WorkIsland>
-              </div>
-            ) : !current ? (
-              <WorkIsland title="Workspace">
-                <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">
-                  Pick a function on the left. Content is produced by the local engine and sanitised before it is
-                  displayed.
-                </p>
-              </WorkIsland>
-            ) : failure ? (
-              <WorkIsland title="Workspace">
-              <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-                <p role="alert" className="max-w-[520px] text-body text-danger-soft">
-                  {failure.message}
-                </p>
-                {failure.engine ? (
-                  <p className="max-w-[520px] text-caption text-dim-fog">
-                    Your project is safe. The rest of the interface stays usable while the engine comes back.
-                  </p>
-                ) : null}
-                {failure.retriable ? (
-                  <button
-                    type="button"
-                    onClick={() => cacheKey && retry(cacheKey)}
-                    className="rounded-md border border-horizon-glow/60 bg-horizon-glow/15 px-4 py-[5px] text-body font-medium text-soft-quartz transition hover:bg-horizon-glow/25"
-                  >
-                    Retry
-                  </button>
-                ) : null}
-              </div>
-</WorkIsland>
-            ) : content && content.tab === "disassembly" && tab === "disassembly" && current ? (
-              <WorkIsland title="Disassembly" meta={ENGINE_LABEL[engine]} aside={codeTools}>
-              <DisasmView
-                graph={graph}
-                onGraphChange={setGraph}
-                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
-                emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
-                emuFlags={
-                  emu.active && emu.state?.status === "paused"
-                    ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
-                    : null
-                }
-                emuBreakpoints={emu.breakpointAddresses}
-                emuCoverage={emu.coverageOn ? emu.coverage : []}
-                onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
-                onEmuCursor={setEmuCursor}
-                onEmuPcMissing={handleEmuPcMissing}
-                projectId={projectId}
-                html={content.value}
-                functionId={current.id}
-                functionName={current.name}
-                disasm={disasm}
-                functions={functions}
-                requestedAddress={disasmTarget}
-                epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
-                nav={nav}
-                index={index}
-                onSelectedAddress={setAsmSelected}
-                onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
-                onEdit={demo ? undefined : applyEdit}
-                editBusy={editBusy}
-                onBack={() => window.history.back()}
-                onOpenListing={openListing}
-                onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
-                patches={patches}
-                onPatchAsm={demo ? undefined : patchAsm}
-                onPatchTarget={setPatchTarget}
-              />
-</WorkIsland>
-            ) : content && content.tab === tab ? (
-              <WorkIsland title="Decompiled C" meta={ENGINE_LABEL[engine]} aside={<>{tab === "c" ? patchBanner : null}{codeTools}</>}>
-              <PtmlView
-                html={content.value}
-                hostRef={panel}
-                pane="c"
-                onEdit={demo ? undefined : applyEdit}
-                editBusy={editBusy}
-                focusLine={focusLine}
-                numberStore={disasm}
-                capabilities={capabilities}
-                loadTypes={demo ? undefined : async () => (await service.getTypes()).types}
-                loadCurrent={demo ? undefined : (target) => service.getCurrentValue(target)}
-                onNavigate={(id) => openFunctionAt(id)}
-                onLineClick={setCLine}
-                onSanitized={(value) => setReport((previous) => ({ ...previous, ...value }))}
-              />
-              </WorkIsland>
             ) : (
               <WorkIsland title="Workspace">
                 <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
@@ -1992,14 +1426,6 @@ export function Workspace({
           </div>
           </ErrorBoundary>
 
-          {debug ? (
-            <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-t border-glass-white-10 px-3 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-              <span className="ml-auto shrink-0 font-mono text-dim-fog">
-                refs {report.locations} · dropped {report.dropped} · actions {report.actions} ·{" "}
-                {Object.keys(report.tokens).length} tokens
-              </span>
-            </footer>
-          ) : null}
         </section>
       </div>
 
@@ -2045,7 +1471,6 @@ export function Workspace({
         <CommandPalette
           functions={functions}
           onOpen={(id) => {
-            setFocusLine(null);
             onSelect(id);
           }}
           onClose={() => setPaletteOpen(false)}
@@ -2058,7 +1483,6 @@ export function Workspace({
           epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
           onOpenHit={(hit: SearchHit) => {
             setSearchOpen(false);
-            setFocusLine(hit.line);
             onSelect(hit.function);
           }}
           onClose={() => setSearchOpen(false)}

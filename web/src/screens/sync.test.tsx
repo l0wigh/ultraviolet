@@ -82,7 +82,6 @@ function renderWorkspace(projectSource: ProjectSource = source) {
       index={inertIndex}
       functions={[FUNCTION]}
       projectId="p1"
-      source={projectSource}
       disasm={disasm}
       nav={nav}
       status={projectSource.status}

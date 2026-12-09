@@ -21,7 +21,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin" | "revng", id = "p1") => ({
+const project = (engine: "ghidra" | "rizin", id = "p1") => ({
   id,
   name: "revchall",
   size: 1000,
@@ -33,7 +33,7 @@ const project = (engine: "ghidra" | "rizin" | "revng", id = "p1") => ({
   elapsedMs: 10,
 });
 
-async function open(engine: "ghidra" | "rizin" | "revng" = "ghidra") {
+async function open(engine: "ghidra" | "rizin" = "ghidra") {
   const service = new FakeService({ projects: [project(engine)], functionCount: 2 }).install();
   fake = service;
   window.location.hash = "#/project/p1";

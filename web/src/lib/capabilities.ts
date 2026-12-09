@@ -1,7 +1,7 @@
 /**
  * Capacités connues du service, par famille de cible.
  *
- * rev.ng n'accepte pas toutes les actions sur toutes les cibles : le service
+ * l'ancien moteur n'accepte pas toutes les actions sur toutes les cibles : le service
  * répond `422 unsupported-target` quand une cible n'est pas prouvée. On retient
  * ce refus pour la durée de la session du projet, afin de ne plus proposer une
  * action dont on sait qu'elle échoue. Le premier refus fait foi.

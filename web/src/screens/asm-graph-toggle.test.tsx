@@ -3,7 +3,7 @@
  *
  * Le graphe n'est **jamais** affiché par défaut : l'état est local, non
  * persisté, et chaque remontage repart en vue linéaire. Couvre rizin
- * (`Workspace` + source injectée) et rev.ng (`DisasmView` via le faux service).
+ * (`Workspace` + source injectée) et la vue de fonction via le faux service.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -64,8 +64,7 @@ async function openAsm() {
       rizin={rizin}
       functions={functions}
       selectedId={FUNCTION_ID}
-      source={{} as never}
-      status={{ kind: "daemon", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
+      status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
       loading={false}
       error={null}
       onSelect={() => {}}

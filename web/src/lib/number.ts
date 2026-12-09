@@ -155,7 +155,7 @@ export function otherBases(literal: NumericLiteral): string {
  *   c:<id fonction>:<adresse d'instruction>:<valeur>
  *
  * L'adresse d'instruction vient de la location `/instruction/…` qui entoure le
- * span (rev.ng) ou de `lines[].addresses` (Rizin) ; elle survit à une
+ * span (l'ancien moteur) ou de `lines[].addresses` (Rizin) ; elle survit à une
  * régénération du C, contrairement au numéro de ligne.
  *
  * Repli quand aucune instruction n'est identifiée :

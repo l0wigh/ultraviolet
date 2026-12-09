@@ -23,7 +23,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin" | "revng") => ({
+const project = (engine: "ghidra" | "rizin") => ({
   id: "p1",
   name: "revchall",
   size: 4096,
@@ -46,7 +46,7 @@ const patch: Patch = {
   at: "2026-01-01T10:00:00.000Z",
 };
 
-async function open(engine: "ghidra" | "rizin" | "revng", patches: Patch[] = []) {
+async function open(engine: "ghidra" | "rizin", patches: Patch[] = []) {
   fake = new FakeService({ projects: [project(engine)], functionCount: 2, patches }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -115,15 +115,7 @@ describe("îlots", () => {
 });
 
 describe("Fork & regen dans l'en-tête de l'îlot C", () => {
-  it("rev.ng + patch + sortie périmée : bouton dans l'en-tête C", async () => {
-    const { view, user } = await open("revng", [patch]);
-    await user.click(screen.getByRole("button", { name: "C" }));
-    await waitFor(() => expect(view.container.querySelector("[data-patch-banner='revng']")).toBeTruthy());
-    const banner = view.container.querySelector("[data-patch-banner='revng']")!;
-    expect(banner.closest("[data-island-head]")).toBeTruthy();
-    expect(banner.textContent).toContain("Fork & regen");
-  });
-
+  
   it("Ghidra : rappel neutre dans l'en-tête C, sans bouton Fork", async () => {
     const { view, user } = await open("ghidra", [patch]);
     await user.click(screen.getByRole("button", { name: "Split" }));

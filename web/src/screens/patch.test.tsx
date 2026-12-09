@@ -4,7 +4,7 @@
  * Touches Shift+A/N/J/R interceptées **avant** `commandForKey` (qui met la
  * touche en minuscule : Shift+A déclenchait `a <addr>`), aperçu `dryRun` de
  * l'éditeur d'assembleur, onglet Patches, surlignage `uv-patched`, bandeau
- * rev.ng et édition hexadécimale.
+ * et édition hexadécimale.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -24,7 +24,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin" | "revng", id = "p1") => ({
+const project = (engine: "ghidra" | "rizin", id = "p1") => ({
   id,
   name: "revchall",
   size: 4096,
@@ -48,7 +48,7 @@ const patch: Patch = {
 };
 
 /** Ouvre le projet et l'onglet Disassembly, puis le listing à 0x10017c0. */
-async function openListing(engine: "ghidra" | "rizin" | "revng" = "ghidra", patches: Patch[] = []) {
+async function openListing(engine: "ghidra" | "rizin" = "ghidra", patches: Patch[] = []) {
   const service = new FakeService({
     projects: [project(engine)],
     functionCount: 2,
@@ -235,22 +235,8 @@ it("l'onglet Patches liste, révoque et expose les exports", async () => {
   );
 });
 
-/* --- P4.6 bandeau rev.ng -------------------------------------------------- */
+/* --- P4.6 bandeau moteur (Ghidra) ----------------------------------------- */
 
-it("le bandeau stale n'apparaît qu'avec au moins un patch", async () => {
-  // sans patch : aucun bandeau, même en stale
-  const without = await openListing("revng");
-  await waitFor(() => expect(without.view.container.querySelector("[data-patch-banner]")).toBeNull());
-  without.view.unmount();
-  fake?.uninstall();
-  window.localStorage.clear();
-
-  const { view, user } = await openListing("revng", [patch]);
-  // design v2 : le bandeau vit en haut du panneau C
-  await user.click(screen.getByRole("button", { name: "C" }));
-  await waitFor(() => expect(view.container.querySelector("[data-patch-banner]")).toBeTruthy());
-  expect(view.container.querySelector("[data-patch-banner]")?.textContent).toContain("not in the C yet");
-});
 
 /* --- P4.5 hex éditable ---------------------------------------------------- */
 

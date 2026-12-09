@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Home } from "./screens/Home";
 import { Workspace } from "./screens/Workspace";
 import { useFunctions } from "./lib/useFunctions";
-import { DEMO_PROJECT_ID, useRoute } from "./lib/useRoute";
-import { demoSampleSource, engineSource, isDemoMode, service, type Project } from "./api";
-import { samplesIndexSource, serviceIndexSource } from "./api/indexSource";
-import { samplesIndex } from "./api/samples";
+import { useRoute } from "./lib/useRoute";
+import { isDemoMode, service, type Project } from "./api";
+import { serviceIndexSource } from "./api/indexSource";
+import { serviceFunctionsSource } from "./api/functions";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { GenerativeBackdrop } from "./components/GenerativeBackdrop";
 
@@ -83,7 +83,6 @@ interface ProjectWorkspaceProps {
  * au rechargement de la page sur `#/project/<id>/fn/<id-fn>` : l'URL suffit à
  * rouvrir le projet et la fonction.
  *
- * En mode démo (`#/demo`, `?demo=1`), aucun appel au service : échantillons.
  */
 function ProjectWorkspace({
   projectId,
@@ -93,19 +92,14 @@ function ProjectWorkspace({
   onSelect,
   onReplaceSelection,
 }: ProjectWorkspaceProps) {
-  const demo = projectId === DEMO_PROJECT_ID || isDemoMode();
-  const source = useMemo(() => (demo ? demoSampleSource() : engineSource()), [demo]);
-  const index = useMemo(() => (demo ? samplesIndexSource(samplesIndex) : serviceIndexSource), [demo]);
+  const source = serviceFunctionsSource;
+  const index = serviceIndexSource;
 
   const [project, setProject] = useState<Project | null>(null);
-  const [opening, setOpening] = useState(!demo);
+  const [opening, setOpening] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
-    if (demo) {
-      setOpening(false);
-      return;
-    }
     const controller = new AbortController();
     setOpening(true);
     setFailure(null);
@@ -124,7 +118,7 @@ function ProjectWorkspace({
       }
     })();
     return () => controller.abort();
-  }, [projectId, demo]);
+  }, [projectId]);
 
   const { functions, status, error, loading, reload } = useFunctions(source, !opening && !failure);
 
@@ -169,16 +163,15 @@ function ProjectWorkspace({
     <Workspace
       functions={functions}
       projectId={projectId}
-      engine={project?.engine ?? "revng"}
+      engine={project?.engine ?? "rizin"}
       analysis={project?.analysis ?? "default"}
       status={status}
       loading={loading}
       error={error}
       selectedId={functionId}
       at={at}
-      source={source}
       index={index}
-      projectName={demo ? "Demo workspace" : (project?.name ?? projectId)}
+      projectName={project?.name ?? projectId}
       onSelect={onSelect}
       onReplaceSelection={onReplaceSelection}
       onHome={onHome}

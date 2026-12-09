@@ -9,7 +9,7 @@ import { renderCLiteral } from "../lib/number-dom";
 import { parseLiteral, renderLiteral } from "../lib/number";
 import { serviceDisasmSource } from "../api/disasm";
 import type { RizinSource } from "../api/rizin";
-import type { Engine, ProjectSource } from "../api/types";
+import type { Engine } from "../api/types";
 import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
 import { fromRzInstruction, type AsmLine } from "../lib/branch";
@@ -82,10 +82,7 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
  * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
  * (`/function/0x…:Code_x86_64`). Une fonction n'a pas de type à changer.
  */
-function editableActions(
-  target: string | null,
-  engine: Engine = "revng",
-): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
+function editableActions(target: string | null): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
   const none = { rename: false, retype: false, comment: false, signature: false };
   if (!target) return none;
   if (target.startsWith("/rz-var/")) return { ...none, rename: true, retype: true };
@@ -99,7 +96,7 @@ function editableActions(
   // la fonction elle-même : renommage et commentaire ; la signature complète
   // (paramètres, types, retour, varargs) n'existe qu'en ghidra
   if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
-    return { ...none, rename: true, comment: true, signature: engine !== "revng" };
+    return { ...none, rename: true, comment: true, signature: true };
   }
   return none;
 }
@@ -131,7 +128,6 @@ export interface RizinWorkspaceProps {
   functionId: string;
   functionName?: string;
   rizin: RizinSource;
-  source: ProjectSource;
   epochToken: string | number;
   /** Ouvre une autre fonction. */
   onNavigate: (functionId: string, address?: string, from?: string) => void;
@@ -141,11 +137,11 @@ export interface RizinWorkspaceProps {
   previewName?: (address: string) => string | null;
   /** Ouvre une donnée (chaîne, symbole) : Hex ou Listing à cette adresse. */
   onOpenData?: (address: string) => void;
-  /** Navigation (appels) : même source que pour rev.ng. */
+  /** Navigation (appels) : même source que pour l'ancien moteur. */
   nav?: NavSource;
   /** Index (fonctions, pour l'arbre d'appels). */
   indexSource?: IndexSource;
-  /** Édition par `/edits`, exactement comme rev.ng (N, Y, `;`, undo/redo). */
+  /** Édition par `/edits`, exactement comme l'ancien moteur (N, Y, `;`, undo/redo). */
   onEdit?: (
     action:
       | "rename"
@@ -259,7 +255,7 @@ export function RizinWorkspace({
   engineLabel = "Rizin",
   cHeaderExtra = null,
   codeTools = null,
-  engine = "revng",
+  engine = "rizin",
   graph: graphProp,
   onGraphChange,
   onOpenListing,
@@ -322,7 +318,7 @@ export function RizinWorkspace({
   const [warningsOpen, setWarningsOpen] = useState(false);
   /** Cible `/rz-var/…` du dernier span cliqué dans le C (pour N et Y). */
   const [selectedSpan, setSelectedSpan] = useState<string | null>(null);
-  /** Fenêtre Calls (Callers / Callees / arbre), comme en rev.ng. */
+  /** Fenêtre Calls (Callers / Callees / arbre), comme en l'ancien moteur. */
   const [callsTab, setCallsTab] = useState<"callers" | "callees" | null>(null);
   /** Ligne C visée par Tab (et sélection de ligne dans le C). */
   const [cJump, setCJump] = useState<number | null>(null);
@@ -731,7 +727,7 @@ export function RizinWorkspace({
   const submitComment = useCallback(async () => {
     if (!comment) return;
     try {
-      // même route que rev.ng : `/edits`, cible `/address/<adresse>`
+      // même route que l'ancien moteur : `/edits`, cible `/address/<adresse>`
       if (!onEdit) throw new Error("Editing is not available.");
       await onEdit("comment", `/address/${comment.address}`, comment.value);
       setDisasm((previous) =>
@@ -756,7 +752,7 @@ export function RizinWorkspace({
   }, [comment, rizin]);
 
 
-  /** Éditeur en ligne (mêmes dialogues que rev.ng, via `/edits`). */
+  /** Éditeur en ligne (mêmes dialogues que l'ancien moteur, via `/edits`). */
   const [editor, setEditor] = useState<{
     action: "rename" | "retype" | "comment" | "signature";
     target: string;
@@ -871,7 +867,7 @@ export function RizinWorkspace({
       target: string,
       tokenText?: string,
     ) => {
-      // valeur courante et types du service (mêmes routes que rev.ng)
+      // valeur courante et types du service (mêmes routes que l'ancien moteur)
       const types =
         action === "retype" || (action === "signature" && engine === "rizin")
           ? await service.getTypes().then((payload) => payload.types).catch(() => [])
@@ -904,7 +900,7 @@ export function RizinWorkspace({
     [decompiled, engine],
   );
 
-  /** Valide l'éditeur : même route `/edits` que rev.ng, erreurs sous le champ. */
+  /** Valide l'éditeur : même route `/edits` que l'ancien moteur, erreurs sous le champ. */
   const submitEditor = useCallback(async () => {
     if (!editor || !onEdit || submitting.current) return;
     submitting.current = true;
@@ -994,7 +990,7 @@ export function RizinWorkspace({
     const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
     if (span) {
       const target = span.getAttribute("data-span-target") ?? "";
-      const allowed = editableActions(target, engine);
+      const allowed = editableActions(target);
       if (!allowed.rename && !allowed.retype && !allowed.signature && engine !== "rizin") return;
       event.preventDefault();
       event.stopPropagation();
@@ -1416,7 +1412,7 @@ export function RizinWorkspace({
       if (comment) return;
       if (event.key.toLowerCase() === "x" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
-        // même raccourci que rev.ng : Ctrl+X ouvre la fenêtre sur Callees
+        // même raccourci que l'ancien moteur : Ctrl+X ouvre la fenêtre sur Callees
         setCallsTab("callees");
         return;
       }
@@ -1846,7 +1842,7 @@ export function RizinWorkspace({
   );
 
 
-  /** Rend une ligne de C avec les `spans` du service (`data-token`, comme rev.ng). */
+  /** Rend une ligne de C avec les `spans` du service (`data-token`, comme l'ancien moteur). */
   const renderCodeLine = (text: string, line: number) => {
     if (text.length === 0) return <span> </span>;
 

@@ -1,14 +1,11 @@
 /**
  * Bandeau moteur dans l'en-tête de l'îlot C (design v3 § 4.A), affiché seulement quand le projet a au
  * moins un patch que le C ne reflète pas :
- * - rev.ng : le C n'est pas régénéré à chaud, ambre + « Fork & regen » ;
  * - Ghidra : rappel neutre (le C suit les patchs de données seulement) ;
  * - Rizin : aucun bandeau.
  */
-import type { ForkPhase } from "../lib/fork-patched";
 import type { Engine } from "../api/types";
 
-export const PATCH_BANNER_REVNG = "This patch is not in the C yet (rev.ng rebuilds separately).";
 export const PATCH_BANNER_GHIDRA = "C follows data patches; instruction patches stay visible in ASM and Hex.";
 
 export function patchBannerKey(projectId: string, engine: Engine): string {
@@ -35,49 +32,24 @@ interface Props {
   engine: Engine;
   /** Nombre de patchs du projet. */
   patchCount: number;
-  /** rev.ng : le service dit que sa sortie ne reflète pas les patchs. */
-  stale: boolean;
   dismissed: boolean;
   onDismiss: () => void;
-  onFork: () => void;
-  /** Fork & regen en cours (`forking` : création, `analyzing` : attente du projet prêt). */
-  forkPhase?: ForkPhase;
-  /** Échec du fork ou de son analyse. */
-  forkError?: string | null;
 }
 
-export function PatchBanner({ engine, patchCount, stale, dismissed, onDismiss, onFork, forkPhase = "idle", forkError = null }: Props) {
+export function PatchBanner({ engine, patchCount, dismissed, onDismiss }: Props) {
   if (dismissed || patchCount === 0) return null;
-  const revng = engine === "revng";
-  const busy = forkPhase !== "idle";
-  if (revng && !stale) return null;
-  if (!revng && engine !== "ghidra") return null;
+  // La bannière ne parle plus que du chemin Rizin/Ghidra : plus de fork ni
+  // d'état « stale » (ils n'avaient de sens qu'avec le moteur retiré).
+  if (engine !== "ghidra") return null;
   return (
     <div
       role="status"
       data-patch-banner={engine}
-      className={[
-        "relative flex min-w-0 items-center gap-2 text-[calc(11px*var(--uv-ui-scale))]",
-        revng ? "text-patch-amber" : "text-t2",
-      ].join(" ")}
+      className="relative flex min-w-0 items-center gap-2 text-[calc(11px*var(--ui-scale,1)*13px)] text-t2"
     >
-      <span className="min-w-0 truncate" title={revng ? PATCH_BANNER_REVNG : PATCH_BANNER_GHIDRA}>{revng ? PATCH_BANNER_REVNG : PATCH_BANNER_GHIDRA}</span>
-      {revng && forkError ? (
-        <span role="alert" data-fork-error className="text-danger">
-          {forkError}
-        </span>
-      ) : null}
-      {revng ? (
-        <button
-          type="button"
-          onClick={onFork}
-          disabled={busy}
-          aria-busy={busy}
-          className="shrink-0 rounded-md border border-patch-amber/60 bg-patch-amber/10 px-[10px] py-[2px] font-medium text-patch-amber transition hover:bg-patch-amber/20 disabled:opacity-60"
-        >
-          {forkPhase === "forking" ? "Forking…" : forkPhase === "analyzing" ? "Analysing…" : "Fork & regen"}
-        </button>
-      ) : null}
+      <span className="min-w-0 truncate" title={PATCH_BANNER_GHIDRA}>
+        {PATCH_BANNER_GHIDRA}
+      </span>
       <button
         type="button"
         aria-label="Dismiss patch notice"

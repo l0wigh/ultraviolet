@@ -11,7 +11,6 @@ import { normalizeEditState } from "../lib/edit-state";
 import type {
   CommandCompletion,
   CommandHelp,
-  PatchForkResult,
   PatchList,
   PatchMutation,
   PatchPreview,
@@ -24,7 +23,6 @@ import type {
   LinearListing,
   Project,
   ServiceErrorBody,
-  SourceKind,
   TypesPayload,
   Engine,
   RzFunctionInfo,
@@ -39,7 +37,6 @@ export const API_BASE = "/api/uv";
  * Base du relais vers le daemon du projet ouvert. Le service l'annonce lui-même
  * au `POST /open` ; c'est la valeur de repli, identique au contrat.
  */
-export const ENGINE_BASE = `${API_BASE}/engine`;
 
 /** Erreur de service, déjà mise en forme pour l'interface. */
 export class ServiceError extends Error {
@@ -79,7 +76,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export interface Health {
   ok: boolean;
   version: string;
-  engine: string;
+  engines: { rizin: string; ghidra: string };
 }
 
 export interface OpenResult {
@@ -87,7 +84,7 @@ export interface OpenResult {
 }
 
 export interface UploadOptions {
-  /** Moteur d'analyse demandé (`revng` par défaut, comme le contrat). */
+  /** Moteur d'analyse demandé (`ancien moteur` par défaut, comme le contrat). */
   engine?: Engine;
   /** Profondeur d'analyse (ghidra seulement) ; ignorée par les autres moteurs. */
   analysis?: "default" | "full";
@@ -110,7 +107,7 @@ export const service = {
     const body = new FormData();
     body.append("file", file, file.name);
     // le service choisit le moteur d'analyse à l'import (`default` ou `rizin`)
-    body.append("engine", options.engine ?? "revng");
+    body.append("engine", options.engine ?? "rizin");
     // `analysis` n'est envoyé que si l'appelant le demande (ghidra)
     if (options.analysis) body.append("analysis", options.analysis);
     return request<Project>("/projects", { method: "POST", body, signal: options.signal });
@@ -182,16 +179,6 @@ export const service = {
   /** `DELETE /api/uv/patches` — revert de tous les patchs. */
   async revertAllPatches(signal?: AbortSignal): Promise<Omit<PatchMutation, "patch">> {
     return request<Omit<PatchMutation, "patch">>("/patches", { method: "DELETE", signal });
-  },
-
-  /** `POST /api/uv/patches/fork` (rev.ng) — nouveau projet à partir du binaire patché. */
-  forkPatched(name?: string, signal?: AbortSignal): Promise<PatchForkResult> {
-    return request<PatchForkResult>("/patches/fork", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(name ? { name } : {}),
-      signal,
-    });
   },
 
   /**
@@ -289,7 +276,3 @@ export const service = {
   },
 };
 
-/** Deux sources seulement : le moteur du projet ouvert, ou la démo embarquée. */
-export function sourceKindForDemo(demo: boolean): SourceKind {
-  return demo ? "samples" : "daemon";
-}

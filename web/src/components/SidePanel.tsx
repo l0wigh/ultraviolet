@@ -106,7 +106,7 @@ interface Props {
   onOpenSegment: (entry: SegmentEntry) => void;
   /**
    * Édition (ghidra uniquement) : renommage d'un segment via `POST /edits`.
-   * Absent = pas d'édition (projet rev.ng, démo).
+   * Absent = pas d'édition (projet l'ancien moteur, démo).
    */
   onEdit?: (action: "rename", target: string, value: string) => Promise<void>;
   /** Appelé après un renommage réussi : la liste des segments se relit. */
@@ -120,8 +120,7 @@ interface Props {
   /** Liens d'export (téléchargement direct par le navigateur). */
   exportBinaryHref?: string;
   exportDifHref?: string;
-  /** Fork du projet patché : rev.ng seulement. */
-  onForkPatched?: () => Promise<void>;
+  /** Fork du projet patché : l'ancien moteur seulement. */
   loadingFunctions: boolean;
   errorFunctions?: string | null;
 }
@@ -155,10 +154,9 @@ export function SidePanel({
   onOpenPatch,
   exportBinaryHref,
   exportDifHref,
-  onForkPatched,
   loadingFunctions,
   errorFunctions,
-  engine = "revng",
+  engine = "rizin",
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
   const [refsShown, setRefsShown] = useState<{ entry: StringEntry; refs: AddressRef[] | null; error: string | null } | null>(null);
@@ -729,15 +727,6 @@ export function SidePanel({
               <a href={exportDifHref ?? "#"} download className="rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
                 Export .dif
               </a>
-              {onForkPatched ? (
-                <button
-                  type="button"
-                  onClick={() => void onForkPatched()}
-                  className="rounded-md border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz"
-                >
-                  Fork patched project
-                </button>
-              ) : null}
             </div>
           </div>
         ) : null}

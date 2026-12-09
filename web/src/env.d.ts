@@ -3,7 +3,6 @@
 /** Variables d'environnement du frontend (préfixe `VITE_` obligatoire). */
 interface ImportMetaEnv {
   /** `1` force le mode démo (échantillons embarqués) en développement. */
-  readonly VITE_UV_DEMO?: "1";
 }
 
 /**

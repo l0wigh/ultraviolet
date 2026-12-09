@@ -28,7 +28,7 @@ describe("adaptateurs", () => {
     ).toEqual({ address: "0x1001846", mnemonic: "jnz", kind: "cjump", target: "0x100196f", targetFunction: null });
   });
 
-  it("dérive kind de rev.ng depuis le texte, cible depuis reference", () => {
+  it("dérive kind de l'ancien moteur depuis le texte, cible depuis reference", () => {
     expect(
       fromDisasmRow({
         address: "0x1001922",
@@ -38,7 +38,7 @@ describe("adaptateurs", () => {
     ).toEqual({ address: "0x1001922", mnemonic: "jnz", kind: "cjump", target: "0x100196f", targetFunction: null });
   });
 
-  it("rev.ng : une référence /function/ est une fonction cible", () => {
+  it("l'ancien moteur : une référence /function/ est une fonction cible", () => {
     expect(
       fromDisasmRow({ address: "0x10017e0", text: "call strlen", reference: "/function/0x1001030:Code_x86_64" }),
     ).toEqual({
@@ -50,7 +50,7 @@ describe("adaptateurs", () => {
     });
   });
 
-  it("rev.ng : une instruction sans cible n'a pas de target", () => {
+  it("l'ancien moteur : une instruction sans cible n'a pas de target", () => {
     expect(fromDisasmRow({ address: "0x10017c0", text: "mov eax, 0", reference: null })).toEqual({
       address: "0x10017c0",
       mnemonic: "mov",

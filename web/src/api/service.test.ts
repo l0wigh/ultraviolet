@@ -4,8 +4,7 @@
  * transitions d'état. Aucun réseau.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ENGINE_BASE, service, ServiceError } from "./service";
-import { createDaemonSource, DaemonError } from "./daemon";
+import { service, ServiceError } from "./service";
 import { FakeService } from "../test/fake-service";
 
 let fake: FakeService;
@@ -102,51 +101,6 @@ describe("cycle d'un projet", () => {
 
     const result = await service.openProject(project.id);
     expect(result).toEqual({ engineBase: "/api/uv/engine" });
-    expect(ENGINE_BASE).toBe("/api/uv/engine");
   });
 });
 
-describe("relais moteur", () => {
-  it("répond 409 no-active-project quand rien n'est ouvert", async () => {
-    // La liste des fonctions vient des index du service ; c'est le relais
-    // d'artefacts qui doit refuser quand aucun projet n'est actif.
-    const source = createDaemonSource({ baseUrl: ENGINE_BASE });
-    const failure = await source.getPtml("/function/0x1000:Code_x86_64", "c").catch((cause: unknown) => cause);
-
-    expect(failure).toBeInstanceOf(DaemonError);
-    expect((failure as DaemonError).status).toBe(409);
-    // la lecture de l'epoch passe en premier : c'est elle qui reçoit le refus
-    expect((failure as DaemonError).message).toContain("409");
-  });
-
-  it("lit la liste des fonctions depuis les index du service", async () => {
-    const project = await service.upload(file("ls", 10));
-    fake.finish(project.id, "ready");
-    await service.openProject(project.id);
-
-    const source = createDaemonSource({ baseUrl: ENGINE_BASE });
-    const functions = await source.listFunctions();
-
-    expect(functions).toHaveLength(1);
-    expect(functions[0].name).toBe("demo_entry");
-    expect(functions[0].id).toBe("/function/0x1000:Code_x86_64");
-    // plus de YAML : la liste vient de /api/uv/index/functions
-    expect(fake.calls.some((call) => call.url === "/api/uv/index/functions")).toBe(true);
-    expect(fake.calls.some((call) => call.url.endsWith("/api/model"))).toBe(false);
-  });
-
-  it("ne parse pas une 500 du moteur (corps texte)", async () => {
-    const project = await service.upload(file("ls", 10));
-    fake.finish(project.id, "ready");
-    await service.openProject(project.id);
-    fake.engineFails = true;
-
-    const source = createDaemonSource({ baseUrl: ENGINE_BASE });
-    const failure = await source.getPtml("/function/0x1000:Code_x86_64", "c").catch((cause: unknown) => cause);
-
-    expect(failure).toBeInstanceOf(DaemonError);
-    expect((failure as DaemonError).status).toBe(500);
-    expect((failure as DaemonError).message).toContain("500");
-    expect((failure as DaemonError).message).not.toContain("Traceback");
-  });
-});

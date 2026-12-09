@@ -63,7 +63,7 @@ export interface SyncMap {
 
 /**
  * Ligne C d'une instruction : celle de ses expressions, sinon celle de
- * l'instruction **précédente la plus proche** qui en a une (le PTML de rev.ng
+ * l'instruction **précédente la plus proche** qui en a une (le PTML de l'ancien moteur
  * n'attache pas d'expression à toutes les instructions : prologue, dépilage,
  * sauts…). `null` si aucune instruction en amont n'a de ligne C.
  */
