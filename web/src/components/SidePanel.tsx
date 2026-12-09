@@ -121,7 +121,6 @@ interface Props {
   exportBinaryHref?: string;
   exportDifHref?: string;
   /** Fork du projet patché : rev.ng seulement. */
-  onForkPatched?: () => Promise<void>;
   loadingFunctions: boolean;
   errorFunctions?: string | null;
 }
@@ -155,10 +154,9 @@ export function SidePanel({
   onOpenPatch,
   exportBinaryHref,
   exportDifHref,
-  onForkPatched,
   loadingFunctions,
   errorFunctions,
-  engine = "revng",
+  engine = "rizin",
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
   const [refsShown, setRefsShown] = useState<{ entry: StringEntry; refs: AddressRef[] | null; error: string | null } | null>(null);
@@ -729,15 +727,6 @@ export function SidePanel({
               <a href={exportDifHref ?? "#"} download className="rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac hover:text-soft-quartz">
                 Export .dif
               </a>
-              {onForkPatched ? (
-                <button
-                  type="button"
-                  onClick={() => void onForkPatched()}
-                  className="rounded-md border border-horizon-glow/60 px-2 py-[1px] text-soft-quartz"
-                >
-                  Fork patched project
-                </button>
-              ) : null}
             </div>
           </div>
         ) : null}

@@ -655,7 +655,6 @@ export const ENGINE_LABEL: Record<Engine, string> = {
 
 /** Libellé complet de l'option d'import. */
 export const ENGINE_OPTION_LABEL: Record<Engine, string> = {
-  revng: "rev.ng",
   rizin: "Rizin (Ghidra decompiler)",
   ghidra: "Ghidra",
 };

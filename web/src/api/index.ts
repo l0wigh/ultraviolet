@@ -1,21 +1,10 @@
 /**
- * Point d'entrée unique de la couche données.
+ * Point d'entrée de la couche données : le **service local**, même origine.
  *
- * Deux sources, et deux seulement :
- *   1. le **moteur** du projet ouvert — toujours via le service local, même
- *      origine (`/api/uv/engine`), qui relaie vers le daemon du projet ;
- *   2. les **échantillons embarqués**, uniquement en démo explicite (`?demo=1`)
- *      ou dans les tests.
- *
- * Plus de bascule silencieuse : si le service ou le moteur ne répond pas,
- * l'interface affiche l'erreur au lieu de montrer des données de démonstration.
+ * Plus de source « daemon » ni d'échantillons de démonstration : le moteur du
+ * projet est toujours lu à travers les routes `/api/uv/*` du service.
  */
-import { createDaemonSource } from "./daemon";
-import { createSamplesSource } from "./samples";
-import { ENGINE_BASE } from "./service";
-import type { ProjectSource } from "./types";
-
-export { API_BASE, ENGINE_BASE, ServiceError, service } from "./service";
+export { API_BASE, ServiceError, service } from "./service";
 export type { Health, OpenResult } from "./service";
 export type {
   CurrentValue,
@@ -34,24 +23,12 @@ export type {
   TypesPayload,
 } from "./types";
 
-/** Démo explicite : `?demo=1`, ou `VITE_UV_DEMO=1` en développement. */
+/**
+ * Démo explicite : `?demo=1`.
+ * Conservé tant que `<Home demo={isDemoMode()}>` existe dans `App.tsx`
+ * (retrait par dev-frontend).
+ */
 export function isDemoMode(): boolean {
   const param = new URLSearchParams(window.location.search).get("demo");
-  if (param === "1" || param === "true") return true;
-  return import.meta.env.VITE_UV_DEMO === "1";
-}
-
-/** Source « moteur » : le relais du service, jamais une URL directe. */
-export function engineSource(): ProjectSource {
-  return createDaemonSource({ baseUrl: ENGINE_BASE });
-}
-
-/** Source de démonstration (échantillons embarqués). */
-export function demoSampleSource(): ProjectSource {
-  return createSamplesSource({ note: "Demo mode — bundled samples" });
-}
-
-/** Sélection explicite, utilisée par les tests. */
-export function sourceFor(demo: boolean): ProjectSource {
-  return demo ? demoSampleSource() : engineSource();
+  return param === "1" || param === "true";
 }
