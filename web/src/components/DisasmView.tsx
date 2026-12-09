@@ -1084,7 +1084,7 @@ export function DisasmView({
           />
         ) : (
         <div
-          title="↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · N rename · H/R operand · G jump"
+          aria-description="↑↓ move · PgUp/PgDn · Home/End · Enter follow · Esc/Alt+← back · X xrefs · ; comment · N rename · H/R operand · G jump"
           ref={scroller}
           onContextMenu={openNumberMenu}
           data-pane="asm"
