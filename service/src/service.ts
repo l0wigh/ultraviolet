@@ -4295,14 +4295,12 @@ export class UltravioletService {
 			return json(ghidraEditState(this.#history.load(activeId)));
 		}
 
-		if (!this.#daemonServes(activeId)) {
-			const ensured = await this.#ensureDaemon(activeId, "fail-fast");
-			if (!ensured.ok) return apiError(ensured.code, ensured.message, 503);
-		}
-		const epoch = await this.#withEngineLock(() => this.#engineEpoch());
-		if (epoch instanceof Response) return epoch;
-		if (epoch === null) return apiError("engine-down", "The engine daemon is not answering.", 503);
-		return json(this.#editStateFor(activeId, epoch));
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
+		);
 	}
 
 	/** `POST /api/uv/edits` — applique une intention (rename / comment). */
@@ -4339,26 +4337,12 @@ export class UltravioletService {
 		}
 		// Opérations structurelles : par moteur, selon ce que le moteur sait faire.
 		//  - rizin : tout sauf `disassemble` (contrat) ;
-		//  - rev.ng : `create-function` et `delete-function` seulement (diff sur
-		//    `/Functions`) ;
 		//  - ghidra : tout.
 		if (structuralAction) {
 			const engine = this.#engineOf(activeId);
 			if (engine === "rizin" && action === "disassemble") {
 				return apiError("unsupported-for-engine", "\"disassemble\" is not available for the rizin engine.", 422);
 			}
-			if (engine === "revng" && action !== "create-function" && action !== "delete-function") {
-				return apiError(
-					"unsupported-for-engine",
-					`"${String(action)}" is not available for the revng engine (create-function, delete-function only).`,
-					422,
-				);
-			}
-		}
-		// La signature complète n'existe que côté ghidra : rizin et rev.ng la
-		// refusent comme le reste de leurs éditions non portées.
-		if (action === "signature" && this.#engineOf(activeId) === "revng") {
-			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra and rizin engines.", 501);
 		}
 		if (functionAction) {
 			if (this.#engineOf(activeId) !== "rizin") {
@@ -4454,20 +4438,17 @@ export class UltravioletService {
 		if (action === "signature") {
 			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
 		}
-		// Actions structurelles : rizin (journal + rejeu) ou rev.ng (diff).
+		// Actions structurelles : rizin et ghidra (journal + rejeu).
 		if (structuralAction) {
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
-			if (this.#engineOf(activeId) === "rizin") {
-				const active = this.#rzActive();
-				if (active instanceof Response) return active;
-				const applied = await this.#rzApplyOne(active, action as RzStructureAction, target, value);
-				if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-				const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
-				this.#rzJournalSave(activeId, journal);
-				this.#rzInvalidateLists(activeId);
-				return json(this.#rzEditState(activeId));
-			}
-			return this.#revngStructure(activeId, action as StructureAction, target, value);
+			const active = this.#rzActive();
+			if (active instanceof Response) return active;
+			const applied = await this.#rzApplyOne(active, action as RzStructureAction, target, value);
+			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
+			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
+			this.#rzJournalSave(activeId, journal);
+			this.#rzInvalidateLists(activeId);
+			return json(this.#rzEditState(activeId));
 		}
 		const validation = action === "rename" ? validateRename(value) : validateComment(value);
 		if (!validation.ok) return apiError(validation.code, validation.message, 400);
@@ -4484,15 +4465,12 @@ export class UltravioletService {
 			return json(this.#rzEditState(activeId));
 		}
 
-		if (!this.#daemonServes(activeId)) {
-			const ensured = await this.#ensureDaemon(activeId, "fail-fast");
-			if (!ensured.ok) return apiError(ensured.code, ensured.message, 503);
-		}
-
-		const outcome = await this.#withEngineLock(() =>
-			this.#applyIntent(activeId, action, target, wanted),
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
 		);
-		return outcome;
 	}
 
 	/**
@@ -5657,12 +5635,12 @@ export class UltravioletService {
 			const model = await this.#rzModel(active);
 			return json({ epoch: 0, engine: "rizin", names: buildRizinNames(model) });
 		}
-		const data = await this.#navData();
-		if (data instanceof Response) return data;
-		return json({
-			epoch: data.epoch,
-			names: buildNames(data.functions, data.imports, data.strings, data.renamed, data.relays),
-		});
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
+		);
 	}
 
 	/** `GET /api/uv/index/exports` — peut être vide (c'est le cas de `ls`). */
@@ -5695,9 +5673,8 @@ export class UltravioletService {
 			address: hex(entry.address),
 			...(entry.target ? { target: entry.target } : {}),
 		}));
-		const epoch = await this.#currentEpoch(active.id);
-		if (epoch instanceof Response) return epoch;
-		return json({ epoch, exports });
+		// Les exports viennent du fichier lui-même, pas d'un moteur.
+		return json({ epoch: 0, exports });
 	}
 
 	/** `GET /api/uv/index/segments` — segments avec permissions réelles. */
@@ -5727,9 +5704,12 @@ export class UltravioletService {
 				})),
 			});
 		}
-		const data = await this.#navData();
-		if (data instanceof Response) return data;
-		return json({ epoch: data.epoch, segments: data.segments });
+		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		return apiError(
+			"not-implemented-for-engine",
+			"This route is served directly by the rizin and ghidra engines.",
+			501,
+		);
 	}
 
 	/** `GET /api/uv/disasm/lines?function=` — instructions, octets réels, commentaires. */
