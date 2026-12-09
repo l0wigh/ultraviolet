@@ -65,6 +65,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("position de la bulle", () => {
+  it("reste dans la fenêtre : jamais sur le dock en bas", () => {
+    Object.defineProperty(window, "innerHeight", { value: 600, configurable: true });
+    render(<Harness />);
+    fireEvent.mouseEnter(screen.getByText("hover internal"), { clientX: 40, clientY: 590 });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    const top = Number.parseInt((screen.getByRole("tooltip") as HTMLElement).style.top, 10);
+    expect(top + 256).toBeLessThanOrEqual(600);
+  });
+});
+
 describe("previewFromLines", () => {
   it("prend 8 instructions au plus à partir de la cible", () => {
     const many = Array.from({ length: 12 }, (_, index) => line(`0x${(0x10 + index).toString(16)}`));

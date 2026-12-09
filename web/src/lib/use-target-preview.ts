@@ -26,6 +26,9 @@ interface Options {
   delayMs?: number;
 }
 
+/** Hauteur maximale de la bulle (`max-h-64`) : elle ne doit jamais dépasser le bas de la fenêtre. */
+const PREVIEW_MAX_HEIGHT = 256;
+
 export function useTargetPreview({ lines, textOf, loadExternal, delayMs = PREVIEW_DELAY_MS }: Options) {
   const [state, setState] = useState<PreviewState | null>(null);
   const timer = useRef<number | null>(null);
@@ -47,8 +50,9 @@ export function useTargetPreview({ lines, textOf, loadExternal, delayMs = PREVIE
   }, [cancel]);
 
   const enter = useCallback(
-    (address: string, title: string, point: { x: number; y: number }) => {
+    (address: string, title: string, cursor: { x: number; y: number }) => {
       cancel();
+      const point = { x: cursor.x, y: Math.max(0, Math.min(cursor.y, window.innerHeight - PREVIEW_MAX_HEIGHT)) };
       timer.current = window.setTimeout(() => {
         const internal = previewFromLines(address, lines, textOf);
         if (internal) {
