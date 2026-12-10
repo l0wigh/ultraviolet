@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { AsmRef } from "./AsmComment";
-import { CARD_CLASS, CARD_HEAD_CLASS } from "./InlineEditor";
+import { CARD_CLASS, CARD_HEAD_CLASS, SAVE_CLASS } from "./InlineEditor";
 import { functionAddress, type RefDetails, type RefDisplayKind, type RefXref } from "../lib/ref-details";
 
 /** Ce que le popover demande à son hôte : données, navigation, actions. */
@@ -248,7 +248,7 @@ export function InlineRefPopover({ inlineRef, details, anchor, inspector, onClos
         </div>
 
         <div className="flex items-center gap-1.5 pt-0.5">
-          <button type="button" onClick={listing} className={SECONDARY_CLASS}>
+          <button type="button" onClick={listing} className={SAVE_CLASS}>
             Open in Listing
           </button>
           {inspector.onShowHex && !(details && details.fileOffset === null) ? (
