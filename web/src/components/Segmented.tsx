@@ -45,6 +45,7 @@ export function Segmented({ label, segments, size = "md", fill = false, bare = f
       ref={roving.ref}
       onKeyDown={roving.onKeyDown}
       role="group"
+      data-segmented=""
       aria-label={label}
       className={[
         "items-center gap-[2px]",

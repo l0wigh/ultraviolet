@@ -755,6 +755,11 @@ html[data-theme="light"] [data-debug-tab][aria-selected="true"] {
   background-color: color-mix(in oklab, var(--color-ultraviolet-core) 12%, transparent);
 }
 
+html[data-theme="light"] [data-side-tab][aria-pressed="true"],
+html[data-theme="light"] [data-segmented] > button[aria-pressed="true"] {
+  background-color: color-mix(in oklab, var(--color-ultraviolet-core) 12%, transparent);
+}
+
 /* ligne d'ASM qui utilise la string d'une ref cliquée : plus forte que la
    sélection (même teinte que `bg-horizon-glow/20` du C) */
 [data-row][data-ref-mark="true"] {
