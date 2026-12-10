@@ -5,6 +5,8 @@
 export type EditorTargetKind = "var" | "fn" | "global" | "flag" | "type" | "field" | "addr";
 
 export function editorTargetKind(target: string): EditorTargetKind {
+  // Locale ou paramètre d'une fonction : une variable, pas la fonction elle-même.
+  if (/^\/function\/[^/]+\/(local|param)\//.test(target)) return "var";
   if (target.startsWith("/function/") || target.startsWith("/dynamic-function/")) return "fn";
   if (target.startsWith("/global/")) return "global";
   if (target.startsWith("/struct-field/")) return "field";
