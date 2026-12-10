@@ -23,6 +23,7 @@ import { escapeHtml } from "../lib/disasm";
 import { branchKindOf } from "../lib/branch";
 import { branchOutcome } from "../lib/branch-outcome";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
+import { EditorModal } from "./EditorModal";
 import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
 import { useFollowStop } from "../lib/use-follow-stop";
@@ -717,7 +718,7 @@ export function LinearListing({
         })}
       </div>
       {typeEditor ? (
-        <div className="shrink-0 border-t border-glass-white-10 p-2" data-type-editor={typeEditor.address}>
+        <EditorModal label="Change type editor" data-type-editor={typeEditor.address} onCancel={() => setTypeEditor(null)}>
           <InlineEditor
             action="retype"
             variant="inline"
@@ -729,10 +730,10 @@ export function LinearListing({
             onSubmit={() => void submitType()}
             onCancel={() => setTypeEditor(null)}
           />
-        </div>
+        </EditorModal>
       ) : null}
       {functionNameEditor ? (
-        <div className="shrink-0 border-t border-glass-white-10 p-2" data-function-name-editor={functionNameEditor.address}>
+        <EditorModal label="Rename function editor" data-function-name-editor={functionNameEditor.address} onCancel={() => setFunctionNameEditor(null)}>
           <InlineEditor
             action="rename"
             label="Function name"
@@ -745,10 +746,10 @@ export function LinearListing({
             onSubmit={() => void submitFunctionName()}
             onCancel={() => setFunctionNameEditor(null)}
           />
-        </div>
+        </EditorModal>
       ) : null}
       {globalEditor ? (
-        <div className="shrink-0 border-t border-glass-white-10 p-2" data-global-editor={globalEditor.kind}>
+        <EditorModal label="Global editor" data-global-editor={globalEditor.kind} onCancel={() => setGlobalEditor(null)}>
           <InlineEditor
             action={globalEditor.kind === "retype-global" || globalEditor.kind === "convert-global" || globalEditor.kind === "create-type" ? "retype" : "rename"}
             label={
@@ -770,7 +771,7 @@ export function LinearListing({
             onSubmit={() => void submitGlobal()}
             onCancel={() => setGlobalEditor(null)}
           />
-        </div>
+        </EditorModal>
       ) : null}
     </div>
   );
