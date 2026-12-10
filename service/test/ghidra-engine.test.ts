@@ -387,10 +387,10 @@ describe("Bloc E — désassemblage ghidra", () => {
 			target: call.target,
 			targetFunction: call.targetFunction,
 		}).toEqual({
-			address: "0x404a4b", bytes: "e800000000", mnemonic: "CALL", operands: "getopt_long",
+			address: "0x404a4b", bytes: "e800000000", mnemonic: "call", operands: "getopt_long",
 			kind: "call", target: "0x404260", targetFunction: "/function/0x404260:Code_x86_64",
 		});
-		expect(call.tokens!.map((token) => token.text).join("")).toBe("CALL getopt_long");
+		expect(call.tokens!.map((token) => token.text).join("")).toBe("call getopt_long");
 	});
 
 	test("RET est classé `ret`, une instruction inconnue `other`", () => {

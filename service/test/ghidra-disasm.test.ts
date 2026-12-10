@@ -103,13 +103,13 @@ describe("tokenisation du désassemblage ghidra", () => {
 		}
 	});
 
-	test("`MOV RAX,0x1234` : mnémonique, registre et immédiat sont colorés", () => {
+	test("`MOV RAX,0x1234` (Ghidra) : mnémonique, registre et immédiat sont colorés, en minuscules", () => {
 		const tokens = disasm.instructions[0]!.tokens!;
 		const kinds = tokens.map((token) => token.token);
 		expect(kinds).toContain("asm.mnemonic");
 		expect(kinds).toContain("asm.register");
 		expect(kinds).toContain("asm.immediate-value");
-		const register = tokens.find((token) => token.text === "RAX");
+		const register = tokens.find((token) => token.text === "rax");
 		expect(register!.token).toBe("asm.register");
 		const immediate = tokens.find((token) => token.text === "0x1234");
 		expect(immediate!.token).toBe("asm.immediate-value");
@@ -179,7 +179,7 @@ describe("réécriture des adresses d'opérandes", () => {
 	const result = ghidraDisasm(parsed, rebaseMap, "/function/0x404000:Code_x86_64")!;
 
 	test("une adresse dans `[0x…]` est réécrite dans l'espace service", () => {
-		expect(result.instructions[0]!.operands).toBe("RSI,[0x41d838]");
+		expect(result.instructions[0]!.operands).toBe("rsi,[0x41d838]");
 	});
 
 	test("une cible d'appel est réécrite et recentrée sans zéros de tête", () => {
@@ -187,8 +187,8 @@ describe("réécriture des adresses d'opérandes", () => {
 	});
 
 	test("les immédiats qui ne sont pas des adresses de l'image ne bougent pas", () => {
-		expect(result.instructions[2]!.operands).toBe("EAX,0xffffff");
-		expect(result.instructions[3]!.operands).toBe("RAX,0x28");
+		expect(result.instructions[2]!.operands).toBe("eax,0xffffff");
+		expect(result.instructions[3]!.operands).toBe("rax,0x28");
 	});
 
 	test("l'invariant des jetons tient sur les opérandes réécrits", () => {
@@ -205,7 +205,7 @@ describe("réécriture des adresses d'opérandes", () => {
 		const withString = { ...REBASE, xrefs: [{ from: "00104000", to: "0011d838", type: "READ" }] };
 		const parsedRefs = ghidraAddressRefs(parseGhidraModel(JSON.stringify(withString))!, rebaseMap, 0x41d838);
 		expect(parsedRefs.length).toBe(1);
-		expect(parsedRefs[0]!.text).toBe("LEA RSI,[0x41d838]");
+		expect(parsedRefs[0]!.text).toBe("lea rsi,[0x41d838]");
 		expect(parsedRefs[0]!.function).toBe("/function/0x404000:Code_x86_64");
 	});
 
