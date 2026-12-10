@@ -33,7 +33,8 @@ import { AsmGraph } from "./AsmGraph";
 import { buildCfg } from "../lib/cfg";
 import { CallsWindow } from "./CallsWindow";
 import { followIntoView } from "../lib/follow";
-import { editorTargetKind } from "../lib/editor-target";
+import { editorTargetKind, editorTitle } from "../lib/editor-target";
+import { EditorModal } from "./EditorModal";
 import { InlineEditor } from "./InlineEditor";
 import { TypeEditor } from "./TypeEditor";
 import { SignatureEditor } from "./SignatureEditor";
@@ -2358,42 +2359,44 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
-      {editor ? (
-        <div className={editor.action === "signature" && engine === "rizin" ? "shrink-0 border-b border-glass-white-10 p-2" : "shrink-0 border-b border-border bg-well/60 p-3"}>
-          {editor.action === "signature" && engine === "rizin" ? (
-            <SignatureEditor
-              value={editor.value}
-              returnType={editor.returnType ?? ""}
-              error={editor.error}
-              saving={editor.saving}
-              disabled={editor.saving}
-              types={editor.types}
-              lockReturn
-              onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
-              onSubmit={() => void submitEditor()}
-              onCancel={() => setEditor(null)}
-            />
-          ) : (
-            <InlineEditor
-              variant="inline"
-              action={editor.action}
-              targetKind={editorTargetKind(editor.target)}
-              targetName={editor.targetName}
-              value={editor.value}
-              error={editor.error}
-              saving={editor.saving}
-              disabled={editor.saving}
-              types={editor.types}
-              onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
-              onSubmit={() => void submitEditor()}
-              onCancel={() => setEditor(null)}
-            />
-          )}
+      {editor && editor.action === "signature" && engine === "rizin" ? (
+        <div className="shrink-0 border-b border-glass-white-10 p-2">
+          <SignatureEditor
+            value={editor.value}
+            returnType={editor.returnType ?? ""}
+            error={editor.error}
+            saving={editor.saving}
+            disabled={editor.saving}
+            types={editor.types}
+            lockReturn
+            onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitEditor()}
+            onCancel={() => setEditor(null)}
+          />
         </div>
       ) : null}
 
+      {editor && !(editor.action === "signature" && engine === "rizin") ? (
+        <EditorModal label={`${editorTitle(editor.action, editorTargetKind(editor.target))} editor`} onCancel={() => setEditor(null)}>
+          <InlineEditor
+            variant="inline"
+            action={editor.action}
+            targetKind={editorTargetKind(editor.target)}
+            targetName={editor.targetName}
+            value={editor.value}
+            error={editor.error}
+            saving={editor.saving}
+            disabled={editor.saving}
+            types={editor.types}
+            onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
+            onSubmit={() => void submitEditor()}
+            onCancel={() => setEditor(null)}
+          />
+        </EditorModal>
+      ) : null}
+
       {functionNameEditor ? (
-        <div className="shrink-0 border-b border-border bg-well/60 p-3">
+        <EditorModal label="Rename function editor" onCancel={() => setFunctionNameEditor(null)}>
           <InlineEditor
             variant="inline"
             action="rename"
@@ -2410,11 +2413,11 @@ export function RizinWorkspace({
             onSubmit={() => void submitFunctionName()}
             onCancel={() => setFunctionNameEditor(null)}
           />
-        </div>
+        </EditorModal>
       ) : null}
 
       {globalEditor ? (
-        <div className="shrink-0 border-b border-border bg-well/60 p-3" data-global-editor={globalEditor.kind}>
+        <EditorModal label="Global editor" data-global-editor={globalEditor.kind} onCancel={() => setGlobalEditor(null)}>
           <InlineEditor
             variant="inline"
             targetKind={globalEditor.kind === "rename-flag" ? "flag" : globalEditor.kind === "create-name" ? "addr" : "global"}
@@ -2438,7 +2441,7 @@ export function RizinWorkspace({
             onSubmit={() => void submitGlobalEditor()}
             onCancel={() => setGlobalEditor(null)}
           />
-        </div>
+        </EditorModal>
       ) : null}
 
       {typeEditor ? (
