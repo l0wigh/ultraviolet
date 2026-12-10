@@ -600,7 +600,7 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 		for (const line of fn.lines) {
 			const raw = parseHex(line.address);
 			if (raw !== null) {
-				text.set(toServiceAddress(model, map, raw), rebaseOperandAddresses(model, map, line.text ?? ""));
+				text.set(toServiceAddress(model, map, raw), lowerAsmLine(line, rebaseOperandAddresses(model, map, line.text ?? "")));
 			}
 		}
 	}
@@ -1240,11 +1240,67 @@ const X86_64_REGISTERS: ReadonlySet<string> = new Set(
 		"r8b","r9b","r10b","r11b","r12b","r13b","r14b","r15b",
 		"xmm0","xmm1","xmm2","xmm3","xmm4","xmm5","xmm6","xmm7",
 		"xmm8","xmm9","xmm10","xmm11","xmm12","xmm13","xmm14","xmm15",
-		"ymm0","ymm1","ymm2","ymm3","ymm4","ymm5","ymm6","ymm7",
 		"cs","ds","es","fs","gs","ss",
 		"eflags","rflags","mxcsr",
+		...Array.from({ length: 32 }, (_, index) => `ymm${index}`),
+		...Array.from({ length: 32 }, (_, index) => `zmm${index}`),
+		...Array.from({ length: 16 }, (_, index) => `xmm${index + 16}`),
+		...Array.from({ length: 8 }, (_, index) => `st${index}`),
+		...Array.from({ length: 8 }, (_, index) => `mm${index}`),
+		...Array.from({ length: 8 }, (_, index) => `k${index}`),
+		...Array.from({ length: 9 }, (_, index) => `cr${index}`),
+		...Array.from({ length: 8 }, (_, index) => `dr${index}`),
 	].map((name) => name.toLowerCase()),
 );
+
+/** Qualificatifs de taille de Ghidra (`qword ptr`, `short`…) : du vocabulaire d'instruction, pas des noms. */
+const SIZE_KEYWORDS: ReadonlySet<string> = new Set([
+	"byte", "word", "dword", "qword", "tbyte", "oword", "xmmword", "ymmword", "zmmword", "ptr", "near", "far", "short",
+]);
+/** Préfixes qui, s'ils sont seuls dans le mnémonique, sont suivis du vrai mnémonique dans les opérandes. */
+const MNEMONIC_PREFIX_WORDS: ReadonlySet<string> = new Set(["rep", "repe", "repne", "repnz", "repz", "lock", "bnd", "notrack"]);
+
+/**
+ * Casse d'affichage d'une instruction Ghidra : Ghidra écrit tout en majuscules
+ * (`MOV RSI,0x4030e0`), l'interface veut `mov rsi,0x4030e0`.
+ *
+ * Seule l'**instruction** passe en minuscules : le mnémonique, les registres
+ * et les qualificatifs de taille. Tout le reste garde sa casse exacte — noms de
+ * symboles, labels et fonctions (`FUN_00401000`, `[->__libc_start_main]`, noms
+ * donnés par l'utilisateur), littéraux entre guillemets. Les registres dans un
+ * opérande mémoire (`[RAX + 0x8]`) sont donc traités mot à mot, pas en bloc.
+ */
+export function lowerAsmOperands(operands: string, afterPrefix = false): string {
+	let first = afterPrefix;
+	// Un littéral entre guillemets passe tel quel ; `(?<![\w.])` écarte les chiffres hexadécimaux (`0xAB`).
+	return operands.replace(/"[^"]*"|'[^']*'|(?<![\w.])[A-Za-z_][\w.]*/g, (word) => {
+		const lower = word.toLowerCase();
+		const isWord = /^[A-Za-z_]/.test(word);
+		const promote = first && isWord;
+		if (isWord) first = false;
+		return promote || (isWord && (X86_64_REGISTERS.has(lower) || SIZE_KEYWORDS.has(lower))) ? lower : word;
+	});
+}
+
+/** Mnémonique + opérandes d'une instruction Ghidra, en minuscules (voir `lowerAsmOperands`). */
+export function lowerAsmInstruction(mnemonic: string, operands: string): { mnemonic: string; operands: string } {
+	const lowerMnemonic = mnemonic.toLowerCase();
+	return { mnemonic: lowerMnemonic, operands: lowerAsmOperands(operands, MNEMONIC_PREFIX_WORDS.has(lowerMnemonic)) };
+}
+
+/** Texte `mnémonique opérandes` d'une ligne du modèle, en minuscules (références croisées). */
+function lowerAsmLine(line: { text?: string; mnemonic?: string }, rebasedText: string): string {
+	const mnemonic = line.mnemonic ?? "";
+	if (mnemonic.length > 0 && rebasedText.startsWith(mnemonic)) {
+		const lowered = lowerAsmInstruction(mnemonic, rebasedText.slice(mnemonic.length));
+		return `${lowered.mnemonic}${lowered.operands}`;
+	}
+	// Sans mnémonique exporté : le premier mot du texte en tient lieu.
+	const split = /^(\S+)([\s\S]*)$/.exec(rebasedText);
+	if (!split) return rebasedText;
+	const lowered = lowerAsmInstruction(split[1]!, split[2]!);
+	return `${lowered.mnemonic}${lowered.operands}`;
+}
 
 /**
  * Classe un jeton C. L'ordre compte : un nom d'appel (`c.function`) et une
@@ -1525,23 +1581,26 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		// Adresses d'opérandes dans **notre** espace, comme avant et rizin :
 		// sinon l'utilisateur lit des adresses qui n'existent nulle part ailleurs
 		// (`G` échoue, xrefs et hex ne correspondent pas).
-		const operands = rebaseOperandAddresses(model, map, line.operands ?? "");
+		const rebased = rebaseOperandAddresses(model, map, line.operands ?? "");
+		// Affichage en minuscules (mnémonique, registres, tailles) ; la résolution
+		// des références, elle, lit les opérandes d'origine.
+		const { mnemonic, operands } = lowerAsmInstruction(line.mnemonic, rebased);
 		// Pas de `ref` sur un saut ou un appel **direct** : `target` le dit déjà.
 		// Un appel indirect (`call qword ptr [GOT]`) garde la sienne, c'est
 		// justement là que le nom de l'import est utile.
 		const controlFlow = kind === "call" || kind === "jump" || kind === "cjump" || kind === "ret";
 		const ref =
-			(controlFlow && to !== null) || !looksAddressLike(operands) ? null : refOfOperands(operands, refAt);
+			(controlFlow && to !== null) || !looksAddressLike(rebased) ? null : refOfOperands(rebased, refAt);
 		return {
 			address: instruction === null ? line.address : `0x${instruction.toString(16)}`,
 			bytes: line.bytes,
-			mnemonic: line.mnemonic,
+			mnemonic,
 			operands,
 			// L'interface colore sur `tokens` : la tokenisation vient de
 			// `rizin-format` (référence partagée), pas d'une copie.
 			// Jetons recalculés sur les opérandes **rebasés** : l'invariant
 			// `tokens.join("") === mnemonic + " " + operands` reste vrai.
-			tokens: tokenizeInstruction(line.mnemonic, operands, context),
+			tokens: tokenizeInstruction(mnemonic, operands, context),
 			...(kind ? { kind } : {}),
 			...(to === null ? {} : { target: `0x${to.toString(16)}` }),
 			...(to === null || !starts.has(to) ? {} : { targetFunction: `/function/0x${to.toString(16)}:Code_x86_64` }),
