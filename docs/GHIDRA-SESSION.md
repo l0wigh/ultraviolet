@@ -177,3 +177,57 @@ docker exec uv-integ bun /tmp/g0/spike-driver.ts read /tmp/g0/proj ls --addr 001
 # bench (un seul Ghidra à la fois dans uv-integ)
 bun service/scripts/bench-ghidra.ts --url http://127.0.0.1:7778
 ```
+
+---
+
+# G1 : la session en service (résultats)
+
+Contrat : `docs/CONTRACT-ghidra-session.md`. Code : `service/ghidra-scripts/UvServer.java`, `service/src/engines/ghidra-session.ts`, `GhidraEngine` (`openSession` / `closeSession`). Preuves brutes : `docs/evidence-g1/`.
+
+## Bench avant / après (`ls-x64`, `uv-integ`, image construite depuis la branche)
+
+| | `import_ms` | `edit_p50_ms` | `decompile_ms` |
+|---|---|---|---|
+| Avant G1 (référence G0) | 31 783 | **18 432** | 124 |
+| Après G1, session | 30 035 | **508** | 72 |
+| Après G1, `UV_GHIDRA_SESSION=0` (repli) | 30 494 | 17 730 | 77 |
+
+```
+après  : {"import_ms":30035,"edit_p50_ms":508,"decompile_ms":72}
+repli  : {"import_ms":30494,"edit_p50_ms":17730,"decompile_ms":77}
+```
+
+- Les 10 éditions de la session : 7 633 (la première absorbe le démarrage de la session, car le bench édite aussitôt après `open`), puis 457, 516, 482, 511, 535, 525, 504, 466, 489 ms.
+- **Gain : 18 432 ms → 508 ms (÷ 36)**, cible `< 1 500 ms` tenue. Le repli rejoue l'ancien chemin à l'identique (17,7 s).
+- Le bench ne mesure pas `ready` de la session : le démarrage (~9 s) est payé à l'ouverture du projet, en tâche de fond.
+
+## Test d'intégration (Ghidra réel, `uv-integ`)
+
+`UV_GHIDRA_IT=1 bun test test/ghidra-session.it.test.ts` (`evidence-g1/ghidra-session.it.log`) :
+
+```
+[it] import ready en 30084 ms
+[it] renommages (ms) : 501, 482, 424, 535, 453, 425, 424, 414, 453, 457 ; p50 = 453
+(pass) … 10 renommages : p50 < 1 500 ms, présents dans l'index, durables après un crash de la session
+ 1 pass / 0 fail / 52 expect() calls
+```
+
+Le test importe `ls-x64`, renomme 10 fonctions différentes via `POST /api/uv/edits` (chacune est dans `GET /api/uv/index/functions` aussitôt), vérifie qu'il n'y a **qu'une** JVM de session, la tue par `kill -9`, remonte un service neuf sur les mêmes données (noms présents), puis fait un ré-export complet avec un `analyzeHeadless` frais : les 11 noms sont lus **dans le projet `.gpr`**, pas dans le `model.json` patché par le service.
+
+Le test sait échouer : avec la sauvegarde retirée de `UvServer.java`, il échoue sur la dernière assertion (`evidence-g1/ghidra-session.it.mutation-no-save.log`, `Expected: true / Received: false`).
+
+## Décisions et constats
+
+- **Une édition = une transaction = une sauvegarde** (règle 4 du G0) : 160 à 200 ms de sauvegarde incluses dans les ~450 ms mesurés ; l'annulation Ghidra a la granularité d'une édition.
+- **`apply` reçoit `intentPath`** (le fichier que le service écrivait déjà) plutôt que l'intention en ligne : le JSON reste exactement celui de l'ancien chemin. `intent` (objet) est aussi accepté ; Gson est alors configuré avec `disableHtmlEscaping()`, car `ApplyEdit` ne décode pas les échappements unicode (`<`, `&`, `=` deviendraient `\u003c`…).
+- **`writer` est `null` en headless** : `UvServer` ne l'utilise pas ; le journal d'`ApplyEdit` sort sur stdout (lignes ignorées par le client) et la réponse `UVRPC` suit toujours une ligne complète.
+- **Les commentaires Java sont lus pour `\u`** : un commentaire contenant `\u003c` ne compile pas (`illegal unicode escape`).
+- **Repli automatique** : si la session est absente, morte ou dépasse son délai, `applyEdit` retombe sur un processus par édition (journal `session ghidra défaillante … repli`), après avoir tué la session et attendu la fin du processus (5 s max) pour libérer le `.gpr`.
+- **Fermeture** : inactivité (`UV_GHIDRA_IDLE_MS`, 10 min), changement de projet actif, suppression du projet, arrêt du service, avant `start` et `reexport`. Après un `reexport`, la session est rouverte en tâche de fond si elle existait, pour que l'édition suivante ne paie pas le démarrage.
+- **Crash du service** : si le service meurt, l'EOF de stdin termine la boucle de `UvServer` et la JVM sort seule ; si elle est tuée (`kill -9`), les éditions sont déjà sur disque.
+- **Tests existants** : un préchargement (`service/bunfig.toml`, `service/test/preload.ts`) met `UV_GHIDRA_SESSION=0` pour toute la suite : les anciens tests à faux `analyzeHeadless` attendent un processus par édition. Les nouveaux tests de session l'activent explicitement.
+
+## Reste (hors G1)
+
+- Mémoire en charge : 434 Mo au repos (G0). Le pic d'une décompilation de très grosse fonction en session n'est pas mesuré.
+- `ExportModel` (import, `reexport`) et `ExportBinary` passent toujours par un processus à part ; ils ferment la session avant. Le plan les rapproche de la session aux blocs suivants (G2, G4).

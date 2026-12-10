@@ -63,14 +63,14 @@ describe.skipIf(!IT)("session Ghidra persistante (Ghidra réel, UV_GHIDRA_IT=1)"
 		return (path: string, init?: RequestInit) => app.fetch(new Request(`http://127.0.0.1:7777${path}`, init));
 	};
 
-	const sessionPids = (): number[] => {
-		const out = Bun.spawnSync(["pgrep", "-f", "UvServer.java"]).stdout.toString();
-		return out
+	/** JVM des sessions : `analyzeHeadless` est un script enveloppe, seule la `java` compte. */
+	const sessionPids = (): number[] =>
+		Bun.spawnSync(["ps", "-eo", "pid=,comm=,args="])
+			.stdout.toString()
 			.split("\n")
-			.filter(Boolean)
-			.map(Number)
-			.filter((pid) => pid !== process.pid);
-	};
+			.map((line) => /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line))
+			.filter((m): m is RegExpExecArray => m !== null && m[2] === "java" && m[3]!.includes("UvServer.java"))
+			.map((m) => Number(m[1]));
 
 	test(
 		"10 renommages : p50 < 1 500 ms, présents dans l'index, durables après un crash de la session",
@@ -159,7 +159,6 @@ describe.skipIf(!IT)("session Ghidra persistante (Ghidra réel, UV_GHIDRA_IT=1)"
 				analyze: process.env.UV_GHIDRA_ANALYZE ?? "/ghidra/support/analyzeHeadless",
 				scripts: process.env.UV_GHIDRA_SCRIPTS ?? "/app/ghidra-scripts",
 				log: () => undefined,
-				session: false,
 			});
 			const binary = join(projectsDir, id, "ls-x64");
 			await engine.reexport(id, binary);
