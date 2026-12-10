@@ -1,0 +1,33 @@
+$ javap -cp /tmp ghidra.app.script.GhidraScript | grep -E " set\(| start\(| end\("
+  public final void set(ghidra.app.script.GhidraState, ghidra.util.task.TaskMonitor, java.io.PrintWriter);
+  public final void set(ghidra.app.script.GhidraState);
+  public final void set(ghidra.app.script.GhidraState, ghidra.app.script.ScriptControls);
+
+$ javap -p -cp … GhidraScript | grep -iE "transaction|start|end\(|run\(|analyzeAll|isRunningHeadless"
+  protected abstract void run() throws java.lang.Exception;
+  public void analyzeAll(ghidra.program.model.listing.Program);
+  public final boolean isRunningHeadless();
+
+$ javap -p … ghidra.app.script.GhidraScript | head -3   (superclasse)
+Compiled from "GhidraScript.java"
+public abstract class ghidra.app.script.GhidraScript extends ghidra.program.flatapi.FlatProgramAPI {
+  private static java.util.Map<java.lang.String, java.util.Map<java.lang.Class<?>, java.lang.Object>> askMap;
+
+$ javap … ghidra.program.flatapi.FlatProgramAPI | grep -E " start\(| end\(|currentProgram|monitor"
+  protected ghidra.program.model.listing.Program currentProgram;
+  protected ghidra.util.task.TaskMonitor monitor;
+  public final void start();
+  public final void end(boolean);
+
+$ javap … ghidra.app.script.ScriptControls | head -8
+Compiled from "ScriptControls.java"
+public class ghidra.app.script.ScriptControls {
+  public static final ghidra.app.script.ScriptControls NONE;
+  public ghidra.app.script.ScriptControls(java.io.PrintWriter, java.io.PrintWriter, boolean, ghidra.util.task.TaskMonitor);
+  public ghidra.app.script.ScriptControls(java.io.PrintWriter, java.io.PrintWriter, ghidra.util.task.TaskMonitor);
+  public ghidra.app.script.ScriptControls(java.io.OutputStream, java.io.OutputStream, ghidra.util.task.TaskMonitor);
+  public ghidra.app.script.ScriptControls(ghidra.app.services.ConsoleService, ghidra.util.task.TaskMonitor);
+  public ghidra.app.script.ScriptControls(ghidra.app.plugin.core.interpreter.InterpreterConsole, ghidra.util.task.TaskMonitor);
+
+$ javap … com.google.gson.Gson (présent dans le classpath des scripts)
+  public com.google.gson.GsonBuilder serializeNulls();
