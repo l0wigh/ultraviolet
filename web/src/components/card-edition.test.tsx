@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { InlineEditor } from "./InlineEditor";
-import { editorTargetKind } from "../lib/editor-target";
+import { editorTargetKind, editorTitle } from "../lib/editor-target";
 
 function setup(props: Partial<React.ComponentProps<typeof InlineEditor>> = {}) {
   const onSubmit = vi.fn();
@@ -75,5 +75,17 @@ describe("card d'édition", () => {
     expect(editorTargetKind("/function/0x10")).toBe("fn");
     expect(editorTargetKind("/global/0x10")).toBe("global");
     expect(editorTargetKind("/variable/x")).toBe("var");
+    // locale / paramètre d'une fonction : une variable, pas « fn »
+    expect(editorTargetKind("/function/0x1000/local/var_4")).toBe("var");
+    expect(editorTargetKind("/function/0x1000:Code_x86_64/param/0")).toBe("var");
+    expect(editorTitle("rename", editorTargetKind("/function/0x1000/local/var_4"))).toBe("Rename variable");
+    expect(editorTitle("rename", editorTargetKind("/function/0x1000/param/1"))).toBe("Rename variable");
+    // inchangés
+    expect(editorTargetKind("/function/0x1000:Code_x86_64")).toBe("fn");
+    expect(editorTargetKind("/dynamic-function/0x10")).toBe("fn");
+    expect(editorTitle("rename", editorTargetKind("/function/0x10"))).toBe("Rename function");
+    expect(editorTargetKind("/struct-field/a/b")).toBe("field");
+    expect(editorTargetKind("/type/foo")).toBe("type");
+    expect(editorTargetKind("/address/0x10")).toBe("addr");
   });
 });
