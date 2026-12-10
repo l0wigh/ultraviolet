@@ -270,7 +270,7 @@ public class ApplyEdit extends GhidraScript {
         } else {
             symbol.setName(value, SourceType.USER_DEFINED);
         }
-        println("ApplyEdit: RENAME globale " + before + " -> " + value + " @ " + address);
+        log("ApplyEdit: RENAME globale " + before + " -> " + value + " @ " + address);
         exportFunctionAt(address, outDir);
     }
 
@@ -291,7 +291,7 @@ public class ApplyEdit extends GhidraScript {
         ghidra.program.model.listing.Data created =
             ghidra.program.model.data.DataUtilities.createData(currentProgram, address, type, -1, false,
                 ghidra.program.model.data.DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
-        println("ApplyEdit: RETYPE globale " + before + " -> " + created.getDataType().getName()
+        log("ApplyEdit: RETYPE globale " + before + " -> " + created.getDataType().getName()
             + " @ " + address);
         exportFunctionAt(address, outDir);
     }
@@ -306,7 +306,7 @@ public class ApplyEdit extends GhidraScript {
         if (refusal != null) throw new Exception("block not renameable: " + refusal);
         String before = block.getName();
         block.setName(value);
-        println("ApplyEdit: RENAME segment " + before + " -> " + value + " @ " + address);
+        log("ApplyEdit: RENAME segment " + before + " -> " + value + " @ " + address);
     }
 
     /**
@@ -340,7 +340,7 @@ public class ApplyEdit extends GhidraScript {
             if (parameter == null) throw new Exception("paramètre " + index + " sans storage");
             String before = parameter.getName();
             parameter.setName(value, SourceType.USER_DEFINED);
-            println("ApplyEdit: RENAME paramètre " + index + " " + before + " -> " + parameter.getName());
+            log("ApplyEdit: RENAME paramètre " + index + " " + before + " -> " + parameter.getName());
             exportC(function, outDir);
             return;
         }
@@ -349,7 +349,7 @@ public class ApplyEdit extends GhidraScript {
         for (Variable variable : function.getLocalVariables()) {
             if (variable.getName().equals(name)) {
                 variable.setName(value, SourceType.USER_DEFINED);
-                println("ApplyEdit: RENAME locale " + name + " -> " + variable.getName());
+                log("ApplyEdit: RENAME locale " + name + " -> " + variable.getName());
                 exportC(function, outDir);
                 return;
             }
@@ -357,7 +357,7 @@ public class ApplyEdit extends GhidraScript {
         HighSymbol symbol = highSymbolOf(function, name);
         if (symbol == null) throw new Exception("variable introuvable: " + name);
         HighFunctionDBUtil.updateDBVariable(symbol, value, symbol.getDataType(), SourceType.USER_DEFINED);
-        println("ApplyEdit: RENAME variable décompilateur " + name + " -> " + value);
+        log("ApplyEdit: RENAME variable décompilateur " + name + " -> " + value);
         exportC(function, outDir);
     }
 
@@ -673,9 +673,9 @@ public class ApplyEdit extends GhidraScript {
         // C ré-exporté est celui que l'utilisateur verra : les deux sont
         // mesurés, aucun n'est déduit de la demande.
         String after = canonicalSignature(function);
-        println("ApplyEdit: SIGNATURE " + before + " -> " + after);
+        log("ApplyEdit: SIGNATURE " + before + " -> " + after);
         exportC(function, outDir);
-        println("ApplyEdit: SIGNATURE OK " + after);
+        log("ApplyEdit: SIGNATURE OK " + after);
     }
 
     /** Message d'erreur d'un parseur : première ligne, sans le préfixe de classe. */
@@ -746,7 +746,7 @@ public class ApplyEdit extends GhidraScript {
 
     /** `STRUCTURE OK` : la seule ligne que le service lit comme succès. */
     private void reportStructure(String before, String after) {
-        println("ApplyEdit: STRUCTURE OK before=" + before + " after=" + after);
+        log("ApplyEdit: STRUCTURE OK before=" + before + " after=" + after);
     }
 
     private Address structureAddress(String target) throws Exception {
@@ -802,7 +802,7 @@ public class ApplyEdit extends GhidraScript {
             StringBuilder hex = new StringBuilder();
             for (byte b : back) hex.append(String.format("%02x", b));
             Instruction check = currentProgram.getListing().getInstructionContaining(address);
-            println("ApplyEdit: UV-PATCH " + address + " " + bytes.length + " relu=" + hex
+            log("ApplyEdit: UV-PATCH " + address + " " + bytes.length + " relu=" + hex
                 + " instr=" + (check == null ? "aucune" : check.toString()));
         } finally {
             currentProgram.endTransaction(transaction, committed);
@@ -912,7 +912,7 @@ public class ApplyEdit extends GhidraScript {
             currentProgram.endTransaction(transaction, done);
         }
         String after = unitState(address);
-        println("ApplyEdit: STRUCTURE " + before + " -> " + after + " @" + address);
+        log("ApplyEdit: STRUCTURE " + before + " -> " + after + " @" + address);
         reportStructure(before, after);
     }
 
@@ -989,7 +989,7 @@ public class ApplyEdit extends GhidraScript {
             try (Writer writer = new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8)) {
                 writer.write(code);
             }
-            println("ApplyEdit: C exporté -> " + out.getPath());
+            log("ApplyEdit: C exporté -> " + out.getPath());
             // **Instantané** de la fonction juste après l'édition : les noms
             // auto-générés par Ghidra (`cVar1`, `pcVar6`…) sont renumérotés dès
             // qu'un nom utilisateur est committé. Sans cet instantané, le modèle
@@ -1005,37 +1005,61 @@ public class ApplyEdit extends GhidraScript {
         }
     }
 
+    /** Journal de l'édition en cours : ce que `applyIntent` rend à l'appelant (session `UvServer`). */
+    private final StringBuilder trace = new StringBuilder();
+
+    /** `println` de Ghidra **et** copie dans le journal rendu par `applyIntent`. */
+    private void log(String message) {
+        println(message);
+        trace.append(message).append('\n');
+    }
+
+    /** Mode CLI (`-postScript ApplyEdit.java <intent.json> <outDir>`) : comportement inchangé. */
     @Override
     public void run() throws Exception {
         String[] args = getScriptArgs();
         if (args.length < 2) {
-            println("ApplyEdit: ERROR arguments attendus <intent.json> <outDir>");
+            log("ApplyEdit: ERROR arguments attendus <intent.json> <outDir>");
             return;
         }
         String json = new String(java.nio.file.Files.readAllBytes(new File(args[0]).toPath()), StandardCharsets.UTF_8);
-        File outDir = new File(args[1]);
+        applyIntent(json, new File(args[1]));
+    }
+
+    /**
+     * Applique une intention (JSON plat) et rend le journal `ApplyEdit: …`, au même
+     * format que le log du mode CLI. Appelable depuis une session persistante
+     * (`UvServer`) : la transaction et la sauvegarde sont à la charge de l'appelant.
+     */
+    public String applyIntent(String json, File outDir) throws Exception {
+        trace.setLength(0);
+        applyIntentBody(json, outDir);
+        return trace.toString();
+    }
+
+    private void applyIntentBody(String json, File outDir) throws Exception {
         outDir.mkdirs();
 
         String action = field(json, "action");
         String target = field(json, "target");
         String value = field(json, "value");
-        println("ApplyEdit: action=" + action + " target=" + target);
+        log("ApplyEdit: action=" + action + " target=" + target);
 
         if (action == null || target == null) {
-            println("ApplyEdit: ERROR intention incomplète (action/target)");
+            log("ApplyEdit: ERROR intention incomplète (action/target)");
             return;
         }
 
         if ("rename".equals(action)) {
             if (value == null || value.isEmpty()) {
-                println("ApplyEdit: ERROR rename sans value");
+                log("ApplyEdit: ERROR rename sans value");
                 return;
             }
             if (target.contains("/global/")) {
                 try {
                     renameGlobal(target, value, outDir);
                 } catch (Exception error) {
-                    println("ApplyEdit: ERROR rename refuse: " + error.getMessage());
+                    log("ApplyEdit: ERROR rename refuse: " + error.getMessage());
                 }
                 return;
             }
@@ -1043,7 +1067,7 @@ public class ApplyEdit extends GhidraScript {
                 try {
                     renameSegment(target, value, outDir);
                 } catch (Exception error) {
-                    println("ApplyEdit: ERROR segment refuse: " + error.getMessage());
+                    log("ApplyEdit: ERROR segment refuse: " + error.getMessage());
                 }
                 return;
             }
@@ -1051,7 +1075,7 @@ public class ApplyEdit extends GhidraScript {
                 try {
                     renameMember(target, value, outDir);
                 } catch (Exception error) {
-                    println("ApplyEdit: ERROR rename refuse: " + error.getMessage());
+                    log("ApplyEdit: ERROR rename refuse: " + error.getMessage());
                 }
                 return;
             }
@@ -1059,24 +1083,24 @@ public class ApplyEdit extends GhidraScript {
             if (function != null) {
                 String before = function.getName();
                 function.setName(value, SourceType.USER_DEFINED);
-                println("ApplyEdit: RENAME fonction " + before + " -> " + function.getName()
+                log("ApplyEdit: RENAME fonction " + before + " -> " + function.getName()
                     + " @ " + function.getEntryPoint());
                 exportC(function, outDir);
                 return;
             }
             Address address = addressOf(target);
             if (address == null) {
-                println("ApplyEdit: ERROR cible illisible " + target);
+                log("ApplyEdit: ERROR cible illisible " + target);
                 return;
             }
             currentProgram.getSymbolTable().createLabel(address, value, SourceType.USER_DEFINED);
-            println("ApplyEdit: RENAME étiquette @ " + address + " -> " + value);
+            log("ApplyEdit: RENAME étiquette @ " + address + " -> " + value);
             return;
         }
 
         if ("comment".equals(action)) {
             if (value == null) {
-                println("ApplyEdit: ERROR comment sans value");
+                log("ApplyEdit: ERROR comment sans value");
                 return;
             }
             Function function = functionOf(target);
@@ -1086,32 +1110,32 @@ public class ApplyEdit extends GhidraScript {
                 // supprime réellement le commentaire — c'est aussi ce qui
                 // répare un projet déjà pollué par l'ancien comportement.
                 function.setComment(value.isEmpty() ? null : value);
-                println("ApplyEdit: COMMENT fonction @ " + function.getEntryPoint() + " = " + value);
+                log("ApplyEdit: COMMENT fonction @ " + function.getEntryPoint() + " = " + value);
                 exportC(function, outDir);
                 return;
             }
             Address address = addressOf(target);
             CodeUnit unit = address == null ? null : currentProgram.getListing().getCodeUnitContaining(address);
             if (unit == null) {
-                println("ApplyEdit: ERROR cible introuvable " + target);
+                log("ApplyEdit: ERROR cible introuvable " + target);
                 return;
             }
             unit.setComment(CommentType.EOL, value.isEmpty() ? null : value);
-            println("ApplyEdit: COMMENT instruction @ " + unit.getAddress() + " = " + value);
+            log("ApplyEdit: COMMENT instruction @ " + unit.getAddress() + " = " + value);
             return;
         }
 
         if ("retype".equals(action)) {
             if (value == null || value.isEmpty()) {
-                println("ApplyEdit: ERROR retype sans value");
+                log("ApplyEdit: ERROR retype sans value");
                 return;
             }
             if (target.contains("/global/")) {
                 try {
                     retypeGlobal(target, value, outDir);
-                    println("ApplyEdit: RETYPE OK retour global sur " + target);
+                    log("ApplyEdit: RETYPE OK retour global sur " + target);
                 } catch (Exception error) {
-                    println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+                    log("ApplyEdit: ERROR retype refuse: " + error.getMessage());
                 }
                 return;
             }
@@ -1124,13 +1148,13 @@ public class ApplyEdit extends GhidraScript {
                     String before = owner.getReturnType().getName();
                     DataType type = resolveType(value);
                     owner.setReturnType(type, SourceType.USER_DEFINED);
-                    println("ApplyEdit: RETYPE retour " + before + " -> "
+                    log("ApplyEdit: RETYPE retour " + before + " -> "
                         + owner.getReturnType().getName() + " sur " + owner.getEntryPoint());
                     exportC(owner, outDir);
-                    println("ApplyEdit: RETYPE OK " + owner.getReturnType().getName()
+                    log("ApplyEdit: RETYPE OK " + owner.getReturnType().getName()
                         + " sur " + owner.getEntryPoint());
                 } catch (Exception error) {
-                    println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+                    log("ApplyEdit: ERROR retype refuse: " + error.getMessage());
                 }
                 return;
             }
@@ -1153,10 +1177,10 @@ public class ApplyEdit extends GhidraScript {
                     String previous = symbol.getDataType().getName();
                     HighFunctionDBUtil.updateDBVariable(
                         symbol, symbol.getName(), decompilerType, SourceType.USER_DEFINED);
-                    println("ApplyEdit: RETYPE variable décompilateur " + name + " : "
+                    log("ApplyEdit: RETYPE variable décompilateur " + name + " : "
                         + previous + " -> " + decompilerType.getName());
                     exportC(owner, outDir);
-                    println("ApplyEdit: RETYPE OK " + decompilerType.getName()
+                    log("ApplyEdit: RETYPE OK " + decompilerType.getName()
                         + " sur " + owner.getEntryPoint());
                     return;
                 }
@@ -1164,24 +1188,24 @@ public class ApplyEdit extends GhidraScript {
                 DataType type = resolveType(value);
                 variable.setDataType(type, SourceType.USER_DEFINED);
                 String after = variable.getDataType().getName();
-                println("ApplyEdit: RETYPE " + variable.getName() + " : " + before + " -> " + after);
+                log("ApplyEdit: RETYPE " + variable.getName() + " : " + before + " -> " + after);
                 exportC(owner, outDir);
-                println("ApplyEdit: RETYPE OK " + after + " sur " + owner.getEntryPoint());
+                log("ApplyEdit: RETYPE OK " + after + " sur " + owner.getEntryPoint());
             } catch (Exception error) {
-                println("ApplyEdit: ERROR retype refuse: " + error.getMessage());
+                log("ApplyEdit: ERROR retype refuse: " + error.getMessage());
             }
             return;
         }
 
         if ("signature".equals(action)) {
             if (value == null || value.trim().isEmpty()) {
-                println("ApplyEdit: ERROR signature refuse: invalid-signature: empty signature");
+                log("ApplyEdit: ERROR signature refuse: invalid-signature: empty signature");
                 return;
             }
             try {
                 applySignature(target, value, outDir);
             } catch (Exception error) {
-                println("ApplyEdit: ERROR signature refuse: " + error.getMessage());
+                log("ApplyEdit: ERROR signature refuse: " + error.getMessage());
             }
             return;
         }
@@ -1190,7 +1214,7 @@ public class ApplyEdit extends GhidraScript {
             try {
                 patchBytes(target, value);
             } catch (Exception error) {
-                println("ApplyEdit: ERROR " + error.getMessage());
+                log("ApplyEdit: ERROR " + error.getMessage());
             }
             return;
         }
@@ -1202,11 +1226,11 @@ public class ApplyEdit extends GhidraScript {
             try {
                 structureEdit(action, target, value, outDir);
             } catch (Exception error) {
-                println("ApplyEdit: ERROR " + error.getMessage());
+                log("ApplyEdit: ERROR " + error.getMessage());
             }
             return;
         }
 
-        println("ApplyEdit: ERROR action inconnue " + action);
+        log("ApplyEdit: ERROR action inconnue " + action);
     }
 }
