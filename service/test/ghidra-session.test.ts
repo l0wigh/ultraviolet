@@ -191,14 +191,14 @@ describe("GhidraSession", () => {
 	});
 
 	it("passe la commande et le répertoire de travail au lanceur", () => {
-		let seen: { cmd: string[]; cwd?: string } | null = null;
+		const seen: Array<{ cmd: string[]; cwd?: string }> = [];
 		new GhidraSession(["analyzeHeadless", "a", "b"], {
 			cwd: "/tmp/ghidra",
 			spawn: (cmd, cwd) => {
-				seen = { cmd, cwd };
+				seen.push({ cmd, cwd });
 				return fake(pong);
 			},
 		});
-		expect(seen).toEqual({ cmd: ["analyzeHeadless", "a", "b"], cwd: "/tmp/ghidra" });
+		expect(seen).toEqual([{ cmd: ["analyzeHeadless", "a", "b"], cwd: "/tmp/ghidra" }]);
 	});
 });
