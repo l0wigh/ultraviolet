@@ -48,7 +48,7 @@ export function Segmented({ label, segments, size = "md", fill = false, bare = f
       aria-label={label}
       className={[
         "items-center gap-[2px]",
-        bare ? "flex shrink-0" : "rounded-lg border border-border bg-well p-[4px]",
+        bare ? "flex shrink-0" : "rounded-lg border border-border bg-well p-[2px]",
         fill ? "grid auto-cols-fr grid-flow-col" : "flex shrink-0",
       ].join(" ")}
     >
@@ -64,7 +64,7 @@ export function Segmented({ label, segments, size = "md", fill = false, bare = f
           data-live={segment.live ? "" : undefined}
           className={[
             bare ? "rounded-sm" : "rounded-sm",
-            "py-[3px] font-medium transition",
+            "py-[1px] font-medium transition",
             pad,
             text,
             segment.pressed
