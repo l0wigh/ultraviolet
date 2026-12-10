@@ -22,6 +22,7 @@ import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
 import { buildAddressMap } from "./address-map";
 import type { Engine, EngineFunction } from "./engine";
+import { GhidraSession } from "./ghidra-session";
 import {
 	MODEL_FORMAT_VERSION,
 	ghidraFunctions,
@@ -44,6 +45,20 @@ export type AnalysisMode = "default" | "full";
 const PROJECT_NAME = "uv";
 /** Sous-dossier du projet Ghidra dans le dossier du projet Ultraviolet. */
 const GPR_DIR = "ghidra-gpr";
+
+/** Ce que le moteur attend d'une session (`GhidraSession`, ou un faux dans les tests). */
+export interface SessionLike {
+	readonly alive: boolean;
+	readonly exited: Promise<number>;
+	request(op: string, payload?: Record<string, unknown>): Promise<Record<string, unknown>>;
+	close(graceMs?: number): Promise<void>;
+	kill(): void;
+}
+
+/** Inactivité avant fermeture de la session (`UV_GHIDRA_IDLE_MS`, 10 min par défaut). */
+const DEFAULT_IDLE_MS = 10 * 60 * 1000;
+/** Script de la session persistante (`docs/CONTRACT-ghidra-session.md`). */
+export const SESSION_SCRIPT = "UvServer.java";
 
 interface Job {
 	process: Subprocess<"ignore", number, number>;
@@ -68,6 +83,11 @@ export class GhidraEngine implements Engine {
 	/** Lecture/stat injectables : les tests comptent les accès sans lancer Ghidra. */
 	readonly #readModel: (path: string) => string;
 	readonly #statModel: (path: string) => { stamp: string } | null;
+	/** Session persistante : **une seule**, celle du projet actif. */
+	#session: { projectId: string; session: SessionLike; timer: ReturnType<typeof setTimeout> | null } | null = null;
+	readonly #sessionFactory: (cmd: string[], cwd: string) => SessionLike;
+	readonly #sessionOption: boolean | undefined;
+	readonly #idleMs: number;
 
 	constructor(options: {
 		/** `/ghidra/support/analyzeHeadless` (voir `UV_GHIDRA_ANALYZE`). */
@@ -79,10 +99,25 @@ export class GhidraEngine implements Engine {
 		readModel?: (path: string) => string;
 		/** Remplace `statSync` (tests : simuler une réécriture du modèle). */
 		statModel?: (path: string) => { stamp: string } | null;
+		/** Session persistante : `false` la désactive (défaut : `UV_GHIDRA_SESSION !== "0"`, lu à chaque édition). */
+		session?: boolean;
+		/** Remplace le lancement de la session (tests). */
+		sessionFactory?: (cmd: string[], cwd: string) => SessionLike;
+		/** Inactivité avant fermeture de la session (défaut `UV_GHIDRA_IDLE_MS`, 10 min). */
+		idleMs?: number;
 	}) {
 		this.#analyze = options.analyze;
 		this.#scripts = options.scripts;
 		this.#log = options.log ?? ((message) => console.error(`[ghidra] ${message}`));
+		this.#sessionOption = options.session;
+		this.#idleMs = options.idleMs ?? (Number(process.env.UV_GHIDRA_IDLE_MS) || DEFAULT_IDLE_MS);
+		this.#sessionFactory =
+			options.sessionFactory ??
+			((cmd, cwd) =>
+				new GhidraSession(cmd, {
+					cwd,
+					timeoutMs: Number(process.env.UV_GHIDRA_SESSION_TIMEOUT_MS) || undefined,
+				}));
 		this.#readModel = options.readModel ?? ((path) => readFileSync(path, "utf8"));
 		this.#statModel =
 			options.statModel ??
@@ -152,19 +187,26 @@ export class GhidraEngine implements Engine {
 		mkdirSync(outDir, { recursive: true });
 		writeFileSync(intentPath, JSON.stringify(intent), "utf8");
 		const logPath = join(work, "edit.log");
-		const fd = openSync(logPath, "w");
-		const child = spawn({
-			cmd: [this.#analyze, ...this.reopenArgs(binaryPath, this.modelPath(projectId, binaryPath)), "-postScript", "ApplyEdit.java", intentPath, outDir],
-			stdout: fd,
-			stderr: fd,
-			stdin: "ignore",
-			env: { ...process.env, HOME: process.env.HOME ?? "/data/home" },
-		});
-		const exitCode = await child.exited.catch(() => 1);
+		// Chemin rapide : la session persistante (quelques centaines de ms). Si elle est
+		// désactivée, absente ou défaillante, on retombe sur le processus par édition.
+		const sessionLog = await this.#applyInSession(projectId, binaryPath, intentPath, outDir);
+		let exitCode = 0;
+		let log = sessionLog ?? "";
+		if (sessionLog === null) {
+			const fd = openSync(logPath, "w");
+			const child = spawn({
+				cmd: [this.#analyze, ...this.reopenArgs(binaryPath, this.modelPath(projectId, binaryPath)), "-postScript", "ApplyEdit.java", intentPath, outDir],
+				stdout: fd,
+				stderr: fd,
+				stdin: "ignore",
+				env: { ...process.env, HOME: process.env.HOME ?? "/data/home" },
+			});
+			exitCode = await child.exited.catch(() => 1);
+			log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+		}
 		// Toute édition change le modèle : le cache doit tomber, même si la
 		// passe a échoué (un fichier à moitié écrit ne doit pas être servi).
 		this.invalidate(projectId, binaryPath);
-		const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
 		const address = /0x([0-9a-fA-F]+)/.exec(intent.target);
 		let code: string | null = null;
 		let snapshot: GhidraFunctionSnapshot | null = null;
@@ -199,6 +241,130 @@ export class GhidraEngine implements Engine {
 			before: structure ? structure[1]! : null,
 			after: structure ? structure[2]! : null,
 		};
+	}
+
+	// ------------------------------------------------------------ session
+
+	#sessionEnabled(): boolean {
+		return this.#sessionOption ?? process.env.UV_GHIDRA_SESSION !== "0";
+	}
+
+	/** La session de ce projet est-elle vivante ? */
+	hasSession(projectId: string): boolean {
+		return this.#session?.projectId === projectId && this.#session.session.alive;
+	}
+
+	/**
+	 * Ouvre (ou renvoie) la session persistante du projet. Il n'y en a **qu'une** :
+	 * ouvrir un autre projet ferme d'abord la précédente. Renvoie `null` — sans
+	 * erreur — quand la session est désactivée, qu'il n'y a pas encore de `.gpr`
+	 * ou qu'une analyse tourne (le `.gpr` est alors verrouillé par elle).
+	 *
+	 * Le démarrage (~9 s) n'est pas attendu ici : `request` attend `ready`.
+	 */
+	async openSession(projectId: string, binaryPath: string): Promise<SessionLike | null> {
+		if (!this.#sessionEnabled()) return null;
+		if (!existsSync(join(this.gprDir(projectId, binaryPath), `${PROJECT_NAME}.gpr`))) return null;
+		const running = this.#jobs.get(projectId);
+		if (running && running.process.exitCode === null) return null;
+		const current = this.#session;
+		if (current?.projectId === projectId && current.session.alive) {
+			this.#touch();
+			return current.session;
+		}
+		if (current) await this.#closeCurrentSession();
+		// Un appel concurrent a pu créer la session pendant la fermeture ci-dessus.
+		const again = this.#session;
+		if (again?.projectId === projectId && again.session.alive) return again.session;
+
+		const cwd = this.#workDir(projectId, binaryPath);
+		mkdirSync(cwd, { recursive: true });
+		const cmd = [this.#analyze, ...this.sessionArgs(binaryPath)];
+		this.#log(`session ghidra démarrée pour ${projectId}`);
+		const session = this.#sessionFactory(cmd, cwd);
+		const entry = { projectId, session, timer: null as ReturnType<typeof setTimeout> | null };
+		this.#session = entry;
+		void session.exited.then(() => {
+			// Processus mort (crash, kill) : on ne garde pas une session fantôme.
+			if (this.#session === entry) this.#clearSession();
+		});
+		this.#touch();
+		return session;
+	}
+
+	/** Ferme la session du projet (toutes si `projectId` est omis). `true` si une session a été fermée. */
+	async closeSession(projectId?: string): Promise<boolean> {
+		const current = this.#session;
+		if (!current) return false;
+		if (projectId !== undefined && current.projectId !== projectId) return false;
+		await this.#closeCurrentSession();
+		return true;
+	}
+
+	/** Arguments de la session : `-process` sans analyse, puis `UvServer.java` (`-scriptPath` : `;` entre dossiers). */
+	sessionArgs(binaryPath: string): string[] {
+		return [
+			this.gprDir("", binaryPath),
+			PROJECT_NAME,
+			"-process",
+			"-noanalysis",
+			"-scriptPath",
+			this.#scripts,
+			"-postScript",
+			SESSION_SCRIPT,
+		];
+	}
+
+	async #closeCurrentSession(): Promise<void> {
+		const current = this.#session;
+		if (!current) return;
+		this.#clearSession();
+		this.#log(`session ghidra fermée pour ${current.projectId}`);
+		await current.session.close().catch(() => current.session.kill());
+	}
+
+	#clearSession(): void {
+		if (this.#session?.timer) clearTimeout(this.#session.timer);
+		this.#session = null;
+	}
+
+	/** Repousse l'échéance d'inactivité. */
+	#touch(): void {
+		const current = this.#session;
+		if (!current) return;
+		if (current.timer) clearTimeout(current.timer);
+		current.timer = setTimeout(() => {
+			if (this.#session === current) void this.#closeCurrentSession();
+		}, this.#idleMs);
+		(current.timer as { unref?: () => void }).unref?.();
+	}
+
+	/**
+	 * Applique l'édition dans la session. `null` = pas de session utilisable (désactivée,
+	 * absente, morte, délai) : l'appelant retombe sur le processus par édition. Un
+	 * échec **métier** n'est pas une erreur ici : il est dans le journal (`ApplyEdit: ERROR`).
+	 */
+	async #applyInSession(projectId: string, binaryPath: string, intentPath: string, outDir: string): Promise<string | null> {
+		let session: SessionLike | null;
+		try {
+			session = await this.openSession(projectId, binaryPath);
+		} catch (error) {
+			this.#log(`session ghidra indisponible pour ${projectId} : ${(error as Error).message}`);
+			return null;
+		}
+		if (!session) return null;
+		try {
+			const body = await session.request("apply", { intentPath, outDir });
+			this.#touch();
+			return typeof body.log === "string" ? body.log : "";
+		} catch (error) {
+			this.#log(`session ghidra défaillante pour ${projectId} (${(error as Error).message}) : repli sur un processus par édition`);
+			if (this.#session?.session === session) this.#clearSession();
+			session.kill();
+			// Le `.gpr` doit être libre avant le repli : on attend la fin du processus, bornée.
+			await Promise.race([session.exited, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+			return null;
+		}
 	}
 
 	/** Vide le cache d'un projet (les tests s'en servent, les éditions aussi). */
@@ -273,6 +439,8 @@ export class GhidraEngine implements Engine {
 		if (this.healthSync(projectId, binaryPath)) return;
 		const running = this.#jobs.get(projectId);
 		if (running && running.process.exitCode === null) return;
+		// Le `.gpr` est verrouillé par la session : elle part avant l'analyse.
+		await this.closeSession(projectId);
 
 		const work = this.#workDir(projectId, binaryPath);
 		mkdirSync(work, { recursive: true });
@@ -315,6 +483,9 @@ export class GhidraEngine implements Engine {
 	 */
 	async reexport(projectId: string, binaryPath: string): Promise<number> {
 		const started = Date.now();
+		// Même raison : le ré-export rouvre le `.gpr`. La session est rouverte ensuite
+		// (en tâche de fond) si elle existait : la prochaine édition ne paie pas le démarrage.
+		const hadSession = await this.closeSession(projectId);
 		const work = this.#workDir(projectId, binaryPath);
 		const modelPath = join(work, "model.json");
 		const logPath = join(work, "analyze.log");
@@ -331,6 +502,7 @@ export class GhidraEngine implements Engine {
 		this.#log(`ré-export complet demandé pour ${projectId} (globale ou segment touché)`);
 		await child.exited.catch(() => undefined);
 		this.invalidate(projectId, binaryPath);
+		if (hadSession) void this.openSession(projectId, binaryPath).catch(() => undefined);
 		return Date.now() - started;
 	}
 
@@ -420,6 +592,7 @@ export class GhidraEngine implements Engine {
 	}
 
 	async stop(projectId: string): Promise<void> {
+		await this.closeSession(projectId);
 		const job = this.#jobs.get(projectId);
 		if (!job) return;
 		try {

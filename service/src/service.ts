@@ -2331,6 +2331,12 @@ export class UltravioletService {
 
 	/** Arrête le moteur du projet (rizin) : appelé à la suppression/fermeture. */
 	async closeProjectEngine(projectId: string): Promise<void> {
+		// Ghidra : la session persistante verrouille le `.gpr`, elle part avec le projet
+		// (changement de projet actif, suppression).
+		if (this.#engineOf(projectId) === "ghidra") {
+			await this.#ghidra?.closeSession(projectId);
+			return;
+		}
 		if (this.#engineOf(projectId) !== "rizin") return;
 		await this.#rizin?.stop(projectId);
 		if (this.#activeProjectId === projectId) this.#activeProjectId = null;
@@ -2397,6 +2403,9 @@ export class UltravioletService {
 				}
 			}
 			this.#activeProjectId = id;
+			// Session persistante (docs/CONTRACT-ghidra-session.md) : elle démarre à
+			// l'ouverture du projet (~9 s, en tâche de fond), jamais à la première édition.
+			void engine.openSession(id, binaryPath).catch((error: Error) => console.error(`[ghidra] session non démarrée pour ${id} : ${error.message}`));
 			return json({ engine: "ghidra" });
 		}
 		return apiError("invalid-engine", "This project has no engine.", 409);
@@ -5566,6 +5575,7 @@ export class UltravioletService {
 	async shutdown(): Promise<void> {
 		// Moteurs Rizin : aucun processus ne doit survivre à l'arrêt du service.
 		await this.#rizin?.stopAll();
+		await this.#ghidra?.closeSession();
 		if (this.#current) {
 			this.#current.handle.cancel();
 			await this.#current.handle.done;
