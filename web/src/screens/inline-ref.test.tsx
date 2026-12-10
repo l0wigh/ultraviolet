@@ -103,7 +103,7 @@ it("le commentaire utilisateur prime sur la référence", async () => {
   });
 });
 
-it("le clic sur la référence ouvre le listing à son adresse", async () => {
+it("le clic sur la référence ouvre un aperçu, sans changer de vue ni ouvrir le Listing", async () => {
   const { view } = await openAsm();
   const ref = await waitFor(() => {
     const element = view.container.querySelector('[data-inline-ref="string"]') as HTMLElement | null;
@@ -111,7 +111,12 @@ it("le clic sur la référence ouvre le listing à son adresse", async () => {
     return element!;
   });
   fireEvent.click(ref);
-  await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy());
+  await screen.findByRole("dialog", { name: "Reference preview" });
+  // la vue ASM est conservée, aucun Listing ne s'est ouvert (ni onglet, ni volet)
+  expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("true");
+  expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy();
+  expect(view.container.querySelector('[data-pane="listing"]')).toBeNull();
+  expect(view.container.querySelector("[data-listing-pane]")).toBeNull();
 });
 
 it("sans ref (service plus ancien), la ligne reste inchangée", async () => {

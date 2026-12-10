@@ -233,6 +233,11 @@ export function Workspace({
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
   /** Adresse du listing linéaire ouvert (hors fonction). */
   const [listingAddress, setListingAddress] = useState<string | null>(null);
+  /**
+   * Le Listing est ouvert **à côté** de la vue courante (volet refermable) au
+   * lieu de la remplacer. L'onglet Listing de la barre reste l'accès plein écran.
+   */
+  const [listingPane, setListingPane] = useState(false);
   /** Message de la dernière commande (sortie ou erreur 4xx, non bloquante). */
   /** Dernier résultat court d'une commande, montré à droite de la barre de commandes (pied). */
   const [commandResult, setCommandResult] = useState<{ text: string; error: boolean } | null>(null);
@@ -430,13 +435,28 @@ export function Workspace({
     window.history.back();
   }, []);
 
+  /**
+   * Ouvre le Listing linéaire à `address`.
+   *
+   * - `mode: "pane"` (demande de l'utilisateur : « Open in Listing », Ctrl+clic sur
+   *   une référence, `G` vers une adresse hors fonction) : volet latéral refermable,
+   *   la vue C ou ASM reste affichée ;
+   * - `mode: "tab"` (défaut) : l'onglet Listing remplace la vue. C'est le choix
+   *   conservé pour ce qui n'est pas une demande de lecture : suivi de `pc` en
+   *   debug, repli quand la fonction affichée disparaît, liste des patchs.
+   */
   const openListing = useCallback(
-    (address: string, options: { focus?: boolean } = {}) => {
+    (address: string, options: { focus?: boolean; mode?: "tab" | "pane" } = {}) => {
       // ouverture demandée par l'utilisateur : le suivi de pc ne doit plus
       // rabattre la vue sur son adresse
       navVersion.current += 1;
       setListingAddress(address);
-      setTab("listing");
+      if (options.mode === "pane") {
+        setListingPane(true);
+      } else {
+        setListingPane(false);
+        setTab("listing");
+      }
       if (options.focus) focusPane("listing");
     },
     [focusPane],
@@ -619,7 +639,7 @@ export function Workspace({
           // donnée) : repli sur le Listing à l'adresse demandée, comme avant la
           // conservation d'onglet — c'est lui qui sait afficher une adresse
           // quelconque et la sélectionner
-          openListing(resolved?.address ?? address);
+          openListing(resolved?.address ?? address, { mode: "pane" });
         }
         const result = await service.runCommand(line, mode);
         // `effects.edit` : Undo/Redo à jour sans second appel
@@ -635,7 +655,12 @@ export function Workspace({
           openFunctionAt(navigate, result.effects.navigateAddress);
         } else if (navigate && navigate.startsWith("/address/")) {
           // `goto` sur une adresse hors fonction : Listing, avec le focus
-          openListing(navigate.slice("/address/".length), { focus: true });
+          // `g` tapé par l'utilisateur : volet à côté de la vue ; le suivi de `pc`
+          // (debug) garde l'onglet Listing qui prend le relais
+          openListing(navigate.slice("/address/".length), {
+            focus: true,
+            mode: followingRef.current ? "tab" : "pane",
+          });
         } else if (navigate) {
           // `navigateAddress` (goto) : même règle que le champ `G` — on ouvre le
           // désassemblage et on sélectionne l'instruction. Absent : comportement
@@ -966,6 +991,46 @@ export function Workspace({
     </span>
   );
 
+  /** Le Listing, identique en onglet plein écran et en volet latéral. */
+  const renderListing = (sidePane: boolean, at: string) => (
+    <LinearListing
+      sidePane={sidePane}
+                    emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
+                    emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
+                    emuFlags={
+                      emu.active && emu.state?.status === "paused"
+                        ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
+                        : null
+                    }
+                    emuBreakpoints={emu.breakpointAddresses}
+                    emuCoverage={emu.coverageOn ? emu.coverage : []}
+                    onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
+                    onEmuCursor={setEmuCursor}
+                    address={at}
+                    onOpenFunction={(id) => {
+                      onSelect(id);
+                      setTab("c");
+                    }}
+                    onCommand={demo ? async () => undefined : (line: string) => runLine(line).then(() => undefined)}
+                    onEdit={demo ? undefined : applyEdit}
+                    busy={commandRunning}
+                    patches={patches}
+                    onPatchAsm={demo ? undefined : patchAsm}
+                    onPatchTarget={setPatchTarget}
+                    autoFocus={listingFocus}
+                    onFocused={() => setListingFocus(false)}
+                    load={(address, options) =>
+                      service.linearDisasm(address, options).then((payload) => payload.lines)
+                    }
+                    loadType={
+                      demo
+                        ? undefined
+                        : async (address) =>
+                            (await service.getCurrentValue(`/address/${address}`).catch(() => null))?.type ?? ""
+                    }
+                  />
+  );
+
   return (
     <div className="relative z-10 flex h-full min-h-0 flex-col gap-[11px] p-3 text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-t1">
       <header
@@ -1136,7 +1201,11 @@ export function Workspace({
                         label: "Listing",
                         title: `Linear listing at ${listingAddress}`,
                         pressed: tab === "listing",
-                        onClick: () => setTab("listing"),
+                        // accès plein écran volontaire : le volet éventuel est refermé
+                        onClick: () => {
+                          setListingPane(false);
+                          setTab("listing");
+                        },
                       },
                     ]
                   : []),
@@ -1315,45 +1384,13 @@ export function Workspace({
               ce conteneur ne fait que clipper. La garde de rendu évite qu'une
               vue en erreur laisse un écran noir. */}
           <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
-          <div className="flex min-h-0 flex-1 flex-col">
+          {/* rangée stable : ouvrir le volet Listing ne remonte jamais la vue courante */}
+          <div className="flex min-h-0 flex-1 gap-[11px]">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`). */}
             {tab === "listing" && listingAddress ? (
               <WorkIsland title="Listing" meta={listingAddress} aside={codeTools}>
-              <LinearListing
-                emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
-                emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
-                emuFlags={
-                  emu.active && emu.state?.status === "paused"
-                    ? { flags: emu.state.flags ?? {}, regs: emu.state.regs ?? {} }
-                    : null
-                }
-                emuBreakpoints={emu.breakpointAddresses}
-                emuCoverage={emu.coverageOn ? emu.coverage : []}
-                onEmuBreakpointMenu={(address: string) => emu.setBpMenu(address)}
-                onEmuCursor={setEmuCursor}
-                address={listingAddress}
-                onOpenFunction={(id) => {
-                  onSelect(id);
-                  setTab("c");
-                }}
-                onCommand={demo ? async () => undefined : (line: string) => runLine(line).then(() => undefined)}
-                onEdit={demo ? undefined : applyEdit}
-                busy={commandRunning}
-                patches={patches}
-                onPatchAsm={demo ? undefined : patchAsm}
-                onPatchTarget={setPatchTarget}
-                autoFocus={listingFocus}
-                onFocused={() => setListingFocus(false)}
-                load={(address, options) =>
-                  service.linearDisasm(address, options).then((payload) => payload.lines)
-                }
-                loadType={
-                  demo
-                    ? undefined
-                    : async (address) =>
-                        (await service.getCurrentValue(`/address/${address}`).catch(() => null))?.type ?? ""
-                }
-              />
+              {renderListing(false, listingAddress)}
 </WorkIsland>
             ) : current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
@@ -1375,7 +1412,12 @@ export function Workspace({
                 previewName={(address) =>
                   functions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.name ?? null
                 }
-                onOpenData={(address) => openListing(address)}
+                // Ctrl/⌘+clic sur une référence et « Open in Listing » : volet à côté de la vue
+                onOpenData={(address) => openListing(address, { mode: "pane" })}
+                onShowInHex={(offset) => {
+                  setHexTarget(offset);
+                  setTab("hex");
+                }}
                 displayStore={displayStore}
                 projectId={projectId}
                 functionId={current.id}
@@ -1395,7 +1437,7 @@ export function Workspace({
                 cHeaderExtra={patchBanner}
                 codeTools={codeTools}
                 engine={engine}
-                onOpenListing={openListing}
+                onOpenListing={(address) => openListing(address, { mode: "pane", focus: true })}
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
@@ -1422,6 +1464,32 @@ export function Workspace({
                 <p className="p-4 text-[calc(13px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
               </WorkIsland>
             )}
+          </div>
+          {listingPane && listingAddress && tab !== "listing" ? (
+            <div
+              data-listing-pane
+              className="flex min-h-0 w-[min(560px,42%)] min-w-[300px] shrink-0 flex-col"
+            >
+              <WorkIsland
+                title="Listing"
+                meta={listingAddress}
+                label="Listing side pane"
+                aside={
+                  <button
+                    type="button"
+                    aria-label="Close listing"
+                    title="Close the Listing pane"
+                    onClick={() => setListingPane(false)}
+                    className="rounded-md px-2 py-0.5 text-[calc(11px*var(--uv-ui-scale))] font-medium text-t2 transition hover:bg-elevated hover:text-t1"
+                  >
+                    × Close
+                  </button>
+                }
+              >
+                {renderListing(true, listingAddress)}
+              </WorkIsland>
+            </div>
+          ) : null}
           </div>
           </ErrorBoundary>
 
