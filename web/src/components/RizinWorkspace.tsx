@@ -19,6 +19,8 @@ import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
 import { AsmComment } from "./AsmComment";
+import type { InlineRefInspector } from "./InlineRefPopover";
+import { createRefDetailsLoader, functionAddress as idToAddress } from "../lib/ref-details";
 import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
 import { branchOutcome } from "../lib/branch-outcome";
 import { linearToRz, overlayPatched } from "../lib/patch-overlay";
@@ -54,7 +56,7 @@ import { PatchAsmEditor } from "./PatchAsmEditor";
 import type { Patch } from "../api/types";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
-import { focusIsEditable } from "../lib/focus";
+import { focusIsEditable, keyZone } from "../lib/focus";
 
 /** Adresse d'une location de fonction (`/function/0x401000:Code_x86_64` → `0x401000`). */
 function functionAddress(id: string): string {
@@ -136,8 +138,10 @@ export interface RizinWorkspaceProps {
   onBack?: () => void;
   /** Nom d'une cible connue (fonction), pour le titre de l'aperçu. */
   previewName?: (address: string) => string | null;
-  /** Ouvre une donnée (chaîne, symbole) : Hex ou Listing à cette adresse. */
+  /** Ouvre une donnée (chaîne, symbole) dans le Listing : Ctrl/⌘+clic sur une référence, « Open in Listing ». */
   onOpenData?: (address: string) => void;
+  /** « Show in Hex » du popover d'une référence : ouvre l'onglet Hex à ce décalage du fichier. */
+  onShowInHex?: (fileOffset: number) => void;
   /** Navigation (appels) : même source que pour l'ancien moteur. */
   nav?: NavSource;
   /** Index (fonctions, pour l'arbre d'appels). */
@@ -253,6 +257,7 @@ export function RizinWorkspace({
   onBack,
   previewName,
   onOpenData,
+  onShowInHex,
   engineLabel = "Rizin",
   cHeaderExtra = null,
   codeTools = null,
@@ -484,6 +489,8 @@ export function RizinWorkspace({
   useEffect(() => {
     if (!onCommand) return;
     const onKey = (event: KeyboardEvent) => {
+      // le Listing en volet détient ses propres raccourcis quand il a le focus
+      if (keyZone() === "listing") return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -602,6 +609,12 @@ export function RizinWorkspace({
   });
   /** Survol d'une ligne qui saute : on prépare l'aperçu de sa cible. */
   const onPreviewHover = (event: React.MouseEvent<HTMLElement>) => {
+    // une référence en ligne a son propre aperçu (popover) : la bulle de cible ne
+    // doit ni la recouvrir au survol, ni rester derrière le popover ouvert
+    if ((event.target as HTMLElement).closest("[data-inline-ref]") || document.querySelector("[data-inline-ref-popover]")) {
+      preview.close();
+      return;
+    }
     const element = (event.target as HTMLElement).closest("[data-row]");
     const address = element?.getAttribute("data-row")?.toLowerCase() ?? null;
     if (!address) return;
@@ -1293,6 +1306,40 @@ export function RizinWorkspace({
     }
   }, []);
 
+  /**
+   * Aperçu d'une référence en ligne (popover) : détails lus dans l'index du
+   * projet, navigation vers les références croisées. Un chargeur par projet et
+   * par époque d'index : `names` et `segments` ne sont lus qu'une fois.
+   */
+  const refInspector = useMemo<InlineRefInspector>(() => {
+    const load = createRefDetailsLoader({
+      names: nav ? () => nav.names() : undefined,
+      segments: nav ? () => nav.segments() : undefined,
+      xrefs: (address) => serviceDisasmSource.xrefs(address),
+      // le type d'une globale n'existe que côté Ghidra (Rizin répond 422)
+      currentValue: engine === "ghidra" ? (target) => service.getCurrentValue(target) : undefined,
+    });
+    return {
+      load,
+      functionName: (id) => {
+        const address = idToAddress(id);
+        return address ? (previewName?.(address) ?? null) : null;
+      },
+      onOpenListing: (address) => onOpenData?.(address),
+      onShowHex: onShowInHex,
+      onNavigateXref: (xref) => {
+        if (xref.function?.startsWith("/")) {
+          if (xref.function !== functionId) onNavigate(xref.function, xref.address);
+          else setSelected(xref.address);
+        } else {
+          // l'instruction n'appartient à aucune fonction connue : le Listing sait l'afficher
+          onOpenData?.(xref.address);
+        }
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav, engine, projectId, epochToken, functionId, onNavigate, onOpenData, onShowInHex, previewName]);
+
   /** Surligne les occurrences d'une cible (ou du texte si pas de cible). */
   const highlightOccurrences = useCallback((target: string | null, text: string) => {
     setHighlight({ target: target && target.startsWith("/") ? target : null, text });
@@ -1404,6 +1451,7 @@ export function RizinWorkspace({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (keyZone() === "listing") return;
       // un éditeur ouvert capture le clavier (suggestions, Échap, Entrée)
       if (editorRef.current || focusIsEditable()) return;
       if (goTo !== null) {
@@ -1805,6 +1853,7 @@ export function RizinWorkspace({
             mnemonicText={`${instruction.mnemonic} ${instruction.operands}`}
             explain={explain}
             onOpenData={onOpenData}
+            inspect={refInspector}
           />
         )}
       </div>

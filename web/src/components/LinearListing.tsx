@@ -24,6 +24,7 @@ import { branchKindOf } from "../lib/branch";
 import { branchOutcome } from "../lib/branch-outcome";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { EditorModal } from "./EditorModal";
+import { keyZone } from "../lib/focus";
 import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
 import { useFollowStop } from "../lib/use-follow-stop";
@@ -88,6 +89,11 @@ export interface LinearListingProps {
   autoFocus?: boolean;
   /** Appelé une fois le focus posé, pour que le parent remette le drapeau à zéro. */
   onFocused?: () => void;
+  /**
+   * Listing en volet à côté du C ou de l'ASM : ses raccourcis (`window`) ne
+   * répondent que quand le focus est dans le volet.
+   */
+  sidePane?: boolean;
 }
 
 /** Normalise une adresse (`0x…`, `…` hexadécimal) en minuscules `0x…`. */
@@ -100,6 +106,7 @@ export function normalizeListingAddress(value: string): string {
 const addressValue = (address: string): number => Number.parseInt(address, 16);
 
 export function LinearListing({
+  sidePane = false,
   emuPc = null,
   emuStop,
   emuFlags = null,
@@ -421,6 +428,8 @@ export function LinearListing({
   /** Touches P/U/C/A sur la ligne sélectionnée (jamais dans un champ). */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // volet à côté du C/ASM : les touches ne vont au Listing que s'il a le focus (et jamais s'il ne l'a pas)
+      if (keyZone() === "view" || (sidePane && keyZone() !== "listing")) return;
       // Shift+E bascule l'explication des mnémoniques, comme dans les vues ASM
       if (event.key === "E" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
@@ -474,6 +483,8 @@ export function LinearListing({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // volet à côté du C/ASM : les touches ne vont au Listing que s'il a le focus (et jamais s'il ne l'a pas)
+      if (keyZone() === "view" || (sidePane && keyZone() !== "listing")) return;
       if (event.key.toLowerCase() !== "d" || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;

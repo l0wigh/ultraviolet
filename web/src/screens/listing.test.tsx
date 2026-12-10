@@ -52,7 +52,7 @@ async function openDisasm() {
   return { service, view, user };
 }
 
-it("G sur une adresse hors fonction ouvre l'onglet Listing", async () => {
+it("G sur une adresse hors fonction ouvre le Listing dans un volet, la vue ASM reste", async () => {
   const { view, user } = await openDisasm();
   // `G` ouvre le champ, puis on saisit une adresse inconnue de la fonction
   fireEvent.keyDown(window, { key: "g" });
@@ -62,6 +62,9 @@ it("G sur une adresse hors fonction ouvre l'onglet Listing", async () => {
 
   await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy());
   expect(view.container.querySelector('[data-linear-row="0x10017c0"]')).toBeTruthy();
+  // volet à côté de la vue : le désassemblage n'est pas remplacé
+  expect(view.container.querySelector("[data-listing-pane]")).toBeTruthy();
+  expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy();
 });
 
 it("P sur la première ligne du listing envoie « p 0x… »", async () => {
