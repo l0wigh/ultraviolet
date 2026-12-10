@@ -1,0 +1,5 @@
+[test]
+# Les tests à faux `analyzeHeadless` (scripts shell) attendent un processus par édition :
+# la session persistante (G1) est désactivée par défaut dans les tests. Les tests de la
+# session l'activent explicitement (`ghidra-engine.test.ts`, `ghidra-session.*`).
+preload = ["./test/preload.ts"]

@@ -5,9 +5,9 @@
  * moteur sur un dossier temporaire.
  */
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	ghidraDecompile,
 	ghidraDisasm,
@@ -609,5 +609,305 @@ describe("GhidraEngine — détection de migration", () => {
 		writeFileSync(join(dir, "mig2", "ls"), "binaire", "utf8");
 		expect(engine.needsMigration("mig2", `${dir}/mig2/ls`)).toBe(false);
 		expect(engine.healthSync("mig2", `${dir}/mig2/ls`)).toBe(false);
+	});
+});
+
+// ------------------------------------------------------------------------
+// Session persistante (G1) : aucun Ghidra, la session est injectée.
+// ------------------------------------------------------------------------
+describe("GhidraEngine — session persistante", () => {
+	type Req = { op: string; payload: Record<string, unknown> };
+
+	/** Projet temporaire : binaire, `.gpr` factice, faux `analyzeHeadless` qui note ses lancements. */
+	function project() {
+		const root = mkdtempSync(join(tmpdir(), "uv-session-"));
+		const projectDir = join(root, "p1");
+		const gpr = join(projectDir, "ghidra", "ghidra-gpr");
+		mkdirSync(gpr, { recursive: true });
+		writeFileSync(join(gpr, "uv.gpr"), "");
+		const binary = join(projectDir, "ls");
+		writeFileSync(binary, "bin");
+		const events = join(root, "events.txt");
+		writeFileSync(events, "");
+		const analyze = join(root, "analyzeHeadless");
+		writeFileSync(
+			analyze,
+			`#!/bin/sh\necho "spawn $*" >> "${events}"\necho "ApplyEdit: RENAME fonction a -> b @ 00104020"\n`,
+		);
+		chmodSync(analyze, 0o755);
+		const log = () => readFileSync(events, "utf8").split("\n").filter(Boolean);
+		const note = (line: string) => appendFileSync(events, `${line}\n`);
+		return { root, binary, analyze, events, log, note, outDir: join(projectDir, "ghidra", "edit-out") };
+	}
+
+	/** Fausse session : `apply` écrit le C comme le ferait ApplyEdit, et note ce qu'elle reçoit. */
+	function fakeSession(env: ReturnType<typeof project>, name: string, behaviour: (req: Req) => Record<string, unknown> | Error = () => ({})) {
+		const requests: Req[] = [];
+		let exit!: (code: number) => void;
+		const session = {
+			alive: true,
+			closed: 0,
+			killed: 0,
+			exited: new Promise<number>((resolve) => (exit = resolve)),
+			async request(op: string, payload: Record<string, unknown> = {}) {
+				requests.push({ op, payload });
+				if (op === "apply") {
+					const out = String(payload.outDir);
+					mkdirSync(out, { recursive: true });
+					writeFileSync(join(out, "00104020.c"), "void b(void){}");
+					writeFileSync(join(out, "00104020.json"), JSON.stringify({ entry: "00104020", name: "b" }));
+				}
+				const result = behaviour({ op, payload });
+				if (result instanceof Error) throw result;
+				return op === "apply" ? { log: "ApplyEdit: RENAME fonction a -> b @ 00104020\n", ...result } : result;
+			},
+			async close() {
+				session.alive = false;
+				session.closed++;
+				env.note(`close ${name}`);
+				exit(0);
+			},
+			kill() {
+				session.alive = false;
+				session.killed++;
+				exit(137);
+			},
+		};
+		return { session, requests };
+	}
+
+	const intent = { action: "rename", target: "/function/0x104020:Code_x86_64", value: "b" };
+	const saved = process.env.UV_GHIDRA_SESSION;
+	beforeAll(() => {
+		delete process.env.UV_GHIDRA_SESSION;
+	});
+	afterAll(() => {
+		if (saved === undefined) delete process.env.UV_GHIDRA_SESSION;
+		else process.env.UV_GHIDRA_SESSION = saved;
+	});
+
+	test("applyEdit passe par la session : requête `apply`, journal et C relus, aucun processus lancé", async () => {
+		const env = project();
+		const fake = fakeSession(env, "s1");
+		const launches: Array<{ cmd: string[]; cwd: string }> = [];
+		const engine = new GhidraEngine({
+			analyze: "/inexistant/analyzeHeadless", // lancé = échec : la preuve qu'aucun spawn n'a lieu
+			scripts: "/app/ghidra-scripts",
+			sessionFactory: (cmd, cwd) => {
+				launches.push({ cmd, cwd });
+				return fake.session;
+			},
+		});
+		const result = await engine.applyEdit("p1", env.binary, intent);
+		expect(result.ok).toBe(true);
+		expect(result.log).toContain("ApplyEdit: RENAME fonction a -> b @ 00104020");
+		expect(result.code).toBe("void b(void){}");
+		expect(result.snapshot).toEqual({ entry: "00104020", name: "b" } as never);
+		expect(fake.requests.map((r) => r.op)).toEqual(["apply"]);
+		expect(fake.requests[0]!.payload.outDir).toBe(env.outDir);
+		const intentPath = String(fake.requests[0]!.payload.intentPath);
+		expect(JSON.parse(readFileSync(intentPath, "utf8"))).toEqual(intent);
+		// lancement : cwd sans .java (le dossier ghidra/ du projet), UvServer, `-process`, projet .gpr
+		expect(launches).toHaveLength(1);
+		expect(launches[0]!.cwd).toBe(join(dirname(env.binary), "ghidra"));
+		expect(launches[0]!.cmd[0]).toBe("/inexistant/analyzeHeadless");
+		expect(launches[0]!.cmd).toContain("-process");
+		expect(launches[0]!.cmd).toContain("-noanalysis");
+		expect(launches[0]!.cmd.slice(-2)).toEqual(["-postScript", "UvServer.java"]);
+		expect(launches[0]!.cmd[launches[0]!.cmd.indexOf("-scriptPath") + 1]).toBe("/app/ghidra-scripts");
+		expect(launches[0]!.cmd[0 + 1]).toBe(join(dirname(env.binary), "ghidra", "ghidra-gpr"));
+		await engine.closeSession();
+	});
+
+	test("un échec métier du script reste un résultat `ok:false` (le contrat HTTP ne change pas)", async () => {
+		const env = project();
+		const { session } = fakeSession(env, "s1", () => ({ log: "ApplyEdit: ERROR nom invalide\n" }));
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", sessionFactory: () => session });
+		const result = await engine.applyEdit("p1", env.binary, intent);
+		expect(result.ok).toBe(false);
+		expect(result.log).toContain("ApplyEdit: ERROR nom invalide");
+		await engine.closeSession();
+	});
+
+	test("la session est réutilisée d'une édition à l'autre (un seul démarrage)", async () => {
+		const env = project();
+		const { session, requests } = fakeSession(env, "s1");
+		let created = 0;
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", sessionFactory: () => (created++, session) });
+		await engine.applyEdit("p1", env.binary, intent);
+		await engine.applyEdit("p1", env.binary, { ...intent, value: "c" });
+		expect(created).toBe(1);
+		expect(requests.filter((r) => r.op === "apply")).toHaveLength(2);
+		await engine.closeSession();
+	});
+
+	test("UV_GHIDRA_SESSION=0 : ancien chemin, un processus par édition, aucune session", async () => {
+		const env = project();
+		process.env.UV_GHIDRA_SESSION = "0";
+		try {
+			let created = 0;
+			const engine = new GhidraEngine({ analyze: env.analyze, scripts: "/s", sessionFactory: () => (created++, fakeSession(env, "x").session) });
+			const result = await engine.applyEdit("p1", env.binary, intent);
+			expect(created).toBe(0);
+			expect(result.ok).toBe(true);
+			expect(env.log()).toHaveLength(1);
+			expect(env.log()[0]).toContain("-postScript ApplyEdit.java");
+		} finally {
+			delete process.env.UV_GHIDRA_SESSION;
+		}
+	});
+
+	test("session impossible (processus mort, délai) : repli sur l'ancien chemin, l'édition aboutit", async () => {
+		const env = project();
+		const { session } = fakeSession(env, "s1", () => new Error("session exited"));
+		const engine = new GhidraEngine({ analyze: env.analyze, scripts: "/s", log: () => undefined, sessionFactory: () => session });
+		const result = await engine.applyEdit("p1", env.binary, intent);
+		expect(result.ok).toBe(true);
+		expect(env.log().filter((l) => l.startsWith("spawn"))).toHaveLength(1);
+		expect(session.killed).toBe(1); // la session défaillante n'est pas gardée
+		expect(engine.hasSession("p1")).toBe(false);
+	});
+
+	test("pas de `.gpr` : pas de session, ancien chemin", async () => {
+		const env = project();
+		rmSync(join(dirname(env.binary), "ghidra", "ghidra-gpr", "uv.gpr"));
+		let created = 0;
+		const engine = new GhidraEngine({ analyze: env.analyze, scripts: "/s", sessionFactory: () => (created++, fakeSession(env, "x").session) });
+		await engine.applyEdit("p1", env.binary, intent);
+		expect(created).toBe(0);
+		expect(env.log()).toHaveLength(1);
+	});
+
+	test("reexport ferme la session avant de lancer, puis la rouvre", async () => {
+		const env = project();
+		const sessions: ReturnType<typeof fakeSession>[] = [];
+		const engine = new GhidraEngine({
+			analyze: env.analyze,
+			scripts: "/s",
+			log: () => undefined,
+			sessionFactory: () => {
+				const fake = fakeSession(env, `s${sessions.length + 1}`);
+				env.note(`open s${sessions.length + 1}`);
+				sessions.push(fake);
+				return fake.session;
+			},
+		});
+		await engine.applyEdit("p1", env.binary, intent);
+		await engine.reexport("p1", env.binary);
+		await Bun.sleep(10);
+		expect(env.log().map((l) => l.split(" ").slice(0, 2).join(" "))).toEqual(["open s1", "close s1", "spawn " + dirname(env.binary) + "/ghidra/ghidra-gpr", "open s2"]);
+		expect(engine.hasSession("p1")).toBe(true);
+		await engine.closeSession();
+	});
+
+	test("reexport sans session ouverte n'en démarre pas", async () => {
+		const env = project();
+		let created = 0;
+		const engine = new GhidraEngine({ analyze: env.analyze, scripts: "/s", log: () => undefined, sessionFactory: () => (created++, fakeSession(env, "x").session) });
+		await engine.reexport("p1", env.binary);
+		expect(created).toBe(0);
+	});
+
+	test("start (analyse) ferme la session du projet", async () => {
+		const env = project();
+		const { session } = fakeSession(env, "s1");
+		const engine = new GhidraEngine({ analyze: env.analyze, scripts: "/s", log: () => undefined, sessionFactory: () => session });
+		await engine.applyEdit("p1", env.binary, intent);
+		await engine.start("p1", env.binary);
+		await engine.completion("p1");
+		expect(session.closed).toBe(1);
+		expect(env.log().map((l) => l.split(" ")[0])).toEqual(["close", "spawn"]);
+	});
+
+	test("une seule session vivante : ouvrir un autre projet ferme celle du premier", async () => {
+		const first = project();
+		const second = project();
+		const a = fakeSession(first, "a");
+		const b = fakeSession(second, "b");
+		const queue = [a.session, b.session];
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", sessionFactory: () => queue.shift()! });
+		await engine.openSession("p1", first.binary);
+		expect(engine.hasSession("p1")).toBe(true);
+		await engine.openSession("p2", second.binary);
+		expect(a.session.closed).toBe(1);
+		expect(engine.hasSession("p1")).toBe(false);
+		expect(engine.hasSession("p2")).toBe(true);
+		await engine.closeSession();
+		expect(b.session.closed).toBe(1);
+	});
+
+	test("closeSession(projet) ne ferme pas la session d'un autre projet", async () => {
+		const env = project();
+		const { session } = fakeSession(env, "s1");
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", sessionFactory: () => session });
+		await engine.openSession("p1", env.binary);
+		await engine.closeSession("autre");
+		expect(session.closed).toBe(0);
+		await engine.closeSession("p1");
+		expect(session.closed).toBe(1);
+	});
+
+	test("inactivité : la session est fermée après `idleMs`, et reprend à la demande", async () => {
+		const env = project();
+		const made: ReturnType<typeof fakeSession>[] = [];
+		const engine = new GhidraEngine({
+			analyze: "x",
+			scripts: "y",
+			idleMs: 30,
+			sessionFactory: () => {
+				const fake = fakeSession(env, `s${made.length + 1}`);
+				made.push(fake);
+				return fake.session;
+			},
+		});
+		await engine.applyEdit("p1", env.binary, intent);
+		expect(engine.hasSession("p1")).toBe(true);
+		await Bun.sleep(80);
+		expect(made[0]!.session.closed).toBe(1);
+		expect(engine.hasSession("p1")).toBe(false);
+		await engine.applyEdit("p1", env.binary, intent);
+		expect(made).toHaveLength(2);
+		await engine.closeSession();
+	});
+
+	test("l'activité repousse l'échéance d'inactivité", async () => {
+		const env = project();
+		const { session } = fakeSession(env, "s1");
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", idleMs: 60, sessionFactory: () => session });
+		await engine.applyEdit("p1", env.binary, intent);
+		await Bun.sleep(40);
+		await engine.applyEdit("p1", env.binary, intent);
+		await Bun.sleep(40);
+		expect(session.closed).toBe(0);
+		await Bun.sleep(60);
+		expect(session.closed).toBe(1);
+	});
+
+	test("openSession ne démarre rien pendant une analyse ni sans `.gpr`, et n'échoue jamais bruyamment", async () => {
+		const env = project();
+		rmSync(join(dirname(env.binary), "ghidra", "ghidra-gpr", "uv.gpr"));
+		let created = 0;
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", sessionFactory: () => (created++, fakeSession(env, "x").session) });
+		expect(await engine.openSession("p1", env.binary)).toBeNull();
+		expect(created).toBe(0);
+	});
+
+	test("session désactivée par l'option du constructeur", async () => {
+		const env = project();
+		let created = 0;
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", session: false, sessionFactory: () => (created++, fakeSession(env, "x").session) });
+		expect(await engine.openSession("p1", env.binary)).toBeNull();
+		expect(created).toBe(0);
+	});
+
+	test("deux éditions simultanées utilisent la même session", async () => {
+		const env = project();
+		const { session, requests } = fakeSession(env, "s1");
+		let created = 0;
+		const engine = new GhidraEngine({ analyze: "x", scripts: "y", sessionFactory: () => (created++, session) });
+		await Promise.all([engine.applyEdit("p1", env.binary, intent), engine.applyEdit("p1", env.binary, { ...intent, value: "c" })]);
+		expect(created).toBe(1);
+		expect(requests.filter((r) => r.op === "apply")).toHaveLength(2);
+		await engine.closeSession();
 	});
 });
