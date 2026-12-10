@@ -764,6 +764,12 @@ html[data-theme="light"] [aria-label="Function list"] [aria-current="true"] {
   background-color: color-mix(in oklab, var(--color-ultraviolet-core) 12%, transparent);
 }
 
+/* bouton plein (SAVE_CLASS, Home) : en thème clair le texte `soft-quartz` est
+   sombre (#1a1030) sur violet (#5b2fe0) ; on garde le texte clair du sombre. */
+html[data-theme="light"] .bg-uv-solid {
+  color: #ffffff;
+}
+
 /* ligne d'ASM qui utilise la string d'une ref cliquée : plus forte que la
    sélection (même teinte que `bg-horizon-glow/20` du C) */
 [data-row][data-ref-mark="true"] {
