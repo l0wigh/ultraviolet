@@ -230,4 +230,4 @@ Le test sait échouer : avec la sauvegarde retirée de `UvServer.java`, il écho
 ## Reste (hors G1)
 
 - Mémoire en charge : 434 Mo au repos (G0). Le pic d'une décompilation de très grosse fonction en session n'est pas mesuré.
-- `ExportModel` (import, `reexport`) et `ExportBinary` passent toujours par un processus à part ; ils ferment la session avant. Le plan les rapproche de la session aux blocs suivants (G2, G4).
+- L'import (analyse) et `reexport` (`ExportModel`) passent toujours par un processus à part ; ils ferment la session avant (le `.gpr` est verrouillé), et `reexport` la rouvre ensuite.
