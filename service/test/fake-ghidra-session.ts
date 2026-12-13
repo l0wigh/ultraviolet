@@ -101,8 +101,9 @@ if (args.includes("UvServer.java")) {
 			} else if (request.op === "assemble") {
 				const { address, text } = request as unknown as { address: string; text: string };
 				note(`assemble ${address} ${text}`);
-				const table: Record<string, string> = { "xor eax, eax": "31c0", nop: "90", ret: "c3", "push rbp": "55" };
-				const found = table[text.trim().toLowerCase()];
+				// Comme `Assembler.assembleLine` de Ghidra : seule l'écriture Ghidra (majuscules) est reconnue.
+				const table: Record<string, string> = { "XOR EAX, EAX": "31c0", NOP: "90", RET: "c3", "PUSH RBP": "55" };
+				const found = table[text.trim()];
 				reply(true, found ? { assembled: true, bytes: found } : { assembled: false, message: `Cannot assemble: ${text}` });
 			} else if (request.op === "read-bytes") {
 				const { address, length = 16 } = request as unknown as { address: string; length?: number };

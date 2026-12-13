@@ -15,6 +15,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GhidraLinear, formatHexdump } from "../src/engines/ghidra-linear";
+import { upperAsmInstruction } from "../src/engines/ghidra-model";
 import { UltravioletService } from "../src/service";
 import { fakeRizinStarter } from "./helpers";
 
@@ -224,6 +225,17 @@ describe("commande x — projet ghidra", () => {
 	});
 });
 
+describe("upperAsmInstruction — écriture que l'assembleur de Ghidra accepte", () => {
+	test("mnémonique et registres en majuscules, tailles en minuscules, symboles et littéraux intacts", () => {
+		expect(upperAsmInstruction("xor eax, eax")).toBe("XOR EAX, EAX");
+		expect(upperAsmInstruction("mov rax, qword ptr [rbp - 8]")).toBe("MOV RAX, qword ptr [RBP - 8]");
+		expect(upperAsmInstruction("rep movsb")).toBe("REP MOVSB");
+		expect(upperAsmInstruction("mov eax, 0xab")).toBe("MOV EAX, 0xab");
+		expect(upperAsmInstruction("call FUN_00101000")).toBe("CALL FUN_00101000");
+		expect(upperAsmInstruction("nop")).toBe("NOP");
+	});
+});
+
 describe("formatHexdump — même mise en page que `px` de rizin", () => {
 	test("ligne pleine, ligne courte à nombre impair d'octets, caractères non imprimables", () => {
 		const bytes = Uint8Array.from([0x00, 0x41, 0x7f, 0x20, 0x7e, 0x80, 0xff, 0x10, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x61, 0x62, 0x63]);
@@ -254,7 +266,7 @@ describe("patch d'un projet ghidra — assembleur, relecture, annulation", () =>
 		expect(asm.status).toBe(200);
 		const patched = (await asm.json()) as { patch: { patched: string; id: string } };
 		expect(patched.patch.patched).toBe("31c0");
-		expect(h.calls()).toContain("assemble 0x101004 xor eax, eax");
+		expect(h.calls()).toContain("assemble 0x101004 XOR EAX, EAX");
 		lines = ((await (await linear(h.service, { address: "0x401004", before: "0", after: "1" })).json()) as { lines: Line[] }).lines;
 		expect(lines[0]).toMatchObject({ address: "0x401004", bytes: "31c0", disasm: "xor eax,eax", kind: "code" });
 

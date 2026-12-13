@@ -12,6 +12,7 @@ import {
 	lowerAsmInstruction,
 	parseHex,
 	rebaseOperandAddresses,
+	upperAsmInstruction,
 	type GhidraModel,
 } from "./ghidra-model";
 import type { LinearDisassembler, LinearRawLine } from "./linear-disasm";
@@ -169,13 +170,24 @@ export class GhidraLinear implements LinearDisassembler {
 		if (instructions.length === 0) return { ok: false, message: "Empty assembler input." };
 		const out: number[] = [];
 		for (const instruction of instructions) {
-			const body = await this.#op(projectId, binaryPath, "assemble", {
-				address: GhidraLinear.#toGhidra(address + out.length, imageBase, map),
-				text: instruction,
-			});
-			const hex = typeof body.bytes === "string" ? body.bytes : "";
-			if (body.assembled !== true || !/^[0-9a-fA-F]+$/.test(hex) || hex.length % 2 !== 0) {
-				return { ok: false, message: `Cannot assemble '${instruction}'` };
+			// Ghidra n'assemble que sa propre écriture (`XOR EAX,EAX`) : on essaie celle-là d'abord, puis le texte tel quel.
+			const candidates = [...new Set([upperAsmInstruction(instruction), instruction])];
+			let hex = "";
+			let failure = "";
+			for (const text of candidates) {
+				const body = await this.#op(projectId, binaryPath, "assemble", {
+					address: GhidraLinear.#toGhidra(address + out.length, imageBase, map),
+					text,
+				});
+				const produced = typeof body.bytes === "string" ? body.bytes : "";
+				if (body.assembled === true && /^[0-9a-fA-F]+$/.test(produced) && produced.length % 2 === 0) {
+					hex = produced;
+					break;
+				}
+				failure ||= typeof body.message === "string" ? body.message : "";
+			}
+			if (hex === "") {
+				return { ok: false, message: `Cannot assemble '${instruction}'${failure === "" ? "" : `: ${failure}`}` };
 			}
 			for (const byte of Buffer.from(hex, "hex")) out.push(byte);
 		}
