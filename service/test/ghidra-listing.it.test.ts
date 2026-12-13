@@ -163,7 +163,8 @@ describe.skipIf(!IT)("listing / assembleur / patch Ghidra sans rizin (Ghidra ré
 			const asm = await post("/api/uv/patches", { kind: "asm", address: victim.address, asm: "xor eax, eax" });
 			if (asm.status !== 200) console.error(`[it] asm refusé : ${JSON.stringify(asm.body)}`);
 			expect(asm.status).toBe(200);
-			expect((asm.body.patch as { patched: string }).patched).toBe("31c0");
+			// le service complète par des `nop` jusqu'à la fin de l'instruction remplacée (7 octets ici), comme avec rizin
+			expect((asm.body.patch as { patched: string }).patched).toBe(`31c0${"90".repeat(victimLength - 2)}`);
 			reread = (await listing(victim.address, 0, 2)).body.lines;
 			expect(reread[0]).toMatchObject({ address: victim.address, bytes: "31c0", disasm: "xor eax,eax", kind: "code" });
 			const dumpAfter = await runCommand(`x ${victim.address} 2`);
@@ -173,9 +174,9 @@ describe.skipIf(!IT)("listing / assembleur / patch Ghidra sans rizin (Ghidra ré
 			const refused = await post("/api/uv/patches", { kind: "asm", address: victim.address, asm: "frobnicate eax" });
 			expect(refused.status).toBe(400);
 
-			// annulation des deux patchs, du plus récent au plus ancien : les octets d'origine reviennent
+			// annulation : les octets d'origine reviennent
 			const patches = (await json<{ patches: Array<{ id: string }> }>("/api/uv/patches")).body.patches;
-			expect(patches.length).toBeGreaterThanOrEqual(2);
+			expect(patches.length).toBe(1); // le 2e patch au même endroit fusionne avec le 1er : l'original reste celui du binaire
 			for (const patch of [...patches].reverse()) {
 				expect((await call(`/api/uv/patches/${patch.id}`, { method: "DELETE" })).status).toBe(200);
 			}
