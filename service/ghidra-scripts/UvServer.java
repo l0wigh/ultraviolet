@@ -14,7 +14,15 @@
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.program.model.address.Address;
+import ghidra.app.plugin.assembler.Assembler;
+import ghidra.app.plugin.assembler.Assemblers;
+import ghidra.program.model.listing.CodeUnit;
+import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.Listing;
+import ghidra.program.model.mem.Memory;
+import ghidra.program.model.mem.MemoryBlock;
 import com.google.gson.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +60,11 @@ public class UvServer extends GhidraScript {
                     case "ping": reply(id, true, prop("pong", true)); break;
                     case "apply": reply(id, true, apply(req)); break;
                     case "decompile": reply(id, true, decompile(req)); break;
+                    case "listing": reply(id, true, listing(req)); break;
+                    case "mapped": reply(id, true, mapped(req)); break;
+                    case "assemble": reply(id, true, assemble(req)); break;
+                    case "read-bytes": reply(id, true, readBytes(req)); break;
+                    case "write-bytes": reply(id, true, writeBytes(req)); break;
                     case "save": save(); reply(id, true, prop("saved", true)); break;
                     case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
@@ -85,6 +98,211 @@ public class UvServer extends GhidraScript {
         edit.set(getState(), monitor, writer);
         if (decompiler == null) decompiler = edit.openDecompiler();
         return JsonParser.parseString(edit.decompileSnapshot(function, decompiler)).getAsJsonObject();
+    }
+
+    // ---- G4 : listing linéaire, assembleur, octets (docs/CONTRACT-disasm.md § ghidra) ----
+
+    private static final int MAX_BEFORE = 5000;
+    private static final int MAX_AFTER = 5000;
+    private static final int MAX_BYTES = 4096;
+    /** Octets montrés par ligne : une chaîne de 4 Ko ne doit pas faire une ligne de 8 Ko ; `length` donne la vraie taille. */
+    private static final int LINE_BYTES = 32;
+
+    /** `0x104020`, `00104020` ou `104020` → adresse de l'espace par défaut. */
+    private Address addressArg(JsonObject req, String key) {
+        if (!req.has(key)) throw new IllegalStateException(key + " requis");
+        String text = req.get(key).getAsString().trim().replaceFirst("^0[xX]", "");
+        if (!text.matches("[0-9a-fA-F]{1,16}")) throw new IllegalStateException(key + " illisible : " + text);
+        try {
+            return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(Long.parseUnsignedLong(text, 16));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException(key + " hors de l'espace d'adresses : " + text);
+        }
+    }
+
+    private int intArg(JsonObject req, String key, int fallback, int max) {
+        if (!req.has(key) || req.get(key).isJsonNull()) return fallback;
+        return Math.max(0, Math.min(req.get(key).getAsInt(), max));
+    }
+
+    private static String hex(byte[] raw, int limit) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < raw.length && i < limit; i++) out.append(String.format("%02x", raw[i] & 0xff));
+        return out.toString();
+    }
+
+    /** `{address}` → `{mapped, section}` : l'adresse est-elle dans un bloc mémoire du programme ? */
+    private JsonObject mapped(JsonObject req) {
+        Address address = addressArg(req, "address");
+        MemoryBlock block = currentProgram.getMemory().getBlock(address);
+        JsonObject body = new JsonObject();
+        boolean loaded = block != null && !block.isExternalBlock();
+        body.addProperty("mapped", loaded);
+        body.addProperty("section", loaded ? block.getName() : "");
+        return body;
+    }
+
+    /**
+     * `{address, before, after}` → `{lines}` : `before` unités de code **avant** l'unité qui contient
+     * l'adresse, puis `after` unités à partir d'elle. Une unité est une instruction, une donnée définie ou
+     * un octet indéfini : tout ce que le Listing de Ghidra affiche, trous d'analyse compris. Lecture seule.
+     */
+    private JsonObject listing(JsonObject req) throws Exception {
+        Address at = addressArg(req, "address");
+        int before = intArg(req, "before", 0, MAX_BEFORE);
+        int after = intArg(req, "after", 20, MAX_AFTER);
+        Listing listing = currentProgram.getListing();
+        CodeUnit anchor = listing.getCodeUnitContaining(at);
+        Memory memory = currentProgram.getMemory();
+        java.util.ArrayDeque<CodeUnit> units = new java.util.ArrayDeque<>();
+        if (anchor != null) {
+            CodeUnit cursor = anchor;
+            for (int kept = 0; kept < before; ) {
+                cursor = listing.getCodeUnitBefore(cursor.getMinAddress());
+                if (cursor == null) break;
+                if (!loaded(memory, cursor)) continue; // bloc EXTERNAL : jamais dans le listing
+                units.addFirst(cursor);
+                kept++;
+            }
+        }
+        java.util.Iterator<CodeUnit> forward = listing.getCodeUnits(anchor != null ? anchor.getMinAddress() : at, true);
+        for (int kept = 0; kept < after && forward.hasNext(); ) {
+            CodeUnit unit = forward.next();
+            if (!loaded(memory, unit)) continue;
+            units.addLast(unit);
+            kept++;
+        }
+        JsonArray lines = new JsonArray();
+        for (CodeUnit unit : units) lines.add(listingLine(unit, memory));
+        JsonObject body = new JsonObject();
+        body.add("lines", lines);
+        return body;
+    }
+
+    /** Unité dans un bloc réellement chargé (ni hors mémoire, ni EXTERNAL). */
+    private static boolean loaded(Memory memory, CodeUnit unit) {
+        MemoryBlock block = memory.getBlock(unit.getMinAddress());
+        return block != null && !block.isExternalBlock();
+    }
+
+    private JsonObject listingLine(CodeUnit unit, Memory memory) {
+        JsonObject line = new JsonObject();
+        Address address = unit.getMinAddress();
+        line.addProperty("address", address.toString());
+        MemoryBlock block = memory.getBlock(address);
+        line.addProperty("section", block == null ? "" : block.getName());
+        line.addProperty("length", unit.getLength());
+        byte[] raw;
+        try {
+            raw = unit.getBytes();
+        } catch (Exception e) {
+            raw = new byte[0]; // bloc non initialisé (.bss) : pas d'octets à montrer
+        }
+        line.addProperty("bytes", hex(raw, LINE_BYTES));
+        if (unit instanceof Instruction) {
+            Instruction instruction = (Instruction) unit;
+            String text = instruction.toString();
+            String mnemonic = instruction.getMnemonicString();
+            // mêmes champs qu'ExportModel : la vue ASM et le listing lisent la même instruction
+            String operands = text.startsWith(mnemonic) ? text.substring(mnemonic.length()).trim() : text;
+            line.addProperty("unit", "code");
+            line.addProperty("mnemonic", mnemonic);
+            line.addProperty("operands", operands);
+            line.addProperty("flow", instruction.getFlowType().getName());
+        } else {
+            Data data = (Data) unit;
+            line.addProperty("unit", data.isDefined() ? "data" : "undefined");
+            line.addProperty("mnemonic", data.getMnemonicString());
+            String value = data.getDefaultValueRepresentation();
+            line.addProperty("operands", value == null ? "" : value);
+            line.addProperty("flow", "");
+        }
+        return line;
+    }
+
+    /**
+     * `{address, text}` → `{assembled, bytes}` ou `{assembled:false, message}`. Ghidra n'écrit rien :
+     * `assembleLine` rend les octets. Un échec d'assemblage est **métier** (réponse ok:true) : la
+     * session reste saine, le service rend un 400.
+     */
+    private JsonObject assemble(JsonObject req) {
+        Address address = addressArg(req, "address");
+        if (!req.has("text")) throw new IllegalStateException("text requis");
+        String text = req.get("text").getAsString();
+        JsonObject body = new JsonObject();
+        try {
+            Assembler assembler = Assemblers.getAssembler(currentProgram);
+            byte[] raw = assembler.assembleLine(address, text);
+            body.addProperty("assembled", true);
+            body.addProperty("bytes", hex(raw, Integer.MAX_VALUE));
+        } catch (Exception e) {
+            body.addProperty("assembled", false);
+            body.addProperty("message", String.valueOf(e.getMessage()).split("\n")[0]);
+        }
+        return body;
+    }
+
+    /** `{address, length}` → `{bytes}` (hex) : les octets **du programme** (patchs compris), tronqués au bloc initialisé. */
+    private JsonObject readBytes(JsonObject req) throws Exception {
+        Address address = addressArg(req, "address");
+        int length = intArg(req, "length", 16, MAX_BYTES);
+        Memory memory = currentProgram.getMemory();
+        byte[] raw = new byte[length];
+        int read = 0;
+        while (read < length) {
+            Address cursor;
+            try {
+                cursor = address.add(read);
+            } catch (Exception e) {
+                break;
+            }
+            if (!memory.getLoadedAndInitializedAddressSet().contains(cursor)) break;
+            try {
+                int got = memory.getBytes(cursor, raw, read, length - read);
+                if (got <= 0) break;
+                read += got;
+            } catch (Exception e) {
+                break;
+            }
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("bytes", hex(java.util.Arrays.copyOf(raw, read), Integer.MAX_VALUE));
+        return body;
+    }
+
+    /**
+     * `{address, hex}` → `{changed}` : écrit des octets dans le programme (patch **ou** annulation de
+     * patch) avec la transaction et la sauvegarde d'une édition (`apply`) : le listing, la vue ASM et la
+     * décompilation les voient. Idempotent : des octets déjà présents ne changent rien (`changed:false`,
+     * ni transaction ni sauvegarde), ce qui rend la resynchronisation du service gratuite.
+     */
+    private JsonObject writeBytes(JsonObject req) throws Exception {
+        Address address = addressArg(req, "address");
+        if (!req.has("hex")) throw new IllegalStateException("hex requis");
+        String want = req.get("hex").getAsString().replaceAll("\\s", "").toLowerCase();
+        if (want.isEmpty() || want.length() % 2 != 0 || !want.matches("[0-9a-f]+")) {
+            throw new IllegalStateException("hex invalide");
+        }
+        int length = want.length() / 2;
+        JsonObject probe = new JsonObject();
+        probe.addProperty("address", address.toString());
+        probe.addProperty("length", length);
+        JsonObject body = new JsonObject();
+        if (readBytes(probe).get("bytes").getAsString().equals(want)) {
+            body.addProperty("changed", false);
+            return body;
+        }
+        JsonObject intent = new JsonObject();
+        intent.addProperty("action", "patch-bytes");
+        intent.addProperty("target", "/address/0x" + address.toString().replaceFirst("^0+(?=.)", ""));
+        intent.addProperty("value", want);
+        JsonObject apply = new JsonObject();
+        apply.add("intent", intent);
+        apply.addProperty("outDir", System.getProperty("java.io.tmpdir"));
+        String log = apply(apply).get("log").getAsString();
+        if (log.contains("ApplyEdit: ERROR")) throw new IllegalStateException(log.substring(log.indexOf("ApplyEdit: ERROR")).split("\n")[0]);
+        body.addProperty("changed", true);
+        return body;
     }
 
     private void closeDecompiler() {

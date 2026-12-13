@@ -93,7 +93,8 @@ import {
 } from "./engines/ghidra-model";
 import { cleanRizinSymbols, cleanSymbolName } from "./engines/rizin-format";
 import { decodeRefText, refOfOperands, stringRefResolver, type RefResolver } from "./engines/inline-refs";
-import { LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
+import { GhidraLinear } from "./engines/ghidra-linear";
+import { RizinLinear, type LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
 import {
 	addressRefs,
 	buildRizinNames,
@@ -606,12 +607,28 @@ export class UltravioletService {
 		return this.#rizin;
 	}
 
-	/** Listing linéaire (rizin sans analyse), créé à la demande. */
-	#linear: LinearDisassembler | null = null;
+	/** Listing linéaire d'un projet rizin (`rizin -q0`), créé à la demande. */
+	#linear: RizinLinear | null = null;
+	/** Listing linéaire d'un projet Ghidra : la session persistante, **aucun** processus rizin. */
+	#ghidraLinear: GhidraLinear | null = null;
 
-	#linearDisassembler(): Partial<LinearDisassembler> & Pick<LinearDisassembler, "lines"> {
+	/**
+	 * Listing linéaire **du moteur du projet** : `GhidraLinear` (session Ghidra) pour un projet Ghidra,
+	 * `RizinLinear` sinon. Un faux injecté par les tests répond pour les deux (il ne lance rien).
+	 */
+	#linearDisassembler(projectId: string): Partial<LinearDisassembler> & Pick<LinearDisassembler, "lines"> {
 		if (this.#linearInjected) return this.#linearInjected;
-		this.#linear ??= new LinearDisassembler({
+		if (this.#engineOf(projectId) === "ghidra") {
+			this.#ghidraLinear ??= new GhidraLinear({
+				host: {
+					sessionOp: (id, path, op, payload) => this.#ghidraEngine().sessionOp(id, path, op, payload),
+					model: (id, path) => this.#ghidraEngine().model(id, path),
+				},
+				log: (message) => console.error(`[linear] ${message}`),
+			});
+			return this.#ghidraLinear;
+		}
+		this.#linear ??= new RizinLinear({
 			rizinBinary: this.#rizinBin,
 			log: (message) => console.error(`[linear] ${message}`),
 		});
@@ -3276,7 +3293,7 @@ export class UltravioletService {
 		if (kind !== "bytes" && kind !== "asm" && kind !== "nop" && kind !== "invert") {
 			return { code: "invalid-request", message: '`kind` must be "bytes", "asm", "nop" or "invert".', status: 400 };
 		}
-		const linear = this.#linearDisassembler();
+		const linear = this.#linearDisassembler(activeId);
 		let bytes: Uint8Array;
 		let overwritten: string[] = [];
 		let source = "";
@@ -3413,7 +3430,7 @@ export class UltravioletService {
 			const applied = await this.#syncEngine(activeId, merged.patch.address, merged.patch.patched);
 			if (applied instanceof Response) return applied;
 		}
-		const linear = this.#linearDisassembler();
+		const linear = this.#linearDisassembler(activeId);
 		if (typeof linear.applyBytes === "function") {
 			await linear.applyBytes(activeId, path, planned.address, Buffer.from(planned.bytes).toString("hex")).catch(() => undefined);
 		}
@@ -3520,7 +3537,7 @@ export class UltravioletService {
 	 * d'io). Idempotent : `wx` réécrit les mêmes octets.
 	 */
 	async #syncLinear(activeId: string, binaryPath: string): Promise<void> {
-		const linear = this.#linearDisassembler();
+		const linear = this.#linearDisassembler(activeId);
 		if (typeof linear.applyBytes !== "function") return;
 		for (const patch of this.#patchesOf(activeId).patches) {
 			await linear.applyBytes(activeId, binaryPath, Number.parseInt(patch.address, 16), patch.patched).catch(() => undefined);
@@ -3534,7 +3551,7 @@ export class UltravioletService {
 		const path = join(this.#projectsDir, activeId, project.name);
 		const applied = await this.#syncEngine(activeId, patch.address, patch.original);
 		if (applied instanceof Response) return applied;
-		const linear = this.#linearDisassembler();
+		const linear = this.#linearDisassembler(activeId);
 		if (typeof linear.applyBytes === "function") {
 			await linear.applyBytes(activeId, path, Number.parseInt(patch.address, 16), patch.original).catch(() => undefined);
 		}
@@ -4287,7 +4304,7 @@ export class UltravioletService {
 			if (!project) return apiError("project-not-found", "Project not found", 404);
 			const binaryPath = `${this.#projectsDir}/${activeId}/${project.name}`;
 			try {
-				const disassembler = this.#linearDisassembler();
+				const disassembler = this.#linearDisassembler(activeId);
 				if (typeof disassembler.hexdump !== "function") {
 					return apiError("not-implemented-for-engine", "The hexdump process is not available.", 503);
 				}
@@ -5148,10 +5165,10 @@ export class UltravioletService {
 		const path = `${this.#projectsDir}/${activeId}/${project.name}`;
 
 		// Hors segment chargé : 404, sans lancer quoi que ce soit.
-		// Adresse chargée ? C'est **rizin** qui répond (`iSj`), donc exactement la
-		// source du désassemblage : pas de rebasage à refaire côté service, et la
-		// même réponse quel que soit le moteur du projet (ghidra, rizin).
-		const disassembler = this.#linearDisassembler();
+		// Adresse chargée ? Le moteur du projet répond : `iSj` de rizin pour un projet rizin, la session
+		// Ghidra (`mapped`) pour un projet Ghidra — aucun processus rizin n'est lancé pour ce dernier. Même
+		// réponse quel que soit le moteur.
+		const disassembler = this.#linearDisassembler(activeId);
 		const mapped = disassembler.mapped
 			? await disassembler.mapped(activeId, path, address)
 			: this.#linearMappedFromSections(path, address);
@@ -5161,7 +5178,7 @@ export class UltravioletService {
 
 		let rawLines: LinearRawLine[];
 		try {
-			rawLines = await this.#linearDisassembler().lines(activeId, path, address, before, after);
+			rawLines = await this.#linearDisassembler(activeId).lines(activeId, path, address, before, after);
 		} catch (error) {
 			return apiError("engine-down", `The linear disassembler did not answer: ${(error as Error).message}`, 503);
 		}
@@ -5185,7 +5202,7 @@ export class UltravioletService {
 				bytes: line.bytes,
 				disasm,
 				function: owner?.id ?? null,
-				kind: line.code ? "code" : "undefined",
+				kind: line.kind ?? (line.code ? "code" : "undefined"),
 			};
 		});
 		return json({ epoch: 0, engine: this.#engineOf(activeId), address: raw, lines });

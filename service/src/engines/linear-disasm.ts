@@ -35,8 +35,39 @@ export interface LinearRawLine {
 	bytes: string;
 	/** Texte rendu par rizin, adresses **non** encore remplacées par des noms. */
 	disasm: string;
-	/** `true` si rizin a pu désassembler une instruction à cette adresse. */
+	/** `true` si le moteur a pu désassembler une instruction à cette adresse. */
 	code: boolean;
+	/**
+	 * Unité du listing : `code`, `data` (donnée définie) ou `undefined`. Absent = rizin, qui ne
+	 * connaît que `code` et `undefined` (déduit de `code`).
+	 */
+	kind?: "code" | "data" | "undefined";
+}
+
+/**
+ * Ce que le service demande à un listing linéaire (docs/CONTRACT-disasm.md). Deux réalisations :
+ * `RizinLinear` (un `rizin -q0` par projet rizin) et `GhidraLinear` (la session Ghidra du projet,
+ * **aucun** processus rizin). Le service choisit par moteur du projet actif.
+ */
+export interface LinearDisassembler {
+	mapped(projectId: string, binaryPath: string, address: number): Promise<boolean>;
+	applyBytes(projectId: string, binaryPath: string, address: number, hex: string): Promise<void>;
+	assemble(
+		projectId: string,
+		binaryPath: string,
+		address: number,
+		asm: string,
+	): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; message: string }>;
+	instructionsAt(
+		projectId: string,
+		binaryPath: string,
+		address: number,
+		minBytes: number,
+	): Promise<Array<{ address: number; size: number; text: string }>>;
+	hexdump(projectId: string, binaryPath: string, address: number, length: number): Promise<string>;
+	lines(projectId: string, binaryPath: string, address: number, before: number, after: number): Promise<LinearRawLine[]>;
+	stop(projectId: string): Promise<void>;
+	stopAll(): Promise<void>;
 }
 
 interface Session extends PipeSession {
@@ -96,7 +127,7 @@ export function trimToMapped<T extends { address: string }>(
 	return kept;
 }
 
-export class LinearDisassembler {
+export class RizinLinear implements LinearDisassembler {
 	readonly #binary: string;
 	readonly #sessions = new Map<string, Session>();
 	readonly #log: (message: string) => void;
