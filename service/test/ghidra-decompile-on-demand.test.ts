@@ -86,6 +86,8 @@ function project(model: unknown = lightModel()): Project {
 			`echo "$@" >> "${log}"`,
 			// derniers arguments : <intent.json> <outDir>
 			'for a; do prev="$last"; last="$a"; done',
+			// seule l'action `ApplyEdit.java <intent> <outDir>` écrit un instantané (pas un ré-export)
+			'case "$*" in *ApplyEdit.java*) ;; *) exit 0 ;; esac',
 			'intent="$prev"; out="$last"',
 			// l'entrée demandée est dans l'intent : /function/0x<entrée>
 			`entry=$(sed -n 's/.*0x\\([0-9a-f]*\\).*/\\1/p' "$intent")`,
