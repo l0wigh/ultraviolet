@@ -128,12 +128,13 @@ describe.skipIf(!IT)("décompilation à la demande (Ghidra réel, UV_GHIDRA_IT=1
 			expect(before.partial).toBe(true);
 			expect(before.results).toEqual([]);
 
-			// ---- échauffement hors mesure : absorbe le démarrage de la session (~9 s)
+			// ---- échauffement hors mesure : démarrage de la session (~9 s), puis les 40 plus petites fonctions
+			// (ce que le préchauffage a déjà fait quand l'utilisateur clique : la JVM et le décompilateur sont chauds)
 			const order = functions.map((_, index) => index).sort((a, b) => REFERENCE.functions[a]!.size - REFERENCE.functions[b]!.size);
-			const warmup = order[0]!;
+			const warmed = order.slice(0, 40);
 			const warmStart = performance.now();
-			expect((await getC(warmup)).code).toBe(REFERENCE.functions[warmup]!.c);
-			console.error(`[it] première ouverture (démarrage de la session compris) : ${Math.round(performance.now() - warmStart)} ms`);
+			for (const index of warmed) expect((await getC(index)).code).toBe(REFERENCE.functions[index]!.c);
+			console.error(`[it] échauffement (démarrage de la session compris) : ${Math.round(performance.now() - warmStart)} ms`);
 
 			// ---- 5 fonctions pas encore décompilées : les plus grosses, hors `main` (voir plus bas)
 			const mainIndex = REFERENCE.functions.findIndex((fn) => fn.name === "main");
@@ -160,12 +161,12 @@ describe.skipIf(!IT)("décompilation à la demande (Ghidra réel, UV_GHIDRA_IT=1
 			// ---- toutes les autres : le texte est celui de l'ancien export, une à une
 			let identical = 0;
 			for (const index of order) {
-				if (index === warmup || five.includes(index) || index === mainIndex) continue;
+				if (warmed.includes(index) || five.includes(index) || index === mainIndex) continue;
 				const { code } = await getC(index);
 				expect(code).toBe(REFERENCE.functions[index]!.c);
 				identical += 1;
 			}
-			console.error(`[it] ${identical + 1 + five.length} fonctions identiques à l'ancien export à l'import, main identique à l'ancien export rouvert`);
+			console.error(`[it] ${identical + warmed.length + five.length} fonctions identiques à l'ancien export à l'import, main identique à l'ancien export rouvert`);
 
 			// ---- tout est décompilé : statut complet, recherche complète, cache disque complet
 			expect((await status()).decompiled).toEqual({ done: REFERENCE.functions.length, total: REFERENCE.functions.length });
@@ -195,6 +196,7 @@ describe.skipIf(!IT)("décompilation à la demande (Ghidra réel, UV_GHIDRA_IT=1
 	test(
 		"une édition invalide le C de la fonction et la session le redécompile à l'état courant",
 		async () => {
+			for (const earlier of services) await earlier.shutdown(); // libère le `.gpr` du test précédent
 			const service = newService();
 			const call = api(service);
 			const projects = (await (await call("/api/uv/projects")).json()) as Array<{ id: string; name: string }>;
