@@ -12,7 +12,8 @@ import { MenuGroups, MenuItem } from "./MenuItem";
 import { patchMenuItems } from "./PatchMenu";
 import { useCodeMetrics } from "../lib/layout-prefs";
 import type { LinearLine } from "../api/types";
-import { commandForKey } from "../lib/command-keys";
+import { capabilityForKey, commandForKey } from "../lib/command-keys";
+import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
 import { patchAt } from "../lib/patch-range";
 import { usePatchTarget, type PatchTarget } from "../lib/patch-target";
@@ -55,6 +56,11 @@ export interface LinearListingProps {
   onOpenFunction: (functionId: string, address?: string) => void;
   /** Envoie une ligne de commande (`p 0x…`), une seule à la fois. */
   onCommand: (line: string) => Promise<void>;
+  /**
+   * Ce que le moteur sait faire (`docs/CONTRACT-capabilities.md`) : les touches et le menu
+   * masquent les actions que la table n'accorde pas. Absent : rien n'est masqué.
+   */
+  capabilities?: CapabilityGate;
   /** Actions « fonctions » du clic droit (T3), construites par le service. */
   onEdit?: (
     action:
@@ -118,6 +124,7 @@ export function LinearListing({
   onOpenFunction,
   onCommand,
   onEdit,
+  capabilities = PERMISSIVE_GATE,
   load,
   loadType,
   busy = false,
@@ -168,7 +175,8 @@ export function LinearListing({
         info: null,
         disasm: line.disasm,
       });
-      if (!onEdit) return;
+      // attributs rizin : seulement si la table les accorde (jamais d'appel voué au 422)
+      if (!onEdit || !capabilities.can("function", "info")) return;
       void service
         .rizinFunctionInfo(`/address/${address}`)
         .then((info) => {
@@ -176,7 +184,7 @@ export function LinearListing({
         })
         .catch(() => undefined);
     },
-    [onEdit],
+    [capabilities, onEdit],
   );
 
   const [functionNameEditor, setFunctionNameEditor] = useState<{
@@ -460,18 +468,22 @@ export function LinearListing({
         void onCommand(patchCommand(patchAction, line.address) ?? "").catch(() => undefined);
         return;
       }
-      const command = commandForKey(event.key, {
+      const lineContext = {
         address: line.address,
         functionStart: Boolean(line.function) && line.address === startOfFunction(lines, line),
-      });
+      };
+      const command = commandForKey(event.key, lineContext);
       if (!command) return;
+      // l'action n'existe pas pour ce moteur : la touche ne fait rien
+      const needed = capabilityForKey(event.key, lineContext);
+      if (needed && !capabilities.can(needed.family, needed.action)) return;
       event.preventDefault();
       // le message d'erreur est déjà affiché par le parent
       void onCommand(command).catch(() => undefined);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, lines, onCommand, selected]);
+  }, [busy, capabilities, lines, onCommand, selected]);
 
   /** `D` : éditeur de type, puis `d <addr> <type>`. */
   const openTypeEditor = useCallback(async () => {
@@ -486,6 +498,7 @@ export function LinearListing({
       // volet à côté du C/ASM : les touches ne vont au Listing que s'il a le focus (et jamais s'il ne l'a pas)
       if (keyZone() === "view" || (sidePane && keyZone() !== "listing")) return;
       if (event.key.toLowerCase() !== "d" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!capabilities.can("address", "define-data")) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
       if (typeEditor) return;
@@ -494,7 +507,7 @@ export function LinearListing({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openTypeEditor, typeEditor]);
+  }, [capabilities, openTypeEditor, typeEditor]);
 
   const submitType = useCallback(async () => {
     if (!typeEditor) return;
@@ -535,11 +548,22 @@ export function LinearListing({
     },
   );
 
+  /** Rappel des touches : seulement celles dont le moteur a l'action. */
+  const keyHints = [
+    capabilities.can("function", "create-function") ? "P create function" : null,
+    capabilities.can("address", "undefine") ? "U undefine" : null,
+    capabilities.can("address", "disassemble") ? "C disassemble" : null,
+    capabilities.can("address", "define-data") ? "D data" : null,
+    capabilities.can("address", "define-string") ? "A string" : null,
+  ]
+    .filter((hint): hint is string => hint !== null)
+    .join(" · ");
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog" role="status">
         Linear listing at <span className="font-mono text-soft-quartz">{start || "—"}</span> · {lines.length} lines ·
-        P create function · U undefine · C disassemble · D data · A string
+        {keyHints}
       </div>
       {functionMenu ? (() => {
         const fm = functionMenu;
@@ -566,7 +590,7 @@ export function LinearListing({
           );
         }
         if (fm.isFunction) {
-          destructive.push(
+          if (capabilities.can("function", "delete-function")) destructive.push(
             fm.confirmDelete ? (
               <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
                 <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
@@ -592,7 +616,7 @@ export function LinearListing({
               </MenuItem>
             ),
           );
-        } else {
+        } else if (capabilities.can("function", "create-function")) {
           edition.push(
             <MenuItem key="create-fn" shortcut="P" onClick={() => createFunction(fm.address)}>
               Create function here…
@@ -601,30 +625,34 @@ export function LinearListing({
         }
         if (!fm.isFunction && fm.info?.globalKind === "global") {
           const info = fm.info;
-          edition.push(
+          if (capabilities.can("global", "rename-global")) edition.push(
             <MenuItem key="rename-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("rename-global", fm.address, info); }}>
               Rename global…
             </MenuItem>,
+          );
+          if (capabilities.can("global", "retype-global")) edition.push(
             <MenuItem key="retype-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("retype-global", fm.address, info); }}>
               Change global type…
             </MenuItem>,
           );
-          destructive.push(
+          if (capabilities.can("global", "delete-global")) destructive.push(
             <MenuItem key="remove-global" danger onClick={() => { setFunctionMenu(null); removeGlobal(fm.address); }}>
               Remove global
             </MenuItem>,
           );
         } else if (!fm.isFunction && fm.info?.globalKind === "flag") {
           const info = fm.info;
-          edition.push(
+          if (capabilities.can("global", "rename-flag")) edition.push(
             <MenuItem key="rename-flag" onClick={() => { setFunctionMenu(null); void openGlobalEditor("rename-flag", fm.address, info); }}>
               Rename…
             </MenuItem>,
+          );
+          if (capabilities.can("global", "convert-global")) edition.push(
             <MenuItem key="convert-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("convert-global", fm.address, info); }}>
               Convert to typed global…
             </MenuItem>,
           );
-        } else if (!fm.isFunction && fm.info?.globalKind === "none") {
+        } else if (!fm.isFunction && fm.info?.globalKind === "none" && capabilities.can("global", "create-global")) {
           const info = fm.info;
           edition.push(
             <MenuItem key="create-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("create-name", fm.address, info); }}>

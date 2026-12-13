@@ -7,6 +7,8 @@
  * codes, les mêmes corps d'erreur (`{error:{code,message}}`) et les mêmes
  * transitions d'état (queued → analyzing → ready|failed|cancelled).
  */
+import capabilitiesFixture from "./capabilities.fixture.json";
+import type { Capabilities } from "../lib/capabilities";
 import type {
   AddressXrefs,
   BinaryInfo,
@@ -36,6 +38,9 @@ import type {
   StringEntry,
   XrefEntry,
 } from "../api/types";
+
+/** Tables du service, copiées dans `capabilities.fixture.json` (comparées à `CAPABILITIES` côté service). */
+export const CAPABILITIES_FIXTURE = capabilitiesFixture as { rizin: Capabilities; ghidra: Capabilities };
 
 export interface FakeServiceOptions {
   /** Limite d'import, en octets (200 Mo par défaut comme le contrat). */
@@ -72,6 +77,12 @@ export interface FakeServiceOptions {
   artifactFailuresLeft?: number;
   /** Nombre de fonctions dans le modèle par défaut. */
   functionCount?: number;
+  /**
+   * Table renvoyée par `GET /api/uv/capabilities`. Absente : la table du moteur du projet actif
+   * (`capabilities.fixture.json`, comparée à `service/src/capabilities.ts` par les tests du
+   * service). `null` : service sans la route (404), rien n'est masqué.
+   */
+  capabilities?: Capabilities | null;
   /**
    * `decompiled` renvoyé par `/api/uv/index/status` (ghidra). Une liste est
    * servie appel après appel, la dernière valeur se répétant. Absent par défaut.
@@ -285,6 +296,7 @@ export class FakeService {
   /** Début d'analyse sur l'horloge virtuelle, par identifiant de projet. */
   private readonly startClock = new Map<string, number>();
   private readonly functionCount: number;
+  private readonly capabilities: Capabilities | null | undefined;
   private readonly decompiledSequence: { done: number; total: number }[];
   private statusCalls = 0;
   private readonly maxUploadBytes: number;
@@ -303,6 +315,7 @@ export class FakeService {
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
+    this.capabilities = options.capabilities;
     this.decompiledSequence = Array.isArray(options.decompiled) ? options.decompiled : options.decompiled ? [options.decompiled] : [];
     this.patchList = [...(options.patches ?? [])];
     this.disasmExtra = [...(options.disasmExtra ?? [])];
@@ -1118,6 +1131,17 @@ export class FakeService {
         }
         return this.json({ operands: Object.fromEntries(this.displayFormats) });
       }
+    }
+
+    /* --- Capacités du moteur du projet actif (G3) --- */
+    if (path === "/api/uv/capabilities") {
+      if (method !== "GET") return this.error("method-not-allowed", "Method not allowed", 405);
+      if (!this.activeProjectId) return this.error("no-active-project", "No project is open. Open a project first.", 409);
+      // `capabilities: null` : un service sans la route (ancien), l'interface ne masque rien
+      if (this.capabilities === null) return this.error("not-found", "Not found", 404);
+      if (this.capabilities) return this.json(this.capabilities);
+      const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine ?? "rizin";
+      return this.json(CAPABILITIES_FIXTURE[engine === "ghidra" ? "ghidra" : "rizin"]);
     }
 
     /* --- Lecture avancée : /api/uv/index/*, xrefs, search --- */

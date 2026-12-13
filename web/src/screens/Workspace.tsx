@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeAddress } from "../lib/disasm";
-import { service, type EditState, type FunctionSummary, type SourceStatus } from "../api";
+import { service, ServiceError, type EditState, type FunctionSummary, type SourceStatus } from "../api";
+import { CapabilityStore, actionFamily, createCapabilityGate, type Capabilities } from "../lib/capabilities";
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
@@ -62,6 +63,8 @@ interface Props {
   projectName?: string;
   /** Profondeur d'analyse du projet (`full` = ghidra avec analyseurs en plus). */
   analysis?: "default" | "full";
+  /** Ce que le moteur du projet sait faire (`GET /api/uv/capabilities`) ; absent : rien n'est masqué. */
+  capabilities?: Capabilities | null;
   /** Magasin `/display` (injectable pour les tests). */
   displayStore?: DisplayStore;
   /** Source des documents PTML (moteur du projet ouvert, ou démo). */
@@ -116,6 +119,7 @@ export function Workspace({
   projectId,
   projectName,
   analysis = "default",
+  capabilities = null,
   displayStore,
   index,
   status,
@@ -392,17 +396,29 @@ export function Workspace({
     [onFunctionsChanged],
   );
 
+  /**
+   * Table de capacités du moteur + filet de sécurité : un `422 unsupported-for-engine` malgré la
+   * table est retenu pour la session du projet, l'action n'est plus proposée (docs/CONTRACT-capabilities.md §5).
+   */
+  const capabilityStore = useMemo(() => new CapabilityStore(), [projectId]);
+  const capabilityGate = useMemo(() => createCapabilityGate(capabilities, capabilityStore), [capabilities, capabilityStore]);
+
   const applyEdit = useCallback(
     async (action: EditAction, target: string, value: string) => {
       setEditBusy(true);
       setHistoryNotice(null);
       try {
         afterEdit(await service.applyEdit(action, target, value));
+      } catch (cause) {
+        if (cause instanceof ServiceError && cause.status === 422 && cause.code === "unsupported-for-engine") {
+          capabilityStore.markUnsupported(`/${actionFamily(action, target)}/`, cause.message, action);
+        }
+        throw cause;
       } finally {
         setEditBusy(false);
       }
     },
-    [afterEdit],
+    [afterEdit, capabilityStore],
   );
 
   /**
@@ -999,6 +1015,7 @@ export function Workspace({
   /** Le Listing, identique en onglet plein écran et en volet latéral. */
   const renderListing = (sidePane: boolean, at: string) => (
     <LinearListing
+      capabilities={capabilityGate}
       sidePane={sidePane}
                     emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                     emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
@@ -1336,6 +1353,7 @@ export function Workspace({
               className="uv-island min-h-0 shrink-0"
             >
         <SidePanel
+          capabilities={capabilityGate}
           engine={engine}
           demo={demo}
           functions={functions}
@@ -1400,6 +1418,7 @@ export function Workspace({
 </WorkIsland>
             ) : current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
+                capabilities={capabilityGate}
                 graph={graph}
                 onGraphChange={setGraph}
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
@@ -1506,6 +1525,7 @@ export function Workspace({
       {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}
       <div data-dock="" className="uv-island relative min-h-9 shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible", borderRadius: "var(--radius-lg)" }}>
       <CommandBar
+        capabilities={capabilityGate}
         actions={<PatchBar target={patchTarget} />}
         result={commandResult}
         projectId={projectId}

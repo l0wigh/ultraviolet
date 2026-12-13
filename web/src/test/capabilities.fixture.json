@@ -1,0 +1,86 @@
+{
+  "rizin": {
+    "engine": "rizin",
+    "actions": {
+      "function": [
+        "rename",
+        "comment",
+        "signature",
+        "create-function",
+        "delete-function",
+        "set-cc",
+        "noreturn",
+        "clear-noreturn",
+        "info"
+      ],
+      "local-variable": [
+        "rename",
+        "retype"
+      ],
+      "global": [
+        "create-global",
+        "convert-global",
+        "rename-global",
+        "retype-global",
+        "delete-global",
+        "rename-flag"
+      ],
+      "segment": [],
+      "address": [
+        "comment",
+        "undefine",
+        "define-data",
+        "define-string"
+      ],
+      "type": [
+        "create-type",
+        "edit-type",
+        "delete-type",
+        "info"
+      ],
+      "decompiler": [
+        "options"
+      ],
+      "command": [
+        "uv",
+        "native",
+        "rz"
+      ]
+    }
+  },
+  "ghidra": {
+    "engine": "ghidra",
+    "actions": {
+      "function": [
+        "rename",
+        "comment",
+        "signature",
+        "create-function",
+        "delete-function"
+      ],
+      "local-variable": [
+        "rename",
+        "retype"
+      ],
+      "global": [
+        "rename",
+        "retype"
+      ],
+      "segment": [
+        "rename"
+      ],
+      "address": [
+        "comment",
+        "disassemble",
+        "undefine",
+        "define-data",
+        "define-string"
+      ],
+      "type": [],
+      "decompiler": [],
+      "command": [
+        "uv"
+      ]
+    }
+  }
+}

@@ -204,6 +204,7 @@ type CommandEdit = Extract<
 	}
 >;
 import { functionLocation, parseAddressTarget, type EngineName } from "./engines/engine";
+import { capabilitiesFor, supports } from "./capabilities";
 import { buildAddressMap } from "./engines/address-map";
 import {
 	buildNames,
@@ -1393,7 +1394,7 @@ export class UltravioletService {
 	async rizinFunctionInfo(target: string | null): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) !== "rizin") {
+		if (!supports(this.#engineOf(activeId), "function", "info")) {
 			return apiError("unsupported-for-engine", "Function attributes are only available for rizin projects.", 422);
 		}
 		if (!target) return apiError("invalid-target", "A target is required.", 400);
@@ -1578,7 +1579,7 @@ export class UltravioletService {
 	async rizinTypeInfo(nameParam: string | null): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) !== "rizin") {
+		if (!supports(this.#engineOf(activeId), "type", "info")) {
 			return apiError("unsupported-for-engine", "Type definitions are only available for rizin projects.", 422);
 		}
 		const name = (nameParam ?? "").trim();
@@ -3857,6 +3858,16 @@ export class UltravioletService {
 
 	// --------------------------------------------------------------- édition
 
+	/**
+	 * `GET /api/uv/capabilities` — ce que le moteur du projet actif sait faire
+	 * (`docs/CONTRACT-capabilities.md`). Une copie de `CAPABILITIES`, jamais la table partagée.
+	 */
+	capabilities(): Response {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		return json(capabilitiesFor(this.#engineOf(activeId)));
+	}
+
 	/** `GET /api/uv/edits` — état de l'historique pour le projet actif. */
 	async editState(): Promise<Response> {
 		const activeId = this.#activeProjectId;
@@ -3906,16 +3917,17 @@ export class UltravioletService {
 			);
 		}
 		// Opérations structurelles : par moteur, selon ce que le moteur sait faire.
-		//  - rizin : tout sauf `disassemble` (contrat) ;
-		//  - ghidra : tout.
+		// Ce que chaque moteur accepte : `CAPABILITIES` (`capabilities.ts`). Aujourd'hui, rizin
+		// accepte tout sauf `disassemble`, ghidra tout.
 		if (structuralAction) {
 			const engine = this.#engineOf(activeId);
-			if (engine === "rizin" && action === "disassemble") {
-				return apiError("unsupported-for-engine", "\"disassemble\" is not available for the rizin engine.", 422);
+			const family = action === "create-function" || action === "delete-function" ? "function" : "address";
+			if (!supports(engine, family, action)) {
+				return apiError("unsupported-for-engine", `"${action}" is not available for the ${engine} engine.`, 422);
 			}
 		}
 		if (functionAction) {
-			if (this.#engineOf(activeId) !== "rizin") {
+			if (!supports(this.#engineOf(activeId), "function", action)) {
 				return apiError("unsupported-for-engine", "\"set-cc\", \"noreturn\" and \"clear-noreturn\" are only available for rizin projects.", 422);
 			}
 			if (typeof target !== "string" || target.length === 0) {
@@ -3936,7 +3948,7 @@ export class UltravioletService {
 			return json(this.#rzEditState(activeId));
 		}
 		if (globalAction) {
-			if (this.#engineOf(activeId) !== "rizin") {
+			if (!supports(this.#engineOf(activeId), "global", action)) {
 				return apiError("unsupported-for-engine", "Global/data edits are only available for rizin projects.", 422);
 			}
 			if (typeof target !== "string" || target.length === 0) {
@@ -3957,7 +3969,7 @@ export class UltravioletService {
 			return json(this.#rzEditState(activeId));
 		}
 		if (typeAction) {
-			if (this.#engineOf(activeId) !== "rizin") {
+			if (!supports(this.#engineOf(activeId), "type", action)) {
 				return apiError("unsupported-for-engine", "Type edits are only available for rizin projects.", 422);
 			}
 			if (typeof target !== "string" || target.length === 0) {
@@ -4005,7 +4017,7 @@ export class UltravioletService {
 		}
 		// Inatteignable : la signature a déjà répondu plus haut (ghidra seul).
 		// Ce garde ne sert qu'à rétrécir le type pour la suite.
-		if (action === "signature") {
+		if (action === "signature" && !supports(this.#engineOf(activeId), "function", "signature")) {
 			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
 		}
 		// Actions structurelles : rizin et ghidra (journal + rejeu).
@@ -4027,7 +4039,8 @@ export class UltravioletService {
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
-			const applied = await this.#rzApplyOne(active, action, target, wanted);
+			// `signature` a répondu plus haut pour les deux moteurs (la table l'accorde à tous les deux)
+			const applied = await this.#rzApplyOne(active, action as Exclude<typeof action, "signature">, target, wanted);
 			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
 			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
 			this.#rzJournalSave(activeId, journal);
@@ -4067,7 +4080,7 @@ export class UltravioletService {
 
 		// `rz>` : commande rizin brute, lecture seule, liste blanche stricte.
 		if (wantedMode === "rz") {
-			if (this.#engineOf(activeId) !== "rizin") {
+			if (!supports(this.#engineOf(activeId), "command", "rz")) {
 				return apiError("unsupported-for-engine", "The rz> mode is only available for rizin projects.", 422);
 			}
 			const raw = guardRizinRaw(line);
@@ -4097,7 +4110,7 @@ export class UltravioletService {
 		}
 
 		if (command.kind === "native") {
-			if (engine !== "rizin") {
+			if (!supports(engine, "command", "native")) {
 				return apiError("unsupported-for-engine", "Native commands are only available for rizin projects.", 422);
 			}
 			// `?v <expr>` / `? <expr>` : la famille `?` de ce rizin ne calcule plus
@@ -5285,7 +5298,7 @@ export class UltravioletService {
 	async rizinOptions(): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) !== "rizin") {
+		if (!supports(this.#engineOf(activeId), "decompiler", "options")) {
 			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
 		}
 		const stored = this.#rzStoredOptions(activeId);
@@ -5301,7 +5314,7 @@ export class UltravioletService {
 	async setRizinOption(request: Request): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) !== "rizin") {
+		if (!supports(this.#engineOf(activeId), "decompiler", "options")) {
 			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
 		}
 		let body: unknown;

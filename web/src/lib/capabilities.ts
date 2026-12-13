@@ -1,19 +1,91 @@
 /**
- * Capacités connues du service, par famille de cible.
+ * Capacités du moteur du projet actif (G3, `docs/CONTRACT-capabilities.md`).
  *
- * l'ancien moteur n'accepte pas toutes les actions sur toutes les cibles : le service
- * répond `422 unsupported-target` quand une cible n'est pas prouvée. On retient
- * ce refus pour la durée de la session du projet, afin de ne plus proposer une
- * action dont on sait qu'elle échoue. Le premier refus fait foi.
+ * Le service publie ce que chaque moteur sait faire (`GET /api/uv/capabilities`) ; les menus
+ * **masquent** les actions que la table n'accorde pas. Une action qui n'existe pas pour ce
+ * moteur n'est pas proposée : elle ne renvoie plus `422 unsupported-for-engine`.
  *
- * Si le service publie un jour une route de capacités, `loadCapabilities` est le
- * seul point à brancher : l'interface n'invente aucune route aujourd'hui.
+ * Derrière la table, `CapabilityStore` reste un filet de sécurité : si le service refuse
+ * malgré tout une action (`422 unsupported-for-engine`), le refus est retenu pour la
+ * durée de la session du projet et l'action n'est plus reproposée.
  */
+import { API_BASE } from "../api/service";
+
+/** Corps de `GET /api/uv/capabilities` : `{ engine, actions: { <famille>: [<action>…] } }`. */
+export interface Capabilities {
+  engine: string;
+  actions: Record<string, string[]>;
+}
+
+/**
+ * La table accorde-t-elle cette action ? `null` / `undefined` (table pas encore chargée, service
+ * ancien) : rien n'est masqué, on retombe sur le comportement d'avant.
+ */
+export function canDo(table: Capabilities | null | undefined, family: string, action: string): boolean {
+  if (!table) return true;
+  return table.actions[family]?.includes(action) ?? false;
+}
 
 /** Famille d'une location PTML : `/local-variable/…` → "local-variable". */
 export function targetFamily(location: string): string {
   const match = /^\/([a-z0-9-]+)\//i.exec(location);
   return match ? match[1].toLowerCase() : "other";
+}
+
+/**
+ * Famille de capacité d'une édition (`POST /api/uv/edits`). Les actions qui n'ont qu'une famille la
+ * donnent ; `rename`, `comment` et `retype` dépendent de la cible.
+ */
+export function actionFamily(action: string, target: string): string {
+  switch (action) {
+    case "set-cc":
+    case "noreturn":
+    case "clear-noreturn":
+    case "create-function":
+    case "delete-function":
+    case "signature":
+      return "function";
+    case "create-global":
+    case "convert-global":
+    case "rename-global":
+    case "retype-global":
+    case "delete-global":
+    case "rename-flag":
+      return "global";
+    case "create-type":
+    case "edit-type":
+    case "delete-type":
+      return "type";
+    case "disassemble":
+    case "undefine":
+    case "define-data":
+    case "define-string":
+      return "address";
+    default:
+      break;
+  }
+  if (/^\/rz-var\//.test(target) || /\/(local|param|return)(\/|$)/.test(target)) return "local-variable";
+  if (/^\/global\//.test(target)) return "global";
+  if (/^\/segment\//.test(target)) return "segment";
+  if (/^\/address\//.test(target)) return "address";
+  if (/^\/type\//.test(target)) return "type";
+  return "function";
+}
+
+/**
+ * Charge la table à l'ouverture du projet. Toute erreur (route absente, 409, réseau, corps
+ * inattendu, annulation) rend `null` : l'interface ne masque alors rien.
+ */
+export async function loadCapabilities(signal?: AbortSignal): Promise<Capabilities | null> {
+  try {
+    const response = await fetch(`${API_BASE}/capabilities`, { signal });
+    if (!response.ok) return null;
+    const body = (await response.json()) as Partial<Capabilities> | null;
+    if (!body || typeof body.engine !== "string" || typeof body.actions !== "object" || body.actions === null) return null;
+    return { engine: body.engine, actions: body.actions };
+  } catch {
+    return null;
+  }
 }
 
 export interface Unsupported {
@@ -26,19 +98,28 @@ export interface Unsupported {
 export class CapabilityStore {
   private readonly unsupported = new Map<string, Unsupported>();
 
-  /** Enregistre un refus prouvé (`422 unsupported-target`). */
-  markUnsupported(location: string, message: string): void {
+  private key(location: string, action?: string): string {
     const family = targetFamily(location);
-    if (this.unsupported.has(family)) return;
-    this.unsupported.set(family, { message, target: location });
+    return action ? `${family}:${action}` : family;
   }
 
-  /** Cette cible appartient-elle à une famille déjà refusée ? */
-  rejection(location: string): Unsupported | null {
-    return this.unsupported.get(targetFamily(location)) ?? null;
+  /**
+   * Enregistre un refus prouvé. Sans `action`, toute la famille de la location est retenue (le
+   * premier refus fait foi) ; avec, seulement cette action de cette famille.
+   */
+  markUnsupported(location: string, message: string, action?: string): void {
+    const key = this.key(location, action);
+    if (this.unsupported.has(key)) return;
+    this.unsupported.set(key, { message, target: location });
   }
 
-  /** Vide le refus d'une famille (nouvelle epoch, par exemple). */
+  /** Cette cible (et cette action) appartient-elle à un refus déjà vu ? */
+  rejection(location: string, action?: string): Unsupported | null {
+    const exact = action ? this.unsupported.get(this.key(location, action)) : undefined;
+    return exact ?? this.unsupported.get(targetFamily(location)) ?? null;
+  }
+
+  /** Vide les refus (nouvelle epoch, nouveau projet). */
   clear(): void {
     this.unsupported.clear();
   }
@@ -49,14 +130,16 @@ export class CapabilityStore {
   }
 }
 
-/**
- * Capacités annoncées par le service — **aucune route n'existe encore**.
- *
- * On garde la couture : le jour où le service publie `GET /api/uv/capabilities`,
- * il suffira de renvoyer la table ici (`{ "local-variable": "rename" }`), sans
- * toucher au reste du composant. En attendant, on renvoie `null` : rien n'est
- * supposé.
- */
-export async function loadCapabilities(_signal?: AbortSignal): Promise<Record<string, string[]> | null> {
-  return null;
+/** Ce que les menus consultent : la table, puis les refus vus. */
+export interface CapabilityGate {
+  can(family: string, action: string): boolean;
 }
+
+export function createCapabilityGate(table: Capabilities | null | undefined, store: CapabilityStore): CapabilityGate {
+  return {
+    can: (family, action) => canDo(table, family, action) && store.rejection(`/${family}/`, action) === null,
+  };
+}
+
+/** Composant rendu seul (tests, démo) : rien n'est masqué. */
+export const PERMISSIVE_GATE: CapabilityGate = { can: () => true };
