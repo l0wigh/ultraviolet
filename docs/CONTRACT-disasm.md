@@ -278,7 +278,7 @@ adresse Ghidra.
   sauvegarde**. La resynchronisation des patchs par le service est donc gratuite.
 - Sinon : **même transaction et même sauvegarde** qu'une édition `apply` (intention `patch-bytes`, 1 écriture = 1 étape
   d'annulation, programme enregistré avant la réponse) ; listing, vue ASM et décompilation voient le patch.
-- **Annuler un patch** = `write-bytes` des octets d'**origine** (que le service a lus avant l'écriture) ; il n'existe pas d'opération
+- **Annuler un patch** = `write-bytes` des octets d'**origine** (que le service a lus dans le fichier du projet à la création du patch, `service.ts` `planned.original`) ; il n'existe pas d'opération
   « revert ».
 - `read-bytes` lit les octets **du programme** (patchs compris), pas ceux du fichier.
 
