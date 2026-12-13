@@ -79,12 +79,12 @@ describe("GET /api/uv/capabilities", () => {
 describe("projet Ghidra : aucune action absente de la table", () => {
   const FUNCTION = '[data-span-target^="/function/"][data-span-target$=":Code_x86_64"]';
 
-  it("le menu d'une fonction n'a ni noreturn, ni convention d'appel, ni suppression ; Rename et signature restent", async () => {
+  it("le menu d'une fonction n'a ni noreturn ni convention d'appel ; Rename, signature et Delete function… restent", async () => {
     const { view } = await openC("ghidra");
     const menu = await editMenu(await span(view, FUNCTION));
     expect(within(menu).getByRole("menuitem", { name: "Rename" })).toBeTruthy();
     expect(within(menu).getByRole("menuitem", { name: "Edit signature…" })).toBeTruthy();
-    for (const absent of [/noreturn/i, /Calling convention/, /Delete function/, /Create type/, /New struct/, /Create global/, /Rename global/]) {
+    for (const absent of [/noreturn/i, /Calling convention/, /Create type/, /New struct/, /Create global/, /Rename global/]) {
       expect(within(menu).queryByRole("menuitem", { name: absent }), String(absent)).toBeNull();
     }
     // aucune requête d'attributs rizin : la table dit « pas pour ce moteur »
@@ -205,5 +205,87 @@ describe("filet de sécurité : un 422 unsupported-for-engine malgré la table",
     } finally {
       window.fetch = inner;
     }
+  });
+});
+
+describe("« Delete function… » sur un projet sans /rizin/function (ghidra)", () => {
+  const FUNCTION = '[data-span-target^="/function/"][data-span-target$=":Code_x86_64"]';
+  const edits = () => fake!.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/edits");
+
+  it("est proposé, confirme avec le nom de la fonction, et envoie delete-function sur l'adresse de la cible", async () => {
+    const { view, user } = await openC("ghidra");
+    const element = await span(view, FUNCTION);
+    const target = element.getAttribute("data-span-target")!;
+    const address = /\/function\/(0x[0-9a-f]+)/i.exec(target)![1]!;
+    const menu = await editMenu(element);
+    await user.click(within(menu).getByRole("menuitem", { name: "Delete function…" }));
+
+    const confirm = await within(menu).findByRole("menuitem", { name: "Confirm delete" });
+    expect(menu.textContent).toContain(`Delete function ${element.textContent}?`);
+    expect(edits()).toHaveLength(0);
+    await user.click(confirm);
+
+    await waitFor(() => expect(edits()).toHaveLength(1));
+    expect(JSON.parse(String(edits()[0]!.body))).toEqual({ action: "delete-function", target: `/address/${address}`, value: "" });
+    // aucune requête d'attributs rizin pour y arriver
+    expect(fake!.calls.some((call) => call.url.startsWith("/api/uv/rizin/function"))).toBe(false);
+  });
+
+  it("Cancel referme la confirmation sans rien envoyer, l'item revient", async () => {
+    const { view, user } = await openC("ghidra");
+    const menu = await editMenu(await span(view, FUNCTION));
+    await user.click(within(menu).getByRole("menuitem", { name: "Delete function…" }));
+    await user.click(await within(menu).findByRole("menuitem", { name: "Cancel" }));
+    expect(within(menu).getByRole("menuitem", { name: "Delete function…" })).toBeTruthy();
+    expect(edits()).toHaveLength(0);
+  });
+
+  it("même rendu que la branche rizin : item danger et confirmation à bordure danger", async () => {
+    const { view, user } = await openC("ghidra");
+    const menu = await editMenu(await span(view, FUNCTION));
+    const item = within(menu).getByRole("menuitem", { name: "Delete function…" });
+    await user.click(item);
+    const box = (await within(menu).findByRole("menuitem", { name: "Confirm delete" })).closest("div.rounded-md");
+    expect(box?.className).toContain("border-danger-line/40");
+    expect((await within(menu).findByRole("menuitem", { name: "Confirm delete" })).className).toContain("bg-danger-tint/20");
+  });
+
+  for (const [label, selector] of [
+    ["un paramètre", '[data-span-target*="/param/0"]'],
+    ["une variable locale", '[data-span-target*="/local/"]'],
+    ["le type de retour", '[data-span-target$="/return"]'],
+  ] as const) {
+    it(`${label} n'a pas d'item Delete`, async () => {
+      const { view } = await openC("ghidra");
+      const element = await span(view, selector);
+      fireEvent.contextMenu(element, { clientX: 40, clientY: 60 });
+      const menu = await screen.findByRole("menu", { name: "Edit" });
+      await within(menu).findAllByRole("menuitem", { name: /Rename|Change/ });
+      expect(within(menu).queryByRole("menuitem", { name: /Delete function/ })).toBeNull();
+    });
+  }
+
+  it("une table sans delete-function : pas d'item", async () => {
+    const { view } = await openC("ghidra", { capabilities: without(CAPABILITIES_FIXTURE.ghidra, "function", "delete-function") });
+    const menu = await editMenu(await span(view, FUNCTION));
+    expect(within(menu).queryByRole("menuitem", { name: /Delete function/ })).toBeNull();
+  });
+});
+
+describe("« Delete function… » sur un projet rizin : inchangé", () => {
+  it("le nom vient de `info`, l'adresse de `info.address`, un seul item", async () => {
+    const { view, user } = await openC("rizin");
+    const menu = await editMenu(await span(view, '[data-span-target="/function/0x1000:Code_x86_64"]'));
+    const items = await within(menu).findAllByRole("menuitem", { name: "Delete function…" });
+    expect(items).toHaveLength(1);
+    await user.click(items[0]!);
+    // le nom affiché est celui de `/rizin/function`, pas le texte du span
+    expect(menu.textContent).toContain("Delete function demo_entry?");
+    await user.click(await within(menu).findByRole("menuitem", { name: "Confirm delete" }));
+    await waitFor(() => {
+      const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+      expect(call).toBeTruthy();
+      expect(JSON.parse(String(call!.body))).toEqual({ action: "delete-function", target: "/address/0x1000", value: "" });
+    });
   });
 });

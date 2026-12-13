@@ -2676,32 +2676,6 @@ export function RizinWorkspace({
               </MenuItem>,
             );
           }
-          if (capabilities.can("function", "delete-function")) destructive.push(
-            m.confirmDelete ? (
-              <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
-                <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
-                  Delete function {m.info.name ?? m.target}?
-                </p>
-                <div className="flex gap-1">
-                  <button type="button" role="menuitem"
-                    onClick={() => { const address = m.info?.address; close(); if (address) void runFunctionAction("delete-function", `/address/${address}`, ""); }}
-                    className="rounded-md bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
-                    Confirm delete
-                  </button>
-                  <button type="button" role="menuitem"
-                    onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
-                    className="rounded-md px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <MenuItem key="delete-fn" danger
-                onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: true } : current))}>
-                Delete function…
-              </MenuItem>
-            ),
-          );
         } else if (m.info && !m.info.isFunction && capabilities.can("function", "create-function")) {
           edition.push(
             <MenuItem key="create-fn" onClick={() => { close(); createFunctionHere(m.target); }}>
@@ -2709,6 +2683,41 @@ export function RizinWorkspace({
             </MenuItem>,
           );
         }
+
+        // « Delete function… » : l'adresse vient de `GET /rizin/function` (rizin) ou, quand la table ne
+        // l'accorde pas (ghidra, pas de `info`), de la cible `/function/0x…` elle-même. Un seul rendu pour les deux.
+        const entryTarget = /^\/function\/(0x[0-9a-f]+)(?::[A-Za-z0-9_]+)?$/i.exec(m.target);
+        const deletable: { address: string; name: string } | null = m.info?.isFunction
+          ? { address: m.info.address, name: m.info.name ?? m.target }
+          : !m.info && !capabilities.can("function", "info") && entryTarget
+            ? { address: entryTarget[1]!, name: m.text.length > 0 ? m.text : m.target }
+            : null;
+        if (deletable && capabilities.can("function", "delete-function")) destructive.push(
+          m.confirmDelete ? (
+            <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
+              <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
+                Delete function {deletable.name}?
+              </p>
+              <div className="flex gap-1">
+                <button type="button" role="menuitem"
+                  onClick={() => { const address = deletable.address; close(); if (address) void runFunctionAction("delete-function", `/address/${address}`, ""); }}
+                  className="rounded-md bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
+                  Confirm delete
+                </button>
+                <button type="button" role="menuitem"
+                  onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: false } : current))}
+                  className="rounded-md px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <MenuItem key="delete-fn" danger
+              onClick={() => setEditMenu((current) => (current ? { ...current, confirmDelete: true } : current))}>
+              Delete function…
+            </MenuItem>
+          ),
+        );
 
         if (!m.info?.isFunction && m.info?.globalKind === "global") {
           const info = m.info;
