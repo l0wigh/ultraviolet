@@ -126,6 +126,8 @@ Ils ne répondent pas à « ce moteur sait-il faire (famille, action) ? » et ne
 - `loadCapabilities()` appelle la route à l'ouverture du projet. En cas d'échec (service ancien, réseau) elle renvoie `null` et **rien n'est masqué** : on retombe sur le comportement d'avant.
 - Les menus **masquent** une action absente de la table. Ils n'en grisent pas : une action qui n'existe pas pour ce moteur n'est pas proposée.
 - `CapabilityStore` (refus `422` mémorisé par famille) reste en filet de sécurité derrière la table : une cible refusée malgré la table n'est pas reproposée.
+- Ce que la table gouverne côté interface : le menu contextuel du C et de l'ASM (fonction, variable, globale, type, options du décompilateur), le menu et les touches `P U C D A` du Listing (le pense-bête n'affiche que les touches accordées), le menu des segments, et la bascule `uv>` / `rz>` de la barre de commande. Aucune requête `rizin/function`, `rizin/type` ou `rizin/options` n'est émise quand la table ne les accorde pas.
+- Hors table, par choix : « Show PLT stubs » (un filtre, pas une action), le bandeau de patch (`PatchBanner`) et les options d'import (`analysis` pour ghidra).
 - Les choix de **rendu** par moteur (`SignatureEditor` rizin, `InlineEditor` ghidra) ne sont pas des capacités et ne lisent pas la table.
 
 ## 6. Règle de revue
