@@ -48,7 +48,7 @@ import type { RzFunctionInfo, RzTypeInfo, RzOption } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
 import { composeSignature, signatureSeed } from "../lib/signature-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
-import { commandForKey } from "../lib/command-keys";
+import { capabilityForKey, commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
 import { patchAt } from "../lib/patch-range";
 import { usePatchTarget, type PatchTarget } from "../lib/patch-target";
@@ -57,6 +57,7 @@ import type { Patch } from "../api/types";
 import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable, keyZone } from "../lib/focus";
+import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 
 /** Adresse d'une location de fonction (`/function/0x401000:Code_x86_64` → `0x401000`). */
 function functionAddress(id: string): string {
@@ -85,21 +86,36 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
  * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
  * (`/function/0x…:Code_x86_64`). Une fonction n'a pas de type à changer.
  */
-function editableActions(target: string | null): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
+function editableActions(
+  target: string | null,
+  gate: CapabilityGate,
+): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
   const none = { rename: false, retype: false, comment: false, signature: false };
   if (!target) return none;
-  if (target.startsWith("/rz-var/")) return { ...none, rename: true, retype: true };
+  // ce que la cible permet, puis ce que la table du moteur accorde pour sa famille
+  const local = (rename: boolean, retype: boolean) => ({
+    ...none,
+    rename: rename && gate.can("local-variable", "rename"),
+    retype: retype && gate.can("local-variable", "retype"),
+  });
+  if (target.startsWith("/rz-var/")) return local(true, true);
   // type de retour (`int`/`void` de la signature) : type seulement
-  if (/^\/function\/[^/]+\/return$/.test(target)) return { ...none, retype: true };
-  if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return { ...none, rename: true, retype: true };
+  if (/^\/function\/[^/]+\/return$/.test(target)) return local(false, true);
+  if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return local(true, true);
   // globale : nom et type (ghidra) ; le service peut refuser en 409
-  if (/^\/global\/0x[0-9a-f]+$/i.test(target)) return { ...none, rename: true, retype: true };
+  if (/^\/global\/0x[0-9a-f]+$/i.test(target)) {
+    return { ...none, rename: gate.can("global", "rename"), retype: gate.can("global", "retype") };
+  }
   // segment : renommage du bloc (ghidra), refusé en 422 pour un bloc overlay
-  if (/^\/segment\/0x[0-9a-f]+$/i.test(target)) return { ...none, rename: true };
-  // la fonction elle-même : renommage et commentaire ; la signature complète
-  // (paramètres, types, retour, varargs) n'existe qu'en ghidra
+  if (/^\/segment\/0x[0-9a-f]+$/i.test(target)) return { ...none, rename: gate.can("segment", "rename") };
+  // la fonction elle-même : renommage, commentaire et signature complète
   if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
-    return { ...none, rename: true, comment: true, signature: true };
+    return {
+      ...none,
+      rename: gate.can("function", "rename"),
+      comment: gate.can("function", "comment"),
+      signature: gate.can("function", "signature"),
+    };
   }
   return none;
 }
@@ -179,8 +195,13 @@ export interface RizinWorkspaceProps {
   /** Vue graphe tenue par le parent (survit aux changements de fonction). */
   graph?: boolean;
   onGraphChange?: (value: boolean) => void;
-  /** Moteur du projet : « Edit signature… » n'existe qu'en ghidra. */
+  /** Moteur du projet (choix du rendu : `SignatureEditor` rizin, `InlineEditor` ghidra). */
   engine?: Engine;
+  /**
+   * Ce que le moteur sait faire (G3, `docs/CONTRACT-capabilities.md`) : le menu contextuel masque
+   * les actions que la table n'accorde pas. Absent : rien n'est masqué.
+   */
+  capabilities?: CapabilityGate;
   /** Adresse hors fonction : ouvrir le listing linéaire. */
   onOpenListing?: (address: string) => void;
   /** Touches P/U/C/A : une ligne de commande à la fois. */
@@ -262,6 +283,7 @@ export function RizinWorkspace({
   cHeaderExtra = null,
   codeTools = null,
   engine = "rizin",
+  capabilities = PERMISSIVE_GATE,
   graph: graphProp,
   onGraphChange,
   onOpenListing,
@@ -514,18 +536,22 @@ export function RizinWorkspace({
         void onCommand(patchCommand(patchAction, address) ?? "").catch(() => undefined);
         return;
       }
-      const command = commandForKey(event.key, {
+      const lineContext = {
         address,
         functionStart: address.toLowerCase() === instructions[0]?.address?.toLowerCase(),
-      });
+      };
+      const command = commandForKey(event.key, lineContext);
       if (!command) return;
+      // l'action n'existe pas pour ce moteur : la touche ne fait rien
+      const needed = capabilityForKey(event.key, lineContext);
+      if (needed && !capabilities.can(needed.family, needed.action)) return;
       event.preventDefault();
       // le message d'erreur est déjà affiché : pas de rejet non géré
       void onCommand(command).catch(() => undefined);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [instructions, onCommand, selected]);
+  }, [capabilities, instructions, onCommand, selected]);
 
 
   /**
@@ -939,7 +965,7 @@ export function RizinWorkspace({
   const editName = useCallback(
     async (action: "rename" | "retype") => {
       const target = selectedSpan;
-      const allowed = editableActions(target);
+      const allowed = editableActions(target, capabilities);
       if (!target || (action === "rename" ? !allowed.rename : !allowed.retype)) {
         setNotice(`This name can't be edited with the ${engineLabel} engine`);
         return;
@@ -950,11 +976,12 @@ export function RizinWorkspace({
       }
       await openEditor(action, target);
     },
-    [onEdit, openEditor, selectedSpan],
+    [capabilities, engineLabel, onEdit, openEditor, selectedSpan],
   );
 
   /** Clic droit : fonction (C ou ligne d'appel), ou adresse ASM. */
   const openEditMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
+    // `GET /rizin/function` et `/rizin/type` (attributs, types) : seulement si la table les accorde
     const withFunctionInfo = (
       base: {
         x: number;
@@ -972,15 +999,18 @@ export function RizinWorkspace({
         ...base,
         info: null,
         typeInfo: null,
-        loading: engine === "rizin",
+        loading: capabilities.can("function", "info") || capabilities.can("type", "info"),
         ccOpen: false,
         confirmDelete: false,
         confirmDeleteType: false,
       });
-      if (engine !== "rizin") return;
       const wanted = base.target;
       const typeMatch = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(wanted);
       if (typeMatch) {
+        if (!capabilities.can("type", "info")) {
+          setEditMenu((current) => (current && current.target === wanted ? { ...current, loading: false } : current));
+          return;
+        }
         void service
           .rizinTypeInfo(typeMatch[1]!)
           .then((typeInfo) => {
@@ -991,6 +1021,7 @@ export function RizinWorkspace({
           });
         return;
       }
+      if (!capabilities.can("function", "info")) return;
       void service
         .rizinFunctionInfo(wanted)
         .then((info) => {
@@ -1004,8 +1035,8 @@ export function RizinWorkspace({
     const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
     if (span) {
       const target = span.getAttribute("data-span-target") ?? "";
-      const allowed = editableActions(target);
-      if (!allowed.rename && !allowed.retype && !allowed.signature && engine !== "rizin") return;
+      const allowed = editableActions(target, capabilities);
+      if (!allowed.rename && !allowed.retype && !allowed.signature && !capabilities.can("function", "info")) return;
       event.preventDefault();
       event.stopPropagation();
       setSelectedSpan(target);
@@ -1024,7 +1055,7 @@ export function RizinWorkspace({
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
     const address = row?.getAttribute("data-row");
     if (!address) {
-      if (engine === "rizin") {
+      if (capabilities.can("decompiler", "options")) {
         event.preventDefault();
         event.stopPropagation();
         void service
@@ -1043,11 +1074,11 @@ export function RizinWorkspace({
       text: "",
       rename: false,
       retype: false,
-      comment: true,
+      comment: capabilities.can("address", "comment"),
       signature: false,
       asmRow: true,
     });
-  }, [engine]);
+  }, [capabilities]);
 
   /** Applique une action « fonction » du menu (commandes construites côté service). */
   const runFunctionAction = useCallback(
@@ -2610,7 +2641,7 @@ export function RizinWorkspace({
           );
         }
         if (m.info?.isFunction) {
-          if (m.info.ccList.length > 0) {
+          if (m.info.ccList.length > 0 && capabilities.can("function", "set-cc")) {
             edition.push(
               <div key="cc" className="relative">
                 <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={m.ccOpen}
@@ -2633,17 +2664,19 @@ export function RizinWorkspace({
               </div>,
             );
           }
-          edition.push(
-            <MenuItem key="noreturn"
-              onClick={() => {
-                const action = m.info?.noreturn ? "clear-noreturn" : "noreturn";
-                close();
-                void runFunctionAction(action, m.target, "");
-              }}>
-              {m.info.noreturn ? "Clear noreturn" : "Mark as noreturn"}
-            </MenuItem>,
-          );
-          destructive.push(
+          if (capabilities.can("function", m.info.noreturn ? "clear-noreturn" : "noreturn")) {
+            edition.push(
+              <MenuItem key="noreturn"
+                onClick={() => {
+                  const action = m.info?.noreturn ? "clear-noreturn" : "noreturn";
+                  close();
+                  void runFunctionAction(action, m.target, "");
+                }}>
+                {m.info.noreturn ? "Clear noreturn" : "Mark as noreturn"}
+              </MenuItem>,
+            );
+          }
+          if (capabilities.can("function", "delete-function")) destructive.push(
             m.confirmDelete ? (
               <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
                 <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
@@ -2669,7 +2702,7 @@ export function RizinWorkspace({
               </MenuItem>
             ),
           );
-        } else if (m.info && !m.info.isFunction) {
+        } else if (m.info && !m.info.isFunction && capabilities.can("function", "create-function")) {
           edition.push(
             <MenuItem key="create-fn" onClick={() => { close(); createFunctionHere(m.target); }}>
               Create function here…
@@ -2679,30 +2712,34 @@ export function RizinWorkspace({
 
         if (!m.info?.isFunction && m.info?.globalKind === "global") {
           const info = m.info;
-          edition.push(
+          if (capabilities.can("global", "rename-global")) edition.push(
             <MenuItem key="rename-global" onClick={() => { close(); void openGlobalEditor("rename-global", `/address/${info.address}`, info.address, info); }}>
               Rename global…
             </MenuItem>,
+          );
+          if (capabilities.can("global", "retype-global")) edition.push(
             <MenuItem key="retype-global" onClick={() => { close(); void openGlobalEditor("retype-global", `/address/${info.address}`, info.address, info); }}>
               Change global type…
             </MenuItem>,
           );
-          destructive.push(
+          if (capabilities.can("global", "delete-global")) destructive.push(
             <MenuItem key="remove-global" danger onClick={() => { close(); void removeGlobal(`/address/${info.address}`); }}>
               Remove global
             </MenuItem>,
           );
         } else if (!m.info?.isFunction && m.info?.globalKind === "flag") {
           const info = m.info;
-          edition.push(
+          if (capabilities.can("global", "rename-flag")) edition.push(
             <MenuItem key="rename-flag" onClick={() => { close(); void openGlobalEditor("rename-flag", `/address/${info.address}`, info.address, info); }}>
               Rename…
             </MenuItem>,
+          );
+          if (capabilities.can("global", "convert-global")) edition.push(
             <MenuItem key="convert-global" onClick={() => { close(); void openGlobalEditor("convert-global", `/address/${info.address}`, info.address, info); }}>
               Convert to typed global…
             </MenuItem>,
           );
-        } else if (!m.info?.isFunction && m.info && m.info.globalKind === "none") {
+        } else if (!m.info?.isFunction && m.info && m.info.globalKind === "none" && capabilities.can("global", "create-global")) {
           const info = m.info;
           edition.push(
             <MenuItem key="create-global" onClick={() => { close(); void openGlobalEditor("create-name", `/address/${info.address}`, info.address, info); }}>
@@ -2711,7 +2748,7 @@ export function RizinWorkspace({
           );
         }
 
-        if (m.target.startsWith("/rz-var/") || m.info?.globalKind === "global") {
+        if ((m.target.startsWith("/rz-var/") || m.info?.globalKind === "global") && capabilities.can("type", "create-type")) {
           const kind = m.info?.globalKind === "global" ? "global" : "var";
           edition.push(
             <MenuItem key="new-struct" onClick={() => { close(); openTypeEditor("new-struct", { applyTo: { target: m.target, kind } }); }}>
@@ -2724,7 +2761,7 @@ export function RizinWorkspace({
         }
         if (m.typeInfo) {
           const typeInfo = m.typeInfo;
-          edition.push(
+          if (capabilities.can("type", "edit-type")) edition.push(
             <MenuItem key="edit-type"
               onClick={() => {
                 close();
@@ -2736,7 +2773,7 @@ export function RizinWorkspace({
               Edit type {typeInfo.name}…
             </MenuItem>,
           );
-          destructive.push(
+          if (capabilities.can("type", "delete-type")) destructive.push(
             m.confirmDeleteType ? (
               <div key="delete-type" className="rounded-md border border-danger-line/40 p-1">
                 <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">

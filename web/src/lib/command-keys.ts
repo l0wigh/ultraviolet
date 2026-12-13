@@ -33,6 +33,27 @@ export function commandForKey(key: string, context: LineCommandContext): string 
   }
 }
 
+/**
+ * Capacité qu'exige la touche (`docs/CONTRACT-capabilities.md`) : une touche dont l'action n'existe pas
+ * pour le moteur du projet (`C` sur rizin) ne fait rien, au lieu d'envoyer une commande refusée.
+ */
+export function capabilityForKey(key: string, context: LineCommandContext): { family: string; action: string } | null {
+  switch (key.toLowerCase()) {
+    case "p":
+      return { family: "function", action: "create-function" };
+    case "u":
+      return context.functionStart ? { family: "function", action: "delete-function" } : { family: "address", action: "undefine" };
+    case "c":
+      return { family: "address", action: "disassemble" };
+    case "a":
+      return { family: "address", action: "define-string" };
+    case "d":
+      return { family: "address", action: "define-data" };
+    default:
+      return null;
+  }
+}
+
 /** Commande `d` construite depuis l'éditeur de type. */
 export function dataCommand(address: string, type: string): string | null {
   const trimmed = type.trim();

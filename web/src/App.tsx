@@ -6,6 +6,7 @@ import { useRoute } from "./lib/useRoute";
 import { service, type Project } from "./api";
 import { serviceIndexSource } from "./api/indexSource";
 import { serviceFunctionsSource } from "./api/functions";
+import { loadCapabilities, type Capabilities } from "./lib/capabilities";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { GenerativeBackdrop } from "./components/GenerativeBackdrop";
 
@@ -95,6 +96,8 @@ function ProjectWorkspace({
   const index = serviceIndexSource;
 
   const [project, setProject] = useState<Project | null>(null);
+  /** Ce que le moteur du projet sait faire (`GET /api/uv/capabilities`) ; `null` : rien n'est masqué. */
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [opening, setOpening] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -109,7 +112,12 @@ function ProjectWorkspace({
         await service.openProject(projectId, controller.signal);
         if (controller.signal.aborted) return;
         const detail = await service.getProject(projectId, controller.signal);
-        if (!controller.signal.aborted) setProject(detail);
+        // la table du moteur, chargée une fois à l'ouverture (jamais bloquante : `null` en cas d'échec)
+        const table = await loadCapabilities(controller.signal);
+        if (!controller.signal.aborted) {
+          setCapabilities(table);
+          setProject(detail);
+        }
       } catch (cause) {
         if (!controller.signal.aborted) setFailure(cause instanceof Error ? cause.message : String(cause));
       } finally {
@@ -164,6 +172,7 @@ function ProjectWorkspace({
       projectId={projectId}
       engine={project?.engine ?? "rizin"}
       analysis={project?.analysis ?? "default"}
+      capabilities={capabilities}
       status={status}
       loading={loading}
       error={error}

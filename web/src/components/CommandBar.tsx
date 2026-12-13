@@ -22,6 +22,7 @@ import type {
 } from "../api/types";
 import { searchFunctions } from "../lib/fuzzy";
 import { service } from "../api/service";
+import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 
 /** Clé de mémorisation du panneau ouvert/plie. */
 /** Replié par défaut : nouvelle clé (« true » = déplié), l'ancienne valeur n'est pas reprise. */
@@ -36,7 +37,10 @@ export const HISTORY_LIMIT = 200;
 
 export interface CommandBarProps {
   projectId: string;
+  /** Moteur du projet : filtre l'aide (`entry.engines`). Ce que le moteur sait faire vient de `capabilities`. */
   engine: Engine;
+  /** `rz>` et `Ctrl+.` n'existent que si la table accorde `command/rz` ; absent : rien n'est masqué. */
+  capabilities?: CapabilityGate;
   /** Fonctions connues, pour la complétion du 2ᵉ argument. */
   functions?: FunctionSummary[];
   /**
@@ -67,8 +71,8 @@ interface OutputEntry {
   truncated: boolean;
 }
 
-function readMode(projectId: string, engine: Engine): CommandMode {
-  if (engine !== "rizin") return "uv";
+function readMode(projectId: string, rzAvailable: boolean): CommandMode {
+  if (!rzAvailable) return "uv";
   try {
     return window.localStorage.getItem(commandModeKey(projectId)) === "rz" ? "rz" : "uv";
   } catch {
@@ -82,6 +86,7 @@ export const COMMAND_CHIPS = ["g", "x", "help"] as const;
 export function CommandBar({
   projectId,
   engine,
+  capabilities = PERMISSIVE_GATE,
   functions = [],
   onRun,
   focusSignal = 0,
@@ -93,7 +98,9 @@ export function CommandBar({
 }: CommandBarProps) {
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
-  const [storedMode, setStoredMode] = useState<CommandMode>(() => readMode(projectId, engine));
+  // `rz>` n'existe que si le moteur du projet l'accorde (rizin) : ailleurs le dock reste en `uv>`
+  const rzAvailable = capabilities.can("command", "rz");
+  const [storedMode, setStoredMode] = useState<CommandMode>(() => readMode(projectId, rzAvailable));
   /** Popup flottant : aide cliquable ou dernière sortie. */
   const [drawer, setDrawer] = useState<"help" | "output" | null>(null);
   const [rzEntry, setRzEntry] = useState<OutputEntry | null>(null);
@@ -104,8 +111,7 @@ export function CommandBar({
   const helpButtonRef = useRef<HTMLButtonElement | null>(null);
   const statusButtonRef = useRef<HTMLButtonElement | null>(null);
   const drawerId = useId();
-  // `rz>` n'existe que sur un projet Rizin : ailleurs le dock reste en `uv>`
-  const mode: CommandMode = engine === "rizin" ? storedMode : "uv";
+  const mode: CommandMode = rzAvailable ? storedMode : "uv";
   const [help, setHelp] = useState<CommandHelpEntry[] | null>(null);
   const [rzList, setRzList] = useState<RzHelpEntry[]>([]);
   const [history, setHistory] = useState<string[]>(() => readHistory(projectId));
@@ -123,11 +129,11 @@ export function CommandBar({
   useEffect(() => {
     setHistory(readHistory(projectId));
     setHistoryIndex(null);
-    setStoredMode(readMode(projectId, engine));
+    setStoredMode(readMode(projectId, rzAvailable));
     setDrawer(null);
     setRzEntry(null);
     setStatus(null);
-  }, [projectId, engine]);
+  }, [projectId, rzAvailable]);
 
   const changeMode = useCallback(
     (next: CommandMode) => {
@@ -376,13 +382,13 @@ export function CommandBar({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key !== ".") return;
-      if (engine !== "rizin") return;
+      if (!rzAvailable) return;
       event.preventDefault();
       changeMode(mode === "rz" ? "uv" : "rz");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [changeMode, engine, mode]);
+  }, [changeMode, mode, rzAvailable]);
 
   const closeDrawer = useCallback(() => {
     setDrawer(null);
@@ -571,7 +577,7 @@ export function CommandBar({
                         ? "Whitelisted rizin stdout · 256 KiB max"
                         : "uv> command output"}
                 </span>
-                {engine === "rizin" ? <span className="shrink-0">Ctrl+. switches uv&gt; / rz&gt;</span> : null}
+                {rzAvailable ? <span className="shrink-0">Ctrl+. switches uv&gt; / rz&gt;</span> : null}
               </div>
             </section>,
             document.body,
@@ -579,7 +585,7 @@ export function CommandBar({
         : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 min-[1100px]:flex-nowrap">
         <div className="flex min-w-0 flex-1 basis-[420px] items-center gap-2" data-dock-command="">
-          {engine === "rizin" ? (
+          {rzAvailable ? (
             <button
               type="button"
               aria-label={`Command mode: ${prompt}. Switch to ${mode === "rz" ? "uv" : "rz"} (Ctrl+.)`}

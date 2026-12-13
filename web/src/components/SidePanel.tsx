@@ -22,6 +22,7 @@ import { StringRefsDrawer } from "./StringRefsDrawer";
 import { InlineEditor } from "./InlineEditor";
 import { VirtualList } from "./VirtualList";
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
+import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 
 export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches";
 const SIDE_TABS: SideTab[] = ["functions", "imports", "strings", "names", "exports", "segments", "patches"];
@@ -80,6 +81,8 @@ function refCountLabel(count: number | undefined): string {
 }
 
 interface Props {
+  /** Ce que le moteur sait faire (`docs/CONTRACT-capabilities.md`) ; absent : rien n'est masqué. */
+  capabilities?: CapabilityGate;
   /** Moteur du projet : en Rizin, imports/names/exports/segments sont indisponibles. */
   engine?: Engine;
   functions: FunctionSummary[];
@@ -133,6 +136,7 @@ interface Props {
  * de chaînes.
  */
 export function SidePanel({
+  capabilities = PERMISSIVE_GATE,
   functions,
   selectedId,
   onSelect,
@@ -274,12 +278,13 @@ export function SidePanel({
   /** Clic droit sur un segment : édition réservée au moteur ghidra. */
   const openSegmentMenu = useCallback(
     (event: React.MouseEvent<HTMLElement>, item: SegmentEntry) => {
-      if (engine !== "ghidra" || !onEdit) return;
+      // renommer un segment : seulement si la table l'accorde (ghidra)
+      if (!capabilities.can("segment", "rename") || !onEdit) return;
       event.preventDefault();
       event.stopPropagation();
       setSegmentMenu({ x: event.clientX, y: event.clientY, item });
     },
-    [engine, onEdit],
+    [capabilities, onEdit],
   );
 
   /** Ouvre l'éditeur de renommage, prérempli par le nom courant du service. */

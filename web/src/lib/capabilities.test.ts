@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "../test/capabilities.fixture.json";
+import { capabilityForKey } from "./command-keys";
 import {
   CapabilityStore,
   PERMISSIVE_GATE,
@@ -143,5 +144,34 @@ describe("createCapabilityGate", () => {
 
   it("PERMISSIVE_GATE : tout est permis (composants rendus seuls)", () => {
     expect(PERMISSIVE_GATE.can("function", "noreturn")).toBe(true);
+  });
+});
+
+describe("capabilityForKey (touches P U C D A)", () => {
+  const ctx = { address: "0x10", functionStart: false };
+  it("chaque touche demande une action de la table", () => {
+    expect(capabilityForKey("p", ctx)).toEqual({ family: "function", action: "create-function" });
+    expect(capabilityForKey("u", ctx)).toEqual({ family: "address", action: "undefine" });
+    expect(capabilityForKey("U", { ...ctx, functionStart: true })).toEqual({ family: "function", action: "delete-function" });
+    expect(capabilityForKey("c", ctx)).toEqual({ family: "address", action: "disassemble" });
+    expect(capabilityForKey("a", ctx)).toEqual({ family: "address", action: "define-string" });
+    expect(capabilityForKey("d", ctx)).toEqual({ family: "address", action: "define-data" });
+    expect(capabilityForKey("x", ctx)).toBeNull();
+  });
+
+  it("chaque action demandée existe dans une des deux tables (pas de touche orpheline)", () => {
+    for (const key of ["p", "u", "c", "a", "d"]) {
+      for (const functionStart of [false, true]) {
+        const needed = capabilityForKey(key, { address: "0x1", functionStart })!;
+        const known = canDo(ghidra, needed.family, needed.action) || canDo(rizin, needed.family, needed.action);
+        expect(known, `${key}/${functionStart}`).toBe(true);
+      }
+    }
+  });
+
+  it("rizin n'a pas C, ghidra l'a", () => {
+    const needed = capabilityForKey("c", ctx)!;
+    expect(canDo(rizin, needed.family, needed.action)).toBe(false);
+    expect(canDo(ghidra, needed.family, needed.action)).toBe(true);
   });
 });
