@@ -423,7 +423,8 @@ describe("GhidraEngine — projet .gpr persistant", () => {
 		expect(args).not.toContain("-deleteProject");
 		expect(args[0]).toBe("/data/projects/abc/ghidra/ghidra-gpr");
 		expect(args[1]).toBe("uv");
-		expect(args.slice(-2)).toEqual(["ExportModel.java", model]);
+		// export allégé : le C vient à la demande (G2)
+		expect(args.slice(-3)).toEqual(["ExportModel.java", model, "skipDecompile"]);
 	});
 
 	test("la réouverture traite le projet existant sans ré-analyser", () => {
@@ -433,7 +434,11 @@ describe("GhidraEngine — projet .gpr persistant", () => {
 		expect(args).not.toContain("-import");
 		expect(args).not.toContain("-deleteProject");
 		expect(args[0]).toBe("/data/projects/abc/ghidra/ghidra-gpr");
-		expect(args.slice(-2)).toEqual(["ExportModel.java", model]);
+		expect(args.slice(-3)).toEqual(["ExportModel.java", model, "skipDecompile"]);
+	});
+
+	test("la réouverture de repli (fullExport) garde l'export complet, comme avant le G2", () => {
+		expect(engine.reopenArgs(binary, model, { fullExport: true }).slice(-2)).toEqual(["ExportModel.java", model]);
 	});
 
 	test("gprDir est le même pour les deux chemins", () => {

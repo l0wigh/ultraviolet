@@ -77,7 +77,9 @@ import {
 	ghidraImports,
 	ghidraNames,
 	ghidraFunctionAt,
+	decompileProgress,
 	ghidraDecompile,
+	ghidraFunction,
 	ghidraDisasm,
 	ghidraResolve,
 	ghidraSegmentAt,
@@ -676,6 +678,14 @@ export class UltravioletService {
 	}
 
 	/**
+	 * Le C (jetons, variables du décompilateur) d'une fonction vient à la demande dans un modèle
+	 * allégé : on le fait venir avant de lire la fonction. `true` si elle est utilisable.
+	 */
+	async #ghidraEnsureDecompiled(context: { id: string; path: string }, entry: string): Promise<boolean> {
+		return this.#ghidraEngine().ensureDecompiled(context.id, context.path, entry);
+	}
+
+	/**
 	 * Édition ghidra : convertit la cible (service → Ghidra), lit la valeur
 	 * courante dans le modèle, lance `ApplyEdit.java`, journalise et renvoie le
 	 * C ré-exporté. Aucune écriture sans effet : un `applyEdit` qui n'a rien
@@ -693,6 +703,12 @@ export class UltravioletService {
 		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
 		const converted = toGhidraTarget(target, imageBase, context.map);
 		if (!converted) return apiError("unsupported-target", `The location "${target}" is not supported by the ghidra engine.`, 422);
+		// Une variable du décompilateur n'existe qu'une fois la fonction décompilée : on la fait venir
+		// avant de lire la valeur courante et de chercher un conflit de nom.
+		if (/\/(local|param)\//.test(converted.target)) {
+			const owner = /0x([0-9a-fA-F]+)/.exec(converted.target)?.[1];
+			if (owner) await this.#ghidraEnsureDecompiled(context, owner);
+		}
 		// Opérations **structurelles** : la cible est toujours `/address/0x…` et
 		// `before`/`after` sont des états d'unité, rendus par le script
 		// (`STRUCTURE OK`). Rien à lire dans le modèle, donc aucune valeur
@@ -2427,7 +2443,9 @@ export class UltravioletService {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
 			const total = context.model.functions.length;
-			return json({ epoch: 0, state: "ready", done: total, total });
+			// `decompiled` : avancement du C à la demande (préchauffage). La SPEC G10 (bandeau
+			// « Partial results ») et la ligne « Decompiling N/M » en dépendent : noms figés.
+			return json({ epoch: 0, state: "ready", done: total, total, decompiled: decompileProgress(context.model) });
 		}
 
 	// Le moteur retiré servait cet index ; rizin et ghidra répondent
@@ -3806,7 +3824,16 @@ export class UltravioletService {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
 			const results = searchGhidraModel(context.model, context.map, wanted, limit);
-			return json({ epoch: 0, engine: "ghidra", query: wanted, results, truncated: results.length >= limit });
+			// La recherche n'opère que sur le C déjà décompilé : `partial` le dit, jamais caché.
+			const progress = decompileProgress(context.model);
+			return json({
+				epoch: 0,
+				engine: "ghidra",
+				query: wanted,
+				results,
+				truncated: results.length >= limit,
+				partial: progress.done < progress.total,
+			});
 		}
 		if (this.#engineOf(activeId) === "rizin") {
 			const active = this.#rzActive();
@@ -4767,6 +4794,11 @@ export class UltravioletService {
 			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
+			// Export allégé (G2) : le C d'une fonction pas encore décompilée est demandé à la session.
+			const wanted = ghidraFunction(context.model, context.map, functionParam);
+			if (wanted && !(await this.#ghidraEnsureDecompiled(context, wanted.fn.entry))) {
+				return apiError("engine-down", "The Ghidra decompiler did not answer for this function.", 503);
+			}
 			const decompile = ghidraDecompile(context.model, context.map, functionParam);
 			if (!decompile) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
 			return json(decompile);

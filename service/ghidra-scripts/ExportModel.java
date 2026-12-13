@@ -81,7 +81,13 @@ public class ExportModel extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        String out = getScriptArgs()[0];
+        long startedAt = System.currentTimeMillis();
+        String[] scriptArgs = getScriptArgs();
+        String out = scriptArgs[0];
+        // `skipDecompile` (2e argument) : export **allégé**, sans décompiler. `c`, `tokens`,
+        // `highvars` et `warnings` sont vides et `decompiled` vaut false ; le service demande
+        // le C fonction par fonction à la session (opération `decompile`, docs/CONTRACT-decompile.md).
+        boolean skipDecompile = scriptArgs.length > 1 && "skipDecompile".equals(scriptArgs[1]);
         // Le dossier de sortie doit exister : le service le crée, un lancement
         // manuel non.
         File parent = new File(out).getParentFile();
@@ -97,6 +103,8 @@ public class ExportModel extends GhidraScript {
         json.append("\"imageBase\":\"").append(currentProgram.getImageBase()).append("\",");
         json.append("\"format\":\"").append(esc(currentProgram.getExecutableFormat())).append("\",");
         json.append("\"language\":\"").append(esc(currentProgram.getLanguageID().toString())).append("\",");
+        // Modèle allégé : le C est à la demande (`decompiled:false` ne veut pas dire « échec »).
+        if (skipDecompile) json.append("\"decompileOnDemand\":true,");
 
         // --- segments (MemoryMap) : permissions réelles, en premier
         json.append("\"segments\":[");
@@ -129,11 +137,11 @@ public class ExportModel extends GhidraScript {
         dec.toggleCCode(true);
         dec.toggleSyntaxTree(true);
         dec.setSimplificationStyle("decompile");
-        dec.openProgram(currentProgram);
+        if (!skipDecompile) dec.openProgram(currentProgram);
         boolean firstFn = true;
         int withAddresses = 0;
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
-            DecompileResults r = dec.decompileFunction(f, 60, monitor);
+            DecompileResults r = skipDecompile ? null : dec.decompileFunction(f, 60, monitor);
             boolean completed = r != null && r.decompileCompleted();
             String c = completed ? r.getDecompiledFunction().getC() : "";
             if (!firstFn) json.append(",");
@@ -383,7 +391,8 @@ public class ExportModel extends GhidraScript {
                 w.write(json.toString());
             }
         }
-        println("ExportModel: " + out + " — fonctions avec adresses de tokens = " + withAddresses);
+        println("ExportModel: " + out + " — fonctions avec adresses de tokens = " + withAddresses
+            + (skipDecompile ? " (sans décompilation)" : "") + " en " + (System.currentTimeMillis() - startedAt) + " ms");
     }
 
     private static final ThreadLocal<java.util.Map<Integer, Integer>> COLSTATE = new ThreadLocal<>();

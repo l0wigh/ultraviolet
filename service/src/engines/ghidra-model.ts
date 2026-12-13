@@ -41,6 +41,12 @@ export interface GhidraFunction {
 	tokens: GhidraToken[];
 	warnings?: string[];
 	decompiled?: boolean;
+	/**
+	 * Décompilation déjà **tentée** à la demande (réussie ou non) : ne vient pas du
+	 * `model.json`, posé par le moteur quand il fusionne un résultat. Évite de
+	 * redemander indéfiniment une fonction que le décompilateur ne sait pas rendre.
+	 */
+	attempted?: boolean;
 	params: { name: string; type: string }[];
 	locals: { name: string; type: string; size: number }[];
 	/**
@@ -88,6 +94,12 @@ export interface GhidraModel {
 	program: string;
 	imageBase: string;
 	functions: GhidraFunction[];
+	/**
+	 * Export **allégé** (`ExportModel` avec `skipDecompile`) : le C, les jetons et les
+	 * variables du décompilateur ne sont pas dans le modèle, le moteur les demande à la
+	 * session fonction par fonction (docs/CONTRACT-decompile.md). Absent = export complet.
+	 */
+	decompileOnDemand?: boolean;
 	format?: string;
 	language?: string;
 	imports: { name: string; library?: string }[];
@@ -128,6 +140,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 		modelVersion: typeof model.modelVersion === "number" ? model.modelVersion : 1,
 		program: typeof model.program === "string" ? model.program : "",
 		imageBase: model.imageBase,
+		decompileOnDemand: model.decompileOnDemand === true,
 		functions: model.functions.map((f) => ({
 			entry: String(f.entry),
 			name: String(f.name),
@@ -977,6 +990,8 @@ export function mergeFunctionSnapshot(
 	if (!fn) return false;
 	fn.name = snapshot.name;
 	fn.c = snapshot.c;
+	// Une édition ré-exporte le C de la fonction : elle est décompilée, même dans un modèle allégé.
+	fn.decompiled = true;
 	fn.params = snapshot.params;
 	fn.locals = snapshot.locals;
 	fn.highvars = snapshot.highvars;
@@ -1667,4 +1682,43 @@ function mnemonicKind(mnemonic: string): "call" | "jump" | "cjump" | "ret" | "ot
 	if (m.startsWith("RET")) return "ret";
 	if (/^J/.test(m)) return /^J(N?[EZGLAOBSP]|C)/.test(m) && !m.startsWith("JMP") ? "cjump" : "jump";
 	return "other";
+}
+
+// ---------------------------------------------------------------------------
+// Décompilation à la demande (G2, docs/CONTRACT-decompile.md)
+// ---------------------------------------------------------------------------
+
+/** La fonction attend sa décompilation (modèle allégé, pas encore tentée) ? */
+export function needsDecompile(model: GhidraModel, fn: GhidraFunction): boolean {
+	return model.decompileOnDemand === true && fn.decompiled === false && fn.attempted !== true;
+}
+
+/** Avancement de la décompilation : `done === total` pour un export complet. */
+export function decompileProgress(model: GhidraModel): { done: number; total: number } {
+	const total = model.functions.length;
+	if (model.decompileOnDemand !== true) return { done: total, total };
+	let pending = 0;
+	for (const fn of model.functions) if (needsDecompile(model, fn)) pending += 1;
+	return { done: total - pending, total };
+}
+
+/** Résultat de l'opération de session `decompile` : l'instantané d'`ApplyEdit` plus `decompiled`. */
+export interface GhidraDecompileSnapshot extends GhidraFunctionSnapshot {
+	decompiled?: boolean;
+}
+
+/** Fusionne un résultat `decompile` dans la fonction du modèle (mémoire). */
+export function applyDecompileSnapshot(fn: GhidraFunction, snapshot: GhidraDecompileSnapshot): void {
+	fn.name = snapshot.name;
+	fn.c = snapshot.c;
+	fn.params = snapshot.params;
+	fn.locals = snapshot.locals;
+	fn.highvars = snapshot.highvars;
+	fn.tokens = snapshot.tokens as unknown as GhidraFunction["tokens"];
+	fn.warnings = snapshot.warnings ?? [];
+	if (snapshot.returnType) fn.returnType = snapshot.returnType;
+	if (typeof snapshot.comment === "string") fn.comment = snapshot.comment;
+	if (snapshot.signature) fn.signature = snapshot.signature;
+	fn.decompiled = snapshot.decompiled !== false;
+	fn.attempted = true;
 }
