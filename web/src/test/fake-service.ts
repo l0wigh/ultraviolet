@@ -2370,6 +2370,15 @@ export class FakeService {
     }
     if (action === "create-function" || action === "delete-function") {
       const address = /0x[0-9a-f]+/i.exec(target)?.[0] ?? target;
+      if (action === "delete-function") {
+        // la fonction sort de l'index, comme `delfunc` par la barre de commandes
+        const engine = this.activeEngine() ?? this.engineFor("__none__");
+        const id = `/function/${address}:Code_x86_64`;
+        engine.deleted.add(id);
+        const at = engine.created.indexOf(id);
+        if (at >= 0) engine.created.splice(at, 1);
+        engine.epoch += 1;
+      }
       return this.json({
         engine: "rizin",
         target,
