@@ -305,3 +305,17 @@ commentaires restent **inchangés**. Même règle que `/api/uv/disasm/lines`.
   port `127.0.0.1`. **Jamais** `ultraviolet:local`, `ultraviolet` (7777), `uv-integ` (7778) ni leurs volumes. Tout est
   supprimé à la fin, image comprise.
 - Agent interface : pas de Docker, `web/` uniquement, aucun serveur laissé en écoute.
+
+### Inventaire des chemins `rizin` / `rz-*` pour un projet Ghidra (G4)
+
+| Chemin | Verdict |
+|---|---|
+| `engines/linear-disasm.ts` (`RizinLinear`, 6 appels) | Jamais choisi pour un projet Ghidra : `service.ts#linearDisassembler` prend `GhidraLinear`. |
+| `service.ts` listing, `x`, patch (`assemble` / `instructionsAt` / `applyBytes`) | Passent par `#linearDisassembler(projectId)` → session Ghidra. |
+| `service.ts` mode `rz>` et commandes `native` (`command/rizin-raw.ts`, `command/rizin-guard.ts`) | **Refusés** (422 `unsupported-for-engine`, table `CAPABILITIES`, G3) : ils ne démarrent rien. |
+| `emu/session.ts` | Démon Python (`python3 + démon d'émulation`), **pas rizin** : aucun processus rizin. Ouvert seulement sur demande (Debug). |
+| `inline-refs.ts` | Calcul pur sur le modèle, aucun processus. |
+| `engines/address-map.ts` | Calcul pur sur le binaire (ELF/PE), aucun processus ; ne fait que **nommer** la base `-B` de rizin. |
+| `engines/rizin-engine.ts` | Seulement pour un projet rizin (`#rzActive` refuse les projets Ghidra). |
+
+Preuve : `ps aux | grep -c [r]izin` = 0 pendant `test/ghidra-listing.it.test.ts` (Ghidra réel, import `ls-x64`).
