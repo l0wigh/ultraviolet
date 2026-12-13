@@ -231,3 +231,77 @@ Le test sait échouer : avec la sauvegarde retirée de `UvServer.java`, il écho
 
 - Mémoire en charge : 434 Mo au repos (G0). Le pic d'une décompilation de très grosse fonction en session n'est pas mesuré.
 - L'import (analyse) et `reexport` (`ExportModel`) passent toujours par un processus à part ; ils ferment la session avant (le `.gpr` est verrouillé), et `reexport` la rouvre ensuite.
+
+---
+
+# G2 : décompilation à la demande, export allégé
+
+Contrat : `docs/CONTRACT-decompile.md`. Preuves : `docs/evidence-g2/`. Mesures sur `ls-x64` (389 fonctions), dans `uv-integ` (image construite depuis la branche `feat/g2-decompile-on-demand`), `bun scripts/bench-ghidra.ts --url http://127.0.0.1:7778`.
+
+## Bench avant / après
+
+| | `import_ms` | `edit_p50_ms` | `decompile_ms` | `open_undecompiled_ms` |
+|---|---|---|---|---|
+| G0 (référence) | 31 783 | 18 432 | 124 | — |
+| G1 | 30 035 | 508 | 72 | — |
+| **G2, run 1** | 23 954 | 569 | 275 | 1 002 |
+| **G2, run 2** | 22 710 | 559 | 285 | 1 103 |
+| **G2, run 3** | 22 188 | 576 | 278 | 1 155 |
+
+- `decompile_ms` monte de 72 à ≈ 280 ms : la fonction lue n'est plus dans le modèle, la requête passe par la session (la plus grosse des 20 premières, après les 10 éditions : elle est souvent déjà préchauffée). `open_undecompiled_ms` est le chiffre qui compte : la **plus grosse** fonction du binaire (`FUN_00112ab0`, 7 328 octets, 1 191 lignes de C), demandée dès que la session est prête (3/389 déjà préchauffées, décompilateur encore froid).
+- Rapport au G1 : import −27 % (30,0 → 22,2–24,0 s), pas le facteur 2 visé.
+
+## Où va le temps de l'import (mesuré, horodaté)
+
+Import de `ls-x64` avec `skipDecompile`, un seul processus : 23,5 s.
+
+| Phase | Durée | Fin |
+|---|---|---|
+| Démarrage de la JVM Ghidra | 4,5 s | 4,5 s |
+| Chargement du binaire, langage x86:LE:64 | 3,2 s | 7,7 s |
+| Analyse (`Total Time 13 secs`) | 14,3 s | 22,0 s |
+| `ExportModel` allégé | 1,1 s | 23,1 s |
+| Sauvegarde du projet | < 0,5 s | 23,5 s |
+
+L'export complet du G1 coûtait ≈ 9 s de plus (décompilation des 389 fonctions : 9,0 s mesurées en session). **Ce que le G2 retire, c'est cette décompilation ; le reste (JVM + chargement + analyse, 22 s) est incompressible sans toucher l'analyse.** Essais sans effet : `-XX:+UseParallelGC` (20,8 s contre 21,9 s), `-XX:TieredStopAtLevel=1` (21,7 s contre 21,8 s).
+
+Pistes pour aller sous 15 s, **non faites** (changent le résultat ou l'architecture, à décider) :
+
+1. Désactiver « Decompiler Switch Analysis - One Time » (≈ 3,0 s) : plus de tables de saut résolues dans le décompilateur.
+2. Faire l'import dans une JVM déjà chaude (une session qui importe) : −7,7 s de démarrage et de chargement, mais une session avant le premier projet, donc une refonte du cycle de vie du G1.
+3. Réduire l'analyse (Stack, Variadic Function Signature Override, x86 Constant Reference : 1 à 2 s chacun) : perd des locales et des références.
+
+## Ouverture d'une fonction pas encore décompilée
+
+Mesurée en session (décompilation de chacune des 389 fonctions, par taille croissante, un même décompilateur) : somme 9 041 ms ; 4 fonctions > 500 ms ; une seule > 1 s.
+
+| Fonction | Octets | Lignes de C | Ouverture |
+|---|---|---|---|
+| `main` | 4 920 | 878 | 2 163 ms (2 403 ms dans l'IT) |
+| `FUN_00112ab0` | 7 328 | 1 191 | 658 ms échauffé ; 1 002 à 1 155 ms décompilateur froid (bench) |
+| `FUN_00108fd0` | 3 653 | 638 | 670 ms |
+| `FUN_00114cb0` | 5 443 | 1 092 | 556 ms |
+| les 384 autres | ≤ 2 410 | | < 340 ms |
+
+**Cible < 1 s : tenue pour 388 fonctions sur 389 à décompilateur chaud ; pas tenue pour `main`** (2,2 s, la plus longue du binaire), ni pour la plus grosse fonction quand le décompilateur est encore froid (≈ 1,0–1,15 s). C'est le coût du décompilateur sur ces fonctions, pas de la session. Avec le préchauffage (tout le binaire en ≈ 9 s après le démarrage de la session), l'utilisateur ne l'attend normalement qu'une fois, au tout début.
+
+L'ancien chemin d'ouverture (modèle complet) était instantané après 30 s d'import ; le nouveau coûte < 1 s à l'ouverture pour 22 s d'import.
+
+## Même C que l'ancien export
+
+`ghidra-decompile.it.test.ts` compare le C de **chacune des 389 fonctions** (via la route HTTP) à `service/test/fixtures/ghidra-decompile/ls-x64-full-export.json`, produit par l'`ExportModel.java` du G1 (export complet) :
+
+- **388 fonctions identiques au texte près.**
+- `main` : l'export complet **à l'import** et l'export complet **d'un projet rouvert** donnent deux textes différents (noms des variables de pile `uStack_98`/`local_98`, mise en forme d'un appel). Le C à la demande est celui d'un projet rouvert, le même que rend aujourd'hui tout ré-export ou toute édition par l'ancien chemin. La fixture garde les deux textes (`reopenExport`) ; le test compare `main` au second. Ce n'est pas une régression du G2 : l'ancien code a la même double sortie.
+
+## Tests
+
+- Service : `ghidra-decompile-on-demand.test.ts` (33 : déclenchement, cache disque et relecture par un moteur neuf, invalidation, résultat périmé jeté et redemandé, repli sans session, préchauffage : ordre, une requête à la fois, priorité utilisateur, arrêt) ; `ghidra-session-service.test.ts` (+6 : `index/status.decompiled`, `rz/decompile`, `search.partial`, préchauffage, édition d'une variable) ; faux `analyzeHeadless` adaptés à l'argument supplémentaire. Total : 866 pass / 5 skip / 0 fail (824 / 2 / 0 au G1 ; les 5 skip sont les deux IT).
+- Mutations qui font échouer les tests (puis restaurées) : `rz/decompile` sans demande de C ; `search` sans `partial` ; pas d'invalidation à l'édition ; préchauffage sans priorité utilisateur ; préchauffage sans tri par taille ; cache disque non relu.
+- IT réel : `/home/debian/olympe/_artifacts/g2/logs/ghidra-decompile.it.log` (les `*.log` sont ignorés par git) : 2 pass / 0 fail / 1 197 `expect`. Cinq plus grosses fonctions (hors `main`), après échauffement du décompilateur : 953, 728, 926, 207, 335 ms ; `main` 2 403 ms. Marge faible sur la plus grosse (953 ms pour 1 000) : le seuil du test reste celui du contrat.
+- IT de la session du G1 relancé sur le modèle allégé : `p50 = 351` ms, 1 pass.
+- Web : 78 fichiers / 773 tests (77 / 768 au G1), `check:tokens OK`.
+
+## Interface
+
+Une seule ligne « Decompiling 349/389 » dans la pastille d'état existante de la barre du haut (celle de « Starting engine… ») ; interrogation toutes les 2 s tant que `done < total`, arrêt à `done === total`. Rien d'animé. Captures réelles (clair et sombre) : `/home/debian/olympe/_artifacts/g2/decompiling-{light,dark}.png`.

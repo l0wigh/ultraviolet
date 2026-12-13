@@ -32,12 +32,12 @@ function fakeAnalyze(dir: string, structureLine = "ApplyEdit: STRUCTURE OK befor
 			"#!/bin/sh",
 			`echo "$@" >> ${JSON.stringify(join(dir, "calls.log"))}`,
 			'last=""; prev=""',
-			'for arg in "$@"; do prev="$last"; last="$arg"; done',
+			'for arg in "$@"; do if [ "$p" = ExportModel.java ]; then model="$arg"; fi; p="$arg"; prev="$last"; last="$arg"; done',
 			// Deux blocs indépendants : la commande d'édition contient **aussi**
 			// `ExportModel.java` (réouverture), un `case` unique ne verrait que le
 			// premier motif.
 			`case "$*" in *ApplyEdit.java*) cp "$prev" ${JSON.stringify(join(dir, "intent.json"))}; echo ${JSON.stringify(structureLine)} ;; esac`,
-			`case "$*" in *ExportModel.java*) cp ${JSON.stringify(join(dir, "model-fixture.json"))} "$last" ;; esac`,
+			`case "$*" in *ExportModel.java*) cp ${JSON.stringify(join(dir, "model-fixture.json"))} "$model" ;; esac`,
 			"exit 0",
 			"",
 		].join("\n"),

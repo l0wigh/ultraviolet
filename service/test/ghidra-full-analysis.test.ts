@@ -35,6 +35,7 @@ describe("arguments d'analyzeHeadless selon la profondeur", () => {
 			"-postScript",
 			"ExportModel.java",
 			"/data/p/ghidra/model.json",
+			"skipDecompile", // export allégé (G2) : le C est demandé à la session
 		]);
 		expect(args).not.toContain("-preScript");
 	});

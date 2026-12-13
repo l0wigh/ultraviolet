@@ -13,6 +13,7 @@ import {
 	median,
 	parseArgs,
 	pickDecompileTarget,
+	pickLargestFunction,
 	pickEditTarget,
 	runBench,
 	verifyRename,
@@ -56,6 +57,7 @@ interface Call {
 function startFake(options: FakeOptions = {}) {
 	const calls: Call[] = [];
 	const projects = new Map<string, { name: string; status: string; polls: number }>();
+	let statusCalls = 0;
 	let active: string | null = null;
 	let editIndex = 0;
 	let currentName = FUNCTIONS[2]!.name;
@@ -116,6 +118,11 @@ function startFake(options: FakeOptions = {}) {
 			// Les routes suivantes exigent un projet ouvert (409 no-active-project).
 			if (path.startsWith("/api/uv/") && active === null) {
 				return err("no-active-project", "No project is open. Open a project first.", 409);
+			}
+			if (path === "/api/uv/index/status" && request.method === "GET") {
+				// la session démarre : `decompiled.done` reste à 0 une fois, puis le préchauffage avance
+				statusCalls += 1;
+				return Response.json({ epoch: 0, state: "ready", done: 3, total: 3, decompiled: { done: statusCalls > 1 ? 1 : 0, total: 3 } });
 			}
 			if (path === "/api/uv/index/functions" && request.method === "GET") {
 				return Response.json({
@@ -221,6 +228,17 @@ describe("choix des fonctions", () => {
 		expect(pickEditTarget(noFun)?.name).toBe("main");
 		expect(pickEditTarget([{ id: "/function/0x3", address: "0x3", name: "FUN_3", size: 0 }])).toBeNull();
 	});
+	test("ouverture non décompilée : la plus grosse fonction de toute la liste", () => {
+		const list = [
+			{ id: "a", address: "0x1", name: "a", size: 10 },
+			{ id: "b", address: "0x2", name: "b", size: 900 },
+			{ id: "c", address: "0x3", name: "c", size: 900 },
+		];
+		expect(pickLargestFunction(list)?.id).toBe("b");
+		expect(pickLargestFunction([{ id: "a", address: "0x1", name: "a" }])).toBeNull();
+		expect(pickLargestFunction([])).toBeNull();
+	});
+
 	test("C : la plus grosse des 20 premières", () => {
 		expect(pickDecompileTarget(FUNCTIONS)?.name).toBe("FUN_00104100");
 		const many: FunctionEntry[] = Array.from({ length: 25 }, (_, i) => ({
@@ -286,7 +304,7 @@ describe("bench contre le faux serveur", () => {
 		const lines = stdout.split("\n").filter((line) => line.length > 0);
 		expect(lines).toHaveLength(1);
 		const parsed = JSON.parse(lines[0]!) as Record<string, number>;
-		expect(Object.keys(parsed)).toEqual(["import_ms", "edit_p50_ms", "decompile_ms"]);
+		expect(Object.keys(parsed)).toEqual(["import_ms", "edit_p50_ms", "decompile_ms", "open_undecompiled_ms"]);
 		for (const value of Object.values(parsed)) {
 			expect(Number.isInteger(value)).toBe(true);
 			expect(value).toBeGreaterThanOrEqual(0);
@@ -315,10 +333,15 @@ describe("bench contre le faux serveur", () => {
 		expect(new Set(edits.map((call) => (call.body as { target: string }).target))).toEqual(new Set(["/function/0x104070:Code_x86_64"]));
 		expect(edits.every((call) => (call.body as { action: string }).action === "rename")).toBe(true);
 
-		// C : la plus grosse des premières fonctions
+		// C : d'abord l'ouverture de la plus grosse fonction (pas encore décompilée, avant les éditions),
+		// puis le C de la plus grosse des 20 premières, après les éditions
 		const decompile = calls.filter((call) => call.path === "/api/uv/rz/decompile");
-		expect(decompile).toHaveLength(1);
+		expect(decompile).toHaveLength(2);
 		expect(decodeURIComponent(decompile[0]!.search)).toBe("?function=/function/0x104100:Code_x86_64");
+		expect(decodeURIComponent(decompile[1]!.search)).toBe("?function=/function/0x104100:Code_x86_64");
+		expect(calls.indexOf(decompile[0]!)).toBeLessThan(calls.indexOf(edits[0]!));
+		expect(calls.indexOf(decompile[1]!)).toBeGreaterThan(calls.indexOf(edits[9]!));
+		expect(parsed.open_undecompiled_ms).toBeGreaterThanOrEqual(0);
 
 		// nettoyage : DELETE du projet, plus rien côté serveur
 		expect(deletes(calls).map((call) => call.path)).toEqual(["/api/uv/projects/p1"]);
@@ -360,7 +383,8 @@ describe("bench contre le faux serveur", () => {
 		expect(stderr).toContain("409");
 		expect(stderr).toContain("type-ignored");
 		expect(fake.calls.filter((call) => call.path === "/api/uv/edits")).toHaveLength(4);
-		expect(fake.calls.some((call) => call.path === "/api/uv/rz/decompile")).toBe(false);
+		// seule l'ouverture de la plus grosse fonction (avant les éditions) a eu lieu : pas le C final
+		expect(fake.calls.filter((call) => call.path === "/api/uv/rz/decompile")).toHaveLength(1);
 		expect(deletes(fake.calls)).toHaveLength(1);
 		expect(fake.projects.size).toBe(0);
 	});

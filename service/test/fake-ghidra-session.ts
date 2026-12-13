@@ -27,7 +27,23 @@ if (args.includes("UvServer.java")) {
 			const reply = (ok: boolean, body: unknown) => process.stdout.write(`UVRPC ${JSON.stringify({ id: request.id, ok, body })}\n`);
 			if (request.op === "ping") reply(true, { pong: true });
 			else if (request.op === "save") reply(true, { saved: true });
-			else if (request.op === "apply") {
+			else if (request.op === "decompile") {
+				const entry = String((request as unknown as { address: string }).address);
+				note(`decompile ${entry}`);
+				reply(true, {
+					name: `FUN_${entry}`,
+					params: [],
+					locals: [],
+					highvars: [{ name: "iVar1", type: "int", size: 4 }],
+					tokens: [],
+					warnings: [],
+					signature: `void FUN_${entry}(void)`,
+					returnType: "void",
+					comment: "",
+					c: `void FUN_${entry}(void)\n{\n  int iVar1;\n}`,
+					decompiled: true,
+				});
+			} else if (request.op === "apply") {
 				const intent = JSON.parse(readFileSync(request.intentPath!, "utf8")) as Record<string, string>;
 				appendFileSync(join(stateDir, "applies.log"), `${JSON.stringify(intent)}\n`);
 				mkdirSync(request.outDir!, { recursive: true });

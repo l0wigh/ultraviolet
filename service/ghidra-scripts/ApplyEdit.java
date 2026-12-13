@@ -1005,6 +1005,37 @@ public class ApplyEdit extends GhidraScript {
         }
     }
 
+    /**
+     * Décompilateur configuré **comme la GUI et comme `ExportModel`** : sans `grabFromProgram`
+     * Ghidra rend un C différent (voir `exportC`). L'appelant le `dispose()`.
+     */
+    public DecompInterface openDecompiler() {
+        DecompInterface dec = new DecompInterface();
+        DecompileOptions options = new DecompileOptions();
+        options.grabFromProgram(currentProgram);
+        dec.setOptions(options);
+        dec.toggleCCode(true);
+        dec.toggleSyntaxTree(true);
+        dec.setSimplificationStyle("decompile");
+        dec.openProgram(currentProgram);
+        return dec;
+    }
+
+    /**
+     * Décompile une fonction à la demande (opération `decompile` de la session,
+     * docs/CONTRACT-decompile.md) : même JSON que l'instantané d'une édition
+     * (`name`, `params`, `locals`, `highvars`, `tokens`, `warnings`, `signature`,
+     * `returnType`, `comment`, `c`) plus `decompiled` (false si le décompilateur a échoué,
+     * comme dans l'export complet : `c` vide).
+     */
+    public String decompileSnapshot(Function function, DecompInterface dec) {
+        DecompileResults results = dec.decompileFunction(function, 60, monitor);
+        boolean completed = results != null && results.decompileCompleted();
+        String code = completed ? results.getDecompiledFunction().getC() : "";
+        String json = snapshotJson(function, code, completed ? results : null, null);
+        return json.substring(0, json.length() - 1) + ",\"decompiled\":" + completed + "}";
+    }
+
     /** Journal de l'édition en cours : ce que `applyIntent` rend à l'appelant (session `UvServer`). */
     private final StringBuilder trace = new StringBuilder();
 
@@ -1047,6 +1078,26 @@ public class ApplyEdit extends GhidraScript {
 
         if (action == null || target == null) {
             log("ApplyEdit: ERROR intention incomplète (action/target)");
+            return;
+        }
+
+        if ("decompile".equals(action)) {
+            // Repli sans session : un processus par fonction. Écrit `<entrée>.json` dans outDir.
+            Function toDecompile = functionOf(target);
+            if (toDecompile == null) {
+                log("ApplyEdit: ERROR unknown-function: " + target);
+                return;
+            }
+            DecompInterface dec = openDecompiler();
+            try {
+                File snapshotFile = new File(outDir, toDecompile.getEntryPoint() + ".json");
+                try (Writer writer = new OutputStreamWriter(new FileOutputStream(snapshotFile), StandardCharsets.UTF_8)) {
+                    writer.write(decompileSnapshot(toDecompile, dec));
+                }
+                log("ApplyEdit: DECOMPILE " + toDecompile.getEntryPoint());
+            } finally {
+                dec.dispose();
+            }
             return;
         }
 

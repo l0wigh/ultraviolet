@@ -40,6 +40,7 @@ import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
+import { useDecompileProgress } from "../lib/useDecompileProgress";
 
 type Tab = "c" | "disassembly" | "hex" | "listing";
 
@@ -276,14 +277,18 @@ export function Workspace({
   const demo = false;
   /** Pastille d'état du moteur : rien en fonctionnement normal. */
   // (rizin et ghidra rendent leur propre vue : un échec du chemin PTML de l'ancien moteur ne les concerne pas)
-  const engineBadge: { text: string; tone: "info" | "error" } | null =
+  /** Décompilation à la demande (ghidra) : « Decompiling 312/840 » dans la même pastille. */
+  const decompile = useDecompileProgress(projectId, engine);
+  const engineBadge: { text: string; tone: "info" | "error"; decompile?: boolean } | null =
     error || status?.ok === false
     ? { text: "Engine stopped", tone: "error" }
     : loading
       ? { text: "Starting engine…", tone: "info" }
       : demo
         ? { text: "Demo samples", tone: "info" }
-        : null;
+        : decompile
+          ? { text: `Decompiling ${decompile.done}/${decompile.total}`, tone: "info", decompile: true }
+          : null;
 
   const current = useMemo(
     () => functions.find((item) => item.id === selectedId) ?? null,
@@ -1116,8 +1121,9 @@ export function Workspace({
           {engineBadge ? (
             <span
               role="status"
+              {...(engineBadge.decompile ? { "data-decompile-progress": "", "aria-live": "off" as const } : {})}
               className={[
-                "shrink-0 rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))]",
+                "shrink-0 whitespace-nowrap rounded-full border px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))]",
                 engineBadge.tone === "error" ? "border-danger-line/50 text-danger" : "border-horizon-glow/60 text-iris-soft",
               ].join(" ")}
               title={status?.detail ?? ""}

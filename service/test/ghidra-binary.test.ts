@@ -126,7 +126,7 @@ describe("ghidra — routes binaires (binaire réel)", () => {
     // position fixe, sinon l'ajout d'un `-postScript` casse la fixture.
 		writeFileSync(
 			fake,
-			`#!/bin/sh\nfor last; do :; done\nmkdir -p "$(dirname "$last")"\ncat "${fixturePath}" > "$last"\n`,
+			`#!/bin/sh\nfor a; do case "$p" in ExportModel.java) last=$a;; esac; p=$a; done\nmkdir -p "$(dirname "$last")"\ncat "${fixturePath}" > "$last"\n`,
 		);
 		chmodSync(fake, 0o755);
 		const previous = process.env.UV_GHIDRA_ANALYZE;

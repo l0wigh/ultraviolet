@@ -53,7 +53,14 @@ const MODEL = {
 	strings: [],
 };
 
-function harness(projectIds = ["p1"]) {
+/** Même modèle, export allégé : aucun C, `decompileOnDemand`. */
+const LIGHT_MODEL = {
+	...MODEL,
+	decompileOnDemand: true,
+	functions: MODEL.functions.map((fn) => ({ ...fn, c: "", decompiled: false, tokens: [], warnings: [], highvars: [] })),
+};
+
+function harness(projectIds = ["p1"], model: object = MODEL) {
 	const dir = mkdtempSync(join(tmpdir(), "uv-session-svc-"));
 	cleanup.push(dir);
 	const projectsDir = join(dir, "projects");
@@ -61,9 +68,9 @@ function harness(projectIds = ["p1"]) {
 		mkdirSync(join(projectsDir, id, "ghidra", "ghidra-gpr"), { recursive: true });
 		writeFileSync(join(projectsDir, id, "ghidra", "ghidra-gpr", "uv.gpr"), "");
 		writeFileSync(join(projectsDir, id, "ls"), readFileSync("/bin/ls"));
-		writeFileSync(join(projectsDir, id, "ghidra", "model.json"), JSON.stringify(MODEL));
+		writeFileSync(join(projectsDir, id, "ghidra", "model.json"), JSON.stringify(model));
 	}
-	writeFileSync(join(dir, "model-fixture.json"), JSON.stringify(MODEL));
+	writeFileSync(join(dir, "model-fixture.json"), JSON.stringify(model));
 	writeFileSync(
 		join(dir, "state.json"),
 		JSON.stringify({
@@ -193,5 +200,119 @@ describe("session Ghidra — service", () => {
 		expect(exportRun).toBeGreaterThan(quit); // le .gpr est libre avant le ré-export
 		await until(() => h.calls().filter((l) => l.startsWith("session-start")).length === 2);
 		await h.service.shutdown();
+	});
+});
+
+describe("décompilation à la demande — service", () => {
+	test("index/status expose decompiled { done, total } ; un export complet est done === total", async () => {
+		const light = harness(["p1"], LIGHT_MODEL);
+		process.env.UV_GHIDRA_PREWARM = "0";
+		try {
+			await light.service.open("p1");
+			const body = (await (await light.service.indexStatus()).json()) as { decompiled: { done: number; total: number }; done: number; total: number };
+			expect(body.decompiled).toEqual({ done: 0, total: 1 });
+			expect(body.total).toBe(1);
+			await light.service.shutdown();
+
+			const full = harness(["p1"]);
+			await full.service.open("p1");
+			const complete = (await (await full.service.indexStatus()).json()) as { decompiled: { done: number; total: number } };
+			expect(complete.decompiled).toEqual({ done: 1, total: 1 });
+			await full.service.shutdown();
+		} finally {
+			delete process.env.UV_GHIDRA_PREWARM;
+		}
+	});
+
+	test("rz/decompile d'une fonction pas encore décompilée la demande à la session, une fois", async () => {
+		process.env.UV_GHIDRA_PREWARM = "0";
+		try {
+			const h = harness(["p1"], LIGHT_MODEL);
+			await h.service.open("p1");
+			const first = await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+			expect(first.status).toBe(200);
+			const body = (await first.json()) as { code: string; name: string };
+			expect(body.code).toContain("int iVar1;");
+			expect(h.calls().filter((l) => l.startsWith("decompile "))).toEqual(["decompile 00106e80"]);
+			// deuxième lecture : modèle en cache, rien à redemander
+			await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+			expect(h.calls().filter((l) => l.startsWith("decompile "))).toHaveLength(1);
+			const status = (await (await h.service.indexStatus()).json()) as { decompiled: { done: number; total: number } };
+			expect(status.decompiled).toEqual({ done: 1, total: 1 });
+			// le C est aussi sur disque pour le prochain démarrage
+			expect(existsSync(join(h.dir, "projects", "p1", "ghidra", "decomp", "00106e80.json"))).toBe(true);
+			await h.service.shutdown();
+		} finally {
+			delete process.env.UV_GHIDRA_PREWARM;
+		}
+	});
+
+	test("un export complet ne passe jamais par `decompile`", async () => {
+		const h = harness(["p1"]);
+		await h.service.open("p1");
+		const response = await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+		expect(response.status).toBe(200);
+		expect(h.calls().some((l) => l.startsWith("decompile "))).toBe(false);
+		await h.service.shutdown();
+	});
+
+	test("search : partial:true tant que tout n'est pas décompilé, et seules les fonctions faites sont cherchées", async () => {
+		process.env.UV_GHIDRA_PREWARM = "0";
+		try {
+			const h = harness(["p1"], LIGHT_MODEL);
+			await h.service.open("p1");
+			const before = (await (await h.service.search("iVar1", null)).json()) as { partial: boolean; results: unknown[] };
+			expect(before.partial).toBe(true);
+			expect(before.results).toEqual([]); // rien n'est décompilé : on le dit, on n'invente rien
+			await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+			const after = (await (await h.service.search("iVar1", null)).json()) as { partial: boolean; results: Array<{ line: number }> };
+			expect(after.partial).toBe(false);
+			expect(after.results).toHaveLength(1);
+			await h.service.shutdown();
+		} finally {
+			delete process.env.UV_GHIDRA_PREWARM;
+		}
+	});
+
+	test("search : partial:false sur un export complet", async () => {
+		const h = harness(["p1"]);
+		await h.service.open("p1");
+		const body = (await (await h.service.search("FUN_00106e80", null)).json()) as { partial: boolean };
+		expect(body.partial).toBe(false);
+		await h.service.shutdown();
+	});
+
+	test("le préchauffage décompile tout après l'ouverture, et le statut le reflète", async () => {
+		const h = harness(["p1"], LIGHT_MODEL);
+		await h.service.open("p1");
+		await until(() => h.calls().some((l) => l.startsWith("decompile ")));
+		let done = 0;
+		for (let i = 0; i < 200 && done < 1; i += 1) {
+			done = ((await (await h.service.indexStatus()).json()) as { decompiled: { done: number } }).decompiled.done;
+			if (done < 1) await Bun.sleep(10);
+		}
+		expect(done).toBe(1);
+		await h.service.shutdown();
+	});
+
+	test("éditer une variable (local) d'une fonction pas encore décompilée la décompile d'abord", async () => {
+		process.env.UV_GHIDRA_PREWARM = "0";
+		try {
+			const h = harness(["p1"], LIGHT_MODEL);
+			await h.service.open("p1");
+			const response = await h.service.applyEdit(
+				new Request("http://127.0.0.1:7777/api/uv/edits", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ action: "rename", target: "/function/0x406e80:Code_x86_64/local/iVar1", value: "counter" }),
+				}),
+			);
+			void response; // le résultat de l'édition dépend du faux moteur ; seule la demande de C compte ici
+			// la variable du décompilateur n'existe qu'après la décompilation : elle a été demandée avant la lecture
+			expect(h.calls().filter((l) => l.startsWith("decompile "))).toEqual(["decompile 00106e80"]);
+			await h.service.shutdown();
+		} finally {
+			delete process.env.UV_GHIDRA_PREWARM;
+		}
 	});
 });

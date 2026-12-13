@@ -16,7 +16,7 @@
  *   le service relit ses propres fichiers sans problème de droits. Le dossier
  *   `ghidra/` est créé par le service avant le lancement.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
@@ -25,8 +25,13 @@ import type { Engine, EngineFunction } from "./engine";
 import { GhidraSession } from "./ghidra-session";
 import {
 	MODEL_FORMAT_VERSION,
+	applyDecompileSnapshot,
+	decompileProgress,
 	ghidraFunctions,
+	needsDecompile,
 	parseGhidraModel,
+	type GhidraDecompileSnapshot,
+	type GhidraFunction,
 	type GhidraFunctionSnapshot,
 	type GhidraModel,
 } from "./ghidra-model";
@@ -41,6 +46,9 @@ export const FULL_ANALYSIS_SCRIPT = "SetFullAnalysisOptions.java";
 
 /** Profondeur d'analyse ghidra (contrat `docs/CONTRACT-analysis.md`). */
 export type AnalysisMode = "default" | "full";
+
+/** 2ᵉ argument d'`ExportModel.java` : export allégé, sans décompilation (docs/CONTRACT-decompile.md). */
+export const EXPORT_SKIP_DECOMPILE = "skipDecompile";
 
 const PROJECT_NAME = "uv";
 /** Sous-dossier du projet Ghidra dans le dossier du projet Ultraviolet. */
@@ -88,6 +96,14 @@ export class GhidraEngine implements Engine {
 	readonly #sessionFactory: (cmd: string[], cwd: string) => SessionLike;
 	readonly #sessionOption: boolean | undefined;
 	readonly #idleMs: number;
+	/** Décompilations en cours, clé `<modèle>#<entrée>` : une fonction n'est demandée qu'une fois. */
+	readonly #decompiling = new Map<string, Promise<boolean>>();
+	/** Génération par fonction : une édition la change, un résultat plus ancien est jeté. */
+	readonly #generation = new Map<string, number>();
+	/** Requêtes **utilisateur** en cours (`decompile`, `apply`) : le préchauffage leur laisse la place. */
+	#userBusy = 0;
+	#prewarm: { projectId: string; cancelled: boolean } | null = null;
+	readonly #prewarmEnabled: boolean;
 
 	constructor(options: {
 		/** `/ghidra/support/analyzeHeadless` (voir `UV_GHIDRA_ANALYZE`). */
@@ -105,11 +121,14 @@ export class GhidraEngine implements Engine {
 		sessionFactory?: (cmd: string[], cwd: string) => SessionLike;
 		/** Inactivité avant fermeture de la session (défaut `UV_GHIDRA_IDLE_MS`, 10 min). */
 		idleMs?: number;
+		/** Préchauffage du C en tâche de fond (défaut : `UV_GHIDRA_PREWARM !== "0"`). */
+		prewarm?: boolean;
 	}) {
 		this.#analyze = options.analyze;
 		this.#scripts = options.scripts;
 		this.#log = options.log ?? ((message) => console.error(`[ghidra] ${message}`));
 		this.#sessionOption = options.session;
+		this.#prewarmEnabled = options.prewarm ?? process.env.UV_GHIDRA_PREWARM !== "0";
 		this.#idleMs = options.idleMs ?? (Number(process.env.UV_GHIDRA_IDLE_MS) || DEFAULT_IDLE_MS);
 		this.#sessionFactory =
 			options.sessionFactory ??
@@ -156,8 +175,10 @@ export class GhidraEngine implements Engine {
 			this.#cache.delete(modelPath);
 			return null;
 		}
-		if (model) this.#cache.set(modelPath, { stamp: stamp.stamp, model });
-		else this.#cache.delete(modelPath);
+		if (model) {
+			this.#mergeDecompCache(model, modelPath);
+			this.#cache.set(modelPath, { stamp: stamp.stamp, model });
+		} else this.#cache.delete(modelPath);
 		return model;
 	}
 
@@ -189,13 +210,23 @@ export class GhidraEngine implements Engine {
 		const logPath = join(work, "edit.log");
 		// Chemin rapide : la session persistante (quelques centaines de ms). Si elle est
 		// désactivée, absente ou défaillante, on retombe sur le processus par édition.
-		const sessionLog = await this.#applyInSession(projectId, binaryPath, intentPath, outDir);
+		// Le C décompilé de la fonction touchée est périmé dès maintenant (une décompilation déjà
+		// demandée à la session rendrait l'ancien état) et le restera après : invalidation des deux côtés.
+		this.#invalidateEdited(projectId, binaryPath, intent.target);
+		this.#userBusy += 1;
+		let sessionLog: string | null;
+		try {
+			sessionLog = await this.#applyInSession(projectId, binaryPath, intentPath, outDir);
+		} finally {
+			this.#userBusy -= 1;
+		}
+		this.#invalidateEdited(projectId, binaryPath, intent.target);
 		let exitCode = 0;
 		let log = sessionLog ?? "";
 		if (sessionLog === null) {
 			const fd = openSync(logPath, "w");
 			const child = spawn({
-				cmd: [this.#analyze, ...this.reopenArgs(binaryPath, this.modelPath(projectId, binaryPath)), "-postScript", "ApplyEdit.java", intentPath, outDir],
+				cmd: [this.#analyze, ...this.reopenArgs(binaryPath, this.modelPath(projectId, binaryPath), { fullExport: true }), "-postScript", "ApplyEdit.java", intentPath, outDir],
 				stdout: fd,
 				stderr: fd,
 				stdin: "ignore",
@@ -289,6 +320,7 @@ export class GhidraEngine implements Engine {
 			if (this.#session === entry) this.#clearSession();
 		});
 		this.#touch();
+		this.#startPrewarm(projectId, binaryPath);
 		return session;
 	}
 
@@ -319,6 +351,7 @@ export class GhidraEngine implements Engine {
 		const current = this.#session;
 		if (!current) return;
 		this.#clearSession();
+		this.#cancelPrewarm();
 		this.#log(`session ghidra fermée pour ${current.projectId}`);
 		await current.session.close().catch(() => current.session.kill());
 	}
@@ -340,11 +373,16 @@ export class GhidraEngine implements Engine {
 	}
 
 	/**
-	 * Applique l'édition dans la session. `null` = pas de session utilisable (désactivée,
-	 * absente, morte, délai) : l'appelant retombe sur le processus par édition. Un
-	 * échec **métier** n'est pas une erreur ici : il est dans le journal (`ApplyEdit: ERROR`).
+	 * Une requête à la session du projet. `null` = pas de session utilisable (désactivée,
+	 * absente, morte, délai) : l'appelant a un repli. Une erreur **métier** de la session
+	 * (`unknown-function`, `bad-request`) est relancée : la session, elle, est saine.
 	 */
-	async #applyInSession(projectId: string, binaryPath: string, intentPath: string, outDir: string): Promise<string | null> {
+	async #sessionRequest(
+		projectId: string,
+		binaryPath: string,
+		op: string,
+		payload: Record<string, unknown>,
+	): Promise<Record<string, unknown> | null> {
 		let session: SessionLike | null;
 		try {
 			session = await this.openSession(projectId, binaryPath);
@@ -354,17 +392,268 @@ export class GhidraEngine implements Engine {
 		}
 		if (!session) return null;
 		try {
-			const body = await session.request("apply", { intentPath, outDir });
+			const body = await session.request(op, payload);
 			this.#touch();
-			return typeof body.log === "string" ? body.log : "";
+			return body;
 		} catch (error) {
-			this.#log(`session ghidra défaillante pour ${projectId} (${(error as Error).message}) : repli sur un processus par édition`);
+			const message = (error as Error).message;
+			if (/^(unknown-function|bad-request):/.test(message)) throw error;
+			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
 			// Le `.gpr` doit être libre avant le repli : on attend la fin du processus, bornée.
 			await Promise.race([session.exited, new Promise((resolve) => setTimeout(resolve, 5_000))]);
 			return null;
 		}
+	}
+
+	/**
+	 * Applique l'édition dans la session. `null` = pas de session utilisable : l'appelant
+	 * retombe sur le processus par édition. Un échec **métier** n'est pas une erreur ici : il
+	 * est dans le journal (`ApplyEdit: ERROR`).
+	 */
+	async #applyInSession(projectId: string, binaryPath: string, intentPath: string, outDir: string): Promise<string | null> {
+		const body = await this.#sessionRequest(projectId, binaryPath, "apply", { intentPath, outDir });
+		if (body === null) return null;
+		return typeof body.log === "string" ? body.log : "";
+	}
+
+	// ------------------------------------------- décompilation à la demande (G2)
+
+	/** Cache disque du C : `<projet>/ghidra/decomp/<entrée>.json` (docs/CONTRACT-decompile.md). */
+	decompDir(projectId: string, binaryPath: string): string {
+		return join(this.#workDir(projectId, binaryPath), "decomp");
+	}
+
+	/** Entrée de fonction normalisée comme dans le modèle : minuscules, 8 chiffres au moins. */
+	static normalizeEntry(entry: string): string {
+		return entry.replace(/^0[xX]/, "").toLowerCase().padStart(8, "0");
+	}
+
+	#generationOf(modelPath: string, entry: string): number {
+		return (this.#generation.get(`${modelPath}#${entry}`) ?? 0) + (this.#generation.get(`${modelPath}#*`) ?? 0);
+	}
+
+	#bumpGeneration(modelPath: string, entry: string): void {
+		const key = `${modelPath}#${entry}`;
+		this.#generation.set(key, (this.#generation.get(key) ?? 0) + 1);
+	}
+
+	/** Fusionne le cache disque dans un modèle fraîchement lu (modèle allégé seulement). */
+	#mergeDecompCache(model: GhidraModel, modelPath: string): void {
+		if (model.decompileOnDemand !== true) return;
+		const dir = join(dirname(modelPath), "decomp");
+		let names: string[];
+		try {
+			names = readdirSync(dir);
+		} catch {
+			return;
+		}
+		const byEntry = new Map<string, GhidraFunction>();
+		for (const fn of model.functions) byEntry.set(GhidraEngine.normalizeEntry(fn.entry), fn);
+		for (const name of names) {
+			if (!name.endsWith(".json")) continue;
+			const fn = byEntry.get(name.slice(0, -".json".length).toLowerCase());
+			if (!fn || !needsDecompile(model, fn)) continue;
+			try {
+				applyDecompileSnapshot(fn, JSON.parse(readFileSync(join(dir, name), "utf8")) as GhidraDecompileSnapshot);
+			} catch {
+				// fichier illisible : ignoré, la fonction sera redemandée puis réécrite
+			}
+		}
+	}
+
+	/** Vide tout le cache disque du C d'un projet (le modèle est réécrit : tout est à refaire). */
+	#wipeDecompCache(projectId: string, binaryPath: string): void {
+		const modelPath = this.modelPath(projectId, binaryPath);
+		this.#generation.set(`${modelPath}#*`, (this.#generation.get(`${modelPath}#*`) ?? 0) + 1);
+		this.#cancelPrewarm();
+		rmSync(this.decompDir(projectId, binaryPath), { recursive: true, force: true });
+	}
+
+	/**
+	 * Une édition touche une fonction : son C disque est périmé, et un résultat de
+	 * décompilation encore en vol aussi. La cible est en adresses Ghidra ; une adresse à
+	 * l'intérieur d'une fonction (commentaire d'instruction…) invalide la fonction qui la contient.
+	 */
+	#invalidateEdited(projectId: string, binaryPath: string, target: string): void {
+		const match = /0x([0-9a-fA-F]+)/.exec(target);
+		if (!match) return;
+		const address = Number.parseInt(match[1]!, 16);
+		const modelPath = this.modelPath(projectId, binaryPath);
+		const entries = new Set<string>([GhidraEngine.normalizeEntry(match[1]!)]);
+		const model = this.#cache.get(modelPath)?.model;
+		if (model) {
+			for (const fn of model.functions) {
+				const entry = Number.parseInt(fn.entry, 16);
+				if (Number.isFinite(entry) && address >= entry && address < entry + Math.max(fn.size, 1)) {
+					entries.add(GhidraEngine.normalizeEntry(fn.entry));
+				}
+			}
+		}
+		for (const entry of entries) {
+			this.#bumpGeneration(modelPath, entry);
+			rmSync(join(this.decompDir(projectId, binaryPath), `${entry}.json`), { force: true });
+		}
+	}
+
+	/** Avancement de la décompilation (`done === total` : export complet ou tout fait). */
+	decompileStatus(projectId: string, binaryPath: string): { done: number; total: number } | null {
+		const model = this.#cachedModel(this.modelPath(projectId, binaryPath));
+		return model ? decompileProgress(model) : null;
+	}
+
+	/**
+	 * S'assure que le C de la fonction (`entry`, adresse Ghidra) est dans le modèle : le demande
+	 * à la session s'il n'y est pas, l'écrit sur disque et le fusionne dans le modèle en cache.
+	 * `true` = utilisable (déjà là, ou tentative faite, même si le décompilateur a échoué sur
+	 * cette fonction) ; `false` = impossible (ni session ni repli, fonction inconnue).
+	 * Une requête de l'utilisateur passe devant le préchauffage (`prewarm`).
+	 */
+	async ensureDecompiled(projectId: string, binaryPath: string, entry: string, options: { prewarm?: boolean } = {}): Promise<boolean> {
+		const modelPath = this.modelPath(projectId, binaryPath);
+		const wanted = GhidraEngine.normalizeEntry(entry);
+		const find = (): { model: GhidraModel; fn: GhidraFunction } | null => {
+			const model = this.#cachedModel(modelPath);
+			const fn = model?.functions.find((candidate) => GhidraEngine.normalizeEntry(candidate.entry) === wanted);
+			return model && fn ? { model, fn } : null;
+		};
+		const first = find();
+		if (!first) return false;
+		if (!needsDecompile(first.model, first.fn)) return true;
+		const key = `${modelPath}#${wanted}`;
+		const running = this.#decompiling.get(key);
+		if (running) return running;
+		const prewarm = options.prewarm === true;
+		const task = (async (): Promise<boolean> => {
+			// Une édition pendant la requête rend son résultat périmé : on recommence (3 fois au plus).
+			for (let attempt = 0; attempt < 3; attempt += 1) {
+				const current = find();
+				if (!current) return false;
+				if (!needsDecompile(current.model, current.fn)) return true;
+				const generation = this.#generationOf(modelPath, wanted);
+				if (!prewarm) this.#userBusy += 1;
+				let snapshot: GhidraDecompileSnapshot | null;
+				try {
+					snapshot = await this.#requestDecompile(projectId, binaryPath, wanted, prewarm);
+				} finally {
+					if (!prewarm) this.#userBusy -= 1;
+				}
+				if (!snapshot) return false;
+				if (this.#generationOf(modelPath, wanted) !== generation) continue;
+				const dir = this.decompDir(projectId, binaryPath);
+				try {
+					mkdirSync(dir, { recursive: true });
+					const tmp = join(dir, `${wanted}.json.tmp`);
+					writeFileSync(tmp, JSON.stringify(snapshot), "utf8");
+					renameSync(tmp, join(dir, `${wanted}.json`));
+				} catch (error) {
+					this.#log(`cache du C non écrit pour ${wanted} : ${(error as Error).message}`);
+				}
+				const merged = find();
+				if (merged) applyDecompileSnapshot(merged.fn, snapshot);
+				return true;
+			}
+			return false;
+		})().finally(() => this.#decompiling.delete(key));
+		this.#decompiling.set(key, task);
+		return task;
+	}
+
+	/** Une décompilation : par la session, à défaut (sauf préchauffage) par un processus. */
+	async #requestDecompile(projectId: string, binaryPath: string, entry: string, prewarm: boolean): Promise<GhidraDecompileSnapshot | null> {
+		let body: Record<string, unknown> | null;
+		try {
+			body = await this.#sessionRequest(projectId, binaryPath, "decompile", { address: entry });
+		} catch (error) {
+			this.#log(`décompilation refusée pour ${entry} : ${(error as Error).message}`);
+			return null;
+		}
+		if (body) return body as unknown as GhidraDecompileSnapshot;
+		if (prewarm) return null;
+		return this.#decompileViaProcess(projectId, binaryPath, entry);
+	}
+
+	#processChain: Promise<unknown> = Promise.resolve();
+
+	/**
+	 * Repli sans session (`UV_GHIDRA_SESSION=0`, session morte) : un processus `ApplyEdit.java`
+	 * en action `decompile` (≈ 10 s). Sérialisé : deux processus ne rouvrent pas le même `.gpr`.
+	 */
+	#decompileViaProcess(projectId: string, binaryPath: string, entry: string): Promise<GhidraDecompileSnapshot | null> {
+		const run = async (): Promise<GhidraDecompileSnapshot | null> => {
+			const work = this.#workDir(projectId, binaryPath);
+			const outDir = join(work, "decomp-out");
+			mkdirSync(outDir, { recursive: true });
+			const intentPath = join(work, "decompile-intent.json");
+			writeFileSync(intentPath, JSON.stringify({ action: "decompile", target: `/function/0x${entry}`, value: "" }), "utf8");
+			const result = join(outDir, `${entry}.json`);
+			rmSync(result, { force: true });
+			const logPath = join(work, "decompile.log");
+			const fd = openSync(logPath, "w");
+			const child = spawn({
+				cmd: [
+					this.#analyze,
+					this.gprDir(projectId, binaryPath),
+					PROJECT_NAME,
+					"-process",
+					"-noanalysis",
+					"-scriptPath",
+					this.#scripts,
+					"-postScript",
+					"ApplyEdit.java",
+					intentPath,
+					outDir,
+				],
+				stdout: fd,
+				stderr: fd,
+				stdin: "ignore",
+				env: { ...process.env, HOME: process.env.HOME ?? "/data/home" },
+			});
+			await child.exited.catch(() => 1);
+			closeSync(fd);
+			try {
+				return JSON.parse(readFileSync(result, "utf8")) as GhidraDecompileSnapshot;
+			} catch {
+				return null;
+			}
+		};
+		const next = this.#processChain.then(run, run);
+		this.#processChain = next.catch(() => undefined);
+		return next;
+	}
+
+	/**
+	 * Préchauffage : décompile en tâche de fond les fonctions pas encore faites, **par taille
+	 * croissante**, une requête à la fois, et laisse la place à toute requête utilisateur
+	 * (`ensureDecompiled` sans `prewarm`, `apply`). S'arrête à la fermeture de la session et au
+	 * premier échec. Lancé à chaque ouverture de session.
+	 */
+	#startPrewarm(projectId: string, binaryPath: string): void {
+		if (!this.#prewarmEnabled) return;
+		this.#cancelPrewarm();
+		const run = { projectId, cancelled: false };
+		this.#prewarm = run;
+		void (async () => {
+			const model = this.#cachedModel(this.modelPath(projectId, binaryPath));
+			if (!model || model.decompileOnDemand !== true) return;
+			const pending = model.functions
+				.filter((fn) => needsDecompile(model, fn))
+				.sort((a, b) => a.size - b.size)
+				.map((fn) => fn.entry);
+			for (const entry of pending) {
+				while (this.#userBusy > 0 && !run.cancelled) await new Promise((resolve) => setTimeout(resolve, 10));
+				if (run.cancelled || this.#session?.projectId !== projectId) return;
+				const ok = await this.ensureDecompiled(projectId, binaryPath, entry, { prewarm: true });
+				if (!ok) return;
+			}
+			if (this.#prewarm === run) this.#prewarm = null;
+		})().catch((error: Error) => this.#log(`préchauffage interrompu : ${error.message}`));
+	}
+
+	#cancelPrewarm(): void {
+		if (this.#prewarm) this.#prewarm.cancelled = true;
+		this.#prewarm = null;
 	}
 
 	/** Vide le cache d'un projet (les tests s'en servent, les éditions aussi). */
@@ -409,6 +698,8 @@ export class GhidraEngine implements Engine {
 			"-postScript",
 			"ExportModel.java",
 			modelPath,
+			// Export allégé : le C est demandé à la session fonction par fonction (G2).
+			EXPORT_SKIP_DECOMPILE,
 		];
 	}
 
@@ -417,7 +708,7 @@ export class GhidraEngine implements Engine {
 	 * `-import` et **sans analyse** (`-noanalysis`), puis ré-export du modèle.
 	 * C'est le chemin des éditions : il ne ré-analyse jamais.
 	 */
-	reopenArgs(binaryPath: string, modelPath: string): string[] {
+	reopenArgs(binaryPath: string, modelPath: string, options: { fullExport?: boolean } = {}): string[] {
 		return [
 			this.gprDir("", binaryPath),
 			PROJECT_NAME,
@@ -428,6 +719,8 @@ export class GhidraEngine implements Engine {
 			"-postScript",
 			"ExportModel.java",
 			modelPath,
+			// `fullExport` : export complet, C compris (repli sans session : ancien chemin à l'identique).
+			...(options.fullExport ? [] : [EXPORT_SKIP_DECOMPILE]),
 		];
 	}
 
@@ -441,6 +734,8 @@ export class GhidraEngine implements Engine {
 		if (running && running.process.exitCode === null) return;
 		// Le `.gpr` est verrouillé par la session : elle part avant l'analyse.
 		await this.closeSession(projectId);
+		// Le modèle va être réécrit (allégé) : le C mis en cache sur disque ne le complète plus.
+		this.#wipeDecompCache(projectId, binaryPath);
 
 		const work = this.#workDir(projectId, binaryPath);
 		mkdirSync(work, { recursive: true });
@@ -486,6 +781,7 @@ export class GhidraEngine implements Engine {
 		// Même raison : le ré-export rouvre le `.gpr`. La session est rouverte ensuite
 		// (en tâche de fond) si elle existait : la prochaine édition ne paie pas le démarrage.
 		const hadSession = await this.closeSession(projectId);
+		this.#wipeDecompCache(projectId, binaryPath); // le modèle est réécrit : tout le C est à redemander
 		const work = this.#workDir(projectId, binaryPath);
 		const modelPath = join(work, "model.json");
 		const logPath = join(work, "analyze.log");

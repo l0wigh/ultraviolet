@@ -13,7 +13,7 @@
  *                         fonction ; c'est la route que sert aussi Ghidra).
  *
  * Sortie : stdout = EXACTEMENT une ligne JSON
- *   {"import_ms":…,"edit_p50_ms":…,"decompile_ms":…}
+ *   {"import_ms":…,"edit_p50_ms":…,"decompile_ms":…,"open_undecompiled_ms":…}
  * (entiers, en ms). Tout le reste (progression, erreurs) va sur stderr. Code
  * retour non nul au moindre échec. Le projet `bench-<timestamp>-<binaire>` est
  * supprimé à la fin (`DELETE /api/uv/projects/<id>`), sauf avec `--keep`.
@@ -49,6 +49,12 @@ export interface BenchResult {
 	import_ms: number;
 	edit_p50_ms: number;
 	decompile_ms: number;
+	/**
+	 * Ouverture (GET du C) de la **plus grosse** fonction, juste après l'ouverture du projet :
+	 * le préchauffage décompile par taille croissante, c'est donc la dernière : elle n'est pas
+	 * encore décompilée et la requête passe devant (G2). `null` si la liste n'a pas de taille.
+	 */
+	open_undecompiled_ms: number | null;
 }
 
 export class BenchError extends Error {
@@ -96,6 +102,15 @@ export function pickDecompileTarget(functions: readonly FunctionEntry[]): Functi
 	let best: FunctionEntry | null = null;
 	for (const entry of functions.slice(0, 20)) {
 		if (best === null || (entry.size ?? 0) > (best.size ?? 0)) best = entry;
+	}
+	return best;
+}
+
+/** La plus grosse fonction (la dernière que le préchauffage atteint), ou `null` sans tailles. */
+export function pickLargestFunction(functions: readonly FunctionEntry[]): FunctionEntry | null {
+	let best: FunctionEntry | null = null;
+	for (const entry of functions) {
+		if ((entry.size ?? 0) > (best?.size ?? 0)) best = entry;
 	}
 	return best;
 }
@@ -282,6 +297,38 @@ export async function runBench(options: BenchOptions): Promise<BenchResult> {
 		if (!decompileTarget) throw new BenchError("no function to decompile");
 		log(`edit target: ${editTarget.name} ${editTarget.id}; decompile target: ${decompileTarget.name} ${decompileTarget.id}`);
 
+		// (d) ouverture d'une fonction pas encore décompilée (G2) : avant tout le reste, le préchauffage
+		// n'a pas eu le temps d'y arriver ; la requête de l'utilisateur passe devant.
+		const largest = pickLargestFunction(functions);
+		let openUndecompiledMs: number | null = null;
+		if (largest) {
+			// La session démarre à l'ouverture du projet (~9 s, hors mesure : l'utilisateur la
+			// subit une fois, pas à chaque fonction). `decompiled.done > 0` = session prête.
+			const sessionDeadline = Date.now() + 90_000;
+			let progress = { done: 0, total: 0 };
+			while (Date.now() < sessionDeadline) {
+				const status = await jsonOf<{ decompiled?: { done: number; total: number } }>(
+					await expectOk(await call(base, "GET", "/api/uv/index/status"), "GET /api/uv/index/status"),
+					"GET /api/uv/index/status",
+				);
+				progress = status.decompiled ?? progress;
+				if (!status.decompiled || progress.done > 0) break; // export complet : rien à attendre
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			log(`session ready: decompiled ${progress.done}/${progress.total} when the largest function is requested`);
+			const openStart = performance.now();
+			const opened = await expectOk(
+				await call(base, "GET", `/api/uv/rz/decompile?function=${encodeURIComponent(largest.id)}`),
+				"GET /api/uv/rz/decompile (largest function)",
+			);
+			const openedBody = await jsonOf<{ code?: unknown }>(opened, "GET /api/uv/rz/decompile (largest function)");
+			openUndecompiledMs = Math.round(performance.now() - openStart);
+			if (typeof openedBody.code !== "string" || openedBody.code.length === 0) {
+				throw new BenchError("GET /api/uv/rz/decompile (largest function): empty or missing `code`");
+			}
+			log(`open undecompiled: ${largest.name} (${largest.size} octets) ${openUndecompiledMs} ms`);
+		}
+
 		// (b) 10 renommages successifs de la même fonction
 		const samples: number[] = [];
 		for (let index = 0; index < RENAME_COUNT; index++) {
@@ -311,7 +358,7 @@ export async function runBench(options: BenchOptions): Promise<BenchResult> {
 		}
 		log(`decompile: ${decompileMs} ms`);
 
-		return { import_ms: importMs, edit_p50_ms: editP50, decompile_ms: decompileMs };
+		return { import_ms: importMs, edit_p50_ms: editP50, decompile_ms: decompileMs, open_undecompiled_ms: openUndecompiledMs };
 	} finally {
 		if (projectId !== null && !options.keep) {
 			try {
@@ -345,7 +392,7 @@ export async function main(argv: readonly string[], env: Record<string, string |
 	}
 	try {
 		const result = await runBench(options);
-		process.stdout.write(`${JSON.stringify({ import_ms: result.import_ms, edit_p50_ms: result.edit_p50_ms, decompile_ms: result.decompile_ms })}\n`);
+		process.stdout.write(`${JSON.stringify({ import_ms: result.import_ms, edit_p50_ms: result.edit_p50_ms, decompile_ms: result.decompile_ms, open_undecompiled_ms: result.open_undecompiled_ms })}\n`);
 		return 0;
 	} catch (error) {
 		console.error(`bench-ghidra: FAILED: ${(error as Error).message}`);

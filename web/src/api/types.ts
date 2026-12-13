@@ -402,6 +402,8 @@ export interface IndexStatus {
   done: number;
   /** Fonctions à traiter. */
   total: number;
+  /** Décompilation à la demande (ghidra) ; absent pour rizin et les anciens modèles. */
+  decompiled?: { done: number; total: number };
   error?: string;
 }
 
