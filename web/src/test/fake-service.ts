@@ -72,6 +72,11 @@ export interface FakeServiceOptions {
   artifactFailuresLeft?: number;
   /** Nombre de fonctions dans le modèle par défaut. */
   functionCount?: number;
+  /**
+   * `decompiled` renvoyé par `/api/uv/index/status` (ghidra). Une liste est
+   * servie appel après appel, la dernière valeur se répétant. Absent par défaut.
+   */
+  decompiled?: { done: number; total: number } | { done: number; total: number }[];
   /** Historique d'édition initial (persistant côté service dans la réalité). */
   edits?: { undo?: Edit[]; redo?: Edit[] };
   /** Binaire simulé servi par `/api/uv/binary/*`. */
@@ -280,6 +285,8 @@ export class FakeService {
   /** Début d'analyse sur l'horloge virtuelle, par identifiant de projet. */
   private readonly startClock = new Map<string, number>();
   private readonly functionCount: number;
+  private readonly decompiledSequence: { done: number; total: number }[];
+  private statusCalls = 0;
   private readonly maxUploadBytes: number;
   private readonly analysisTimeoutMs: number;
   private readonly originalFetch: typeof fetch | null = null;
@@ -296,6 +303,7 @@ export class FakeService {
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
+    this.decompiledSequence = Array.isArray(options.decompiled) ? options.decompiled : options.decompiled ? [options.decompiled] : [];
     this.patchList = [...(options.patches ?? [])];
     this.disasmExtra = [...(options.disasmExtra ?? [])];
     this.projectContent = options.projectContent ?? {};
@@ -1118,11 +1126,14 @@ export class FakeService {
       const engine = this.engineFor(this.activeProjectId);
 
       if (path === "/api/uv/index/status") {
+        const sequence = this.decompiledSequence;
+        const decompiled = sequence.length > 0 ? sequence[Math.min(this.statusCalls++, sequence.length - 1)] : undefined;
         return this.json({
           epoch: engine.epoch,
           state: "ready",
           done: engine.functionCount,
           total: engine.functionCount,
+          ...(decompiled ? { decompiled } : {}),
         } satisfies IndexStatus);
       }
 
