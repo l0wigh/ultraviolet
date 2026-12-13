@@ -86,7 +86,7 @@ describe.skipIf(!IT)("listing rizin ↔ ghidra sur ls-x64 (UV_GHIDRA_IT=1)", () 
 				compared: 0,
 				identicalAddress: 0,
 				identicalBytes: 0,
-				bytesDiffs: [] as Array<{ kind: string }>,
+				bytesDiffs: [] as Array<{ address: string; kind: string; rizin: string; ghidra: string }>,
 				sectionDiffs: [] as unknown[],
 				addressMissing: [] as unknown[],
 				mnemonicDiffs: [] as Array<{ address: string; rizin: string; ghidra: string }>,
