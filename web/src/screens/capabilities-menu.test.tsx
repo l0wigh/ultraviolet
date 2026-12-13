@@ -231,6 +231,17 @@ describe("« Delete function… » sur un projet sans /rizin/function (ghidra)",
     expect(fake!.calls.some((call) => call.url.startsWith("/api/uv/rizin/function"))).toBe(false);
   });
 
+  it("la fonction affichée disparaît : la vue retombe sur le Listing à son adresse, pas sur une vue morte", async () => {
+    const { view, user } = await openC("ghidra");
+    const element = await span(view, FUNCTION);
+    const address = /\/function\/(0x[0-9a-f]+)/i.exec(element.getAttribute("data-span-target")!)![1]!;
+    const menu = await editMenu(element);
+    await user.click(within(menu).getByRole("menuitem", { name: "Delete function…" }));
+    await user.click(await within(menu).findByRole("menuitem", { name: "Confirm delete" }));
+    await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy(), { timeout: 5000 });
+    expect(view.container.querySelector(`[data-linear-row="${address}"]`)).toBeTruthy();
+  });
+
   it("Cancel referme la confirmation sans rien envoyer, l'item revient", async () => {
     const { view, user } = await openC("ghidra");
     const menu = await editMenu(await span(view, FUNCTION));
@@ -287,5 +298,13 @@ describe("« Delete function… » sur un projet rizin : inchangé", () => {
       expect(call).toBeTruthy();
       expect(JSON.parse(String(call!.body))).toEqual({ action: "delete-function", target: "/address/0x1000", value: "" });
     });
+  });
+
+  it("la fonction affichée supprimée : la vue retombe aussi sur le Listing (même chemin qu'en ghidra)", async () => {
+    const { view, user } = await openC("rizin");
+    const menu = await editMenu(await span(view, '[data-span-target="/function/0x1000:Code_x86_64"]'));
+    await user.click((await within(menu).findAllByRole("menuitem", { name: "Delete function…" }))[0]!);
+    await user.click(await within(menu).findByRole("menuitem", { name: "Confirm delete" }));
+    await waitFor(() => expect(view.container.querySelector('[data-pane="listing"]')).toBeTruthy(), { timeout: 5000 });
   });
 });

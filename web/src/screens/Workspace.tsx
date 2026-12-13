@@ -403,12 +403,18 @@ export function Workspace({
   const capabilityStore = useMemo(() => new CapabilityStore(), [projectId]);
   const capabilityGate = useMemo(() => createCapabilityGate(capabilities, capabilityStore), [capabilities, capabilityStore]);
 
+  /** `ensureSelectedStillExists`, défini plus bas : les éditions qui suppriment la fonction affichée l'appellent. */
+  const ensureSelectedRef = useRef<() => Promise<void>>(async () => undefined);
+
   const applyEdit = useCallback(
     async (action: EditAction, target: string, value: string) => {
       setEditBusy(true);
       setHistoryNotice(null);
       try {
         afterEdit(await service.applyEdit(action, target, value));
+        // « Delete function… » du menu : comme `delfunc` ou Ctrl+Z, la vue retombe sur le listing
+        // à l'adresse plutôt que de rester sur une fonction qui n'existe plus
+        if (action === "delete-function") void ensureSelectedRef.current();
       } catch (cause) {
         if (cause instanceof ServiceError && cause.status === 422 && cause.code === "unsupported-for-engine") {
           capabilityStore.markUnsupported(`/${actionFamily(action, target)}/`, cause.message, action);
@@ -616,6 +622,7 @@ export function Workspace({
     if (payload.value.some((entry) => entry.id === selectedId)) return;
     openListing(address);
   }, [index, openListing, selectedId]);
+  ensureSelectedRef.current = ensureSelectedStillExists;
 
   /**
    * Une seule porte pour les touches P/U/C/D/A et la barre de commandes :
