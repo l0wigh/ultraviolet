@@ -57,6 +57,7 @@ interface Call {
 function startFake(options: FakeOptions = {}) {
 	const calls: Call[] = [];
 	const projects = new Map<string, { name: string; status: string; polls: number }>();
+	let statusCalls = 0;
 	let active: string | null = null;
 	let editIndex = 0;
 	let currentName = FUNCTIONS[2]!.name;
@@ -117,6 +118,11 @@ function startFake(options: FakeOptions = {}) {
 			// Les routes suivantes exigent un projet ouvert (409 no-active-project).
 			if (path.startsWith("/api/uv/") && active === null) {
 				return err("no-active-project", "No project is open. Open a project first.", 409);
+			}
+			if (path === "/api/uv/index/status" && request.method === "GET") {
+				// la session démarre : `decompiled.done` reste à 0 une fois, puis le préchauffage avance
+				statusCalls += 1;
+				return Response.json({ epoch: 0, state: "ready", done: 3, total: 3, decompiled: { done: statusCalls > 1 ? 1 : 0, total: 3 } });
 			}
 			if (path === "/api/uv/index/functions" && request.method === "GET") {
 				return Response.json({

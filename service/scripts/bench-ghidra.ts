@@ -302,6 +302,20 @@ export async function runBench(options: BenchOptions): Promise<BenchResult> {
 		const largest = pickLargestFunction(functions);
 		let openUndecompiledMs: number | null = null;
 		if (largest) {
+			// La session démarre à l'ouverture du projet (~9 s, hors mesure : l'utilisateur la
+			// subit une fois, pas à chaque fonction). `decompiled.done > 0` = session prête.
+			const sessionDeadline = Date.now() + 90_000;
+			let progress = { done: 0, total: 0 };
+			while (Date.now() < sessionDeadline) {
+				const status = await jsonOf<{ decompiled?: { done: number; total: number } }>(
+					await expectOk(await call(base, "GET", "/api/uv/index/status"), "GET /api/uv/index/status"),
+					"GET /api/uv/index/status",
+				);
+				progress = status.decompiled ?? progress;
+				if (!status.decompiled || progress.done > 0) break; // export complet : rien à attendre
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			log(`session ready: decompiled ${progress.done}/${progress.total} when the largest function is requested`);
 			const openStart = performance.now();
 			const opened = await expectOk(
 				await call(base, "GET", `/api/uv/rz/decompile?function=${encodeURIComponent(largest.id)}`),
