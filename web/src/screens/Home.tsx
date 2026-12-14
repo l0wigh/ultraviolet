@@ -367,7 +367,7 @@ export function Home({ onOpen }: Props) {
           {/* Colonne gauche : identité + nouvelle analyse */}
           <div className="flex min-h-0 flex-col gap-[11px]">
             {/* UV-008 : carte identité = logo seul, centré, à 50 % (WarezLogo en SVG : pas d'étirement). */}
-            <section className="uv-island items-center justify-center px-3 py-2" aria-label="Identity">
+            <section className="flex flex-col items-center justify-center px-3 py-2" aria-label="Identity">
               <h1 className="m-0 w-[clamp(170px,13vw,187px)] font-normal">
                 <WarezLogo variant="compact" />
               </h1>
