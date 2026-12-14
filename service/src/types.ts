@@ -23,6 +23,11 @@ export interface Project {
 	 */
 	analysis?: "default" | "full";
 	/**
+	 * G11 — surcharges d'analyseurs choisies à l'import (`{nom: activé}`, `docs/CONTRACT-analysis.md` §1), appliquées
+	 * après le préréglage `analysis`. Ghidra seulement ; absent = aucune (la vue renvoie `{}`).
+	 */
+	analyzers?: Record<string, boolean>;
+	/**
 	 * G5 — options d'import **ghidra** (`docs/CONTRACT-import.md`). `language` : `x86:LE:64:default`,
 	 * `ARM:LE:32:v8`… (`-processor`) ; absent = Ghidra choisit. Un projet d'avant G5 n'en porte aucun.
 	 */
