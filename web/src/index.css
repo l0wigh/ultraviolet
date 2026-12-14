@@ -783,3 +783,20 @@ html[data-theme="light"] .bg-uv-solid {
 [data-row][data-ref-mark="true"] {
   background-color: color-mix(in oklab, var(--color-horizon-glow) 20%, transparent);
 }
+
+/* flash de confirmation d'un signet posé (SPEC § 3) : 400 ms plein, puis fondu de 450 ms.
+   Le script (`flashRow`) bascule `data-uv-flash` de « on » à « fade », puis le retire. */
+[data-row][data-uv-flash="on"] {
+  background-color: color-mix(in oklab, var(--color-horizon-glow) 28%, transparent);
+}
+
+[data-row][data-uv-flash="fade"] {
+  background-color: transparent;
+  transition: background-color 450ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-row][data-uv-flash="fade"] {
+    transition: none;
+  }
+}

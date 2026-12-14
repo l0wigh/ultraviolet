@@ -24,11 +24,17 @@ import { VirtualList } from "./VirtualList";
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 import { TypesPanel } from "./TypesPanel";
+import { BookmarksPanel } from "./BookmarksPanel";
+import { Segmented } from "./Segmented";
+import { SymbolTree } from "./SymbolTree";
+import { normalizeAddress } from "../lib/use-bookmarks";
 
-export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches" | "types";
+export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches" | "types" | "bookmarks";
 const SIDE_TABS: SideTab[] = ["functions", "imports", "strings", "names", "exports", "segments", "patches"];
 /** Ghidra (capacité `type`/`list`) ajoute l'onglet Types à la fin du rail (G6). */
 const SIDE_TABS_WITH_TYPES: SideTab[] = [...SIDE_TABS, "types"];
+/** Ghidra (capacité `symbols`/`bookmarks`) ajoute l'onglet Bookmarks à la fin du rail (G9). */
+const BOOKMARKS_TAB: SideTab = "bookmarks";
 
 const TAB_LABEL: Record<SideTab, string> = {
   functions: "Functions",
@@ -39,6 +45,7 @@ const TAB_LABEL: Record<SideTab, string> = {
   segments: "Segments",
   patches: "Patches",
   types: "Types",
+  bookmarks: "Bookmarks",
 };
 /** Onglets principaux : leur libellé reste affiché dès ~300 px de barre latérale. */
 const MAIN_TABS: SideTab[] = ["functions", "imports", "strings"];
@@ -52,6 +59,7 @@ const TAB_ICON: Record<SideTab, ReactNode> = {
   segments: <path d="M2.5 4.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1ZM6.5 3.5v9" />,
   patches: <path d="M10.5 2.5l3 3-7.5 7.5H3v-3Z M9 4l3 3" />,
   types: <path d="M6 3H5a1 1 0 0 0-1 1v2a1 1 0 0 1-1 1 1 1 0 0 1 1 1v2a1 1 0 0 0 1 1h1M10 3h1a1 1 0 0 1 1 1v2a1 1 0 0 0 1 1 1 1 0 0 0-1 1v2a1 1 0 0 1-1 1h-1" />,
+  bookmarks: <path d="M4.5 2.5h7v11L8 10.5l-3.5 3Z" />,
 };
 
 function TabIcon({ tab, className = "" }: { tab: SideTab; className?: string }) {
@@ -130,6 +138,11 @@ interface Props {
   exportDifHref?: string;
   /** Ouvre l'éditeur de struct (onglet Types, ghidra) : `null` = nouvelle struct. */
   onOpenType?: (path: string | null) => void;
+  /**
+   * Navigation à une adresse qui n'est pas l'entrée d'une fonction (méthode, label, signet) ; l'entrée d'une
+   * fonction passe par `onSelect`. Absent : ces lignes ne naviguent pas.
+   */
+  onGoToAddress?: (address: string) => void;
   /** Fork du projet patché : l'ancien moteur seulement. */
   loadingFunctions: boolean;
   errorFunctions?: string | null;
@@ -169,11 +182,18 @@ export function SidePanel({
   errorFunctions,
   engine = "rizin",
   onOpenType,
+  onGoToAddress,
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
   const typesEnabled = engine === "ghidra" && capabilities.can("type", "list");
-  const tabs = typesEnabled ? SIDE_TABS_WITH_TYPES : SIDE_TABS;
+  const bookmarksEnabled = engine === "ghidra" && capabilities.can("symbols", "bookmarks");
+  const treeEnabled = engine === "ghidra" && capabilities.can("symbols", "tree");
+  const tabs = bookmarksEnabled ? [...(typesEnabled ? SIDE_TABS_WITH_TYPES : SIDE_TABS), BOOKMARKS_TAB] : typesEnabled ? SIDE_TABS_WITH_TYPES : SIDE_TABS;
   const [typesCount, setTypesCount] = useState<number | null>(null);
+  const [bookmarksCount, setBookmarksCount] = useState<number | null>(null);
+  /** Mode du panneau Functions (SPEC § 1.1) : liste plate ou arbre des symboles. */
+  const [functionsMode, setFunctionsMode] = useState<"list" | "tree">("list");
+  const treeMode = treeEnabled && functionsMode === "tree";
   // le projet change de moteur ou perd la capacité : l'onglet Types n'existe plus
   useEffect(() => {
     if (tab === "types" && !typesEnabled) setTab("functions");
@@ -359,6 +379,17 @@ export function SidePanel({
     [strings.value, query],
   );
 
+  /**
+   * Navigation par adresse (méthode, label, signet) : l'entrée d'une fonction ouvre la fonction comme la liste ;
+   * toute autre adresse passe par l'hôte.
+   */
+  const goToAddress = (address: string) => {
+    const wanted = normalizeAddress(address);
+    const owner = functions.find((entry) => normalizeAddress(entry.address) === wanted);
+    if (owner) onSelect(owner.id);
+    else onGoToAddress?.(address);
+  };
+
   const counts: Partial<Record<SideTab, number | null>> = {
     functions: visibleFunctions.length,
     imports: imports.value?.length ?? null,
@@ -367,11 +398,14 @@ export function SidePanel({
     exports: exports?.length ?? null,
     segments: segments?.length ?? null,
     types: typesCount,
+    bookmarks: bookmarksCount,
   };
 
   const placeholder =
     tab === "functions"
-      ? "Filter functions"
+      ? treeMode
+        ? "Filter symbols…"
+        : "Filter functions"
       : tab === "imports"
         ? "Filter imports"
         : tab === "strings"
@@ -462,9 +496,11 @@ export function SidePanel({
 
       {tab === "types" ? <TypesPanel epochToken={epochToken} capabilities={capabilities} onOpenType={(path) => onOpenType?.(path)} onCount={setTypesCount} /> : null}
 
-      {tab !== "types" ? (
+      {tab === "bookmarks" ? <BookmarksPanel epochToken={epochToken} capabilities={capabilities} onGoToAddress={goToAddress} onCount={setBookmarksCount} /> : null}
+
+      {tab !== "types" && tab !== "bookmarks" ? (
       <>
-      <div className="border-b border-glass-white-10 p-2">
+      <div className={tab === "functions" && treeEnabled ? "flex items-center gap-1.5 border-b border-glass-white-10 p-2" : "border-b border-glass-white-10 p-2"}>
         <input
           autoComplete="off"
           value={query}
@@ -473,10 +509,22 @@ export function SidePanel({
           aria-label={placeholder}
           className="min-w-0 w-full h-[calc(26px*var(--uv-ui-scale))] rounded-md border border-border bg-well px-3 py-0 font-mono text-[calc(11.5px*var(--uv-ui-scale))] text-soft-quartz placeholder:text-dim-fog focus:border-horizon-glow focus:outline-none"
         />
+        {tab === "functions" && treeEnabled ? (
+          <Segmented
+            label="Functions view"
+            size="sm"
+            segments={[
+              { id: "list", label: "List", pressed: functionsMode === "list", onClick: () => setFunctionsMode("list") },
+              { id: "tree", label: "Tree", pressed: functionsMode === "tree", onClick: () => setFunctionsMode("tree") },
+            ]}
+          />
+        ) : null}
       </div>
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-visible">
-        {tab === "functions" ? (
+        {tab === "functions" && treeMode ? (
+          <SymbolTree epochToken={epochToken} query={query} onGoToAddress={goToAddress} />
+        ) : tab === "functions" ? (
           loadingFunctions ? (
             <p className="p-3 text-[calc(12px*var(--uv-ui-scale))] text-dim-fog">Loading…</p>
           ) : errorFunctions ? (
