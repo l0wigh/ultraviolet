@@ -132,7 +132,11 @@ function Open-Browser {
 
 function Build-Image {
   Say "Building $Image from $ScriptDir (this can take a few minutes the first time)..."
-  Invoke-Docker -Arguments @('build', '-t', $Image, $ScriptDir) | Out-Null
+  if ($DryRun) { Say "docker build -t $Image $ScriptDir"; return }
+  # Sortie en direct (pas de capture) : la progression reste visible pendant le build.
+  $ErrorActionPreference = 'Continue'
+  & docker build -t $Image $ScriptDir
+  if ($LASTEXITCODE -ne 0) { Fail "docker build failed ($LASTEXITCODE). See the output above." }
 }
 
 # -DataDir : chemin donne, sinon celui de la config, sinon le volume nomme.
