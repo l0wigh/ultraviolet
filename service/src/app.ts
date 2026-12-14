@@ -523,8 +523,25 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				return service.xrefs(url.searchParams.get("target"));
 			}
 			if (path === "/api/uv/search") {
-				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
-				return service.search(url.searchParams.get("q"), url.searchParams.get("limit"));
+				if (method === "GET") return service.search(url.searchParams.get("q"), url.searchParams.get("limit"));
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				// G10 : avec `mode`, recherche multi-modes ; sans, la recherche historique du `GET` (`{query, limit}`).
+				let body: unknown;
+				try {
+					body = await request.json();
+				} catch {
+					return apiError("invalid-request", "The body must be a JSON object.", 400);
+				}
+				if (typeof body !== "object" || body === null || Array.isArray(body)) {
+					return apiError("invalid-request", "The body must be a JSON object.", 400);
+				}
+				const fields = body as Record<string, unknown>;
+				if ("mode" in fields) return service.searchModes(fields);
+				const limit = fields.limit;
+				return service.search(
+					typeof fields.query === "string" ? fields.query : null,
+					typeof limit === "number" || typeof limit === "string" ? String(limit) : null,
+				);
 			}
 
 			if (path === "/api/uv/edits") {

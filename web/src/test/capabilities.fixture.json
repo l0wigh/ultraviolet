@@ -46,7 +46,8 @@
         "native",
         "rz"
       ],
-      "symbols": []
+      "symbols": [],
+      "search": []
     }
   },
   "ghidra": {
@@ -122,6 +123,13 @@
         "reference-add",
         "reference-delete",
         "comment-kinds"
+      ],
+      "search": [
+        "bytes",
+        "instruction",
+        "scalar",
+        "text",
+        "strings"
       ]
     }
   }

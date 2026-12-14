@@ -45,6 +45,7 @@ public class UvServer extends GhidraScript {
     @Override
     public void run() throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        UvSearch.prewarm(currentProgram); // G10 : la grammaire de l'assembleur à jokers se construit en arrière-plan (≈ 60 s sur x86)
         JsonObject ready = new JsonObject();
         ready.addProperty("ready", true);
         ready.addProperty("pid", ProcessHandle.current().pid());
@@ -80,6 +81,8 @@ public class UvServer extends GhidraScript {
                     case "symbols.comment": case "symbols.comments": case "symbols.bookmarks": case "symbols.bookmarkAdd":
                     case "symbols.bookmarkDelete": case "symbols.refAdd": case "symbols.refDelete": case "symbols.restore":
                         reply(id, true, symbolsOp(op, req)); break;
+                    case "search.bytes": case "search.instruction": case "search.scalar": case "search.strings": case "search.text":
+                        reply(id, true, new UvSearch(currentProgram, monitor).run(op, req)); break; // lecture seule (G10) : pas de transaction
                     case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
                 }
