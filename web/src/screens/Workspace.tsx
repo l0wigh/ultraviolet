@@ -34,6 +34,7 @@ import type { ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
 import { onTypesChanged } from "../api/ghidra-types";
+import { onFunctionChanged } from "../api/ghidra-function-events";
 import { serviceRizinSource, type RizinSource } from "../api/rizin";
 import type { DisplayStore } from "../components/useNumberFormats";
 import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
@@ -382,20 +383,25 @@ export function Workspace({
 
   // G6 : un type créé, modifié ou appliqué (éditeur, popover, glisser-déposer, onglet Types) change le C :
   // même rechargement qu'après une édition, et l'historique (undo/redo) est relu.
-  useEffect(
-    () =>
-      onTypesChanged(() => {
-        pendingScroll.current = panel.current
-          ? { top: panel.current.scrollTop, left: panel.current.scrollLeft }
-          : null;
-        cache.current.clear();
-        autoRetried.current.clear();
-        setReloadTick((tick) => tick + 1);
-        onFunctionsChanged?.();
-        if (!demo) service.getEdits().then(setEdits).catch(() => undefined);
-      }),
-    [demo, onFunctionsChanged],
-  );
+  // G7 : idem pour un attribut ou le frame d'une fonction (`uv:function-changed`, panneau Function).
+  useEffect(() => {
+    const reload = () => {
+      pendingScroll.current = panel.current
+        ? { top: panel.current.scrollTop, left: panel.current.scrollLeft }
+        : null;
+      cache.current.clear();
+      autoRetried.current.clear();
+      setReloadTick((tick) => tick + 1);
+      onFunctionsChanged?.();
+      if (!demo) service.getEdits().then(setEdits).catch(() => undefined);
+    };
+    const stopTypes = onTypesChanged(reload);
+    const stopFunction = onFunctionChanged(reload);
+    return () => {
+      stopTypes();
+      stopFunction();
+    };
+  }, [demo, onFunctionsChanged]);
 
   /**
    * Après une opération réussie, l'epoch change : on jette le cache d'artefacts

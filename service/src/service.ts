@@ -45,6 +45,27 @@ import { RizinEngine } from "./engines/rizin-engine";
 import { GhidraEngine } from "./engines/ghidra-engine";
 import { SessionError } from "./engines/ghidra-session";
 import {
+	FUNCTION_ERROR_STATUS,
+	attributeLabel,
+	attributeRequest,
+	attributeText,
+	frameJournalAction,
+	frameLabel,
+	frameTarget,
+	frameToService,
+	functionAddressFromId,
+	functionAddressFromTarget,
+	infoToService,
+	isFunctionAction,
+	parseFrameRequest,
+	parseVariable,
+	replayRequest,
+	sameVariable,
+	serialiseVariable,
+	isFunctionAttributeAction,
+	type FunctionAttributeAction,
+} from "./engines/ghidra-function";
+import {
 	MAX_HEADER_BYTES,
 	TYPE_ERROR_STATUS,
 	type TypeAction,
@@ -1148,6 +1169,7 @@ export class UltravioletService {
 			return apiError("history-conflict", direction === "undo" ? "Nothing to undo." : "Nothing to redo.", 409);
 		}
 		if (isTypeAction(entry.action)) return this.#typesStep(activeId, direction, history, entry);
+		if (isFunctionAction(entry.action)) return this.#functionStep(activeId, direction, history, entry);
 		const intent = direction === "undo" ? invertEdit(entry) : replayEdit(entry);
 		if (!intent) return apiError("history-conflict", "This entry cannot be replayed.", 409);
 		const context = await this.#ghidraContext();
@@ -1225,12 +1247,18 @@ export class UltravioletService {
 	}
 
 	/** Projet ghidra actif prêt pour une route de types, ou la réponse d'erreur (409 / 422 / 503). */
-	async #typesContext(action: string): Promise<TypesContext | Response> {
+	async #typesContext(action: string, family: "type" | "function" = "type"): Promise<TypesContext | Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		// rizin accorde aussi `create-type`… (via `/edits`) : les routes `/types…` sont propres à ghidra.
-		if (this.#engineOf(activeId) !== "ghidra" || !supports(this.#engineOf(activeId), "type", action)) {
-			return apiError("unsupported-for-engine", "The Data Type Manager is only available for ghidra projects.", 422);
+		if (this.#engineOf(activeId) !== "ghidra" || !supports(this.#engineOf(activeId), family, action)) {
+			return apiError(
+				"unsupported-for-engine",
+				family === "function"
+					? "Function attributes and the stack frame are only available for ghidra projects."
+					: "The Data Type Manager is only available for ghidra projects.",
+				422,
+			);
 		}
 		const context = await this.#ghidraContext();
 		if (context instanceof Response) return context;
@@ -1244,7 +1272,7 @@ export class UltravioletService {
 		if (!(error instanceof SessionError)) throw error;
 		const { code, message, ...extra } = error.body as Record<string, unknown>;
 		const name = String(code);
-		const status = TYPE_ERROR_STATUS[name] ?? 500;
+		const status = TYPE_ERROR_STATUS[name] ?? FUNCTION_ERROR_STATUS[name] ?? 500;
 		return apiError(name, String(message), status, name === "invalid-declaration" ? { line: 0, column: 0, ...extra } : extra);
 	}
 
@@ -1522,6 +1550,157 @@ export class UltravioletService {
 			ran++;
 		}
 		if (ran > 0) await this.#ghidraEngine().reexport(activeId, context.path);
+		const next =
+			direction === "undo"
+				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
+				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
+		this.#history.save(activeId, next);
+		this.#bumpEpoch(activeId);
+		return json({ action: entry.action, target: entry.target, engine: "ghidra", code: null, ...this.#ghidraState(activeId) });
+	}
+
+	// ------------------------------------------------------------------ Attributs de fonction et frame (G7)
+	// Contrat : `docs/CONTRACT-function-attrs.md`. Logique pure : `engines/ghidra-function.ts`.
+
+	/** `GET /api/uv/types/target?target=<PTML>` — type de base d'une cible. Session : `types.targetType`. */
+	async typesTarget(target: string | null): Promise<Response> {
+		const context = await this.#typesContext("target-type");
+		if (context instanceof Response) return context;
+		if (target === null || target.length === 0) return apiError("invalid-request", "A \"target\" is required.", 400);
+		const ghidraTarget = targetToGhidra(target, context.imageBase, context.map.base);
+		if (ghidraTarget === null) return apiError("unsupported-target", `The location "${target}" is not supported by the ghidra engine.`, 422);
+		const result = await this.#typesCall(context, "types.targetType", { target: ghidraTarget });
+		return result instanceof Response ? result : json(result);
+	}
+
+	/** Adresse Ghidra d'une fonction désignée par `<id>` (déjà décodé), ou la réponse 400. */
+	#functionOfId(id: string, context: TypesContext): { service: string; ghidra: string } | Response {
+		const service = functionAddressFromId(id);
+		const ghidra = service === null ? null : serviceToGhidra(service, context.imageBase, context.map.base);
+		if (service === null || ghidra === null) {
+			return apiError("invalid-request", `"${id}" is not a function address (0x406920 or /function/0x406920:ram).`, 400);
+		}
+		return { service, ghidra };
+	}
+
+	/** `GET /api/uv/functions/<id>/attributes` — `FunctionInfo`. Session : `function.info`. */
+	async functionAttributes(id: string): Promise<Response> {
+		const context = await this.#typesContext("attributes", "function");
+		if (context instanceof Response) return context;
+		const fn = this.#functionOfId(id, context);
+		if (fn instanceof Response) return fn;
+		const result = await this.#typesCall(context, "function.info", { function: fn.ghidra });
+		return result instanceof Response ? result : json(infoToService(result, context.imageBase, context.map.base));
+	}
+
+	/** `GET /api/uv/functions/<id>/frame` — `FrameBody`. Session : `function.frame`. */
+	async functionFrame(id: string): Promise<Response> {
+		const context = await this.#typesContext("frame", "function");
+		if (context instanceof Response) return context;
+		const fn = this.#functionOfId(id, context);
+		if (fn instanceof Response) return fn;
+		const result = await this.#typesCall(context, "function.frame", { function: fn.ghidra });
+		return result instanceof Response ? result : json(frameToService(result, context.imageBase, context.map.base));
+	}
+
+	/** `POST /api/uv/functions/<id>/frame` — édite une variable du frame. Session : `function.frameEdit`, puis `function.frame`. */
+	async functionFrameEdit(id: string, request: Request): Promise<Response> {
+		const context = await this.#typesContext("edit-frame", "function");
+		if (context instanceof Response) return context;
+		const fn = this.#functionOfId(id, context);
+		if (fn instanceof Response) return fn;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		const parsed = parseFrameRequest(body);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, 400);
+		const payload: Record<string, unknown> = { function: fn.ghidra, action: parsed.action, offset: parsed.offset };
+		if (parsed.name !== undefined) payload.name = parsed.name;
+		if (parsed.type !== undefined) payload.type = parsed.type;
+		const result = await this.#typesCall(context, "function.frameEdit", payload);
+		if (result instanceof Response) return result;
+		const before = parseVariable(result.before);
+		const after = parseVariable(result.after);
+		if (!sameVariable(before, after)) {
+			await this.#ghidraEngine().reexport(context.id, context.path);
+			this.#history.save(
+				context.id,
+				pushEdit(
+					this.#history.load(context.id),
+					journalEntry({
+						action: frameJournalAction(parsed.action),
+						target: frameTarget(fn.service, parsed.offset),
+						label: frameLabel(parsed.action, parsed.offset, before, after),
+						before: serialiseVariable(before),
+						after: serialiseVariable(after),
+						at: new Date().toISOString(),
+					}),
+				),
+			);
+			this.#bumpEpoch(context.id);
+		}
+		const frame = await this.#typesCall(context, "function.frame", { function: fn.ghidra });
+		if (frame instanceof Response) return frame;
+		return json({
+			action: parsed.action,
+			offset: parsed.offset,
+			before,
+			after,
+			frame: frameToService(frame, context.imageBase, context.map.base),
+			...this.#ghidraState(context.id),
+		});
+	}
+
+	/** `POST /api/uv/edits` `set-cc` / `noreturn` / `clear-noreturn` / `inline` / `varargs` sur un projet ghidra. Session : `function.set`. */
+	async #functionEdit(action: FunctionAttributeAction, target: string, value: string): Promise<Response> {
+		const context = await this.#typesContext(action, "function");
+		if (context instanceof Response) return context;
+		const address = functionAddressFromTarget(target);
+		if (address === null) return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
+		const request = attributeRequest(action, value);
+		if (!request.ok) return apiError(request.code, request.message, FUNCTION_ERROR_STATUS[request.code] ?? 400);
+		const ghidra = serviceToGhidra(address, context.imageBase, context.map.base);
+		if (ghidra === null) return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
+		const result = await this.#typesCall(context, "function.set", { function: ghidra, attribute: request.attribute, value: request.value });
+		if (result instanceof Response) return result;
+		const before = attributeText(result.before);
+		const after = attributeText(result.after);
+		const name = String((result.info as { name?: unknown } | undefined)?.name ?? address);
+		if (before === after) {
+			// Rien n'est écrit : un `noreturn` répété est un conflit (comme Rizin), le reste est un succès sans journal.
+			if (action === "noreturn") return apiError("already-noreturn", `${name} is already noreturn.`, 409);
+			if (action === "clear-noreturn") return apiError("not-noreturn", `${name} is not marked noreturn.`, 409);
+		} else {
+			// Le C des **appelants** change (c'est tout l'intérêt de `noreturn`) : ré-export complet du modèle.
+			await this.#ghidraEngine().reexport(context.id, context.path);
+			this.#history.save(
+				context.id,
+				pushEdit(
+					this.#history.load(context.id),
+					journalEntry({ action, target, label: attributeLabel(action, name, after), before, after, at: new Date().toISOString() }),
+				),
+			);
+			this.#bumpEpoch(context.id);
+		}
+		return json({ action, target, before, after, engine: "ghidra", code: null, ...this.#ghidraState(context.id) });
+	}
+
+	/** Annule / rétablit une entrée de journal G7 : la session rétablit le côté voulu (`function.set` ou `frameEdit` `restore`). */
+	async #functionStep(activeId: string, direction: "undo" | "redo", history: { undo: Edit[]; redo: Edit[] }, entry: Edit): Promise<Response> {
+		const request = replayRequest(entry, direction);
+		if (!request) return apiError("history-conflict", "This entry cannot be replayed.", 409);
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		const ghidra = serviceToGhidra(request.address, imageBase, context.map.base);
+		if (ghidra === null) return apiError("unsupported-target", `"${entry.target}" is not editable.`, 422);
+		const result = await this.#typesCall({ id: activeId, path: context.path }, request.op, { function: ghidra, ...request.payload });
+		if (result instanceof Response) return result;
+		const changed =
+			request.op === "function.set"
+				? attributeText(result.before) !== attributeText(result.after)
+				: !sameVariable(parseVariable(result.before), parseVariable(result.after));
+		if (changed) await this.#ghidraEngine().reexport(activeId, context.path);
 		const next =
 			direction === "undo"
 				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
@@ -4344,7 +4523,7 @@ export class UltravioletService {
 		}
 		const { action, target, value } = body as { action?: unknown; target?: unknown; value?: unknown };
 		const structuralAction = typeof action === "string" && isStructureAction(action);
-		const functionAction = action === "set-cc" || action === "noreturn" || action === "clear-noreturn";
+		const functionAction = typeof action === "string" && isFunctionAttributeAction(action);
 		const globalAction =
 			action === "create-global" ||
 			action === "convert-global" ||
@@ -4356,7 +4535,7 @@ export class UltravioletService {
 		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction && !typeAction) {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag, create-type, edit-type, delete-type).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, inline, varargs, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag, create-type, edit-type, delete-type).`,
 				422,
 			);
 		}
@@ -4371,13 +4550,22 @@ export class UltravioletService {
 			}
 		}
 		if (functionAction) {
-			if (!supports(this.#engineOf(activeId), "function", action)) {
-				return apiError("unsupported-for-engine", "\"set-cc\", \"noreturn\" and \"clear-noreturn\" are only available for rizin projects.", 422);
+			const functionEngine = this.#engineOf(activeId);
+			if (!supports(functionEngine, "function", action)) {
+				// `inline` et `varargs` sont propres à ghidra (G7) ; les trois autres, historiquement à rizin.
+				return apiError(
+					"unsupported-for-engine",
+					action === "inline" || action === "varargs"
+						? `"${action}" is not available for the ${functionEngine} engine.`
+						: "\"set-cc\", \"noreturn\" and \"clear-noreturn\" are only available for rizin projects.",
+					422,
+				);
 			}
 			if (typeof target !== "string" || target.length === 0) {
 				return apiError("invalid-request", "The target must be a PTML location string.", 400);
 			}
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			if (functionEngine === "ghidra") return this.#functionEdit(action as FunctionAttributeAction, target, value);
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
 			const parsed = this.#rzParseTarget(target);

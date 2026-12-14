@@ -37,7 +37,7 @@ export function isTypeAction(action: string): action is TypeAction {
 }
 
 /** Premiers segments d'URL réservés aux routes fixes (un type racine de ce nom n'est pas adressable). */
-export const RESERVED_SEGMENTS: readonly string[] = ["apply", "auto-struct", "parse-header", "archives"];
+export const RESERVED_SEGMENTS: readonly string[] = ["apply", "auto-struct", "parse-header", "archives", "target"];
 
 /** Taille maximale d'un en-tête C importé : 1 Mio. */
 export const MAX_HEADER_BYTES = 1024 * 1024;

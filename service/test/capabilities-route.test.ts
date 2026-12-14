@@ -152,17 +152,8 @@ describe("refus sur un projet ghidra : codes et messages inchangés", () => {
 		refused(await call(app, "GET", "/api/uv/rizin/type?name=Foo"), 422, "unsupported-for-engine", only("Type definitions"));
 	});
 
-	for (const action of ["set-cc", "noreturn", "clear-noreturn"]) {
-		test(`POST /edits ${action} (famille function)`, async () => {
-			const app = await ghidraApp();
-			refused(
-				await call(app, "POST", "/api/uv/edits", { action, target: "/function/0x404870", value: "" }),
-				422,
-				"unsupported-for-engine",
-				'"set-cc", "noreturn" and "clear-noreturn" are only available for rizin projects.',
-			);
-		});
-	}
+	// `set-cc`, `noreturn` et `clear-noreturn` ne sont plus refusés pour ghidra depuis G7 (session `function.set`) :
+	// voir `ghidra-function-routes.test.ts`. `inline` et `varargs` restent refusés pour rizin (même fichier).
 
 	for (const action of ["create-global", "convert-global", "rename-global", "retype-global", "delete-global", "rename-flag"]) {
 		test(`POST /edits ${action} (famille global)`, async () => {

@@ -56,7 +56,15 @@
         "comment",
         "signature",
         "create-function",
-        "delete-function"
+        "delete-function",
+        "set-cc",
+        "noreturn",
+        "clear-noreturn",
+        "inline",
+        "varargs",
+        "attributes",
+        "frame",
+        "edit-frame"
       ],
       "local-variable": [
         "rename",
@@ -85,7 +93,8 @@
         "apply-type",
         "auto-struct",
         "import-header",
-        "archives"
+        "archives",
+        "target-type"
       ],
       "decompiler": [],
       "command": [

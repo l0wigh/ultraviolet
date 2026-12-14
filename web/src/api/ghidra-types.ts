@@ -188,6 +188,13 @@ export const ghidraTypes = {
     }
     return post<WithEditState<ParseHeaderResult>>(path, { source: input.source }, signal);
   },
+  /** Type de base de la cible d'une application (G7, `docs/CONTRACT-function-attrs.md` § 2.2). */
+  targetType(target: string, signal?: AbortSignal) {
+    return call<{ path: string; name: string; kind: GhidraTypeKind; text: string; editable: boolean }>(
+      `/types/target?target=${encodeURIComponent(target)}`,
+      { signal },
+    );
+  },
   archives(signal?: AbortSignal) {
     return call<{ archives: GhidraArchive[] }>("/types/archives", { signal });
   },

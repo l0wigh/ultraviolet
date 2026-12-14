@@ -406,7 +406,8 @@ export class GhidraEngine implements Engine {
 			if (/^(unknown-function|bad-request):/.test(message)) throw error;
 			// `types.*` : la session a répondu, elle est saine ; le code et les champs en plus sont
 			// l'affaire de l'appelant (`invalid-declaration` + ligne, `type-in-use`…), sans repli.
-			if (op.startsWith("types.") && error instanceof SessionError) throw error;
+			// `function.*` (G7) : même règle (`function-not-found`, `invalid-value`, `variable-exists`…).
+			if ((op.startsWith("types.") || op.startsWith("function.")) && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
