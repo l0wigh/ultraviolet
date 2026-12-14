@@ -45,11 +45,18 @@ public class UvServer extends GhidraScript {
     private final UvAnalysis analysis = new UvAnalysis(this);
     private final UvFid fid = new UvFid(this);
     private final UvDebugInfo debugInfo = new UvDebugInfo(this);
+    // G12 (docs/CONTRACT-scripts.md §5) : scripts Ghidra utilisateur (thread), sortie en flux, annulation en bloc.
+    private final UvScripts scripts = new UvScripts(this);
+    /** Le vrai stdout, gardé avant tout run : le protocole (`UVRPC`) n'écrit que sur lui, même quand `System.out` est redirigé. */
+    private final PrintStream protocolOut = System.out;
     /** Ops de lecture, servies pendant qu'une analyse tourne (toute autre op répond `analysis-running`). */
     private static final java.util.Set<String> READ_ONLY_OPS = java.util.Set.of(
         "ping", "decompile", "listing", "mapped", "assemble", "read-bytes", "types.list", "types.get", "function.info",
         "function.frame", "symbols.tree", "symbols.comments", "symbols.bookmarks", "decompiler.slice",
-        "search.bytes", "search.instruction", "search.scalar", "search.strings", "search.text", "quit");
+        "search.bytes", "search.instruction", "search.scalar", "search.strings", "search.text", "scripts.output", "scripts.stop", "quit");
+    /** Ops `analysis.*` de lecture ou d'annulation, servies pendant un script (`analysis.run` / `setOptions` répondent `script-running`). */
+    private static final java.util.Set<String> ANALYSIS_SAFE_OPS = java.util.Set.of(
+        "analysis.options", "analysis.status", "analysis.cancel", "analysis.log");
 
     // Points d'accès pour UvAnalysis / UvFid / UvDebugInfo (même paquet) : le script garde seul la transaction ouverte.
     void hostSave() throws Exception { save(); }
@@ -74,6 +81,11 @@ public class UvServer extends GhidraScript {
                 id = req.has("id") && !req.get("id").isJsonNull() ? req.get("id").getAsString() : null;
                 String op = req.has("op") ? req.get("op").getAsString() : "";
                 analysis.reconcile(); // une analyse terminée : on rouvre la transaction du script
+                scripts.reconcile(); // idem pour un script utilisateur terminé (G12) : sauvegarde puis transaction rouverte
+                if (scripts.running() && !READ_ONLY_OPS.contains(op) && !ANALYSIS_SAFE_OPS.contains(op)) {
+                    reply(id, false, error("script-running", "A script is running; try again when it has finished."));
+                    continue;
+                }
                 if (analysis.running() && !op.startsWith("analysis.") && !READ_ONLY_OPS.contains(op)) {
                     reply(id, false, error("analysis-running", "An analysis is running; try again when it has finished."));
                     continue;
@@ -106,9 +118,11 @@ public class UvServer extends GhidraScript {
                     case "analysis.options": case "analysis.setOptions": case "analysis.run": case "analysis.status":
                     case "analysis.cancel": case "analysis.log":
                         reply(id, true, analysis.run(op, req)); break;
+                    case "scripts.run": case "scripts.output": case "scripts.stop": case "scripts.undo": case "scripts.redo":
+                        reply(id, true, scripts.run(op, req)); break;
                     case "fid.apply": case "fid.populate": reply(id, true, fid.run(op, req)); break;
                     case "debuginfo.dwarf": reply(id, true, debugInfo.run(op, req)); break;
-                    case "quit": analysis.shutdown(); /* G11 : annule et attend un run en cours, sauvegarde */ closeDecompiler(); reply(id, true, prop("bye", true)); return;
+                    case "quit": scripts.shutdown(); /* G12 : annule, attend et sauvegarde un script en cours */ analysis.shutdown(); /* G11 : annule et attend un run en cours, sauvegarde */ closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
                 }
             } catch (UnknownFunction e) {
@@ -612,7 +626,7 @@ public class UvServer extends GhidraScript {
         if (id == null) out.add("id", JsonNull.INSTANCE); else out.addProperty("id", id);
         out.addProperty("ok", ok);
         out.add("body", body);
-        System.out.println(TAG + gson.toJson(out));
-        System.out.flush();
+        protocolOut.println(TAG + gson.toJson(out));
+        protocolOut.flush();
     }
 }
