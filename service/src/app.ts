@@ -8,6 +8,7 @@
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { UltravioletService } from "./service";
 import { RESERVED_SEGMENTS, typePathFromSegments } from "./engines/ghidra-types";
+import { SessionError } from "./engines/ghidra-session";
 import { apiError, json } from "./types";
 
 const RESERVED_TYPE_SEGMENTS = new Set(RESERVED_SEGMENTS);
@@ -126,7 +127,7 @@ const RZ_COVERED = new Set([
 	"/api/uv/patches/export",
 ]);
 
-const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open))?$/;
+const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open|debug-info))?$/;
 
 const MIME: Record<string, string> = {
 	".html": "text/html; charset=utf-8",
@@ -297,8 +298,20 @@ async function functionsRoute(service: UltravioletService, request: Request, url
 }
 
 export function createApp(service: UltravioletService, webRoot: string) {
-	return {
+	// `fetch` est passé tel quel à `Bun.serve` : pas de `this` (d'où `app.dispatch`).
+	const app = {
 		async fetch(request: Request): Promise<Response> {
+			try {
+				return await app.dispatch(request);
+			} catch (error) {
+				// G11 : une écriture refusée par la garde du moteur pendant un run (édition, types, patch…).
+				if (error instanceof SessionError && error.code === "analysis-running") {
+					return apiError("analysis-running", error.message.replace(/^analysis-running: /, ""), 409);
+				}
+				throw error;
+			}
+		},
+		async dispatch(request: Request): Promise<Response> {
 			const url = new URL(request.url);
 			const path = url.pathname;
 			const method = request.method;
@@ -314,6 +327,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/types/") &&
 				// Attributs de fonction et frame (G7) : routes propres à ghidra.
 				!path.startsWith("/api/uv/functions/") &&
+				// Contrôle de l'analyse (G11) : routes propres à ghidra.
+				!path.startsWith("/api/uv/analysis/") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -345,6 +360,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/types/") &&
 				// Attributs de fonction et frame (G7) : un projet rizin y répond `422 unsupported-for-engine`.
 				!path.startsWith("/api/uv/functions/") &&
+				// Contrôle de l'analyse (G11) : un projet rizin y répond `422 unsupported-for-engine`.
+				!path.startsWith("/api/uv/analysis/") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -522,6 +539,32 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.xrefs(url.searchParams.get("target"));
 			}
+			// --- contrôle de l'analyse (G11, `docs/CONTRACT-analysis.md`)
+			if (path === "/api/uv/analysis/options") {
+				if (method === "GET") return service.analysisOptions(url.searchParams);
+				if (method === "PUT") return service.analysisSetOptions(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/analysis/run") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.analysisRun(request);
+			}
+			if (path === "/api/uv/analysis/cancel") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.analysisCancel();
+			}
+			if (path === "/api/uv/analysis/fid") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.analysisFid(request);
+			}
+			if (path === "/api/uv/analysis/fid/populate") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.analysisFidPopulate(request);
+			}
+			if (path === "/api/uv/analysis/log") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.analysisLog(url.searchParams);
+			}
 			if (path === "/api/uv/search") {
 				if (method === "GET") return service.search(url.searchParams.get("q"), url.searchParams.get("limit"));
 				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
@@ -569,6 +612,10 @@ export function createApp(service: UltravioletService, webRoot: string) {
 					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
 					return await service.cancel(id);
 				}
+				if (action === "debug-info") {
+					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+					return service.debugInfo(id, request);
+				}
 				if (action === "open") {
 					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
 					return service.open(id);
@@ -589,6 +636,7 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			return serveStatic(webRoot, path);
 		},
 	};
+	return app;
 }
 
 export { json };

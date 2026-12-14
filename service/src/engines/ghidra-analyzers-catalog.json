@@ -1,0 +1,166 @@
+{
+  "ghidraVersion": "12.2",
+  "source": "ghidra 12.2 ELF x86-64",
+  "analyzers": [
+    {
+      "name": "ASCII Strings",
+      "defaultEnabled": true,
+      "description": "This analyzer searches for valid ASCII strings and automatically creates them in the binary."
+    },
+    {
+      "name": "Aggressive Instruction Finder",
+      "defaultEnabled": false,
+      "description": "Finds valid code in undefined bytes that have not been disassembled.\nWARNING: This should not be run unless good code has already been found.\nYOU MUST CHECK THE RESULTS, IT MAY CREATE A LOT OF BAD CODE!"
+    },
+    {
+      "name": "Apply Data Archives",
+      "defaultEnabled": true,
+      "description": "Apply known data type archives based on program information."
+    },
+    {
+      "name": "Call Convention ID",
+      "defaultEnabled": true,
+      "description": "Uses decompiler to figure out unknown calling conventions."
+    },
+    {
+      "name": "Call-Fixup Installer",
+      "defaultEnabled": true,
+      "description": "Installs Call-Fixups defined by the compiler specification and fixes any functions calling Non-Returning or CallFixup Functions"
+    },
+    {
+      "name": "Condense Filler Bytes",
+      "defaultEnabled": false,
+      "description": "This analyzer finds filler bytes between functions and collapses them"
+    },
+    {
+      "name": "Create Address Tables",
+      "defaultEnabled": true,
+      "description": "Analyzes undefined data for address tables."
+    },
+    {
+      "name": "DWARF",
+      "defaultEnabled": true,
+      "description": "Automatically extracts DWARF info from ELF/MachO/PE files.\nCopies symbols from external debug files into the program."
+    },
+    {
+      "name": "Data Reference",
+      "defaultEnabled": true,
+      "description": "Analyzes data referenced by data."
+    },
+    {
+      "name": "Decompiler Parameter ID",
+      "defaultEnabled": false,
+      "description": "Creates parameter and local variables for a Function using Decompiler.\nWARNING: This can take a SIGNIFICANT Amount of Time!\n         Turned off by default for large programs\nYou can run this later using \"Analysis->Decompiler Parameter ID\""
+    },
+    {
+      "name": "Decompiler Switch Analysis",
+      "defaultEnabled": true,
+      "description": "Creates switch statements for dynamic instructions using Decompiler."
+    },
+    {
+      "name": "Demangler GNU",
+      "defaultEnabled": true,
+      "description": "After a function is created, this analyzer will attempt to demangle the name and apply datatypes to parameters."
+    },
+    {
+      "name": "Disassemble Entry Points",
+      "defaultEnabled": true,
+      "description": "Disassembles entry points in newly added memory."
+    },
+    {
+      "name": "ELF Scalar Operand References",
+      "defaultEnabled": true,
+      "description": "For ELF shared objects (.so) files that are based at zero, offsets relative to the .got offsets appear to be valid addresses and therefore invalid memory references get created by the analyzer. This analyzer will remove those bad references."
+    },
+    {
+      "name": "Embedded Media",
+      "defaultEnabled": true,
+      "description": "Finds embedded media data types (e.g., png, gif, jpeg, wav)"
+    },
+    {
+      "name": "External Entry References",
+      "defaultEnabled": true,
+      "description": "Creates function definitions for external entry points where instructions already exist."
+    },
+    {
+      "name": "External Symbol Resolver",
+      "defaultEnabled": true,
+      "description": "Links unresolved external symbols to the first symbol found in the program's required libraries list (found in program properties)."
+    },
+    {
+      "name": "Function ID",
+      "defaultEnabled": true,
+      "description": "Finds known functions by hashing."
+    },
+    {
+      "name": "Function Start Pre Search",
+      "defaultEnabled": true,
+      "description": "Search for architecture/compiler specific patterns that are better found before any code is disassembled, such as known patterns for ARM functions that handle switch tables and don't return."
+    },
+    {
+      "name": "Function Start Search",
+      "defaultEnabled": true,
+      "description": "Search for architecture specific byte patterns: typically starts of functions"
+    },
+    {
+      "name": "Function Start Search After Code",
+      "defaultEnabled": true,
+      "description": "Search for architecture specific byte patterns: typically starts of functions"
+    },
+    {
+      "name": "Function Start Search After Data",
+      "defaultEnabled": true,
+      "description": "Search for architecture specific byte patterns: typically starts of functions"
+    },
+    {
+      "name": "GCC Exception Handlers",
+      "defaultEnabled": true,
+      "description": "Locates and annotates exception-handling infrastructure installed by the GCC compiler"
+    },
+    {
+      "name": "Non-Returning Functions - Discovered",
+      "defaultEnabled": true,
+      "description": "As code is disassembled, discovers indications that functions do not return.  When a threshold of evidence is crossed, functions are marked non-returning.The one-shot analysis action can be used if functions were created while this analyzer was disabled or not present."
+    },
+    {
+      "name": "Non-Returning Functions - Known",
+      "defaultEnabled": true,
+      "description": "Locates known functions by name, that generally do not return (exit, abort, etc) and sets the \"No Return\" flag."
+    },
+    {
+      "name": "Reference",
+      "defaultEnabled": true,
+      "description": "Analyzes data referenced by instructions."
+    },
+    {
+      "name": "Shared Return Calls",
+      "defaultEnabled": true,
+      "description": "Converts branches to calls, followed by an immediate return, when the destination is a function.  Since this analysis is triggered by the creation of the destination function, the one-shot analysis action can be used if functions were created while this analyzer was disabled or not present."
+    },
+    {
+      "name": "Source Language Support",
+      "defaultEnabled": true,
+      "description": "Adds/updates source language-specific support to the program"
+    },
+    {
+      "name": "Stack",
+      "defaultEnabled": true,
+      "description": "Creates stack variables for a function."
+    },
+    {
+      "name": "Subroutine References",
+      "defaultEnabled": true,
+      "description": "Create Function definitions for code that is called."
+    },
+    {
+      "name": "Variadic Function Signature Override",
+      "defaultEnabled": true,
+      "description": "Detects variadic function calls in the bodies of each function that intersect the current selection and parses their format string arguments to infer the correct signatures. Currently, this analyzer only supports printf, scanf, and their variants (e.g., snprintf, fscanf). If the current selection is empty, it searches through every function. Once the correct signatures are inferred, they are overridden."
+    },
+    {
+      "name": "x86 Constant Reference Analyzer",
+      "defaultEnabled": true,
+      "description": "x86 Constant Propagation Analyzer for constant references computed with multiple instructions."
+    }
+  ]
+}

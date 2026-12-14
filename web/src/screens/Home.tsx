@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { service, ServiceError, type ImportLoader, type Project, type UvLanguage } from "../api";
 import { ENGINE_LABEL, UNKNOWN_FORMAT_CODE, type Engine } from "../api/types";
+import { AnalyzerList } from "../components/AnalyzerList";
 import { CANCEL_CLASS, fieldBorder } from "../components/InlineEditor";
 import { LanguagePicker, type Arch } from "../components/LanguagePicker";
 import { Segmented } from "../components/Segmented";
 import { ThemeSelect } from "../components/ThemeSelect";
 import { WarezLogo } from "../components/WarezLogo";
 import { useBackdropPaused } from "../lib/backdrop-pref";
+import { useImportAnalyzers } from "../lib/use-import-analyzers";
 import { formatBytes, formatDate, formatDuration } from "../lib/format";
 
 interface Props {
@@ -92,13 +94,15 @@ export function Home({ onOpen }: Props) {
   const [uploading, setUploading] = useState(false);
   /** Moteur d'analyse choisi à l'import (`rizin` par défaut). */
   const [engine, setEngine] = useState<Engine>("rizin");
-  /**
-   * Profondeur d'analyse Ghidra : `full` active trois analyseurs de plus
-   * (~7 % de temps, 3,5× plus de paramètres trouvés) — coché par défaut.
-   */
-  const [fullAnalysis, setFullAnalysis] = useState(true);
   /** Section « Advanced » de l'import (Ghidra) : repliée par défaut, architecture détectée. */
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  /**
+   * Profondeur d'analyse Ghidra : `full` active trois analyseurs de plus (~7 % de temps, 3,5× plus de
+   * paramètres trouvés) — coché par défaut. G11 : la case pilote les 3 analyseurs du préréglage dans la
+   * liste du catalogue, chargée à la première ouverture d'« Advanced ».
+   */
+  const analyzers = useImportAnalyzers(engine === "ghidra" && advancedOpen);
+  const { fullAnalysis, setFullAnalysis } = analyzers;
   const [arch, setArch] = useState<Arch>("auto");
   const [language, setLanguage] = useState<string | null>(null);
   const [compiler, setCompiler] = useState<string | null>(null);
@@ -233,6 +237,8 @@ export function Home({ onOpen }: Props) {
           engine,
           // `analysis` n'existe que pour ghidra : rien n'est envoyé ailleurs
           ...(engine === "ghidra" ? { analysis: fullAnalysis ? ("full" as const) : ("default" as const) } : {}),
+          // surcharges d'analyseurs (G11) : seulement ce qui diffère du défaut du catalogue
+          ...(engine === "ghidra" && Object.keys(analyzers.overrides).length > 0 ? { analyzers: analyzers.overrides } : {}),
           // options d'import Ghidra : rien n'est envoyé tant qu'elles n'ont pas été choisies
           ...(engine === "ghidra" && language ? { language } : {}),
           ...(engine === "ghidra" && language && compiler ? { compiler } : {}),
@@ -253,7 +259,7 @@ export function Home({ onOpen }: Props) {
         setUploading(false);
       }
     },
-    [engine, fullAnalysis, language, compiler, loader, baseAddress, refresh],
+    [engine, fullAnalysis, analyzers.overrides, language, compiler, loader, baseAddress, refresh],
   );
 
   const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -546,6 +552,22 @@ export function Home({ onOpen }: Props) {
                                 {baseAddressError}
                               </p>
                             ) : null}
+                            <div className="flex flex-col gap-1" data-import-analyzers="">
+                              <span className={`${small} text-t2`}>Analyzers</span>
+                              {analyzers.catalog ? (
+                                <AnalyzerList
+                                  analyzers={analyzers.catalog}
+                                  isChecked={analyzers.isChecked}
+                                  onToggle={analyzers.toggle}
+                                  disabled={uploading}
+                                  maxHeightClass="max-h-[200px]"
+                                />
+                              ) : (
+                                <p className={`m-0 ${small} text-t2`}>
+                                  {analyzers.loadError ? "The analyzer list is not available." : "Loading analyzers…"}
+                                </p>
+                              )}
+                            </div>
                           </div>
                         ) : null}
                       </div>

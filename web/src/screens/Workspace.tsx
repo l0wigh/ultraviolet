@@ -4,6 +4,7 @@ import { service, ServiceError, type EditState, type FunctionSummary, type Sourc
 import { CapabilityStore, actionFamily, canDoIfDeclared, createCapabilityGate, type Capabilities } from "../lib/capabilities";
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
+import { AnalysisDrawer } from "../components/AnalysisDrawer";
 import { SidePanel } from "../components/SidePanel";
 import { StructEditorDialog } from "../components/StructEditor";
 import { LinearListing } from "../components/LinearListing";
@@ -149,6 +150,8 @@ export function Workspace({
   /** Éditeur de struct (onglet Types, G6) : `path` null = nouvelle struct. */
   const [structEditor, setStructEditor] = useState<{ path: string | null } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Tiroir Analysis (Ghidra, G11). */
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   /** Ligne à mettre en évidence après un résultat de recherche. */
   /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
   const [hexTarget, setHexTarget] = useState<number | null>(null);
@@ -1340,6 +1343,17 @@ export function Workspace({
               {historyNotice}
             </span>
           ) : null}
+            {engine === "ghidra" && capabilityGate.can("analysis", "options") ? (
+              <button
+                type="button"
+                onClick={() => setAnalysisOpen((open) => !open)}
+                aria-pressed={analysisOpen}
+                title="Analyzers, function ID, debug info and analysis log"
+                className={`inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[calc(11.5px*var(--uv-ui-scale))] font-medium transition hover:text-t1 ${analysisOpen ? "bg-elevated text-iris-soft" : "text-t2 hover:bg-elevated"}`}
+              >
+                Analysis
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void stepHistory("undo")}
@@ -1670,6 +1684,10 @@ export function Workspace({
           }}
           onClose={() => setSearchOpen(false)}
         />
+      ) : null}
+
+      {analysisOpen && engine === "ghidra" ? (
+        <AnalysisDrawer projectId={projectId} capabilities={capabilityGate} onGotoAddress={goToSymbolAddress} onClose={() => setAnalysisOpen(false)} />
       ) : null}
 
       {emu.active && emu.drawerOpen ? (

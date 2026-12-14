@@ -90,6 +90,8 @@ export interface UploadOptions {
   engine?: Engine;
   /** Profondeur d'analyse (ghidra seulement) ; ignorée par les autres moteurs. */
   analysis?: "default" | "full";
+  /** Surcharges d'analyseurs Ghidra (`{ nom: bool }`, G11) appliquées après le préréglage ; vide ou absent : rien n'est envoyé. */
+  analyzers?: Record<string, boolean>;
   /** Langage Ghidra (`ARM:LE:32:v8`), ghidra seulement ; absent : détecté par le loader. */
   language?: string;
   /** Compilateur du langage (`default`, `gcc`…). */
@@ -125,6 +127,7 @@ export const service = {
     body.append("engine", options.engine ?? "rizin");
     // `analysis` n'est envoyé que si l'appelant le demande (ghidra)
     if (options.analysis) body.append("analysis", options.analysis);
+    if (options.analyzers && Object.keys(options.analyzers).length > 0) body.append("analyzers", JSON.stringify(options.analyzers));
     // options d'import avancées (G5) : chacune n'est envoyée que si l'appelant la fixe
     if (options.language) body.append("language", options.language);
     if (options.compiler) body.append("compiler", options.compiler);

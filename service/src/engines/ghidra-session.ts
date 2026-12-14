@@ -102,7 +102,7 @@ export class GhidraSession {
 		return this.#ready;
 	}
 
-	async request(op: string, payload: Body = {}): Promise<Body> {
+	async request(op: string, payload: Body = {}, timeoutMs?: number): Promise<Body> {
 		if (this.#dead) throw new Error("session exited");
 		await this.#ready;
 		if (this.#dead) throw new Error("session exited");
@@ -115,7 +115,7 @@ export class GhidraSession {
 				// les autres requêtes en vol sont rejetées.
 				this.#die(new Error("session exited"));
 				this.#proc.kill();
-			}, this.#timeoutMs);
+			}, timeoutMs ?? this.#timeoutMs);
 			this.#pending.set(id, { resolve, reject, timer });
 			try {
 				this.#proc.stdin.write(JSON.stringify({ id, op, ...payload }) + "\n");
