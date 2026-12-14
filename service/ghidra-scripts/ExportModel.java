@@ -302,7 +302,10 @@ public class ExportModel extends GhidraScript {
         Set<String> seen = new HashSet<>();
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
             for (Address a : f.getBody().getAddresses(true)) {
-                for (Reference ref : currentProgram.getReferenceManager().getReferencesFrom(a)) {
+                // références manuelles d'abord : à (from,to) égaux, la déduplication garde la manuelle (G9)
+                Reference[] refs = currentProgram.getReferenceManager().getReferencesFrom(a);
+                java.util.Arrays.sort(refs, java.util.Comparator.comparingInt(r -> r.getSource() == SourceType.USER_DEFINED ? 0 : 1));
+                for (Reference ref : refs) {
                     Address to = ref.getToAddress();
                     if (!seen.add(a + "->" + to)) continue;
                     if (!first) json.append(",");
@@ -311,6 +314,8 @@ public class ExportModel extends GhidraScript {
                     json.append("{\"from\":\"").append(a).append("\",\"to\":\"").append(to)
                         .append("\",\"type\":\"").append(esc(ref.getReferenceType().toString()))
                         .append("\",\"isCall\":").append(ref.getReferenceType().isCall())
+                        .append(",\"source\":\"").append(ref.getSource() == SourceType.USER_DEFINED ? "manual" : "auto")
+                        .append("\",\"operandIndex\":").append(ref.getOperandIndex())
                         .append(",\"targetFunction\":")
                         .append(target == null ? "null" : "\"" + target.getEntryPoint() + "\"").append("}");
                 }

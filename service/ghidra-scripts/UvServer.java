@@ -76,6 +76,10 @@ public class UvServer extends GhidraScript {
                     case "decompiler.convert": case "decompiler.equate": case "decompiler.splitVar": case "decompiler.mergeVars":
                     case "decompiler.callOverride": case "decompiler.restore": case "decompiler.slice":
                         reply(id, true, decompilerOp(op, req)); break;
+                    case "symbols.tree": case "symbols.labelCreate": case "symbols.labelRename": case "symbols.labelDelete":
+                    case "symbols.comment": case "symbols.comments": case "symbols.bookmarks": case "symbols.bookmarkAdd":
+                    case "symbols.bookmarkDelete": case "symbols.refAdd": case "symbols.refDelete": case "symbols.restore":
+                        reply(id, true, symbolsOp(op, req)); break;
                     case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
                 }
@@ -455,6 +459,33 @@ public class UvServer extends GhidraScript {
         JsonObject body;
         try {
             body = new UvDecompiler(currentProgram, monitor, edit, types, null).run(op, req);
+            committed = true;
+        } finally {
+            closeTx(committed);
+            try {
+                if (committed && currentProgram.isChanged()) currentProgram.save("uv", monitor);
+            } finally {
+                openTx();
+            }
+        }
+        System.out.flush();
+        return body;
+    }
+
+    /**
+     * `symbols.*` (G9). Lecture (tree, comments, bookmarks) : ni transaction ni sauvegarde. Écritures : même discipline
+     * que `function()` — une requête = une transaction = une sauvegarde ; un échec annule tout.
+     */
+    private JsonObject symbolsOp(String op, JsonObject req) throws Exception {
+        UvSymbols symbols = new UvSymbols(currentProgram, monitor);
+        if (UvSymbols.isReadOnly(op)) return symbols.run(op, req);
+        closeDecompiler(); // le programme va changer
+        closeTx(true);
+        openTx(); // la transaction de l'écriture
+        boolean committed = false;
+        JsonObject body;
+        try {
+            body = symbols.run(op, req);
             committed = true;
         } finally {
             closeTx(committed);
