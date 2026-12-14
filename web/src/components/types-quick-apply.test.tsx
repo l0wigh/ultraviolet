@@ -72,8 +72,8 @@ describe("QuickApplyTypePopover", () => {
   });
 
   it("fuzzyRank : préfixe < sous-chaîne < sous-séquence, sinon exclu", () => {
-    expect(fuzzyRank("ctx_t", "ctx")).toBeLessThan(fuzzyRank("ctx_t", "tx_"));
-    expect(fuzzyRank("ctx_t", "tx_")).toBeLessThan(fuzzyRank("ctx_t", "cxt"));
+    expect(fuzzyRank("ctx_t", "ctx")!).toBeLessThan(fuzzyRank("ctx_t", "tx_")!);
+    expect(fuzzyRank("ctx_t", "tx_")!).toBeLessThan(fuzzyRank("ctx_t", "cxt")!);
     expect(fuzzyRank("ctx_t", "zzz")).toBeNull();
     expect(fuzzyRank("ctx_t", "")).toBe(0);
   });
