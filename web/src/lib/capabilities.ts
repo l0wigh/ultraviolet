@@ -11,7 +11,10 @@
  */
 import { API_BASE } from "../api/service";
 
-/** Familles de capacités publiées par le service (`service/src/capabilities.ts`) ; `symbols` : arbre, signets, références (G9). */
+/**
+ * Familles de capacités publiées par le service (`service/src/capabilities.ts`) ; `symbols` : arbre, signets,
+ * références (G9) ; `search` : modes de recherche du panneau Search (G10, Ghidra : bytes, instruction, scalar, text, strings).
+ */
 export type CapabilityFamily =
   | "function"
   | "local-variable"
@@ -21,7 +24,8 @@ export type CapabilityFamily =
   | "type"
   | "decompiler"
   | "command"
-  | "symbols";
+  | "symbols"
+  | "search";
 
 /** Corps de `GET /api/uv/capabilities` : `{ engine, actions: { <famille>: [<action>…] } }`. */
 export interface Capabilities {

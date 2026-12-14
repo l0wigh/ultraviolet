@@ -1659,6 +1659,11 @@ export function Workspace({
         <SearchPanel
           index={index}
           epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+          projectId={projectId}
+          engine={engine}
+          capabilities={capabilityGate}
+          onSelectFunction={onSelect}
+          onGotoAddress={goToSymbolAddress}
           onOpenHit={(hit: SearchHit) => {
             setSearchOpen(false);
             onSelect(hit.function);
