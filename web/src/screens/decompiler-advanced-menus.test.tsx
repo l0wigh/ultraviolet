@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../App";
+import { localVariableNames } from "../components/decompiler-advanced-host";
 import { overlayFetch } from "../components/function-panel-fetch";
 import type { Capabilities } from "../lib/capabilities";
 import { CAPABILITIES_FIXTURE, FakeService } from "../test/fake-service";
@@ -350,5 +351,15 @@ describe("Échap sur le menu contextuel du C (reliquat G7)", () => {
     await menuOn(view, "t3");
     await pressKey("Escape");
     await waitFor(() => expect(screen.queryByRole("menu", { name: "Edit" })).toBeNull());
+  });
+});
+
+describe("liste de fusion", () => {
+  it("ignore une constante nommée par un equate (cible /local/ mais jeton c.constant)", () => {
+    const spans = [
+      { line: 1, start: 0, end: 4, token: "c.variable", target: "/function/0x1000/local/iVar1" },
+      { line: 2, start: 0, end: 9, token: "c.constant", target: "/function/0x1000/local/FLAG_FIVE" },
+    ];
+    expect(localVariableNames(spans as never)).toEqual(["iVar1"]);
   });
 });

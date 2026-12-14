@@ -21,6 +21,9 @@ import { MenuItem } from "./MenuItem";
 import { MergeVariablePicker } from "./MergeVariablePicker";
 import { SliceBar } from "./SliceBar";
 
+/** Un équate nommé (`c.constant`) porte aussi une cible `/local/` : seuls les jetons variable / paramètre sont des variables. */
+const isVariableToken = (span: RzSpan): boolean => span.token === "c.variable" || span.token === "c.function_parameter";
+
 /** `/function/<id>/local/<nom>` ou `/function/<id>/param/<n>` : la variable que vise un jeton. */
 export function variableOf(target: string | undefined): { kind: "local" | "param"; name: string } | null {
   const match = /^\/function\/[^/]+\/(local|param)\/([^/]+)$/.exec(target ?? "");
@@ -36,6 +39,7 @@ export function spanText(code: string, span: RzSpan): string {
 export function localVariableNames(spans: readonly RzSpan[]): string[] {
   const names: string[] = [];
   for (const span of spans) {
+    if (span.token !== "c.variable") continue; // une constante nommée par un equate porte aussi une cible /local/
     const variable = variableOf(span.target);
     if (variable?.kind === "local" && !names.includes(variable.name)) names.push(variable.name);
   }
@@ -162,7 +166,7 @@ export function useDecompilerAdvanced(options: DecompilerAdvancedOptions): Decom
   /** Variable ciblée par `Shift+S` : survolée, sinon sélectionnée. */
   const slicedSpan = useCallback((): RzSpan | null => {
     const hover = hovered.current ? byId.get(hovered.current) : undefined;
-    if (hover && variableOf(hover.target)) return hover;
+    if (hover && isVariableToken(hover) && variableOf(hover.target)) return hover;
     if (selectedSpan && variableOf(selectedSpan)) return (spans ?? []).find((span) => span.target === selectedSpan && span.id) ?? null;
     return null;
   }, [byId, selectedSpan, spans]);
@@ -194,7 +198,7 @@ export function useDecompilerAdvanced(options: DecompilerAdvancedOptions): Decom
       if (!span || span.target !== m.target) return [];
       const tokenId = span.id as string;
       const items: ReactNode[] = [];
-      const variable = variableOf(span.target);
+      const variable = isVariableToken(span) ? variableOf(span.target) : null;
       if (variable) {
         if (variable.kind === "local" && capabilities.can("local-variable", "split-var")) {
           items.push(
