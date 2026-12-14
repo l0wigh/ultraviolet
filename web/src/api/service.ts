@@ -21,8 +21,10 @@ import type {
   EditAction,
   EditState,
   LinearListing,
+  ImportLoader,
   Project,
   ServiceErrorBody,
+  UvLanguage,
   TypesPayload,
   Engine,
   RzFunctionInfo,
@@ -88,6 +90,14 @@ export interface UploadOptions {
   engine?: Engine;
   /** Profondeur d'analyse (ghidra seulement) ; ignorée par les autres moteurs. */
   analysis?: "default" | "full";
+  /** Langage Ghidra (`ARM:LE:32:v8`), ghidra seulement ; absent : détecté par le loader. */
+  language?: string;
+  /** Compilateur du langage (`default`, `gcc`…). */
+  compiler?: string;
+  /** Adresse de base hexadécimale (`0x08000000`) ; le service ne l'accepte qu'avec `loader: "raw"`. */
+  baseAddress?: string;
+  /** `raw` : BinaryLoader (firmware brut), le langage est alors obligatoire. */
+  loader?: ImportLoader;
   signal?: AbortSignal;
 }
 
@@ -102,6 +112,11 @@ export const service = {
     return request<Project[]>("/projects", { signal });
   },
 
+  /** `GET /api/uv/languages` — langages Ghidra de l'installation, testés d'abord. */
+  listLanguages(signal?: AbortSignal): Promise<UvLanguage[]> {
+    return request<UvLanguage[]>("/languages", { signal });
+  },
+
   /** `POST /api/uv/projects` — multipart, champ `file`, réponse `201 Project`. */
   async upload(file: File, options: UploadOptions = {}): Promise<Project> {
     const body = new FormData();
@@ -110,6 +125,11 @@ export const service = {
     body.append("engine", options.engine ?? "rizin");
     // `analysis` n'est envoyé que si l'appelant le demande (ghidra)
     if (options.analysis) body.append("analysis", options.analysis);
+    // options d'import avancées (G5) : chacune n'est envoyée que si l'appelant la fixe
+    if (options.language) body.append("language", options.language);
+    if (options.compiler) body.append("compiler", options.compiler);
+    if (options.baseAddress) body.append("baseAddress", options.baseAddress);
+    if (options.loader) body.append("loader", options.loader);
     return request<Project>("/projects", { method: "POST", body, signal: options.signal });
   },
 

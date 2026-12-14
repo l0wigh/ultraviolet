@@ -12,6 +12,7 @@ export type {
   EditAction,
   EditState,
   FunctionSummary,
+  ImportLoader,
   Project,
   ProjectSource,
   ProjectStatus,
@@ -21,4 +22,6 @@ export type {
   SourceStatus,
   TypeEntry,
   TypesPayload,
+  UvLanguage,
+  UvLanguageCompiler,
 } from "./types";

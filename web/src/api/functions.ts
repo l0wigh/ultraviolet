@@ -16,6 +16,15 @@ export class IndexBuildingError extends Error {
   }
 }
 
+/**
+ * Identifiant d'une fonction définie : `/function/0x<adresse>:<espace>` où l'espace est celui du
+ * langage (`Code_x86_64` pour Rizin, `ram` pour Ghidra, `mem`… selon l'architecture). Tout le reste
+ * (`/dynamic-function/…`, adresse sans espace) est un import.
+ */
+export function isFunctionId(id: string): boolean {
+  return /^\/function\/0x[0-9a-f]+:[^/:\s]+$/i.test(id);
+}
+
 export async function listFunctions(signal?: AbortSignal): Promise<FunctionSummary[]> {
   return (await readFunctions(signal)).functions;
 }
@@ -29,7 +38,7 @@ export async function readFunctions(signal?: AbortSignal): Promise<{ epoch: numb
     name: entry.name,
     address: entry.address,
     size: entry.size ?? 0,
-    kind: entry.id.includes(":Code_") ? "function" : "imported",
+    kind: isFunctionId(entry.id) ? "function" : "imported",
     ...(entry.relayOf ? { relayOf: entry.relayOf } : {}),
   }));
   if (functions.length === 0) throw new Error("/api/uv/index/functions: no function returned");

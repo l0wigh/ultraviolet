@@ -26,6 +26,17 @@ export function canDo(table: Capabilities | null | undefined, family: string, ac
   return table.actions[family]?.includes(action) ?? false;
 }
 
+/**
+ * Variante de `canDo` pour une famille que la table **peut ne pas déclarer** : absente (table
+ * d'un service qui ne la publie pas encore), rien n'est masqué ; déclarée, seules les actions
+ * listées sont accordées. Sert à `emulator` (un projet non-x86 n'a ni émulateur ni Debug, G5).
+ */
+export function canDoIfDeclared(table: Capabilities | null | undefined, family: string, action: string): boolean {
+  if (!table) return true;
+  const actions = table.actions[family];
+  return actions === undefined ? true : actions.includes(action);
+}
+
 /** Famille d'une location PTML : `/local-variable/…` → "local-variable". */
 export function targetFamily(location: string): string {
   const match = /^\/([a-z0-9-]+)\//i.exec(location);

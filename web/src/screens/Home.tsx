@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { service, ServiceError, type Project } from "../api";
-import { ENGINE_LABEL, type Engine } from "../api/types";
+import { service, ServiceError, type ImportLoader, type Project, type UvLanguage } from "../api";
+import { ENGINE_LABEL, UNKNOWN_FORMAT_CODE, type Engine } from "../api/types";
+import { CANCEL_CLASS, fieldBorder } from "../components/InlineEditor";
+import { LanguagePicker, type Arch } from "../components/LanguagePicker";
 import { Segmented } from "../components/Segmented";
 import { ThemeSelect } from "../components/ThemeSelect";
 import { WarezLogo } from "../components/WarezLogo";
@@ -60,6 +62,12 @@ function isActive(project: Project): boolean {
   return project.status === "queued" || project.status === "analyzing";
 }
 
+/** Adresse de base : hexadécimal, préfixe `0x` obligatoire dans le formulaire (SPEC G5 § 2). */
+export const BASE_ADDRESS_PATTERN = /^0x[0-9a-fA-F]+$/;
+
+export const UNKNOWN_FORMAT_BANNER =
+  "Auto-detection failed: unknown binary format. Select an architecture and Raw binary loader, then retry.";
+
 const ENGINES: { id: Engine; label: string }[] = [
   { id: "rizin", label: "Rizin + rz-ghidra" },
   { id: "ghidra", label: "Ghidra" },
@@ -90,6 +98,24 @@ export function Home({ onOpen }: Props) {
    * (~7 % de temps, 3,5× plus de paramètres trouvés) — coché par défaut.
    */
   const [fullAnalysis, setFullAnalysis] = useState(true);
+  /** Section « Advanced » de l'import (Ghidra) : repliée par défaut, architecture détectée. */
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [arch, setArch] = useState<Arch>("auto");
+  const [language, setLanguage] = useState<string | null>(null);
+  const [compiler, setCompiler] = useState<string | null>(null);
+  const [loader, setLoader] = useState<ImportLoader>("auto");
+  const [baseAddress, setBaseAddress] = useState("");
+  /** `null` : pas encore demandée ; liste de `GET /api/uv/languages` ensuite. */
+  const [languages, setLanguages] = useState<UvLanguage[] | null>(null);
+  const [languagesError, setLanguagesError] = useState<string | null>(null);
+  /**
+   * Bandeau « format inconnu » : l'auto-détection a échoué, on propose `Raw binary`. Compteur
+   * (0 = pas de bandeau) pour que chaque échec rejoue le repli, même bandeau déjà affiché.
+   */
+  const [rawFallback, setRawFallback] = useState(0);
+  /** Projets importés ici et pas encore sortis de l'analyse (le repli ne vise qu'eux). */
+  const watched = useRef(new Set<string>());
+  const picker = useRef<HTMLDivElement | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [filter, setFilter] = useState<ProjectFilter>("all");
   const [query, setQuery] = useState("");
@@ -103,6 +129,16 @@ export function Home({ onOpen }: Props) {
       if (signal?.aborted) return;
       setProjects(list);
       setError(null);
+      // un projet importé ici a échoué faute de format reconnu : repli guidé sur `Raw binary`
+      for (const project of list) {
+        if (!watched.current.has(project.id)) continue;
+        if (project.status === "failed" && project.code === UNKNOWN_FORMAT_CODE) {
+          watched.current.delete(project.id);
+          setRawFallback((count) => count + 1);
+        } else if (project.status === "ready" || project.status === "failed" || project.status === "cancelled") {
+          watched.current.delete(project.id);
+        }
+      }
     } catch (cause) {
       if (signal?.aborted) return;
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -116,6 +152,25 @@ export function Home({ onOpen }: Props) {
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
+
+  // la liste des langages n'est demandée qu'à la première ouverture d'« Advanced » (Ghidra)
+  const wantLanguages = engine === "ghidra" && advancedOpen;
+  useEffect(() => {
+    if (!wantLanguages || languages !== null) return;
+    const controller = new AbortController();
+    service
+      .listLanguages(controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setLanguages(list);
+        setLanguagesError(null);
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setLanguagesError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => controller.abort();
+  }, [wantLanguages, languages]);
 
   const active = useMemo(() => projects.some(isActive), [projects]);
 
@@ -143,6 +198,23 @@ export function Home({ onOpen }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const baseAddressError =
+    loader === "raw" && baseAddress.trim() !== "" && !BASE_ADDRESS_PATTERN.test(baseAddress.trim())
+      ? "Invalid hex address."
+      : null;
+  const languageError =
+    engine === "ghidra" && loader === "raw" && language === null ? "Language is required for raw binary imports." : null;
+  const importBlocked = engine === "ghidra" && (languageError !== null || baseAddressError !== null);
+
+  // repli guidé : « Advanced » s'ouvre sur `Raw binary`, le focus va à l'architecture
+  useEffect(() => {
+    if (rawFallback === 0) return;
+    setAdvancedOpen(true);
+    setLoader("raw");
+    const timer = window.setTimeout(() => picker.current?.querySelector<HTMLElement>("button")?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [rawFallback]);
+
   const upload = useCallback(
     async (file: File) => {
       setUploading(true);
@@ -153,11 +225,19 @@ export function Home({ onOpen }: Props) {
           engine,
           // `analysis` n'existe que pour ghidra : rien n'est envoyé ailleurs
           ...(engine === "ghidra" ? { analysis: fullAnalysis ? ("full" as const) : ("default" as const) } : {}),
+          // options d'import Ghidra : rien n'est envoyé tant qu'elles n'ont pas été choisies
+          ...(engine === "ghidra" && language ? { language } : {}),
+          ...(engine === "ghidra" && language && compiler ? { compiler } : {}),
+          ...(engine === "ghidra" && loader === "raw" ? { loader, ...(baseAddress.trim() ? { baseAddress: baseAddress.trim() } : {}) } : {}),
         });
+        setRawFallback(0);
+        watched.current.add(project.id);
         setNotice(`Imported ${project.name} — analysis queued.`);
         await refresh();
       } catch (cause) {
-        if (cause instanceof ServiceError && cause.status === 413) {
+        if (cause instanceof ServiceError && cause.code === UNKNOWN_FORMAT_CODE) {
+          setRawFallback((count) => count + 1);
+        } else if (cause instanceof ServiceError && cause.status === 413) {
           setError(`File too large — the service refused the upload (HTTP 413). ${cause.message}`);
         } else {
           setError(cause instanceof Error ? cause.message : String(cause));
@@ -166,7 +246,7 @@ export function Home({ onOpen }: Props) {
         setUploading(false);
       }
     },
-    [engine, fullAnalysis, refresh],
+    [engine, fullAnalysis, language, compiler, loader, baseAddress, refresh],
   );
 
   const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -317,6 +397,15 @@ export function Home({ onOpen }: Props) {
                 </div>
 
                 <div className="flex flex-1 flex-col gap-4 p-4">
+                  {rawFallback > 0 ? (
+                    <div
+                      role="alert"
+                      data-raw-fallback=""
+                      className={`flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-tint/15 px-2 py-1.5 ${small} leading-[1.35] text-danger`}
+                    >
+                      {UNKNOWN_FORMAT_BANNER}
+                    </div>
+                  ) : null}
                   <input
                     ref={input}
                     type="file"
@@ -331,7 +420,8 @@ export function Home({ onOpen }: Props) {
                       <button
                         type="button"
                         onClick={() => input.current?.click()}
-                        disabled={uploading}
+                        disabled={uploading || importBlocked}
+                        title={importBlocked ? "Fix the import options in Advanced first" : undefined}
                         className="h-8 rounded-md border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
                       >
                         {uploading ? "Uploading…" : "Import a binary…"}
@@ -375,6 +465,104 @@ export function Home({ onOpen }: Props) {
                           ID, Aggressive Instruction Finder and Condense Filler Bytes — slower, better prototypes.
                         </span>
                       </label>
+                    ) : null}
+                    {engine === "ghidra" ? (
+                      <div className="flex flex-col gap-2 border-t border-border pt-2.5" data-advanced="">
+                        <button
+                          type="button"
+                          aria-expanded={advancedOpen}
+                          aria-controls="import-advanced"
+                          onClick={() => setAdvancedOpen((open) => !open)}
+                          className={`self-start px-2 text-[calc(11.5px*var(--uv-ui-scale))] font-medium ${CANCEL_CLASS}`}
+                        >
+                          {advancedOpen ? "▾" : "▸"} Advanced
+                        </button>
+                        {advancedOpen ? (
+                          <div id="import-advanced" className="flex flex-col gap-2.5">
+                            <div ref={picker}>
+                              <LanguagePicker
+                                languages={languages}
+                                loadError={languagesError}
+                                arch={arch}
+                                language={language}
+                                disabled={uploading}
+                                error={languageError}
+                                onChange={(next) => {
+                                  setArch(next.arch);
+                                  setLanguage(next.language);
+                                  setCompiler(null);
+                                }}
+                              />
+                            </div>
+                            {arch !== "auto" ? (
+                              <label className="flex flex-col gap-1">
+                                <span className={`${small} text-t2`}>Compiler</span>
+                                <select
+                                  aria-label="Compiler"
+                                  value={compiler ?? ""}
+                                  disabled={uploading || language === null}
+                                  onChange={(event) => setCompiler(event.target.value || null)}
+                                  className={`h-[26px] w-full rounded-md border bg-well px-2 text-[calc(12px*var(--uv-ui-scale))] text-t1 focus:outline-none ${fieldBorder(null)}`}
+                                >
+                                  <option value="">Default</option>
+                                  {(languages?.find((entry) => entry.id === language)?.compilers ?? [])
+                                    .filter((entry) => entry.id !== "default")
+                                    .map((entry) => (
+                                      <option key={entry.id} value={entry.id}>
+                                        {entry.name}
+                                      </option>
+                                    ))}
+                                </select>
+                              </label>
+                            ) : null}
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div className="flex flex-col gap-1">
+                                <span className={`${small} text-t2`}>Loader</span>
+                                <Segmented
+                                  label="Loader"
+                                  fill
+                                  segments={[
+                                    {
+                                      id: "auto",
+                                      label: "Auto-detect",
+                                      pressed: loader === "auto",
+                                      onClick: () => !uploading && setLoader("auto"),
+                                    },
+                                    {
+                                      id: "raw",
+                                      label: "Raw binary",
+                                      pressed: loader === "raw",
+                                      onClick: () => !uploading && setLoader("raw"),
+                                    },
+                                  ]}
+                                />
+                              </div>
+                              <label className="flex flex-col gap-1">
+                                <span className={`${small} text-t2`}>Base address</span>
+                                <input
+                                  type="text"
+                                  aria-label="Base address"
+                                  aria-invalid={baseAddressError !== null}
+                                  autoComplete="off"
+                                  spellCheck={false}
+                                  placeholder="0x08000000"
+                                  value={baseAddress}
+                                  // le service refuse une adresse de base hors `Raw binary`
+                                  disabled={uploading || loader !== "raw"}
+                                  title={loader === "raw" ? undefined : "Base address applies to Raw binary imports"}
+                                  onChange={(event) => setBaseAddress(event.target.value)}
+                                  className={`h-[26px] w-full rounded-md border bg-well px-2 font-mono text-[calc(12px*var(--uv-ui-scale))] text-t1 focus:outline-none disabled:opacity-50 ${fieldBorder(baseAddressError)}`}
+                                />
+                              </label>
+                            </div>
+                            {baseAddressError ? (
+                              <p role="alert" className={`m-0 ${small} text-danger`}>
+                                {baseAddressError}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
 
