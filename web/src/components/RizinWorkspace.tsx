@@ -19,7 +19,13 @@ import { blockInfo, formatXrefs } from "../lib/block-labels";
 import { rowIndex, visualRows } from "../lib/visual-lines";
 import { TargetPreview } from "./TargetPreview";
 import { useTargetPreview } from "../lib/use-target-preview";
-import { AsmComment } from "./AsmComment";
+import { AsmComment, AsmCommentLine } from "./AsmComment";
+// G9 : éditeurs de commentaire / label / référence, gouttière de signets, flash de confirmation
+import { AddressEditors, type AddressEditor, type AddressEditorChange } from "./AddressEditors";
+import { BookmarkGutter } from "./BookmarkGutter";
+import { ReferenceSource } from "./ReferencePopover";
+import { ghidraSymbols as ghidraSymbolsClient, notifySymbolsChanged, type BookmarkType } from "../api/ghidra-symbols";
+import { FLASH_CLASS, FLASH_MS } from "../lib/flash";
 import type { InlineRefInspector } from "./InlineRefPopover";
 import { createRefDetailsLoader, functionAddress as idToAddress } from "../lib/ref-details";
 import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
@@ -239,6 +245,8 @@ export interface RizinWorkspaceProps {
    * split), jusqu'à la prochaine navigation (changement d'adresse demandée).
    */
   refMark?: { id: string; address: string } | null;
+  /** G9 : type du signet par adresse (gouttière de 18 px, fournie par le panneau Bookmarks). */
+  bookmarkTypes?: ReadonlyMap<string, BookmarkType>;
   /** Split view (état venu de l'espace de travail). */
   split?: boolean;
   /** Vue choisie dans la **barre unique** de `Workspace`. */
@@ -301,6 +309,7 @@ export function RizinWorkspace({
   codeTools = null,
   engine = "rizin",
   capabilities = PERMISSIVE_GATE,
+  bookmarkTypes,
   graph: graphProp,
   onGraphChange,
   onOpenListing,
@@ -343,6 +352,10 @@ export function RizinWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
+  // G9 (Ghidra) : éditeur d'adresse ouvert (commentaire à 5 types, label, référence) et ligne qui clignote
+  const [addressEditor, setAddressEditor] = useState<AddressEditor | null>(null);
+  const [flashAddress, setFlashAddress] = useState<string | null>(null);
+  const ghidraSymbols = engine === "ghidra";
   /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
   const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const layout = useLayoutPrefs();
@@ -636,8 +649,11 @@ export function RizinWorkspace({
     () => visualRows(asmLines, blocks, (address) => {
       const instruction = instructions.find((entry) => entry.address.toLowerCase() === address);
       return instruction?.label ?? null;
+    }, {
+      commentsOf: (address) => instructions.find((entry) => entry.address.toLowerCase() === address)?.comments,
+      userLabels: engine === "ghidra",
     }),
-    [asmLines, blocks, instructions],
+    [asmLines, blocks, instructions, engine],
   );
   const visualIndex = useMemo(() => rowIndex(visual), [visual]);
   /** Indice **visuel** de la sélection (les labels et séparateurs décalent). */
@@ -792,6 +808,48 @@ export function RizinWorkspace({
     [index, instructions],
   );
 
+  /** G9 : un commentaire, un label ou une référence a changé — la ligne se met à jour et clignote (SPEC § 3). */
+  const onAddressEditorDone = useCallback((change: AddressEditorChange) => {
+    setAddressEditor(null);
+    if (change.type === "comment" || change.type === "label") {
+      setDisasm((previous) =>
+        previous
+          ? {
+              ...previous,
+              instructions: previous.instructions.map((instruction) => {
+                if (instruction.address.toLowerCase() !== change.address.toLowerCase()) return instruction;
+                if (change.type === "label") {
+                  return { ...instruction, label: change.action === "delete-name" ? undefined : change.name };
+                }
+                const comments = { ...(instruction.comments ?? {}) };
+                if (change.text.trim() === "") delete comments[change.kind];
+                else comments[change.kind] = change.text;
+                return {
+                  ...instruction,
+                  comments: Object.keys(comments).length > 0 ? comments : undefined,
+                  ...(change.kind === "eol" ? { comment: change.text.trim() === "" ? undefined : change.text } : {}),
+                };
+              }),
+            }
+          : previous,
+      );
+    }
+    setFlashAddress(change.address);
+    window.setTimeout(() => setFlashAddress((current) => (current === change.address ? null : current)), FLASH_MS);
+    (scroller.current ?? cScroller.current)?.focus({ preventScroll: true });
+  }, []);
+
+  /** G9 : « Delete label » du menu — pas d'éditeur, l'écriture passe par le client puis les vues se rechargent. */
+  const ghidraDeleteLabel = useCallback(async (address: string, name: string) => {
+    try {
+      await ghidraSymbolsClient.label("delete-name", address, name);
+      notifySymbolsChanged();
+      onAddressEditorDone({ type: "label", address, action: "delete-name", name: "" });
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [onAddressEditorDone]);
+
   const submitComment = useCallback(async () => {
     if (!comment) return;
     try {
@@ -843,7 +901,7 @@ export function RizinWorkspace({
   const [lastNumberPosition, setLastNumberPosition] = useState<number | null>(null);
   const [addressXrefs, setAddressXrefs] = useState<{
     address: string;
-    refs: { kind: string; address: string; text?: string; function?: string }[];
+    refs: { kind: string; address: string; text?: string; function?: string; source?: "auto" | "manual"; comment?: string }[];
   } | null>(null);
 
   // à l'ouverture du panneau Xrefs, le focus passe dans la liste
@@ -1589,7 +1647,7 @@ export function RizinWorkspace({
         if (event.key === "Escape") setGoTo(null);
         return;
       }
-      if (comment) return;
+      if (comment || addressEditor) return; // G9 : l'éditeur d'adresse ouvert capture le clavier
       if (decompilerAdvanced.handleKey(event)) return; // G8 : Shift+S (slice), Échap (efface le slice)
       if (event.key.toLowerCase() === "x" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
@@ -1688,6 +1746,11 @@ export function RizinWorkspace({
           return;
         case ";":
           event.preventDefault();
+          if (current && ghidraSymbols && capabilities.can("address", "comment")) {
+            // G9 : le sélecteur des 5 types remplace le champ en place
+            setAddressEditor({ type: "comment", address: current.address });
+            return;
+          }
           if (current) setComment({ address: current.address, value: current.comment ?? "", error: null });
           return;
         case "g":
@@ -1730,6 +1793,12 @@ export function RizinWorkspace({
         case "N":
         case "y":
         case "Y":
+          // G9 : `N` sur une ligne de l'ASM Ghidra crée ou renomme le label de l'adresse
+          if (ghidraSymbols && view !== "c" && current && event.key === "n" && capabilities.can("address", "create-name")) {
+            event.preventDefault();
+            setAddressEditor({ type: "label", address: current.address, name: current.label ?? null });
+            return;
+          }
           event.preventDefault();
           void editName(event.key.toLowerCase() === "y" ? "retype" : "rename");
           return;
@@ -1766,8 +1835,11 @@ export function RizinWorkspace({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
+    addressEditor,
     addressXrefs,
     capabilities,
+    ghidraSymbols,
+    view,
     decompilerAdvanced.handleKey,
     functionPanel,
     highlight,
@@ -1817,6 +1889,13 @@ export function RizinWorkspace({
           </div>
         );
       }
+      if (row.type === "comment") {
+        return (
+          <div key={row.key} data-visual="comment" data-asm-layout="row" style={{ height: ROW_HEIGHT }}>
+            <AsmCommentLine kind={row.kind} text={row.text} first={row.first} last={row.last} height={ROW_HEIGHT} />
+          </div>
+        );
+      }
       if (row.type === "label") {
         return (
           <div
@@ -1828,11 +1907,12 @@ export function RizinWorkspace({
             className="uv-code flex items-center gap-2 whitespace-pre"
             style={{ height: ROW_HEIGHT }}
           >
-            <span className="text-lilac-beam">{row.label}:</span>
-            <span className="text-dim-fog">{`; ${formatXrefs(row.info.xrefs)}`}</span>
+            <span className={row.user ? "text-amber font-semibold" : "text-lilac-beam"}>{row.label}:</span>
+            {row.info.xrefs.length > 0 ? <span className="text-dim-fog">{`; ${formatXrefs(row.info.xrefs)}`}</span> : null}
           </div>
         );
       }
+      if (row.type !== "insn") return null;
       const instruction = instructions[row.index];
       return instruction ? renderInstruction(instruction) : null;
     });
@@ -1866,6 +1946,7 @@ export function RizinWorkspace({
                 ? "bg-elevated"
                 : "",
           patched ? "uv-patched" : "",
+          flashAddress === instruction.address ? FLASH_CLASS : "",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -1877,6 +1958,7 @@ export function RizinWorkspace({
           covered={emuCoverage.includes(instruction.address)}
           onBreakpointMenu={onEmuBreakpointMenu}
         />
+        <BookmarkGutter type={bookmarkTypes?.get(instruction.address)} />
         <span className="uv-asm-addr ml-2">
           {formatIdaAddress(".text", instruction.address, compactAddress)}
         </span>
@@ -1999,6 +2081,8 @@ export function RizinWorkspace({
         ) : (
           <AsmComment
             comment={instruction.comment ?? null}
+            comments={instruction.comments ?? null}
+            repeatedFrom={instruction.repeatedFrom ?? null}
             ref={instruction.ref ?? null}
             mnemonicText={`${instruction.mnemonic} ${instruction.operands}`}
             explain={explain}
@@ -2577,6 +2661,8 @@ export function RizinWorkspace({
                   className="w-full text-left hover:text-soft-quartz"
                 >
                   {ref.kind} {ref.address} {ref.text ?? ""}
+                  {ref.source ? <> <ReferenceSource source={ref.source} /></> : null}
+                  {ref.comment ? <span data-xref-comment className="text-t3">{` ; ${ref.comment}`}</span> : null}
                 </button>
               </li>
             ))}
@@ -2615,6 +2701,12 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
+      <AddressEditors
+        editor={addressEditor}
+        commentsOf={(address) => instructions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.comments}
+        onClose={() => setAddressEditor(null)}
+        onDone={onAddressEditorDone}
+      />
       {editor && !(editor.action === "signature" && engine === "rizin") ? (
         <EditorModal label={`${editorTitle(editor.action, editorTargetKind(editor.target))} editor`} onCancel={() => setEditor(null)}>
           <InlineEditor
@@ -2799,10 +2891,40 @@ export function RizinWorkspace({
         if (m.comment) {
           edition.push(
             <MenuItem key="comment" shortcut={isAddress ? ";" : undefined}
-              onClick={() => { close(); void openEditor("comment", m.target, m.text); }}>
-              {isAddress ? "Comment" : "Comment function…"}
+              onClick={() => {
+                close();
+                if (isAddress && ghidraSymbols) setAddressEditor({ type: "comment", address: m.target.replace("/address/", "") });
+                else void openEditor("comment", m.target, m.text);
+              }}>
+              {isAddress ? (ghidraSymbols ? "Edit comment…" : "Comment") : "Comment function…"}
             </MenuItem>,
           );
+        }
+        // G9 (Ghidra) : label, référence manuelle, commentaire à 5 types sur une adresse
+        if (isAddress && ghidraSymbols) {
+          const address = m.target.replace("/address/", "");
+          const row = instructions.find((entry) => entry.address.toLowerCase() === address.toLowerCase());
+          if (capabilities.can("address", "create-name")) {
+            edition.push(
+              <MenuItem key="label" shortcut="N" onClick={() => { close(); setAddressEditor({ type: "label", address, name: row?.label ?? null }); }}>
+                {row?.label ? "Rename label…" : "Create label…"}
+              </MenuItem>,
+            );
+          }
+          if (row?.label && capabilities.can("address", "delete-name")) {
+            destructive.push(
+              <MenuItem key="label-delete" danger onClick={() => { close(); void ghidraDeleteLabel(address, row.label ?? ""); }}>
+                Delete label
+              </MenuItem>,
+            );
+          }
+          if (capabilities.can("symbols", "reference-add")) {
+            edition.push(
+              <MenuItem key="add-reference" onClick={() => { close(); setAddressEditor({ type: "reference", address, target: row?.target ?? null, anchor: { x: m.x, y: m.y } }); }}>
+                Add reference…
+              </MenuItem>,
+            );
+          }
         }
         if (m.retype) {
           edition.push(

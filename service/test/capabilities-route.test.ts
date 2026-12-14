@@ -155,7 +155,8 @@ describe("refus sur un projet ghidra : codes et messages inchangés", () => {
 	// `set-cc`, `noreturn` et `clear-noreturn` ne sont plus refusés pour ghidra depuis G7 (session `function.set`) :
 	// voir `ghidra-function-routes.test.ts`. `inline` et `varargs` restent refusés pour rizin (même fichier).
 
-	for (const action of ["create-global", "convert-global", "rename-global", "retype-global", "delete-global", "rename-flag"]) {
+	// `rename-global` et `rename-flag` passent par la session Ghidra depuis G9 (voir ghidra-symbols-routes.test.ts).
+	for (const action of ["create-global", "convert-global", "retype-global", "delete-global"]) {
 		test(`POST /edits ${action} (famille global)`, async () => {
 			const app = await ghidraApp();
 			refused(

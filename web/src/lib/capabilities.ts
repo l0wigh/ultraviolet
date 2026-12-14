@@ -11,6 +11,18 @@
  */
 import { API_BASE } from "../api/service";
 
+/** Familles de capacités publiées par le service (`service/src/capabilities.ts`) ; `symbols` : arbre, signets, références (G9). */
+export type CapabilityFamily =
+  | "function"
+  | "local-variable"
+  | "global"
+  | "segment"
+  | "address"
+  | "type"
+  | "decompiler"
+  | "command"
+  | "symbols";
+
 /** Corps de `GET /api/uv/capabilities` : `{ engine, actions: { <famille>: [<action>…] } }`. */
 export interface Capabilities {
   engine: string;
@@ -67,6 +79,11 @@ export function actionFamily(action: string, target: string): string {
     case "edit-type":
     case "delete-type":
       return "type";
+    case "bookmark-add":
+    case "bookmark-delete":
+    case "reference-add":
+    case "reference-delete":
+      return "symbols";
     case "disassemble":
     case "undefine":
     case "define-data":

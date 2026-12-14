@@ -7,6 +7,8 @@
  * quels par la couche API : c'est le rendu qui les nettoie, jamais la source.
  */
 
+import type { LineComments, RepeatedFrom } from "./ghidra-symbols";
+
 /** `index` : statut porté par l'index du service (rizin et Ghidra). */
 export type SourceKind = "index" | "daemon";
 
@@ -160,6 +162,10 @@ export interface LinearLine {
   function: string | null;
   kind: "code" | "data" | "undefined";
   comment?: string;
+  /** G9 : les cinq commentaires distincts de la ligne (absent si aucun). */
+  comments?: LineComments;
+  /** G9 : commentaires repeatable des adresses référencées par la ligne. */
+  repeatedFrom?: RepeatedFrom[];
 }
 
 export interface LinearListing {
@@ -324,7 +330,14 @@ export type EditAction =
 	| "rename-flag"
 	| "create-type"
 	| "edit-type"
-	| "delete-type";
+	| "delete-type"
+	// G9 : labels, signets et références manuelles (moteur Ghidra)
+	| "create-name"
+	| "delete-name"
+	| "bookmark-add"
+	| "bookmark-delete"
+	| "reference-add"
+	| "reference-delete";
 
 /** État d'une fonction rizin pour le menu contextuel (T3). */
 export interface RzFunctionInfo {
@@ -547,6 +560,10 @@ export interface DisasmLine {
   bytes: string;
   /** Commentaire utilisateur courant. */
   comment?: string;
+  /** G9 : les cinq commentaires distincts de la ligne (absent si aucun). */
+  comments?: LineComments;
+  /** G9 : commentaires repeatable des adresses référencées par la ligne. */
+  repeatedFrom?: RepeatedFrom[];
 }
 
 export interface DisasmLines {
@@ -560,6 +577,12 @@ export interface AddressRef {
   function: string;
   address: string;
   text: string;
+  /** G9 : `manual` = référence posée par l'utilisateur (supprimable). Absent : `auto`. */
+  source?: "auto" | "manual";
+  /** G9 : opérande de la référence (`-1` ou absent : aucun). */
+  operandIndex?: number;
+  /** G9 : commentaire repeatable de l'adresse demandée. */
+  comment?: string;
 }
 
 export interface AddressXrefs {
@@ -721,6 +744,10 @@ export interface RzInstruction {
   tokens?: { text: string; token: string }[];
   /** Commentaire utilisateur. */
   comment?: string;
+  /** G9 : les cinq commentaires distincts de la ligne (absent si aucun). */
+  comments?: LineComments;
+  /** G9 : commentaires repeatable des adresses référencées par la ligne. */
+  repeatedFrom?: RepeatedFrom[];
   /** Nom de bloc si l'adresse est une cible de saut. */
   label?: string;
   /** Chaîne ou donnée pointée par un opérande (V5, facultatif). */

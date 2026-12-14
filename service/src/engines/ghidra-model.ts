@@ -127,7 +127,7 @@ export interface GhidraModel {
 	globals: { address: string; name: string; type: string; size: number }[];
 	literals: GhidraLiteral[];
 	calls: GhidraCall[];
-	xrefs: { from: string; to: string; type: string; isCall?: boolean; targetFunction?: string | null }[];
+	xrefs: { from: string; to: string; type: string; isCall?: boolean; targetFunction?: string | null; source?: "auto" | "manual"; operandIndex?: number }[];
 	disasm: { entry: string; lines: GhidraInstruction[] }[];
 	stats?: { functionsWithTokenAddresses?: number };
 }
@@ -658,7 +658,10 @@ export function ghidraRefCounts(model: GhidraModel, map: AddressMap): Map<number
  * saut (`UNCONDITIONAL_JUMP`, `CONDITIONAL_JUMP`, `COMPUTED_JUMP`, `FLOW`…) →
  * `jump`, tout le reste (données, paramètres, lectures/écritures) → `data`.
  */
-export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: number): AddressRef[] {
+/** `AddressRef` + origine de la référence (G9) : `source`, `operandIndex` ; `comment` (repeatable) est ajouté par le service. */
+export type GhidraAddressRef = AddressRef & { source: "auto" | "manual"; operandIndex?: number; comment?: string };
+
+export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: number): GhidraAddressRef[] {
 	const ranges = functionRanges(model, map);
 	const text = new Map<number, string>();
 	for (const fn of model.disasm) {
@@ -669,7 +672,7 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 			}
 		}
 	}
-	const refs: AddressRef[] = [];
+	const refs: GhidraAddressRef[] = [];
 	for (const xref of model.xrefs) {
 		const from = parseHex(xref.from);
 		const to = parseHex(xref.to);
@@ -690,6 +693,9 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 			function: owner?.id ?? "",
 			address: `0x${site.toString(16)}`,
 			text: text.get(site) ?? "",
+			// Modèle d'avant G9 : pas de `source` → `auto` (aucune référence manuelle n'existait).
+			source: xref.source === "manual" ? "manual" : "auto",
+			...(typeof xref.operandIndex === "number" ? { operandIndex: xref.operandIndex } : {}),
 		});
 	}
 	return refs.sort((a, b) => a.address.localeCompare(b.address));

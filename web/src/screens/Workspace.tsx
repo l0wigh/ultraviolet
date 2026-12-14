@@ -45,6 +45,8 @@ import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
+import { addressTypeMap, useBookmarks } from "../lib/use-bookmarks";
+import { BookmarkQuickAdd } from "../components/BookmarkQuickAdd";
 import { useDecompileProgress } from "../lib/useDecompileProgress";
 
 type Tab = "c" | "disassembly" | "hex" | "listing";
@@ -433,6 +435,9 @@ export function Workspace({
    */
   const capabilityStore = useMemo(() => new CapabilityStore(), [projectId]);
   const capabilityGate = useMemo(() => createCapabilityGate(capabilities, capabilityStore), [capabilities, capabilityStore]);
+  // signets (G9) : le type le plus grave par adresse alimente la gouttière de l'ASM (Listing et C/ASM)
+  const bookmarkFeed = useBookmarks(engine === "ghidra" && capabilityGate.can("symbols", "bookmarks"), `${projectId}:${status?.epoch ?? 0}:${reloadTick}`);
+  const bookmarkTypes = useMemo(() => addressTypeMap(bookmarkFeed.typeByAddress), [bookmarkFeed.typeByAddress]);
 
   /** `ensureSelectedStillExists`, défini plus bas : les éditions qui suppriment la fonction affichée l'appellent. */
   const ensureSelectedRef = useRef<() => Promise<void>>(async () => undefined);
@@ -936,6 +941,29 @@ export function Workspace({
     return { low, high: high + 0x4000n };
   }, [functions]);
 
+  /** Signet, méthode ou label : la fonction qui contient l'adresse (vue C/ASM), sinon le Listing. */
+  const goToSymbolAddress = useCallback(
+    (address: string) => {
+      let target: bigint;
+      try {
+        target = BigInt(address);
+      } catch {
+        return;
+      }
+      const owner = functions.find((entry) => {
+        try {
+          const start = BigInt(entry.address);
+          return target >= start && target < start + BigInt(Math.max(entry.size, 1));
+        } catch {
+          return false;
+        }
+      });
+      if (owner) openFunctionAt(owner.id, address);
+      else openListing(address);
+    },
+    [functions, openFunctionAt, openListing],
+  );
+
   const followEmuAddress = useCallback(
     (value: string) => {
       let address: bigint;
@@ -1061,6 +1089,8 @@ export function Workspace({
   const renderListing = (sidePane: boolean, at: string) => (
     <LinearListing
       capabilities={capabilityGate}
+      engine={engine}
+      bookmarkTypes={bookmarkTypes}
       sidePane={sidePane}
                     emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                     emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
@@ -1444,6 +1474,7 @@ export function Workspace({
           onRevertPatch={(id) => void revertPatch(id)}
           onRevertAllPatches={() => void revertAllPatches()}
           onOpenPatch={(address) => openListing(address)}
+          onGoToAddress={goToSymbolAddress}
           exportBinaryHref={service.patchExportUrl()}
           exportDifHref={service.patchExportUrl("dif")}
           loadingFunctions={loading}
@@ -1469,6 +1500,7 @@ export function Workspace({
             ) : current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 capabilities={capabilityGate}
+                bookmarkTypes={bookmarkTypes}
                 graph={graph}
                 onGraphChange={setGraph}
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
@@ -1570,6 +1602,9 @@ export function Workspace({
 
         </section>
       </div>
+
+      {/* Ctrl+D : popover de signet (Ghidra) */}
+      <BookmarkQuickAdd engine={engine} capabilities={capabilityGate} epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`} />
 
       {/* Dock du bas : un seul îlot `--dock-bg` (barre de patch + ligne de commande) */}
       {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}

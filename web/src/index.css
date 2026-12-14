@@ -783,3 +783,46 @@ html[data-theme="light"] .bg-uv-solid {
 [data-row][data-ref-mark="true"] {
   background-color: color-mix(in oklab, var(--color-horizon-glow) 20%, transparent);
 }
+
+/* flash de confirmation d'un signet posé (SPEC § 3) : 400 ms plein, puis fondu de 450 ms.
+   Le script (`flashRow`) bascule `data-uv-flash` de « on » à « fade », puis le retire. */
+[data-row][data-uv-flash="on"] {
+  background-color: color-mix(in oklab, var(--color-horizon-glow) 28%, transparent);
+}
+
+[data-row][data-uv-flash="fade"] {
+  background-color: transparent;
+  transition: background-color 450ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-row][data-uv-flash="fade"] {
+    transition: none;
+  }
+}
+
+/* G9 : flash de confirmation d'un commentaire, d'un signet ou d'un label (SPEC § 3) : la ligne cible reste
+   teintée 400 ms avec un contour, puis s'efface en 450 ms (850 ms au total ; 47 % ≈ 400 ms). Le script
+   (`flashElement`, `lib/flash.ts`) pose la classe et la retire à la fin de l'animation. */
+@keyframes uv-flash {
+  0%,
+  47% {
+    background-color: color-mix(in oklab, var(--color-horizon-glow) 22%, transparent);
+    outline: 1px solid var(--color-horizon-glow);
+  }
+  100% {
+    background-color: transparent;
+    outline: 1px solid transparent;
+  }
+}
+
+.uv-flash {
+  animation: uv-flash 850ms ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uv-flash {
+    animation-duration: 400ms;
+  }
+}
+

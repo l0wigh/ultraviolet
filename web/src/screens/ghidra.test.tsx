@@ -184,7 +184,7 @@ it("clic droit sur une instruction → Comment appelle onEdit(comment, /address/
   const row = view.container.querySelector("[data-row]") as HTMLElement;
   const { fireEvent } = await import("@testing-library/react");
   fireEvent.contextMenu(row, { clientX: 30, clientY: 40 });
-  const item = await screen.findByRole("menuitem", { name: "Comment" });
+  const item = await screen.findByRole("menuitem", { name: "Edit comment…" });
   await user.click(item);
   const field = (await screen.findByLabelText("Comment")) as HTMLTextAreaElement;
   fireEvent.change(field, { target: { value: "instr" } });

@@ -16,12 +16,13 @@ G3 du plan Ghidra. Un seul endroit décrit ce que chaque moteur sait faire : la 
   "actions": {
     "function": ["rename", "comment", "signature", "create-function", "delete-function", "set-cc", "noreturn", "clear-noreturn", "inline", "varargs", "attributes", "frame", "edit-frame"],
     "local-variable": ["rename", "retype", "split-var", "merge-vars"],
-    "global": ["rename", "retype"],
+    "global": ["rename", "retype", "rename-global", "rename-flag"],
     "segment": ["rename"],
-    "address": ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"],
+    "address": ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override", "create-name", "delete-name", "rename-flag"],
     "type": ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
     "decompiler": ["options", "slice"],
-    "command": ["uv"]
+    "command": ["uv"],
+    "symbols": ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"]
   }
 }
 ```
@@ -70,6 +71,8 @@ Actions qui ne sont pas des `action` d'édition :
 | `type` / `list`, `get`, `apply-type`, `auto-struct`, `import-header`, `archives` | Ghidra (G6) : `GET /api/uv/types[/<path>]`, `POST /api/uv/types/apply`, `/auto-struct`, `/parse-header`, `GET /api/uv/types/archives`, `POST /api/uv/types/archives/apply` (`docs/CONTRACT-types.md`) ; la liste de ghidra n'a pas `info` |
 | `decompiler` / `options` | Rizin : `GET` et `PUT /api/uv/rizin/options` ; Ghidra (G8) : `GET` et `PUT /api/uv/decompiler/options` (`docs/CONTRACT-decompiler-advanced.md`) |
 | `decompiler` / `slice` | Ghidra (G8) : `GET /api/uv/decompile/slice` |
+| `symbols` (G9) | Ghidra : `tree` = `GET /api/uv/symbols/tree` ; `bookmarks` = `GET /api/uv/bookmarks` ; `bookmark-add` / `bookmark-delete` = `POST` / `DELETE /api/uv/bookmarks` ; `reference-add` / `reference-delete` = `POST` / `DELETE /api/uv/references` ; `comment-kinds` = `kind` (`eol`, `pre`, `post`, `plate`, `repeatable`) du `comment` d'adresse. Rizin : `[]` (`docs/CONTRACT-symbols.md`) |
+| `address` / `create-name`, `delete-name`, `rename-flag` ; `global` / `rename-global`, `rename-flag` | Ghidra (G9) : labels, actions de `POST /api/uv/edits` (`docs/CONTRACT-symbols.md` §2.1) |
 | `address` / `convert`, `equate`, `call-override` ; `local-variable` / `split-var`, `merge-vars` | Ghidra (G8) : actions de `POST /api/uv/edits` (`docs/CONTRACT-decompiler-advanced.md`) |
 | `command` / `uv` | le langage `uv>` |
 | `command` / `native` | une commande native rizin gardée (`rz …`, mode `rizin`) |
@@ -89,6 +92,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `type` | `create-type`, `edit-type`, `delete-type`, `info` |
 | `decompiler` | `options` |
 | `command` | `uv`, `native`, `rz` |
+| `symbols` | — |
 
 ### ghidra
 
@@ -96,12 +100,13 @@ Actions qui ne sont pas des `action` d'édition :
 |---|---|
 | `function` | `rename`, `comment`, `signature`, `create-function`, `delete-function`, `set-cc`, `noreturn`, `clear-noreturn`, `inline`, `varargs`, `attributes`, `frame`, `edit-frame` |
 | `local-variable` | `rename`, `retype`, `split-var`, `merge-vars` |
-| `global` | `rename`, `retype` |
+| `global` | `rename`, `retype`, `rename-global`, `rename-flag` |
 | `segment` | `rename` |
-| `address` | `comment`, `disassemble`, `undefine`, `define-data`, `define-string`, `convert`, `equate`, `call-override` |
+| `address` | `comment`, `disassemble`, `undefine`, `define-data`, `define-string`, `convert`, `equate`, `call-override`, `create-name`, `delete-name`, `rename-flag` |
 | `type` | `list`, `get`, `create-type`, `edit-type`, `delete-type`, `apply-type`, `auto-struct`, `import-header`, `archives`, `target-type` |
 | `decompiler` | `options`, `slice` |
 | `command` | `uv` |
+| `symbols` | `tree`, `bookmarks`, `bookmark-add`, `bookmark-delete`, `reference-add`, `reference-delete`, `comment-kinds` |
 
 `global` n'a pas les mêmes noms d'un moteur à l'autre : c'est le format du fil. Rizin édite une globale par `/address/…` avec `rename-global`, `retype-global`… ; ghidra par `/global/0x…` avec `rename` et `retype`. La table dit ce que chaque moteur **accepte**.
 
@@ -116,7 +121,7 @@ Une action absente de la table pour le moteur du projet reste refusée **comme a
 | `POST /edits` : `disassemble` | `address` / `disassemble` | `422 unsupported-for-engine` : `"disassemble" is not available for the rizin engine.` |
 | `POST /edits` : `set-cc`, `noreturn`, `clear-noreturn` | `function` / l'action | accepté par ghidra depuis G7 (session `function.set`) ; `422 unsupported-for-engine` pour un moteur qui ne l'accorde pas |
 | `POST /edits` : `inline`, `varargs` ; `GET /functions/<id>/attributes`, `GET`/`POST /functions/<id>/frame` ; `GET /types/target` | `function` ou `type` / l'action | `422 unsupported-for-engine` sur un projet rizin (`"inline" is not available for the rizin engine.`, `Function attributes and the stack frame are only available for ghidra projects.`) |
-| `POST /edits` : actions globales | `global` / l'action | `422 unsupported-for-engine` : `Global/data edits are only available for rizin projects.` |
+| `POST /edits` : actions globales | `global` / l'action | `422 unsupported-for-engine` : `Global/data edits are only available for rizin projects.` (ghidra : `rename-global` et `rename-flag` depuis G9) |
 | `POST /edits` : actions de type | `type` / l'action | `422 unsupported-for-engine` : `Type edits are only available for rizin projects.` (ghidra : accepté depuis G6, mêmes `create-type` / `edit-type` / `delete-type`) |
 | Routes `/api/uv/types…` de ghidra (G6) | `type` / l'action de la route | projet rizin : `422 unsupported-for-engine` : `The Data Type Manager is only available for ghidra projects.` |
 | `POST /edits` : `signature` (garde de rétrécissement de type) | `function` / `signature` | `501 not-implemented-for-engine` : `Full signature editing is only available for the ghidra engine.` Inatteignable aujourd'hui : les deux moteurs la prennent. |

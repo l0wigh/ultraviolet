@@ -45,7 +45,8 @@
         "uv",
         "native",
         "rz"
-      ]
+      ],
+      "symbols": []
     }
   },
   "ghidra": {
@@ -74,7 +75,9 @@
       ],
       "global": [
         "rename",
-        "retype"
+        "retype",
+        "rename-global",
+        "rename-flag"
       ],
       "segment": [
         "rename"
@@ -87,7 +90,10 @@
         "define-string",
         "convert",
         "equate",
-        "call-override"
+        "call-override",
+        "create-name",
+        "delete-name",
+        "rename-flag"
       ],
       "type": [
         "list",
@@ -107,6 +113,15 @@
       ],
       "command": [
         "uv"
+      ],
+      "symbols": [
+        "tree",
+        "bookmarks",
+        "bookmark-add",
+        "bookmark-delete",
+        "reference-add",
+        "reference-delete",
+        "comment-kinds"
       ]
     }
   }
