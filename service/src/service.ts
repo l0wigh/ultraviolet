@@ -66,6 +66,23 @@ import {
 	type FunctionAttributeAction,
 } from "./engines/ghidra-function";
 import {
+	DECOMPILER_ERROR_STATUS,
+	buildEditPlan,
+	editLabel,
+	isDecompilerAction,
+	journalTarget,
+	optionsBody,
+	parseOptionsRequest,
+	parseOutcome,
+	parseSliceQuery,
+	parseVariableTarget,
+	replayPlan as decompilerReplayPlan,
+	restorePayload,
+	sameOptions,
+	sliceTokens,
+	type DecompilerAction,
+} from "./engines/ghidra-decompiler";
+import {
 	MAX_HEADER_BYTES,
 	TYPE_ERROR_STATUS,
 	type TypeAction,
@@ -721,6 +738,11 @@ export class UltravioletService {
 			analyze: process.env.UV_GHIDRA_ANALYZE ?? "/ghidra/support/analyzeHeadless",
 			scripts: process.env.UV_GHIDRA_SCRIPTS ?? "/app/ghidra-scripts",
 			log: (message) => console.error(`[ghidra] ${message}`),
+			// Options du décompilateur (G8) : rejouées à l'ouverture de chaque session du projet.
+			sessionInit: (projectId) => {
+				const stored = this.#decompilerStoredOptions(projectId);
+				return Object.keys(stored).length > 0 ? stored : null;
+			},
 		});
 		return this.#ghidra;
 	}
@@ -1170,6 +1192,7 @@ export class UltravioletService {
 		}
 		if (isTypeAction(entry.action)) return this.#typesStep(activeId, direction, history, entry);
 		if (isFunctionAction(entry.action)) return this.#functionStep(activeId, direction, history, entry);
+		if (isDecompilerAction(entry.action)) return this.#decompilerStep(activeId, direction, history, entry);
 		const intent = direction === "undo" ? invertEdit(entry) : replayEdit(entry);
 		if (!intent) return apiError("history-conflict", "This entry cannot be replayed.", 409);
 		const context = await this.#ghidraContext();
@@ -1247,7 +1270,10 @@ export class UltravioletService {
 	}
 
 	/** Projet ghidra actif prêt pour une route de types, ou la réponse d'erreur (409 / 422 / 503). */
-	async #typesContext(action: string, family: "type" | "function" = "type"): Promise<TypesContext | Response> {
+	async #typesContext(
+		action: string,
+		family: "type" | "function" | "address" | "local-variable" | "decompiler" = "type",
+	): Promise<TypesContext | Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		// rizin accorde aussi `create-type`… (via `/edits`) : les routes `/types…` sont propres à ghidra.
@@ -1256,7 +1282,9 @@ export class UltravioletService {
 				"unsupported-for-engine",
 				family === "function"
 					? "Function attributes and the stack frame are only available for ghidra projects."
-					: "The Data Type Manager is only available for ghidra projects.",
+					: family === "type"
+						? "The Data Type Manager is only available for ghidra projects."
+						: "The advanced decompiler is only available for ghidra projects.",
 				422,
 			);
 		}
@@ -1272,7 +1300,7 @@ export class UltravioletService {
 		if (!(error instanceof SessionError)) throw error;
 		const { code, message, ...extra } = error.body as Record<string, unknown>;
 		const name = String(code);
-		const status = TYPE_ERROR_STATUS[name] ?? FUNCTION_ERROR_STATUS[name] ?? 500;
+		const status = TYPE_ERROR_STATUS[name] ?? FUNCTION_ERROR_STATUS[name] ?? DECOMPILER_ERROR_STATUS[name] ?? 500;
 		return apiError(name, String(message), status, name === "invalid-declaration" ? { line: 0, column: 0, ...extra } : extra);
 	}
 
@@ -1701,6 +1729,148 @@ export class UltravioletService {
 				? attributeText(result.before) !== attributeText(result.after)
 				: !sameVariable(parseVariable(result.before), parseVariable(result.after));
 		if (changed) await this.#ghidraEngine().reexport(activeId, context.path);
+		const next =
+			direction === "undo"
+				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
+				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
+		this.#history.save(activeId, next);
+		this.#bumpEpoch(activeId);
+		return json({ action: entry.action, target: entry.target, engine: "ghidra", code: null, ...this.#ghidraState(activeId) });
+	}
+
+	// ------------------------------------------------------------------ décompileur avancé (G8)
+
+	/** Options du décompileur stockées pour le projet : seulement celles qui diffèrent des défauts (`{}` = défauts). */
+	#decompilerStoredOptions(projectId: string): Record<string, unknown> {
+		const stored = this.#readProjectJson<unknown>(projectId, "decompiler-options.json");
+		return typeof stored === "object" && stored !== null && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
+	}
+
+	/** `GET /api/uv/decompiler/options` — options effectives, défauts et bornes. Session : `decompiler.options`. */
+	async decompilerOptions(): Promise<Response> {
+		const context = await this.#typesContext("options", "decompiler");
+		if (context instanceof Response) return context;
+		const result = await this.#typesCall(context, "decompiler.options", {});
+		if (result instanceof Response) return result;
+		return json(optionsBody(result));
+	}
+
+	/**
+	 * `PUT /api/uv/decompiler/options` — `{ options }` ou `{ reset: true }`. Valide, applique, persiste (`decompiler-options.json`),
+	 * invalide le C du projet. Les options sont un réglage, pas une édition : aucune entrée de journal.
+	 */
+	async setDecompilerOptions(request: Request): Promise<Response> {
+		const context = await this.#typesContext("options", "decompiler");
+		if (context instanceof Response) return context;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		const parsed = parseOptionsRequest(body);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, DECOMPILER_ERROR_STATUS[parsed.code] ?? 400);
+		const previous = await this.#typesCall(context, "decompiler.options", {});
+		if (previous instanceof Response) return previous;
+		const result = await this.#typesCall(context, "decompiler.options", parsed.reset ? { reset: true } : { options: parsed.options });
+		if (result instanceof Response) return result;
+		const options = (result.options ?? {}) as Record<string, unknown>;
+		const defaults = (result.defaults ?? {}) as Record<string, unknown>;
+		const changed = Object.fromEntries(Object.entries(options).filter(([key, value]) => value !== defaults[key]));
+		this.#writeProjectJson(context.id, "decompiler-options.json", changed);
+		if (!sameOptions(previous.options, result.options)) {
+			this.#ghidraEngine().invalidateDecompiled(context.id, context.path);
+			this.#bumpEpoch(context.id);
+		}
+		return json(optionsBody(result));
+	}
+
+	/** `GET /api/uv/decompile/slice` — jetons du C touchés par le slice d'une variable. Session : `decompiler.slice`. */
+	async decompileSlice(params: URLSearchParams): Promise<Response> {
+		const query = parseSliceQuery(params);
+		if (!query.ok) return apiError(query.code, query.message, DECOMPILER_ERROR_STATUS[query.code] ?? 400);
+		const context = await this.#typesContext("slice", "decompiler");
+		if (context instanceof Response) return context;
+		const fn = this.#functionOfId(query.function, context);
+		if (fn instanceof Response) return fn;
+		const known = ghidraFunction(context.model, context.map, query.function);
+		if (!known) return apiError("function-not-found", `Unknown function "${query.function}".`, 404);
+		if (!(await this.#ghidraEnsureDecompiled(context, known.fn.entry))) {
+			return apiError("engine-down", "The Ghidra decompiler did not answer for this function.", 503);
+		}
+		const result = await this.#typesCall(context, "decompiler.slice", { function: fn.ghidra, token: query.token, direction: query.direction });
+		if (result instanceof Response) return result;
+		const tokens = sliceTokens(result.tokens);
+		return json({ function: query.function, token: query.tokenId, direction: query.direction, tokens, count: tokens.length });
+	}
+
+	/** Le C change : `convert` / `equate` ré-exportent le modèle (le listing montre l'equate), le reste invalide la fonction. */
+	async #decompilerRefresh(context: { id: string; path: string }, action: DecompilerAction, ghidraFunctionAddress: string): Promise<void> {
+		const engine = this.#ghidraEngine();
+		if (action === "convert" || action === "equate" || !engine.invalidateDecompiled(context.id, context.path, ghidraFunctionAddress)) {
+			await engine.reexport(context.id, context.path);
+		}
+	}
+
+	/** Fonction qui contient l'adresse du service → entrée en adresse Ghidra. */
+	#decompilerEnclosing(context: TypesContext, address: string): string | null {
+		const value = Number.parseInt(address.replace(/^0x/, ""), 16);
+		if (!Number.isFinite(value)) return null;
+		const owner = ghidraFunctionAt(context.model, context.map, value);
+		return owner ? serviceToGhidra(`0x${owner.entry.toString(16)}`, context.imageBase, context.map.base) : null;
+	}
+
+	/** `POST /api/uv/edits` `convert` / `equate` / `split-var` / `merge-vars` / `call-override` (ghidra). Session : `decompiler.*`. */
+	async #decompilerEdit(action: DecompilerAction, target: string, value: string, extra: { token?: unknown; constant?: unknown }): Promise<Response> {
+		const family = action === "split-var" || action === "merge-vars" ? "local-variable" : "address";
+		const context = await this.#typesContext(action, family);
+		if (context instanceof Response) return context;
+		const plan = buildEditPlan(action, target, value, extra, {
+			toGhidra: (address) => serviceToGhidra(address, context.imageBase, context.map.base),
+			enclosing: (address) => this.#decompilerEnclosing(context, address),
+			nameOf: () => null,
+		});
+		if (!plan.ok) return apiError(plan.code, plan.message, DECOMPILER_ERROR_STATUS[plan.code] ?? 400);
+		const result = await this.#typesCall(context, plan.op, plan.payload);
+		if (result instanceof Response) return result;
+		const outcome = parseOutcome(action, result);
+		if (!outcome) return apiError("invalid-response", "The decompiler session returned an unreadable result.", 502);
+		const logged = journalTarget(action, plan, outcome);
+		if (outcome.before !== outcome.after) {
+			await this.#decompilerRefresh(context, action, plan.function);
+			const owner = ghidraFunctionAt(context.model, context.map, Number.parseInt(plan.address.replace(/^0x/, ""), 16));
+			const label = editLabel(
+				action,
+				{
+					value,
+					...(plan.constant === undefined ? {} : { constant: plan.constant }),
+					address: plan.address,
+					variable: parseVariableTarget(target)?.name ?? "",
+					functionName: owner?.name ?? plan.function,
+				},
+				outcome,
+			);
+			this.#history.save(
+				context.id,
+				pushEdit(
+					this.#history.load(context.id),
+					journalEntry({ action, target: logged, label, before: outcome.before, after: outcome.after, at: new Date().toISOString() }),
+				),
+			);
+			this.#bumpEpoch(context.id);
+		}
+		return json({ action, target: logged, before: outcome.before, after: outcome.after, engine: "ghidra", code: null, ...this.#ghidraState(context.id) });
+	}
+
+	/** Annule / rétablit une entrée G8 : la session rétablit le côté voulu (`decompiler.restore`), opaque. */
+	async #decompilerStep(activeId: string, direction: "undo" | "redo", history: { undo: Edit[]; redo: Edit[] }, entry: Edit): Promise<Response> {
+		const plan = decompilerReplayPlan(entry, direction);
+		if (!plan) return apiError("history-conflict", "This entry cannot be replayed.", 409);
+		const context = await this.#typesContext(plan.action, plan.action === "split-var" || plan.action === "merge-vars" ? "local-variable" : "address");
+		if (context instanceof Response) return context;
+		const owner = plan.direct ? serviceToGhidra(plan.address, context.imageBase, context.map.base) : this.#decompilerEnclosing(context, plan.address);
+		const ghidraAddress = serviceToGhidra(plan.address, context.imageBase, context.map.base);
+		if (owner === null || ghidraAddress === null) return apiError("history-conflict", "The function of this entry no longer exists.", 409);
+		const result = await this.#typesCall(context, "decompiler.restore", restorePayload(plan, { function: owner, address: ghidraAddress }));
+		if (result instanceof Response) return result;
+		const changed = typeof result.before === "string" && typeof result.after === "string" ? result.before !== result.after : true;
+		if (changed) await this.#decompilerRefresh(context, plan.action, owner);
 		const next =
 			direction === "undo"
 				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
@@ -4521,7 +4691,14 @@ export class UltravioletService {
 		if (typeof body !== "object" || body === null) {
 			return apiError("invalid-request", "The body must be a JSON object.", 400);
 		}
-		const { action, target, value } = body as { action?: unknown; target?: unknown; value?: unknown };
+		const { action, target, value, token, constant } = body as {
+			action?: unknown;
+			target?: unknown;
+			value?: unknown;
+			token?: unknown;
+			constant?: unknown;
+		};
+		const decompilerAction = typeof action === "string" && isDecompilerAction(action);
 		const structuralAction = typeof action === "string" && isStructureAction(action);
 		const functionAction = typeof action === "string" && isFunctionAttributeAction(action);
 		const globalAction =
@@ -4532,10 +4709,10 @@ export class UltravioletService {
 			action === "delete-global" ||
 			action === "rename-flag";
 		const typeAction = action === "create-type" || action === "edit-type" || action === "delete-type";
-		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction && !typeAction) {
+		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction && !typeAction && !decompilerAction) {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, inline, varargs, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag, create-type, edit-type, delete-type).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, inline, varargs, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag, create-type, edit-type, delete-type, convert, equate, split-var, merge-vars, call-override).`,
 				422,
 			);
 		}
@@ -4548,6 +4725,18 @@ export class UltravioletService {
 			if (!supports(engine, family, action)) {
 				return apiError("unsupported-for-engine", `"${action}" is not available for the ${engine} engine.`, 422);
 			}
+		}
+		if (decompilerAction) {
+			const engine = this.#engineOf(activeId);
+			const family = action === "split-var" || action === "merge-vars" ? "local-variable" : "address";
+			if (!supports(engine, family, action)) {
+				return apiError("unsupported-for-engine", `"${action}" is not available for the ${engine} engine.`, 422);
+			}
+			if (typeof target !== "string" || target.length === 0) {
+				return apiError("invalid-request", "The target must be a PTML location string.", 400);
+			}
+			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			return this.#decompilerEdit(action, target, value, { token, constant });
 		}
 		if (functionAction) {
 			const functionEngine = this.#engineOf(activeId);
@@ -5945,7 +6134,8 @@ export class UltravioletService {
 	async rizinOptions(): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (!supports(this.#engineOf(activeId), "decompiler", "options")) {
+		// Ghidra a aussi des options (`/decompiler/options`, G8) : cette route-ci reste propre à Rizin.
+		if (this.#engineOf(activeId) !== "rizin" || !supports(this.#engineOf(activeId), "decompiler", "options")) {
 			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
 		}
 		const stored = this.#rzStoredOptions(activeId);
@@ -5961,7 +6151,8 @@ export class UltravioletService {
 	async setRizinOption(request: Request): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (!supports(this.#engineOf(activeId), "decompiler", "options")) {
+		// Ghidra a aussi des options (`/decompiler/options`, G8) : cette route-ci reste propre à Rizin.
+		if (this.#engineOf(activeId) !== "rizin" || !supports(this.#engineOf(activeId), "decompiler", "options")) {
 			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
 		}
 		let body: unknown;

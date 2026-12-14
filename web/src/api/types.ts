@@ -734,6 +734,8 @@ export interface RzDisasm {
 }
 
 export interface RzSpan {
+  /** Ghidra (G8) : identifiant de jeton `t<index>` (contrat G8 § 0), repris par `data-token-id`. */
+  id?: string;
   line: number;
   start: number;
   end: number;

@@ -7,6 +7,9 @@
  * `binary` et `signed` voyagent donc dans la clé (voir `lib/number.ts`).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ghidraDecompiler, notifyDecompilerChanged, operandTarget } from "../api/ghidra-decompiler";
+import { ghidraTypes } from "../api/ghidra-types";
+import type { PersistentConstantActions } from "./NumberFormatMenu";
 import {
   formatFor,
   parseLiteral,
@@ -24,6 +27,10 @@ export interface NumberMenuState {
   literal: NumericLiteral;
   current: NumberFormat | null;
   baseKey: string;
+  /** Adresse (service) de l'instruction qui porte la constante, quand le rendu la connaît (G8). */
+  address: string | null;
+  /** Texte du littéral tel qu'affiché par le moteur (`16`, `0x10`, `'a'`). */
+  text: string;
   x: number;
   y: number;
 }
@@ -32,12 +39,32 @@ export interface NumberFormats {
   operands: Record<string, string>;
   formatOf: (baseKey: string) => NumberFormat | null;
   /** Ouvre le menu pour un littéral ; sans effet si le texte n'est pas un nombre. */
-  open: (baseKey: string, text: string, x: number, y: number) => void;
+  open: (baseKey: string, text: string, x: number, y: number, address?: string | null) => void;
   menu: NumberMenuState | null;
   close: () => void;
   pick: (format: NumberFormat | null) => Promise<void>;
   /** Applique un format à une clé sans passer par le menu (raccourcis H/R). */
   setFormat: (baseKey: string, format: NumberFormat | null) => Promise<void>;
+}
+
+/**
+ * Actions du menu « Convert constant » d'un projet Ghidra (G8) : une édition journalisée
+ * (`POST /edits`, undo/redo) sur l'opérande qui porte `constant` à `address` (`operandIndex` -1), puis
+ * les vues rechargent le C. Les erreurs du service remontent telles quelles au menu.
+ */
+export function persistentConstantActions(address: string, constant: string): PersistentConstantActions {
+  const edit = async (action: "convert" | "equate", value: string) => {
+    await ghidraDecompiler.edit({ action, target: operandTarget(address, -1), value, constant });
+    notifyDecompilerChanged();
+  };
+  return {
+    convert: (format) => edit("convert", format),
+    equate: (name) => edit("equate", name),
+    loadEnumTypes: async () => {
+      const { types } = await ghidraTypes.list({ kind: "enum" });
+      return [...new Set(types.map((type) => type.name))].sort((a, b) => a.localeCompare(b));
+    },
+  };
 }
 
 export function useNumberFormats(store: DisplayStore | null | undefined): NumberFormats {
@@ -59,10 +86,10 @@ export function useNumberFormats(store: DisplayStore | null | undefined): Number
   const formatOf = useCallback((baseKey: string) => formatFor(operands, baseKey), [operands]);
 
   const open = useCallback(
-    (baseKey: string, text: string, x: number, y: number) => {
+    (baseKey: string, text: string, x: number, y: number, address: string | null = null) => {
       const literal = parseLiteral(text);
       if (!literal) return;
-      setMenu({ literal, current: formatFor(operands, baseKey), baseKey, x, y });
+      setMenu({ literal, current: formatFor(operands, baseKey), baseKey, address, text, x, y });
     },
     [operands],
   );

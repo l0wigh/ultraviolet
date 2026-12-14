@@ -279,7 +279,7 @@ public class ExportModel extends GhidraScript {
                 if (!firstLine) json.append(",");
                 firstLine = false;
                 n++;
-                String text = i.toString();
+                String text = UvDecompiler.instructionText(i);
                 String mnemonic = i.getMnemonicString();
                 String operands = text.startsWith(mnemonic) ? text.substring(mnemonic.length()).trim() : text;
                 byte[] raw = i.getBytes();

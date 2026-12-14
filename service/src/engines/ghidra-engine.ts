@@ -105,6 +105,8 @@ export class GhidraEngine implements Engine {
 	#userBusy = 0;
 	#prewarm: { projectId: string; cancelled: boolean } | null = null;
 	readonly #prewarmEnabled: boolean;
+	/** Options du décompilateur à rejouer à l'ouverture d'une session (G8) : `null` = rien à rejouer. */
+	readonly #sessionInit: ((projectId: string) => Record<string, unknown> | null) | undefined;
 
 	constructor(options: {
 		/** `/ghidra/support/analyzeHeadless` (voir `UV_GHIDRA_ANALYZE`). */
@@ -124,7 +126,13 @@ export class GhidraEngine implements Engine {
 		idleMs?: number;
 		/** Préchauffage du C en tâche de fond (défaut : `UV_GHIDRA_PREWARM !== "0"`). */
 		prewarm?: boolean;
+		/**
+		 * Options du décompilateur stockées du projet (`decompiler-options.json`) : rejouées par
+		 * `decompiler.options` **avant** toute autre requête d'une session qui vient de s'ouvrir.
+		 */
+		sessionInit?: (projectId: string) => Record<string, unknown> | null;
 	}) {
+		this.#sessionInit = options.sessionInit;
 		this.#analyze = options.analyze;
 		this.#scripts = options.scripts;
 		this.#log = options.log ?? ((message) => console.error(`[ghidra] ${message}`));
@@ -326,8 +334,26 @@ export class GhidraEngine implements Engine {
 			if (this.#session === entry) this.#clearSession();
 		});
 		this.#touch();
+		this.#replayOptions(projectId, session);
 		this.#startPrewarm(projectId, binaryPath);
 		return session;
+	}
+
+	/**
+	 * Une session neuve repart des options par défaut : on y rejoue celles du projet. La requête part avant
+	 * toute autre (les requêtes d'une session sont servies dans l'ordre) ; un échec est journalisé, jamais fatal.
+	 */
+	#replayOptions(projectId: string, session: SessionLike): void {
+		let options: Record<string, unknown> | null = null;
+		try {
+			options = this.#sessionInit?.(projectId) ?? null;
+		} catch (error) {
+			this.#log(`options du décompilateur illisibles pour ${projectId} : ${(error as Error).message}`);
+		}
+		if (!options) return;
+		session.request("decompiler.options", { options }).catch((error: Error) => {
+			this.#log(`options du décompilateur non rejouées pour ${projectId} : ${error.message}`);
+		});
 	}
 
 	/** Ferme la session du projet (toutes si `projectId` est omis). `true` si une session a été fermée. */
@@ -407,7 +433,8 @@ export class GhidraEngine implements Engine {
 			// `types.*` : la session a répondu, elle est saine ; le code et les champs en plus sont
 			// l'affaire de l'appelant (`invalid-declaration` + ligne, `type-in-use`…), sans repli.
 			// `function.*` (G7) : même règle (`function-not-found`, `invalid-value`, `variable-exists`…).
-			if ((op.startsWith("types.") || op.startsWith("function.")) && error instanceof SessionError) throw error;
+			// `decompiler.*` (G8) : même règle (`token-not-found`, `invalid-signature`, `cannot-split`…).
+			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.")) && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
@@ -519,6 +546,45 @@ export class GhidraEngine implements Engine {
 			this.#bumpGeneration(modelPath, entry);
 			rmSync(join(this.decompDir(projectId, binaryPath), `${entry}.json`), { force: true });
 		}
+	}
+
+	/**
+	 * Le C déjà décompilé est périmé (G8) ; il sera redemandé à la session à la prochaine lecture.
+	 * - Sans `address` (changement d'options) : tout le projet — `decomp/` supprimé, `decompiled:false` dans le
+	 *   modèle en mémoire, décompilations en vol jetées, préchauffage relancé ; le modèle n'est pas refait.
+	 *   Un export complet (pas « à la demande ») passe en mode à la demande **en mémoire** pour que le C soit redemandé.
+	 * - Avec `address` (Ghidra, `0x101234` ou entrée ; split / merge / override d'appel) : la seule fonction qui la
+	 *   contient. Un export complet ne peut pas être rafraîchi fonction par fonction (le `model.json` du disque
+	 *   resterait périmé) : rendu `false`, l'appelant ré-exporte.
+	 * Rendu : `true` si l'invalidation suffit, `false` si l'appelant doit ré-exporter le modèle.
+	 */
+	invalidateDecompiled(projectId: string, binaryPath: string, address?: string): boolean {
+		const modelPath = this.modelPath(projectId, binaryPath);
+		const model = this.#cachedModel(modelPath);
+		if (address === undefined) {
+			this.#wipeDecompCache(projectId, binaryPath);
+			if (model) {
+				model.decompileOnDemand = true;
+				for (const fn of model.functions) {
+					fn.decompiled = false;
+					fn.attempted = false;
+				}
+			}
+			this.#startPrewarm(projectId, binaryPath);
+			return true;
+		}
+		if (!model || model.decompileOnDemand !== true) return false;
+		this.#invalidateEdited(projectId, binaryPath, address);
+		const raw = /0x([0-9a-fA-F]+)/.exec(address)?.[1] ?? address;
+		const wanted = Number.parseInt(raw, 16);
+		for (const fn of model.functions) {
+			const entry = Number.parseInt(fn.entry, 16);
+			if (Number.isFinite(entry) && wanted >= entry && wanted < entry + Math.max(fn.size, 1)) {
+				fn.decompiled = false;
+				fn.attempted = false;
+			}
+		}
+		return true;
 	}
 
 	/** Avancement de la décompilation (`done === total` : export complet ou tout fait). */

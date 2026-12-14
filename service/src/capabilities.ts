@@ -54,14 +54,17 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 			"frame",
 			"edit-frame",
 		],
-		"local-variable": ["rename", "retype"],
+		// G8 (`docs/CONTRACT-decompiler-advanced.md`) : `split-var` et `merge-vars` (`POST /edits`, jeton `t<index>` du C).
+		"local-variable": ["rename", "retype", "split-var", "merge-vars"],
 		// ghidra édite une globale par sa cible `/global/0x…` avec les actions génériques
 		global: ["rename", "retype"],
 		segment: ["rename"],
-		address: ["comment", "disassemble", "undefine", "define-data", "define-string"],
+		// G8 : `convert` / `equate` sur un opérande scalaire, `call-override` sur une instruction d'appel.
+		address: ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"],
 		// Data Type Manager (G6, `docs/CONTRACT-types.md`) : pas de `info` (`GET /api/uv/rizin/type` est propre à Rizin)
 		type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
-		decompiler: [],
+		// G8 : `GET` et `PUT /api/uv/decompiler/options`, `GET /api/uv/decompile/slice`. `rizin/options` reste propre à Rizin.
+		decompiler: ["options", "slice"],
 		command: ["uv"],
 	},
 };

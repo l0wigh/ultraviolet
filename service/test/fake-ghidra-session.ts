@@ -8,6 +8,7 @@
  */
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DecompilerError, FakeDecompilerStore, decompilerFile } from "./ghidra-decompiler-fake-store";
 import { FakeFunctionStore, FunctionError, functionFile } from "./ghidra-function-fake-store";
 import { FakeTypeStore, TypeError_, typesFile } from "./ghidra-types-fake-store";
 
@@ -74,6 +75,8 @@ const simAddress = (request: { address?: string }): number => Number.parseInt(St
 const typeStore = new FakeTypeStore(typesFile(stateDir));
 // Attributs de fonction et frame simulés (bloc G7) : même persistance que les types.
 const functionStore = new FakeFunctionStore(functionFile(stateDir));
+// Décompilateur avancé simulé (bloc G8) : même persistance.
+const decompilerStore = new FakeDecompilerStore(decompilerFile(stateDir));
 const note = (line: string) => appendFileSync(join(stateDir, "calls.log"), `${line}\n`);
 
 if (args.includes("UvServer.java")) {
@@ -170,6 +173,14 @@ if (args.includes("UvServer.java")) {
 					reply(true, functionStore.handle(request.op, request as unknown as Record<string, unknown>));
 				} catch (error) {
 					if (!(error instanceof FunctionError)) throw error;
+					reply(false, { code: error.code, message: error.message });
+				}
+			} else if (request.op.startsWith("decompiler.")) {
+				note(`${request.op} ${JSON.stringify(request)}`);
+				try {
+					reply(true, decompilerStore.handle(request.op, request as unknown as Record<string, unknown>));
+				} catch (error) {
+					if (!(error instanceof DecompilerError)) throw error;
 					reply(false, { code: error.code, message: error.message });
 				}
 			} else if (request.op.startsWith("types.")) {
