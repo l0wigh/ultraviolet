@@ -3,8 +3,9 @@ import { WorkIsland } from "./WorkIsland";
 import { DisasmTools } from "./DisasmTools";
 import { HexDiffStrip } from "./HexDiffStrip";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNumberFormats, type DisplayStore } from "./useNumberFormats";
+import { persistentConstantActions, useNumberFormats, type DisplayStore } from "./useNumberFormats";
 import { NumberFormatMenu } from "./NumberFormatMenu";
+import { DecompilerOptionsDrawer, DecompilerOptionsToggle } from "./DecompilerOptionsDrawer";
 import { renderCLiteral } from "../lib/number-dom";
 import { parseLiteral, renderLiteral } from "../lib/number";
 import { serviceDisasmSource } from "../api/disasm";
@@ -326,6 +327,13 @@ export function RizinWorkspace({
   const tab = view;
   /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
   const numbers = useNumberFormats(displayStore ?? serviceDisasmSource);
+  // G8 : tiroir « Decompiler options » (Ghidra uniquement — Rizin a ses propres options)
+  const ghidraOptions = engine === "ghidra" && capabilities.can("decompiler", "options");
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsToggle = ghidraOptions ? (
+    <DecompilerOptionsToggle open={optionsOpen} onToggle={() => setOptionsOpen((open) => !open)} />
+  ) : null;
+  const optionsDrawer = ghidraOptions && optionsOpen ? <DecompilerOptionsDrawer /> : null;
   /** Options propres à l'ASM : cachées en vue C seule, présentes en ASM et en Split. */
   const asmOptions = split || view !== "c";
   const [disasm, setDisasm] = useState<RzDisasm | null>(null);
@@ -1122,7 +1130,7 @@ export function RizinWorkspace({
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
     const address = row?.getAttribute("data-row");
     if (!address) {
-      if (capabilities.can("decompiler", "options")) {
+      if (engine !== "ghidra" && capabilities.can("decompiler", "options")) {
         event.preventDefault();
         event.stopPropagation();
         void service
@@ -1896,6 +1904,7 @@ export function RizinWorkspace({
                     data-token={token.token}
                     data-number-key={`rz-asm:${instruction.address}:${position}`}
                     data-number-text={token.text}
+                    data-number-address={instruction.address}
                     onClick={() => setLastNumberPosition(position)}
                   >
                     {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`rz-asm:${instruction.address}:${position}`))}
@@ -1997,7 +2006,13 @@ export function RizinWorkspace({
     if (!parseLiteral(text)) return;
     event.preventDefault();
     event.stopPropagation();
-    numbers.open(token.getAttribute("data-number-key") ?? "", text, event.clientX, event.clientY);
+    numbers.open(
+      token.getAttribute("data-number-key") ?? "",
+      text,
+      event.clientX,
+      event.clientY,
+      token.getAttribute("data-number-address"),
+    );
   };
 
   /** Clic droit sur une instruction : menu des nombres d'abord, sinon édition. */
@@ -2060,6 +2075,7 @@ export function RizinWorkspace({
             data-token={token}
             data-number-key={info.key}
             data-number-text={slice}
+            data-number-address={instruction ?? undefined}
             title={info.tooltip ?? undefined}
           >
             {info.rendered}
@@ -2199,7 +2215,7 @@ export function RizinWorkspace({
       onBytes={setShowBytes}
     />
   );
-  const warningsNode = <>{(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
+  const warningsNode = <>{optionsDrawer}{(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
         <div className="shrink-0 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
           <button
             type="button"
@@ -2264,7 +2280,7 @@ export function RizinWorkspace({
           <WorkIsland
             title="Decompiled C"
             meta={engineLabel}
-            aside={<>{cHeaderExtra}{codeTools}</>}
+            aside={<>{optionsToggle}{cHeaderExtra}{codeTools}</>}
             pane="c"
             label="Rizin C"
             basis={`0 0 ${splitRatio * 100}%`}
@@ -2393,7 +2409,7 @@ export function RizinWorkspace({
         <WorkIsland
           title={tab === "c" ? "Decompiled C" : "Disassembly"}
           meta={engineLabel}
-          aside={tab === "c" ? <>{cHeaderExtra}{codeTools}</> : <>{toolbar}{codeTools}</>}
+          aside={tab === "c" ? <>{optionsToggle}{cHeaderExtra}{codeTools}</> : <>{toolbar}{codeTools}</>}
         >
           {tab === "c" ? warningsNode : null}
           {statusNodes}
@@ -3084,6 +3100,12 @@ export function RizinWorkspace({
           current={numbers.menu.current}
           x={numbers.menu.x}
           y={numbers.menu.y}
+          // G8 : projet Ghidra, conversion persistante (equate) sur l'instruction de la constante
+          persistent={
+            engine === "ghidra" && numbers.menu.address && capabilities.can("address", "convert")
+              ? persistentConstantActions(numbers.menu.address, numbers.menu.text)
+              : undefined
+          }
           onPick={(format) => {
             void numbers.pick(format);
           }}

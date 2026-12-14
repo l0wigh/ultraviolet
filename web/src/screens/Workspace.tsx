@@ -35,6 +35,7 @@ import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
 import { onTypesChanged } from "../api/ghidra-types";
 import { onFunctionChanged } from "../api/ghidra-function-events";
+import { DECOMPILER_CHANGED_EVENT } from "../api/ghidra-decompiler";
 import { serviceRizinSource, type RizinSource } from "../api/rizin";
 import type { DisplayStore } from "../components/useNumberFormats";
 import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
@@ -397,9 +398,12 @@ export function Workspace({
     };
     const stopTypes = onTypesChanged(reload);
     const stopFunction = onFunctionChanged(reload);
+    // G8 : options du décompilateur, conversion de constante, equate (`uv:decompiler-changed`)
+    window.addEventListener(DECOMPILER_CHANGED_EVENT, reload);
     return () => {
       stopTypes();
       stopFunction();
+      window.removeEventListener(DECOMPILER_CHANGED_EVENT, reload);
     };
   }, [demo, onFunctionsChanged]);
 
