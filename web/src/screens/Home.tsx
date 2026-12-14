@@ -116,6 +116,7 @@ export function Home({ onOpen }: Props) {
   /** Projets importés ici et pas encore sortis de l'analyse (le repli ne vise qu'eux). */
   const watched = useRef(new Set<string>());
   const picker = useRef<HTMLDivElement | null>(null);
+  const focusPicker = useRef(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [filter, setFilter] = useState<ProjectFilter>("all");
   const [query, setQuery] = useState("");
@@ -211,9 +212,18 @@ export function Home({ onOpen }: Props) {
     if (rawFallback === 0) return;
     setAdvancedOpen(true);
     setLoader("raw");
-    const timer = window.setTimeout(() => picker.current?.querySelector<HTMLElement>("button")?.focus(), 0);
-    return () => window.clearTimeout(timer);
+    focusPicker.current = true;
   }, [rawFallback]);
+
+  // le focus attend que le sélecteur soit monté : « Advanced » vient de s'ouvrir, son contenu n'existe
+  // qu'au rendu suivant (un `setTimeout` lancé depuis l'effet précédent pouvait passer avant ce rendu)
+  useEffect(() => {
+    if (!focusPicker.current) return;
+    const first = picker.current?.querySelector<HTMLElement>("button");
+    if (!first) return; // pas encore monté : on réessaie au prochain rendu
+    focusPicker.current = false;
+    first.focus();
+  }, [rawFallback, advancedOpen]);
 
   const upload = useCallback(
     async (file: File) => {
