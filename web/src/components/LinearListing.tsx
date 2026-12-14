@@ -11,7 +11,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { MenuGroups, MenuItem } from "./MenuItem";
 import { patchMenuItems } from "./PatchMenu";
 import { useCodeMetrics } from "../lib/layout-prefs";
-import type { LinearLine } from "../api/types";
+import type { Engine, LinearLine } from "../api/types";
+// G9 : gouttière de signets, éditeurs de commentaire / label / référence (Ghidra)
+import type { BookmarkType } from "../api/ghidra-symbols";
+import { AddressEditors, type AddressEditor, type AddressEditorChange } from "./AddressEditors";
+import { FLASH_CLASS, FLASH_MS } from "../lib/flash";
 import { capabilityForKey, commandForKey } from "../lib/command-keys";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
@@ -63,6 +67,10 @@ export interface LinearListingProps {
    * masquent les actions que la table n'accorde pas. Absent : rien n'est masqué.
    */
   capabilities?: CapabilityGate;
+  /** G9 : moteur du projet ; les commentaires à 5 types, labels et références manuelles sont propres à Ghidra. */
+  engine?: Engine;
+  /** G9 : type du signet par adresse (gouttière de 18 px, toujours réservée). */
+  bookmarkTypes?: ReadonlyMap<string, BookmarkType>;
   /** Actions « fonctions » du clic droit (T3), construites par le service. */
   onEdit?: (
     action:
@@ -127,6 +135,8 @@ export function LinearListing({
   onCommand,
   onEdit,
   capabilities = PERMISSIVE_GATE,
+  engine = "rizin",
+  bookmarkTypes,
   load,
   loadType,
   busy = false,
@@ -150,6 +160,27 @@ export function LinearListing({
   const [error, setError] = useState<string | null>(null);
   /** Adresse sélectionnée (celle que les touches corrigent). */
   const [selected, setSelected] = useState(start);
+
+  // G9 (Ghidra) : éditeur d'adresse ouvert (`;` commentaire, `N` label, « Add reference… ») et ligne qui clignote
+  const [addressEditor, setAddressEditor] = useState<AddressEditor | null>(null);
+  const [flashed, setFlashed] = useState<string | null>(null);
+  const ghidra = engine === "ghidra";
+  const onAddressEditorDone = useCallback((change: AddressEditorChange) => {
+    setAddressEditor(null);
+    if (change.type === "comment") {
+      setLines((previous) =>
+        previous.map((line) => {
+          if (line.address.toLowerCase() !== change.address.toLowerCase()) return line;
+          const comments = { ...(line.comments ?? {}) };
+          if (change.text.trim() === "") delete comments[change.kind];
+          else comments[change.kind] = change.text;
+          return { ...line, comments: Object.keys(comments).length > 0 ? comments : undefined };
+        }),
+      );
+    }
+    setFlashed(change.address);
+    window.setTimeout(() => setFlashed((current) => (current === change.address ? null : current)), FLASH_MS);
+  }, []);
 
   /** Menu contextuel « fonctions » sur une ligne du listing (T3). */
   const [functionMenu, setFunctionMenu] = useState<{
@@ -513,6 +544,28 @@ export function LinearListing({
     return () => window.removeEventListener("keydown", onKey);
   }, [capabilities, openTypeEditor, typeEditor]);
 
+  /** G9 : `;` ouvre l'éditeur de commentaire (5 types), `N` le label — Ghidra, ligne sélectionnée, jamais dans un champ. */
+  useEffect(() => {
+    if (!ghidra) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (keyZone() === "view" || (sidePane && keyZone() !== "listing")) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || addressEditor) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      const line = lines.find((entry) => entry.address === selected);
+      if (!line) return;
+      if (event.key === ";" && capabilities.can("address", "comment")) {
+        event.preventDefault();
+        setAddressEditor({ type: "comment", address: line.address });
+      } else if (event.key.toLowerCase() === "n" && capabilities.can("address", "create-name")) {
+        event.preventDefault();
+        setAddressEditor({ type: "label", address: line.address, name: null });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [addressEditor, capabilities, ghidra, lines, selected, sidePane]);
+
   const submitType = useCallback(async () => {
     if (!typeEditor) return;
     const type = typeEditor.value.trim();
@@ -598,6 +651,23 @@ export function LinearListing({
               className="z-50 min-w-[200px] rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg">
               <MenuGroups groups={[{ name: "patch", items: patch }]} />
             </div>
+          );
+        }
+        if (ghidra) {
+          if (capabilities.can("address", "comment")) edition.push(
+            <MenuItem key="g9-comment" shortcut=";" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "comment", address: fm.address }); }}>
+              Edit comment…
+            </MenuItem>,
+          );
+          if (capabilities.can("address", "create-name")) edition.push(
+            <MenuItem key="g9-label" shortcut="N" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "label", address: fm.address, name: fm.info?.name ?? null }); }}>
+              {fm.info?.globalKind === "flag" || fm.isFunction ? "Rename label…" : "Create label…"}
+            </MenuItem>,
+          );
+          if (capabilities.can("address", "reference-add")) edition.push(
+            <MenuItem key="g9-reference" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "reference", address: fm.address, anchor: { x: fm.x, y: fm.y } }); }}>
+              Add reference…
+            </MenuItem>,
           );
         }
         if (fm.isFunction) {
@@ -735,7 +805,7 @@ export function LinearListing({
               <div
                 data-linear-row={line.address}
                 data-kind={line.kind}
-                className={`${line.kind === "undefined" ? "opacity-50" : ""}${typeActions.rowClass(line)}` || undefined}
+                className={`${line.kind === "undefined" ? "opacity-50" : ""}${typeActions.rowClass(line)}${flashed === line.address ? ` ${FLASH_CLASS}` : ""}` || undefined}
                 {...typeActions.rowProps(line)}
                 onContextMenu={(event) => openFunctionMenu(event, line)}
                 onDoubleClick={() => (line.function ? onOpenFunction(line.function, line.address) : undefined)}
@@ -758,6 +828,9 @@ export function LinearListing({
                     operands: [],
                     reference: null,
                   }}
+                  comments={line.comments ?? null}
+                  repeatedFrom={line.repeatedFrom ?? null}
+                  bookmarkType={bookmarkTypes?.get(line.address)}
                   selected={line.address === selected}
                   explain={explain}
                   patched={patched}
@@ -769,6 +842,12 @@ export function LinearListing({
           );
         })}
       </div>
+      <AddressEditors
+        editor={addressEditor}
+        commentsOf={(address) => lines.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.comments}
+        onClose={() => setAddressEditor(null)}
+        onDone={onAddressEditorDone}
+      />
       {typeEditor ? (
         <EditorModal label="Change type editor" data-type-editor={typeEditor.address} onCancel={() => setTypeEditor(null)}>
           <InlineEditor

@@ -37,6 +37,13 @@ export interface InlineEditorProps {
   targetKind?: string;
   /** Nom actuel de la cible, affiché en entier dans le badge (« _ » compris, tronqué par CSS). */
   targetName?: string;
+  /** G9 : titre de l'en-tête quand le défaut (`editorTitle`) ne convient pas (« Label Editor »). */
+  title?: string;
+  /** G9 : texte du bouton de validation (« Save label »). */
+  saveLabel?: string;
+  /** G9 : bouton « Delete » à côté d'Annuler (suppression d'un label). Absent : pas de bouton. */
+  onDelete?: () => void;
+  deleteLabel?: string;
 }
 
 const FIELD_CLASS =
@@ -53,6 +60,10 @@ export const SAVE_CLASS =
   "h-[26px] rounded-md bg-uv-solid px-3 text-[calc(12px*var(--uv-ui-scale))] font-medium text-soft-quartz hover:bg-uv-solid-hover disabled:opacity-50";
 export const CANCEL_CLASS =
   "h-[26px] rounded-md px-2.5 text-[calc(12px*var(--uv-ui-scale))] font-medium text-t2 hover:bg-elevated hover:text-t1";
+
+/** Bouton « Delete » d'un éditeur (label) : bouton secondaire, texte `danger`. */
+export const DELETE_CLASS =
+  "h-[26px] rounded-md border border-border bg-elevated px-2.5 text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-danger hover:border-danger-line disabled:opacity-50";
 
 export function fieldBorder(error: string | null): string {
   return error ? "border-danger-line" : "border-border focus:border-horizon-glow";
@@ -96,6 +107,10 @@ export function InlineEditor({
   formRef,
   targetKind,
   targetName,
+  title,
+  saveLabel,
+  onDelete,
+  deleteLabel = "Delete",
 }: InlineEditorProps) {
   const label =
     labelProp ??
@@ -124,7 +139,7 @@ export function InlineEditor({
       }
     >
       <div className={CARD_HEAD_CLASS}>
-        <span className={CARD_TITLE_CLASS}>{editorTitle(action, targetKind)}</span>
+        <span className={CARD_TITLE_CLASS}>{title ?? editorTitle(action, targetKind)}</span>
         <TargetBadge kind={targetKind} name={targetName} />
       </div>
       <div className={CARD_BODY_CLASS}>
@@ -211,11 +226,16 @@ export function InlineEditor({
       ) : null}
       <div className="flex items-center gap-1.5 pt-0.5">
         <button type="submit" disabled={disabled} className={SAVE_CLASS}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? "Saving…" : (saveLabel ?? "Save")}
         </button>
         <button type="button" onClick={onCancel} className={CANCEL_CLASS}>
           Cancel
         </button>
+        {onDelete ? (
+          <button type="button" disabled={disabled} onClick={onDelete} className={DELETE_CLASS}>
+            {deleteLabel}
+          </button>
+        ) : null}
         <span className="ml-auto inline-flex items-center gap-1 text-[calc(11px*var(--uv-ui-scale))] text-t3">
           <KeyCap>{action === "comment" ? "Ctrl+Enter" : "Enter"}</KeyCap>
           <span>save</span>
