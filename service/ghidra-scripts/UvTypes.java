@@ -1080,8 +1080,9 @@ public class UvTypes {
             Structure created;
             try {
                 helperDecompiler.openProgram(program);
-                // 3ᵉ argument : toujours une NOUVELLE structure (sinon Ghidra enrichit un type existant du même nom)
-                created = helper.processStructure(highVariable, function, true, true, helperDecompiler);
+                // 3ᵉ argument : toujours une NOUVELLE structure (sinon Ghidra enrichit un type existant du même nom) ;
+                // 4ᵉ : pas de création d'espace de noms de classe (il renommerait la fonction, et l'undo ne le défait pas)
+                created = helper.processStructure(highVariable, function, true, false, helperDecompiler);
             } finally {
                 helperDecompiler.dispose();
             }

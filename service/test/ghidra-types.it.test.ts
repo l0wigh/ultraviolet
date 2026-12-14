@@ -121,7 +121,8 @@ describe.skipIf(!IT)("G6 — types sur un vrai Ghidra (cpp-x64)", () => {
 		// `cDeclaration` rendue par la session se reparse sans erreur (aller-retour)
 		const again = await post("/api/uv/types", { declaration: roundTrip.body.cDeclaration, replace: true });
 		expect(again.status).toBe(200);
-		expect((await undo()).status).toBe(200); // annule le replace
+		// un remplacement identique ne crée pas d'entrée de journal ; sinon on l'annule pour garder l'ordre des undo
+		if ((again.body.undo as unknown[]).length > (created.body.undo as unknown[]).length) expect((await undo()).status).toBe(200);
 
 		const target = `/global/${hex(0x102030 + shift)}`;
 		const applied = await post("/api/uv/types/apply", { target, type: "g6_pair" });
@@ -146,7 +147,7 @@ describe.skipIf(!IT)("G6 — types sur un vrai Ghidra (cpp-x64)", () => {
 	}, 5 * 60_000);
 
 	test("erreur de parse localisée, force après type-in-use, dryRun sans effet, archives", async () => {
-		const bad = await post("/api/uv/types", { declaration: "struct g6_bad {\n  int a;\n  int ;\n};" });
+		const bad = await post("/api/uv/types", { declaration: "struct g6_bad {\n  int a;\n  int b\n};" });
 		console.error(`[it] parse error : ${bad.status} ${JSON.stringify(bad.body)}`);
 		expect(bad.status).toBe(400);
 		expect(bad.body.error.code).toBe("invalid-declaration");
