@@ -16,7 +16,7 @@
  *   le service relit ses propres fichiers sans problème de droits. Le dossier
  *   `ghidra/` est créé par le service avant le lancement.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
@@ -854,6 +854,54 @@ export class GhidraEngine implements Engine {
 
 	modelPath(projectId: string, binaryPath: string): string {
 		return join(this.#workDir(projectId, binaryPath), "model.json");
+	}
+
+	/**
+	 * Annulation d'un script (G12). `Program.save()` vide la pile d'annulation de Ghidra et le ré-export ferme la session :
+	 * l'étape `uv-script:<runId>` n'y survit pas. L'annulation en bloc repose donc sur une copie du projet (`.gpr`) prise
+	 * avant le run, **échangée** avec l'état courant à chaque annulation / rétablissement (un seul dossier, deux états).
+	 */
+	scriptSnapshotDir(projectId: string, binaryPath: string, runId: string): string {
+		return join(dirname(this.gprDir(projectId, binaryPath)), "script-snapshots", runId);
+	}
+
+	/** Ferme la session (elle sauvegarde), copie le projet. Les plus anciennes copies au-delà de `keep` sont supprimées. */
+	async snapshotScriptState(projectId: string, binaryPath: string, runId: string, keep = 5): Promise<void> {
+		await this.closeSession(projectId);
+		const source = this.gprDir(projectId, binaryPath);
+		const target = this.scriptSnapshotDir(projectId, binaryPath, runId);
+		rmSync(target, { recursive: true, force: true });
+		mkdirSync(dirname(target), { recursive: true });
+		cpSync(source, target, { recursive: true });
+		const root = dirname(target);
+		const dirs = readdirSync(root)
+			.map((name) => ({ name, at: statSync(join(root, name)).mtimeMs }))
+			.sort((a, b) => b.at - a.at);
+		for (const old of dirs.slice(keep)) rmSync(join(root, old.name), { recursive: true, force: true });
+	}
+
+	/** Run sans modification : la copie ne sert à rien. */
+	discardScriptSnapshot(projectId: string, binaryPath: string, runId: string): void {
+		rmSync(this.scriptSnapshotDir(projectId, binaryPath, runId), { recursive: true, force: true });
+	}
+
+	/** Échange le projet et la copie. `false` : plus de copie (écartée ou jamais prise). Le modèle exporté est à refaire par l'appelant. */
+	async swapScriptSnapshot(projectId: string, binaryPath: string, runId: string): Promise<boolean> {
+		const snapshot = this.scriptSnapshotDir(projectId, binaryPath, runId);
+		if (!existsSync(snapshot)) return false;
+		await this.closeSession(projectId);
+		const current = this.gprDir(projectId, binaryPath);
+		const parked = `${snapshot}.swap`;
+		rmSync(parked, { recursive: true, force: true });
+		renameSync(current, parked);
+		try {
+			renameSync(snapshot, current);
+		} catch (error) {
+			renameSync(parked, current);
+			throw error;
+		}
+		renameSync(parked, snapshot);
+		return true;
 	}
 
 	/** Dossier qui contient le `.gpr` (projet Ghidra persistant). */

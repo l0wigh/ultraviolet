@@ -20,7 +20,7 @@
  * | commande `script`, complétion, aide                  | command/*, service.ts     | scripts.run              | « commande »         |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app";
@@ -250,10 +250,10 @@ describe("bibliothèque", () => {
 		expect(response.status).toBe(200);
 		expect(response.body.scripts).toEqual([
 			{ id: "ghidra_scripts/Base/ListFunctions.java", name: "ListFunctions.java", path: "ghidra_scripts/Base/ListFunctions.java", category: "Functions", origin: "builtin", description: "Lists the", readOnly: true },
+			{ id: "scripts/Quiet.java", name: "Quiet.java", path: "scripts/Quiet.java", category: "Ultraviolet", origin: "user", description: "Prints one line and changes nothing.", readOnly: false },
+			{ id: "scripts/RenameMain.java", name: "RenameMain.java", path: "scripts/RenameMain.java", category: "Ultraviolet", origin: "user", description: "Renames the function main to entry_main (or to the first argument).", readOnly: false },
 			{ id: "scripts/alpha.java", name: "alpha.java", path: "scripts/alpha.java", category: "Ultraviolet.Examples", origin: "user", description: "a", readOnly: false },
-			{ id: "scripts/RenameMain.java", name: "RenameMain.java", path: "scripts/RenameMain.java", category: "Ultraviolet.Examples", origin: "user", description: "Renames the function at the entry point to the first argument.", readOnly: false },
 			{ id: "ghidra_scripts/Base/Deep/Nested.java", name: "Nested.java", path: "ghidra_scripts/Base/Deep/Nested.java", category: "Uncategorized", origin: "builtin", description: "no header at all", readOnly: true },
-			{ id: "scripts/Quiet.java", name: "Quiet.java", path: "scripts/Quiet.java", category: "User", origin: "user", description: "Prints one line and changes nothing.", readOnly: false },
 		]);
 	});
 
@@ -643,44 +643,53 @@ describe("annuler / rétablir", () => {
 		return runId;
 	}
 
-	test("undo : scripts.undo {tag:\"uv-script:<runId>\"}, réexport, epoch +1, l'entrée passe dans la pile redo ; redo l'inverse", async () => {
+	test("undo : le projet est échangé avec la copie prise avant le run, réexport, epoch +1, l'entrée passe dans la pile redo ; redo l'inverse", async () => {
 		const h = await ghidra({ scripts: { "RenameMain.java": fixture("RenameMain.java") } });
+		const gpr = join(h.dir, "projects", "p1", "ghidra", "ghidra-gpr", "uv.gpr");
+		writeFileSync(gpr, "before");
 		const runId = await modifiedRun(h);
+		writeFileSync(gpr, "after"); // ce que le script a laissé sur disque
 		const epoch = await h.epoch();
 		const undone = await h.send("POST", "/api/uv/edits/undo");
 		expect(undone.status).toBe(200);
 		expect(undone.body).toMatchObject({ action: "script-run", target: `/script/${runId}`, engine: "ghidra" });
-		expect(h.calls("scripts.undo")).toEqual([{ op: "scripts.undo", tag: `uv-script:${runId}` }]);
+		expect(readFileSync(gpr, "utf8")).toBe("before");
 		expect(await h.epoch()).toBe(epoch + 1);
 		let journal = await h.journal();
 		expect(journal.undo).toEqual([]);
 		expect(journal.redo.map((entry: Json) => entry.action)).toEqual(["script-run"]);
 		const redone = await h.send("POST", "/api/uv/edits/redo");
 		expect(redone.status).toBe(200);
-		expect(h.calls("scripts.redo")).toEqual([{ op: "scripts.redo", tag: `uv-script:${runId}` }]);
+		expect(readFileSync(gpr, "utf8")).toBe("after");
 		expect(await h.epoch()).toBe(epoch + 2);
 		journal = await h.journal();
 		expect(journal.undo.map((entry: Json) => entry.action)).toEqual(["script-run"]);
 		expect(journal.redo).toEqual([]);
 	});
 
-	test("history-conflict de la session → 409 history-conflict, journal et epoch inchangés ; une autre entrée n'est pas capturée", async () => {
+	test("copie absente → 409 history-conflict, journal, projet et epoch inchangés", async () => {
 		const h = await ghidra({ scripts: { "RenameMain.java": fixture("RenameMain.java") } });
-		await modifiedRun(h);
+		const runId = await modifiedRun(h);
+		const gpr = join(h.dir, "projects", "p1", "ghidra", "ghidra-gpr", "uv.gpr");
+		writeFileSync(gpr, "after");
+		rmSync(join(h.dir, "projects", "p1", "ghidra", "script-snapshots", runId), { recursive: true, force: true });
 		const epoch = await h.epoch();
-		h.script({ "scripts.undo": err("history-conflict", "The program changed since this script ran.") });
 		const refused = await h.send("POST", "/api/uv/edits/undo");
 		expect(errorOf(refused)).toEqual([409, "history-conflict"]);
-		expect(refused.body.error.message).toBe("The program changed since this script ran.");
 		expect(await h.epoch()).toBe(epoch);
+		expect(readFileSync(gpr, "utf8")).toBe("after");
 		expect((await h.journal()).undo).toHaveLength(1);
 		expect((await h.journal()).redo).toEqual([]);
-		// la session accepte ensuite : même entrée, même chemin
-		h.script({});
-		expect((await h.send("POST", "/api/uv/edits/undo")).status).toBe(200);
-		h.script({ "scripts.redo": err("history-conflict", "The program changed since this script ran.") });
-		expect(errorOf(await h.send("POST", "/api/uv/edits/redo"))).toEqual([409, "history-conflict"]);
-		expect((await h.journal()).redo).toHaveLength(1);
+	});
+
+	test("run sans modification : la copie est jetée ; avec modification : elle reste", async () => {
+		const h = await ghidra({ scripts: { "Quiet.java": fixture("Quiet.java"), "RenameMain.java": fixture("RenameMain.java") } });
+		const root = join(h.dir, "projects", "p1", "ghidra", "script-snapshots");
+		h.output([{ chunks: [], state: "done", exitCode: 0, durationMs: 4, programModified: false }]);
+		await h.finished(await h.run("Quiet.java"));
+		expect(existsSync(root) ? readdirSync(root) : []).toEqual([]);
+		const runId = await modifiedRun(h);
+		expect(readdirSync(root)).toEqual([runId]);
 	});
 
 	test("undo pendant un run → 409 script-running, la session n'est pas appelée", async () => {

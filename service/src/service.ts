@@ -2005,15 +2005,22 @@ export class UltravioletService {
 		if (this.#analysisTasks.get(context.id)?.active) return apiError("analysis-running", "An analysis is running; try again when it has finished.", 409);
 		const engine = this.#ghidraEngine();
 		const runId = newRunId();
+		try {
+			await engine.snapshotScriptState(context.id, context.path, runId);
+		} catch (error) {
+			return apiError("snapshot-failed", `The project could not be prepared for undo: ${(error as Error).message}`, 500);
+		}
 		engine.lockWrites(context.id, "script-running");
 		try {
 			const accepted = await engine.sessionOp(context.id, context.path, "scripts.run", { runId, file: script.file, args }, undefined, true);
 			if (!accepted) {
 				engine.unlockWrites(context.id, "script-running");
+				engine.discardScriptSnapshot(context.id, context.path, runId);
 				return apiError("session-unavailable", "The ghidra session is not available.", 503);
 			}
 		} catch (error) {
 			engine.unlockWrites(context.id, "script-running");
+			engine.discardScriptSnapshot(context.id, context.path, runId);
 			if (!(error instanceof SessionError)) throw error;
 			return this.#scriptsError(error);
 		}
@@ -2048,6 +2055,7 @@ export class UltravioletService {
 				},
 				bump: () => this.#bumpEpoch(context.id),
 				epoch: () => this.#ghidraEpochs.get(context.id) ?? 0,
+				discard: () => engine.discardScriptSnapshot(context.id, context.path, runId),
 				unlock: () => engine.unlockWrites(context.id, "script-running"),
 			},
 			{ runId, name: script.name, path: script.path, projectId: context.id },
@@ -2095,12 +2103,11 @@ export class UltravioletService {
 		const engine = this.#ghidraEngine();
 		if (this.#scriptRuns.activeFor(activeId)) return apiError("script-running", "A script is running; try again when it has finished.", 409);
 		try {
-			const result = await engine.sessionOp(activeId, context.path, `scripts.${direction}`, { tag: `uv-script:${match[1]}` });
-			if (!result) return apiError("session-unavailable", "The ghidra session is not available.", 503);
+			if (!(await engine.swapScriptSnapshot(activeId, context.path, match[1]!))) {
+				return apiError("history-conflict", HISTORY_CONFLICT_MESSAGE, 409);
+			}
 		} catch (error) {
-			if (!(error instanceof SessionError)) throw error;
-			if (error.code === "history-conflict") return apiError("history-conflict", HISTORY_CONFLICT_MESSAGE, 409);
-			return this.#scriptsError(error);
+			return apiError("snapshot-failed", `The script could not be ${direction === "undo" ? "undone" : "redone"}: ${(error as Error).message}`, 500);
 		}
 		await engine.reexport(activeId, context.path);
 		const next =

@@ -456,6 +456,8 @@ export interface ScriptTaskHost {
 	bump(): void;
 	/** Époque courante. */
 	epoch(): number;
+	/** Run sans modification : la copie du projet prise pour l'annulation est jetée. */
+	discard?(): void;
 	/** Lève la garde d'écriture (posée par l'appelant avant `scripts.run`). */
 	unlock(): void;
 }
@@ -643,6 +645,7 @@ export class ScriptTask {
 				error = `The model could not be updated after the script: ${(failure as Error).message}`;
 			}
 		}
+		if (!journaled) this.#host.discard?.();
 		if (state === "failed" && !error) error = "The script failed.";
 		this.#final = {
 			exitCode,
