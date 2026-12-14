@@ -108,7 +108,7 @@ public class UvServer extends GhidraScript {
                         reply(id, true, analysis.run(op, req)); break;
                     case "fid.apply": case "fid.populate": reply(id, true, fid.run(op, req)); break;
                     case "debuginfo.dwarf": reply(id, true, debugInfo.run(op, req)); break;
-                    case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
+                    case "quit": analysis.shutdown(); /* G11 : annule et attend un run en cours, sauvegarde */ closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
                 }
             } catch (UnknownFunction e) {
