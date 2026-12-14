@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { buildTypeObject, formatTypeObject, parseTypeExpression, type TypeObject } from "./model-types";
 import { dirname, join } from "node:path";
+import type { DecompilerAction } from "./engines/ghidra-decompiler";
 import type { FunctionAction } from "./engines/ghidra-function";
 import type { TypeAction } from "./engines/ghidra-types";
 
@@ -31,7 +32,9 @@ export type EditAction =
 	// Data Type Manager ghidra (`docs/CONTRACT-types.md`, bloc G6).
 	| TypeAction
 	// Attributs de fonction et frame de pile ghidra (`docs/CONTRACT-function-attrs.md`, bloc G7).
-	| FunctionAction;
+	| FunctionAction
+	// Décompileur avancé ghidra (`docs/CONTRACT-decompiler-advanced.md`, bloc G8).
+	| DecompilerAction;
 
 /** Entrée d'historique (docs/CONTRACT-edit.md). */
 export interface Edit {

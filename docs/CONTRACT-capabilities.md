@@ -15,12 +15,12 @@ G3 du plan Ghidra. Un seul endroit décrit ce que chaque moteur sait faire : la 
   "engine": "ghidra",
   "actions": {
     "function": ["rename", "comment", "signature", "create-function", "delete-function", "set-cc", "noreturn", "clear-noreturn", "inline", "varargs", "attributes", "frame", "edit-frame"],
-    "local-variable": ["rename", "retype"],
+    "local-variable": ["rename", "retype", "split-var", "merge-vars"],
     "global": ["rename", "retype"],
     "segment": ["rename"],
-    "address": ["comment", "disassemble", "undefine", "define-data", "define-string"],
+    "address": ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"],
     "type": ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
-    "decompiler": [],
+    "decompiler": ["options", "slice"],
     "command": ["uv"]
   }
 }
@@ -68,7 +68,9 @@ Actions qui ne sont pas des `action` d'édition :
 | `function` / `attributes`, `frame`, `edit-frame` | Ghidra (G7) : `GET /api/uv/functions/<id>/attributes`, `GET` et `POST /api/uv/functions/<id>/frame` (`docs/CONTRACT-function-attrs.md`) |
 | `type` / `target-type` | Ghidra (G7) : `GET /api/uv/types/target?target=<PTML>` |
 | `type` / `list`, `get`, `apply-type`, `auto-struct`, `import-header`, `archives` | Ghidra (G6) : `GET /api/uv/types[/<path>]`, `POST /api/uv/types/apply`, `/auto-struct`, `/parse-header`, `GET /api/uv/types/archives`, `POST /api/uv/types/archives/apply` (`docs/CONTRACT-types.md`) ; la liste de ghidra n'a pas `info` |
-| `decompiler` / `options` | `GET` et `PUT /api/uv/rizin/options` |
+| `decompiler` / `options` | Rizin : `GET` et `PUT /api/uv/rizin/options` ; Ghidra (G8) : `GET` et `PUT /api/uv/decompiler/options` (`docs/CONTRACT-decompiler-advanced.md`) |
+| `decompiler` / `slice` | Ghidra (G8) : `GET /api/uv/decompile/slice` |
+| `address` / `convert`, `equate`, `call-override` ; `local-variable` / `split-var`, `merge-vars` | Ghidra (G8) : actions de `POST /api/uv/edits` (`docs/CONTRACT-decompiler-advanced.md`) |
 | `command` / `uv` | le langage `uv>` |
 | `command` / `native` | une commande native rizin gardée (`rz …`, mode `rizin`) |
 | `command` / `rz` | le mode `rz>` (lecture seule, liste blanche) |
@@ -93,12 +95,12 @@ Actions qui ne sont pas des `action` d'édition :
 | Famille | Actions |
 |---|---|
 | `function` | `rename`, `comment`, `signature`, `create-function`, `delete-function`, `set-cc`, `noreturn`, `clear-noreturn`, `inline`, `varargs`, `attributes`, `frame`, `edit-frame` |
-| `local-variable` | `rename`, `retype` |
+| `local-variable` | `rename`, `retype`, `split-var`, `merge-vars` |
 | `global` | `rename`, `retype` |
 | `segment` | `rename` |
-| `address` | `comment`, `disassemble`, `undefine`, `define-data`, `define-string` |
+| `address` | `comment`, `disassemble`, `undefine`, `define-data`, `define-string`, `convert`, `equate`, `call-override` |
 | `type` | `list`, `get`, `create-type`, `edit-type`, `delete-type`, `apply-type`, `auto-struct`, `import-header`, `archives`, `target-type` |
-| `decompiler` | — |
+| `decompiler` | `options`, `slice` |
 | `command` | `uv` |
 
 `global` n'a pas les mêmes noms d'un moteur à l'autre : c'est le format du fil. Rizin édite une globale par `/address/…` avec `rename-global`, `retype-global`… ; ghidra par `/global/0x…` avec `rename` et `retype`. La table dit ce que chaque moteur **accepte**.

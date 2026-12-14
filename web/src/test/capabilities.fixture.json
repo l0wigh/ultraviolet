@@ -68,7 +68,9 @@
       ],
       "local-variable": [
         "rename",
-        "retype"
+        "retype",
+        "split-var",
+        "merge-vars"
       ],
       "global": [
         "rename",
@@ -82,7 +84,10 @@
         "disassemble",
         "undefine",
         "define-data",
-        "define-string"
+        "define-string",
+        "convert",
+        "equate",
+        "call-override"
       ],
       "type": [
         "list",
@@ -96,7 +101,10 @@
         "archives",
         "target-type"
       ],
-      "decompiler": [],
+      "decompiler": [
+        "options",
+        "slice"
+      ],
       "command": [
         "uv"
       ]

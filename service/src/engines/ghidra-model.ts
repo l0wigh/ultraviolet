@@ -1259,7 +1259,8 @@ export interface GhidraDecompile {
 	name: string;
 	code: string;
 	lines: Array<{ addresses: string[] }>;
-	spans: Array<{ line: number; start: number; end: number; token: GhidraCToken; target?: string }>;
+	/** `id` : `t<index>` du jeton dans `tokens` de l'instantané (G8, `docs/CONTRACT-decompiler-advanced.md` §0). */
+	spans: Array<{ id: string; line: number; start: number; end: number; token: GhidraCToken; target?: string }>;
 	warnings: string[];
 }
 
@@ -1619,7 +1620,8 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 	}
 	let previousText: string | undefined;
 	let searchFrom = 0;
-	for (const token of fn.tokens) {
+	// `tokenIndex` est l'index **d'origine** dans `fn.tokens` : un jeton écarté ci-dessous laisse un trou, il ne décale rien.
+	for (const [tokenIndex, token] of fn.tokens.entries()) {
 		const raw = parseHex(token.address);
 		const index = code.indexOf(token.text, searchFrom);
 		if (index < 0) continue;
@@ -1675,6 +1677,7 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 					functionTarget.get(token.text) ?? (isFunctionName ? serviceFunctionId(model, address) : undefined);
 		previousText = token.text;
 		spans.push({
+			id: `t${tokenIndex}`,
 			// `spans[].line` est **0-based** (contrat `RzDecompile` : l'UI compare
 			// `span.line === index` sur `code.split("\n")`). Le script Ghidra
 			// fournit des lignes 1-based ; `line` est déjà l'index 0-based utilisé
