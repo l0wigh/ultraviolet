@@ -30,6 +30,7 @@ import { keyZone } from "../lib/focus";
 import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
 import { useFollowStop } from "../lib/use-follow-stop";
+import { useMenuEscape } from "../lib/use-menu-escape";
 import type { RzFunctionInfo, TypeEntry } from "../api/types";
 
 /** Taille des pages du défilement infini (bornes du contrat : 200 / 2000). */
@@ -298,6 +299,8 @@ export function LinearListing({
     },
     [onEdit],
   );
+
+  useMenuEscape(functionMenu !== null, () => setFunctionMenu(null)); // Échap ferme le menu du listing
 
   useEffect(() => {
     if (!functionMenu) return;

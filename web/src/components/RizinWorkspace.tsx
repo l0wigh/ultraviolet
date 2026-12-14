@@ -63,6 +63,8 @@ import { ghidraTypes, notifyTypesChanged, TYPE_DRAG_MIME } from "../api/ghidra-t
 import { applyTypeTo, QuickApplyTypePopover } from "./QuickApplyTypePopover";
 import { StructEditorDialog } from "./StructEditor";
 import { ghidraFunctionMenuItems, useFunctionPanel, useGhidraFunctionMenu } from "./function-panel-host";
+import { useDecompilerAdvanced } from "./decompiler-advanced-host";
+import { useMenuEscape } from "../lib/use-menu-escape";
 import { useEditableTargetType } from "./types-target-actions";
 import {
   describeAutoStructError,
@@ -1172,6 +1174,19 @@ export function RizinWorkspace({
     [onEdit],
   );
 
+  // G8 : menus variable / appel, slice Shift+S (`decompiler-advanced-host`)
+  const decompilerAdvanced = useDecompilerAdvanced({
+    functionId,
+    decompiled,
+    capabilities,
+    ghidra: engine === "ghidra",
+    selectedSpan,
+    pane: () => cScroller.current ?? cFullScroller.current,
+    notify: setNotice,
+  });
+  // Échap ferme le menu contextuel du C / de l'ASM et rend le focus à la vue
+  useMenuEscape(editMenu !== null || optionsMenu !== null, () => { setEditMenu(null); setOptionsMenu(null); }, () =>
+    (cScroller.current ?? cFullScroller.current)?.focus({ preventScroll: true }));
   // G7 : panneau Function (touche F) et état de la fonction du menu côté Ghidra (`function-panel-host`)
   const functionPanel = useFunctionPanel({
     functionId,
@@ -1575,6 +1590,7 @@ export function RizinWorkspace({
         return;
       }
       if (comment) return;
+      if (decompilerAdvanced.handleKey(event)) return; // G8 : Shift+S (slice), Échap (efface le slice)
       if (event.key.toLowerCase() === "x" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         // même raccourci que l'ancien moteur : Ctrl+X ouvre la fenêtre sur Callees
@@ -1752,6 +1768,7 @@ export function RizinWorkspace({
   }, [
     addressXrefs,
     capabilities,
+    decompilerAdvanced.handleKey,
     functionPanel,
     highlight,
     openQuickApply,
@@ -2073,6 +2090,7 @@ export function RizinWorkspace({
           <span
             key={`n${position++}`}
             data-token={token}
+            data-token-id={span.id}
             data-number-key={info.key}
             data-number-text={slice}
             data-number-address={instruction ?? undefined}
@@ -2120,12 +2138,12 @@ export function RizinWorkspace({
               : {})}
             className={`hover:underline ${highlighted ? "rounded-sm bg-horizon-glow/20" : ""}${dropOver === dropKey ? " outline-[1px] outline-horizon-glow bg-horizon-glow/15" : ""}`}
           >
-            <span data-token={token} onClick={() => setSelectedSpan(span.target as string)}>
+            <span data-token={token} data-token-id={span.id} onClick={() => setSelectedSpan(span.target as string)}>
               {slice}
             </span>
           </button>
         ) : (
-          <span key={`s${position++}`} data-token={token} className={highlighted ? "rounded-sm bg-horizon-glow/20" : undefined}>
+          <span key={`s${position++}`} data-token={token} data-token-id={span.id} className={highlighted ? "rounded-sm bg-horizon-glow/20" : undefined}>
             {slice}
           </span>
         ),
@@ -2286,10 +2304,13 @@ export function RizinWorkspace({
             basis={`0 0 ${splitRatio * 100}%`}
           >
             {warningsNode}
+            {decompilerAdvanced.bar}
             <div
               ref={cScroller}
               data-pane="c"
               onContextMenu={openCContextMenu}
+              onContextMenuCapture={decompilerAdvanced.onContextMenuCapture}
+              onMouseOver={decompilerAdvanced.onPointerOver}
               className="ptml min-h-0 flex-1 overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
@@ -2412,6 +2433,7 @@ export function RizinWorkspace({
           aside={tab === "c" ? <>{optionsToggle}{cHeaderExtra}{codeTools}</> : <>{toolbar}{codeTools}</>}
         >
           {tab === "c" ? warningsNode : null}
+          {tab === "c" ? decompilerAdvanced.bar : null}
           {statusNodes}
         <div className="min-h-0 flex-1 overflow-hidden">
           {tab === "c" ? (
@@ -2419,6 +2441,8 @@ export function RizinWorkspace({
               ref={cFullScroller}
               data-pane="c"
               onContextMenu={openCContextMenu}
+              onContextMenuCapture={decompilerAdvanced.onContextMenuCapture}
+              onMouseOver={decompilerAdvanced.onPointerOver}
               className="ptml h-full overflow-auto whitespace-pre px-3 py-2 uv-code text-muted-steel"
             >
               {decompiled ? (
@@ -2707,6 +2731,7 @@ export function RizinWorkspace({
       ) : null}
       {structEditorPath ? <StructEditorDialog path={structEditorPath} onClose={() => setStructEditorPath(null)} /> : null}
       {functionPanel.element}
+      {decompilerAdvanced.popovers}
       {editMenu ? (() => {
         const m = editMenu;
         const isAddress = m.target.startsWith("/address/");
@@ -2864,6 +2889,9 @@ export function RizinWorkspace({
             createHere: createFunctionHere,
           }),
         );
+
+        // G8 (Ghidra) : variable (split, merge, slice) et appel (override de signature)
+        edition.push(...decompilerAdvanced.menuItems(m, close));
 
         // « Delete function… » : l'adresse vient de `GET /rizin/function` (rizin) ou, quand la table ne
         // l'accorde pas (ghidra, pas de `info`), de la cible `/function/0x…` elle-même. Un seul rendu pour les deux.
