@@ -298,10 +298,11 @@ async function functionsRoute(service: UltravioletService, request: Request, url
 }
 
 export function createApp(service: UltravioletService, webRoot: string) {
-	return {
+	// `fetch` est passé tel quel à `Bun.serve` : pas de `this` (d'où `app.dispatch`).
+	const app = {
 		async fetch(request: Request): Promise<Response> {
 			try {
-				return await this.dispatch(request);
+				return await app.dispatch(request);
 			} catch (error) {
 				// G11 : une écriture refusée par la garde du moteur pendant un run (édition, types, patch…).
 				if (error instanceof SessionError && error.code === "analysis-running") {
@@ -635,6 +636,7 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			return serveStatic(webRoot, path);
 		},
 	};
+	return app;
 }
 
 export { json };
