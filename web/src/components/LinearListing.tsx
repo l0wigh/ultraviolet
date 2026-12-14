@@ -25,6 +25,7 @@ import { branchKindOf } from "../lib/branch";
 import { branchOutcome } from "../lib/branch-outcome";
 import { toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { EditorModal } from "./EditorModal";
+import { replaceLinesRange, useListingTypeActions } from "./types-target-actions";
 import { keyZone } from "../lib/focus";
 import { InlineEditor } from "./InlineEditor";
 import { service } from "../api/service";
@@ -548,6 +549,13 @@ export function LinearListing({
     },
   );
 
+  /** G7 : touche `T` et glisser-déposer d'un type sur une ligne de données (`/address/0x…`). */
+  const refreshFrom = useCallback(async (at: string) => {
+    const page = await loadRef.current?.(at, { before: 0, after: 40 }).catch(() => null);
+    if (page) setLines((current) => replaceLinesRange(current, page));
+  }, []);
+  const typeActions = useListingTypeActions({ capabilities, lines, selected, sidePane, refresh: refreshFrom });
+
   /** Rappel des touches : seulement celles dont le moteur a l'action. */
   const keyHints = [
     capabilities.can("function", "create-function") ? "P create function" : null,
@@ -677,6 +685,7 @@ export function LinearListing({
           </div>
         );
       })() : null}
+      {typeActions.overlay}
       {error ? (
         <p role="alert" className="shrink-0 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {error}
@@ -723,7 +732,8 @@ export function LinearListing({
               <div
                 data-linear-row={line.address}
                 data-kind={line.kind}
-                className={line.kind === "undefined" ? "opacity-50" : undefined}
+                className={`${line.kind === "undefined" ? "opacity-50" : ""}${typeActions.rowClass(line)}` || undefined}
+                {...typeActions.rowProps(line)}
                 onContextMenu={(event) => openFunctionMenu(event, line)}
                 onDoubleClick={() => (line.function ? onOpenFunction(line.function, line.address) : undefined)}
               >
