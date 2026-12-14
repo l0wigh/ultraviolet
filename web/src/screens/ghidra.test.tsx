@@ -319,8 +319,8 @@ it("formate une constante du C en décimal et le garde après remontage", async 
   );
 });
 
-it("formate un opérande immédiat du désassemblage en décimal", async () => {
-  const { view, user } = await openGhidraC();
+it("convertit un opérande immédiat du désassemblage : action convert persistante (G8)", async () => {
+  const { service, view, user } = await openGhidraC();
   await user.click(screen.getByRole("button", { name: "ASM" }));
   const selector = '[data-token="asm.immediate-value"]';
 
@@ -330,8 +330,18 @@ it("formate un opérande immédiat du désassemblage en décimal", async () => {
     return element!;
   });
   expect(token.textContent).toBe("0x28");
-  await pickDecimal(user, token);
-  await waitFor(() => expect(view.container.querySelector<HTMLElement>(selector)?.textContent).toBe("40"));
+  const { fireEvent } = await import("@testing-library/react");
+  fireEvent.contextMenu(token, { clientX: 20, clientY: 30 });
+  await waitFor(() => expect(screen.getByRole("menu", { name: "Convert constant" })).toBeTruthy());
+  await user.click(screen.getByText("Decimal"));
+  await waitFor(() => {
+    const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/edits");
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String(call!.body));
+    expect(body.action).toBe("convert");
+    expect(body.value).toBe("dec");
+    expect(body.target).toMatch(/^\/address\/0x[0-9a-f]+\/operand\/-1$/i);
+  });
 });
 
 it("Change return type… est prérempli et envoie retype sur /return", async () => {

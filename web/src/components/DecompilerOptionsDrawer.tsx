@@ -195,6 +195,7 @@ export function DecompilerOptionsDrawer({ onApplied }: DecompilerOptionsDrawerPr
           <span className={LABEL_CLASS}>Max instructions</span>
           <input
             type="number"
+            autoComplete="off"
             inputMode="numeric"
             aria-label="Max instructions"
             aria-invalid={maxInvalid ? true : undefined}
