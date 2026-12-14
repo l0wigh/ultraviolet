@@ -193,16 +193,19 @@ describe.skipIf(!IT)("G7 — attributs de fonction et frame sur un vrai Ghidra (
 		expect(names((await frame(factorial)).body)).not.toContain("it_tmp");
 		expect(names((await frame(factorial)).body)).not.toContain("it_renamed");
 
-		// une variable déjà là (paramètre pile engagé dans le frame) : renommage reflété dans le C
-		const existing = (start.body.variables as Json[]).find((v) => v.kind === "param") ?? (start.body.variables as Json[])[0];
-		if (existing) {
-			const rename = await post(`/api/uv/functions/${factorial}/frame`, { action: "rename", offset: existing.offset, name: "it_count" });
-			expect(rename.status).toBe(200);
-			expect(await decompile(factorial)).toContain("it_count");
-			expect((await undo()).status).toBe(200);
-			expect(await decompile(factorial)).not.toContain("it_count");
-		} else {
-			console.error("[it] aucun paramètre pile engagé dans le frame de factorial : renommage sur variable existante non exercé");
-		}
+		// paramètre pile : engagé dans le frame par `types.apply` (sinon Ghidra ne le propose qu'à la décompilation),
+		// puis renommé par le frame ; le C le reflète ; undo
+		const committed = await post("/api/uv/types/apply", { target: `/function/${factorial}/local/param_1`, type: "int" });
+		expect(committed.status).toBe(200);
+		const param = ((await frame(factorial)).body.variables as Json[]).find((v) => v.kind === "param");
+		expect(param).toBeDefined();
+		const rename = await post(`/api/uv/functions/${factorial}/frame`, { action: "rename", offset: param!.offset, name: "it_count" });
+		expect(rename.status).toBe(200);
+		expect(rename.body.after.name).toBe("it_count");
+		const c = await decompile(factorial);
+		console.error(`[it] C de factorial après renommage du paramètre :\n${c.split("\n").slice(0, 6).join("\n")}`);
+		expect(c).toContain("it_count");
+		expect((await undo()).status).toBe(200);
+		expect(await decompile(factorial)).not.toContain("it_count");
 	}, 10 * 60_000);
 });
