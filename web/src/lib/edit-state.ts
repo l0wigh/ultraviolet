@@ -22,6 +22,15 @@ type Loose = Partial<EditState> & {
 
 const asArray = (value: unknown): Edit[] => (Array.isArray(value) ? (value as Edit[]) : []);
 
+/**
+ * La réponse porte-t-elle l'historique ? (`canUndo` ou `undo`). Une réponse d'édition qui n'en dit rien
+ * ne doit pas être lue comme « rien à annuler » (UV-003) : l'appelant relit `/edits`.
+ */
+export function carriesEditHistory(payload: unknown): boolean {
+  const state = (payload ?? {}) as Loose;
+  return typeof state.canUndo === "boolean" || Array.isArray(state.undo);
+}
+
 export function normalizeEditState(payload: unknown): EditState {
   const state = (payload ?? {}) as Loose;
   const undo = asArray(state.undo);

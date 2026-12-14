@@ -165,6 +165,7 @@ import {
 	ghidraSectionAt,
 	ghidraTypeEntries,
 	mergeFunctionSnapshot,
+	syncFunctionNameCopies,
 	type GhidraFunctionSnapshot,
 } from "./engines/ghidra-model";
 import { parseHex, toServiceAddress } from "./engines/ghidra-model";
@@ -1063,6 +1064,8 @@ export class UltravioletService {
 			engine: "ghidra",
 			code: result.code,
 			...(reexportMs === null ? {} : { reexportMs }),
+			// UV-003 : l'état d'historique est poussé avec la réponse (le client n'a pas à le sonder)
+			...this.#ghidraState(activeId),
 		});
 	}
 
@@ -1084,9 +1087,10 @@ export class UltravioletService {
 		snapshot: GhidraFunctionSnapshot | null = null,
 	): void {
 		if (!existsSync(modelPath)) return;
-		let model: { functions?: Array<Record<string, unknown>> };
+		type PatchModel = Parameters<typeof syncFunctionNameCopies>[0] & { functions?: Array<Record<string, unknown>> };
+		let model: PatchModel;
 		try {
-			model = JSON.parse(readFileSync(modelPath, "utf8")) as { functions?: Array<Record<string, unknown>> };
+			model = JSON.parse(readFileSync(modelPath, "utf8")) as PatchModel;
 		} catch {
 			return; // modèle illisible : on ne l'abîme pas
 		}
@@ -1104,7 +1108,11 @@ export class UltravioletService {
 			// auto-générés (`cVar1` → `cVar8`…) dès qu'un nom utilisateur est
 			// committé. Il remplace **tous** les champs de la fonction — jetons
 			// compris, sinon la coloration et les cibles disparaissent.
-			if (mergeFunctionSnapshot(functions, entry, snapshot)) writeFileSync(modelPath, JSON.stringify(model));
+			if (mergeFunctionSnapshot(functions, entry, snapshot)) {
+				// UV-001 : `names[]` et `calls[].callees[]` copient le nom de la fonction
+				syncFunctionNameCopies(model, entry, snapshot.name);
+				writeFileSync(modelPath, JSON.stringify(model));
+			}
 			return;
 		}
 		if (action === "rename") {
@@ -1122,6 +1130,7 @@ export class UltravioletService {
 				}
 			} else {
 				fn.name = value;
+				syncFunctionNameCopies(model, entry, value);
 			}
 		}
 		if (action === "retype") {
@@ -1304,7 +1313,7 @@ export class UltravioletService {
 				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
 		this.#history.save(activeId, next);
 		this.#bumpEpoch(activeId);
-		return json({ action: intent.action, target: entry.target, value: intent.value, engine: "ghidra", code: result.code, canUndo: next.undo.length > 0, canRedo: next.redo.length > 0 });
+		return json({ action: intent.action, target: entry.target, value: intent.value, engine: "ghidra", code: result.code, ...this.#ghidraState(activeId) });
 	}
 
 	// ------------------------------------------------------------------ symboles (G9)
