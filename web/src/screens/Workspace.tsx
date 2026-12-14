@@ -45,6 +45,7 @@ import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
+import { BookmarkQuickAdd } from "../components/BookmarkQuickAdd";
 import { useDecompileProgress } from "../lib/useDecompileProgress";
 
 type Tab = "c" | "disassembly" | "hex" | "listing";
@@ -936,6 +937,29 @@ export function Workspace({
     return { low, high: high + 0x4000n };
   }, [functions]);
 
+  /** Signet, méthode ou label : la fonction qui contient l'adresse (vue C/ASM), sinon le Listing. */
+  const goToSymbolAddress = useCallback(
+    (address: string) => {
+      let target: bigint;
+      try {
+        target = BigInt(address);
+      } catch {
+        return;
+      }
+      const owner = functions.find((entry) => {
+        try {
+          const start = BigInt(entry.address);
+          return target >= start && target < start + BigInt(Math.max(entry.size, 1));
+        } catch {
+          return false;
+        }
+      });
+      if (owner) openFunctionAt(owner.id, address);
+      else openListing(address);
+    },
+    [functions, openFunctionAt, openListing],
+  );
+
   const followEmuAddress = useCallback(
     (value: string) => {
       let address: bigint;
@@ -1444,6 +1468,7 @@ export function Workspace({
           onRevertPatch={(id) => void revertPatch(id)}
           onRevertAllPatches={() => void revertAllPatches()}
           onOpenPatch={(address) => openListing(address)}
+          onGoToAddress={goToSymbolAddress}
           exportBinaryHref={service.patchExportUrl()}
           exportDifHref={service.patchExportUrl("dif")}
           loadingFunctions={loading}
@@ -1570,6 +1595,9 @@ export function Workspace({
 
         </section>
       </div>
+
+      {/* Ctrl+D : popover de signet (Ghidra) */}
+      <BookmarkQuickAdd engine={engine} capabilities={capabilityGate} epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`} />
 
       {/* Dock du bas : un seul îlot `--dock-bg` (barre de patch + ligne de commande) */}
       {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}
