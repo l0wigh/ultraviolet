@@ -151,7 +151,7 @@ describe.skipIf(!IT)("G8 — décompileur avancé sur un vrai Ghidra (hello-x86)
 	}, 300_000);
 
 	test("convert / equate : le C et le listing montrent la valeur ; undo et redo", async () => {
-		const target = `/address/${constInsn}/operand/-1`;
+		const target = `/address/${callInsn}/operand/-1`; // comme le C : la constante d'un argument porte l'adresse du CALL
 		const original = await decompile(main);
 		expect(original).toMatch(/\w+\(5\);/);
 		const originalAsm = await asm(main);

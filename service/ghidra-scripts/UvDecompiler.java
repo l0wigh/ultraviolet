@@ -641,8 +641,9 @@ public class UvDecompiler {
         return instruction;
     }
 
-    private JsonObject equateBody(String before, String after, String name, long value, int operandIndex) {
+    private JsonObject equateBody(String before, String after, String name, long value, int operandIndex, long addressDelta) {
         JsonObject body = new JsonObject();
+        body.addProperty("addressDelta", addressDelta);
         body.addProperty("before", before);
         body.addProperty("after", after);
         body.addProperty("name", name);
@@ -658,7 +659,32 @@ public class UvDecompiler {
         if (!function.getBody().contains(address)) throw new UvTypes.Fail("invalid-request", "address " + hexOf(address) + " is outside the function");
         int operandIndex = req.has("operandIndex") && !req.get("operandIndex").isJsonNull() ? intOf(req, "operandIndex") : -1;
         Instruction instruction = instructionAt(address);
-        Operand operand = pickOperand(instruction, operandIndex, optStr(req, "constant"));
+        Operand operand;
+        String constantText = optStr(req, "constant");
+        try {
+            operand = pickOperand(instruction, operandIndex, constantText);
+        } catch (UvTypes.Fail miss) {
+            // Dans le C, la constante d'un argument d'appel porte l'adresse du CALL : l'opérande est dans une instruction
+            // précédente du même bloc (`MOV dword ptr [ESP], 0x5` puis `CALL`). On remonte jusqu'à la plus proche qui la porte.
+            if (!"operand-not-found".equals(miss.code) || constantText == null || constantText.trim().isEmpty()) throw miss;
+            Instruction found = null;
+            Operand foundOperand = null;
+            Instruction cursor = instruction.getPrevious();
+            for (int hops = 0; cursor != null && hops < 16 && function.getBody().contains(cursor.getAddress()); hops++, cursor = cursor.getPrevious()) {
+                try {
+                    foundOperand = pickOperand(cursor, -1, constantText);
+                    found = cursor;
+                    break;
+                } catch (UvTypes.Fail next) {
+                    // on continue de remonter
+                }
+            }
+            if (found == null) throw miss;
+            instruction = found;
+            operand = foundOperand;
+        }
+        long addressDelta = instruction.getAddress().subtract(address);
+        address = instruction.getAddress();
         long value = operand.scalar.getValue();
 
         String name;
@@ -681,7 +707,7 @@ public class UvDecompiler {
             Equate equate = program.getEquateTable().getEquate(name);
             shown = equate == null ? name : equate.getDisplayName();
         }
-        return equateBody(equateState(before), equateState(after), shown, value, operand.index);
+        return equateBody(equateState(before), equateState(after), shown, value, operand.index, addressDelta);
     }
 
     // ------------------------------------------------------------------ variables locales : état exact pour restore

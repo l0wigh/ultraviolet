@@ -314,7 +314,7 @@ export interface EditOutcome {
 	before: string;
 	after: string;
 	/** `convert` / `equate` : nom écrit, valeur, opérande réellement touché. */
-	equate?: { name: string; value: number; operandIndex: number };
+	equate?: { name: string; value: number; operandIndex: number; addressDelta: number };
 	/** `split-var` / `merge-vars` : nom résultant. */
 	variable?: string;
 }
@@ -330,7 +330,12 @@ export function parseOutcome(action: DecompilerAction, result: Record<string, un
 	const outcome: EditOutcome = { before: result.before, after: result.after };
 	if (action === "convert" || action === "equate") {
 		const operandIndex = typeof result.operandIndex === "number" ? result.operandIndex : -1;
-		outcome.equate = { name: text(result.name), value: typeof result.value === "number" ? result.value : 0, operandIndex };
+		outcome.equate = {
+			name: text(result.name),
+			value: typeof result.value === "number" ? result.value : 0,
+			operandIndex,
+			addressDelta: typeof result.addressDelta === "number" ? result.addressDelta : 0,
+		};
 	} else if (action === "split-var" || action === "merge-vars") {
 		outcome.variable = text(result.variable);
 	}
@@ -340,7 +345,9 @@ export function parseOutcome(action: DecompilerAction, result: Record<string, un
 /** Cible de journal : pour `convert` / `equate`, l'opérande **réellement** touché remplace `-1`. */
 export function journalTarget(action: DecompilerAction, plan: { target: string; address: string }, outcome: EditOutcome): string {
 	if ((action === "convert" || action === "equate") && outcome.equate && outcome.equate.operandIndex >= 0) {
-		return operandTarget(plan.address, outcome.equate.operandIndex);
+		// la constante d'un argument d'appel porte l'adresse du CALL : la session rend l'écart vers l'instruction qui la porte
+		const moved = outcome.equate.addressDelta === 0 ? plan.address : `0x${(Number.parseInt(plan.address, 16) + outcome.equate.addressDelta).toString(16)}`;
+		return operandTarget(moved, outcome.equate.operandIndex);
 	}
 	return plan.target;
 }
