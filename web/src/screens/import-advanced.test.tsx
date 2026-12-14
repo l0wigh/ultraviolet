@@ -280,7 +280,8 @@ describe("Import — repli sur Raw binary (unknown-format)", () => {
     const { user } = await openAdvanced();
     // Advanced est déplié, loader Auto : on importe tel quel
     await user.upload(screen.getByLabelText("Binary file"), file());
-    await screen.findByText(/Imported firmware.bin/);
+    // pas de toast de succès (UV-006) : on attend l'import réellement enregistré
+    await waitFor(() => expect(service.projects).toHaveLength(1));
     expect(screen.queryByText(BANNER)).toBeNull();
 
     service.finish(service.projects[0].id, "failed", "Unknown binary format", "unknown-format");
