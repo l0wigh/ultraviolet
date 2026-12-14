@@ -30,6 +30,10 @@ import type {
   RzFunctionInfo,
   RzTypeInfo,
   RzOptionsPayload,
+  ScriptInfo,
+  ScriptOutput,
+  ScriptRunStarted,
+  ScriptSource,
 } from "./types";
 
 /** Préfixe des routes du service. */
@@ -300,6 +304,54 @@ export const service = {
   async redoEdit(signal?: AbortSignal): Promise<EditState> {
     const payload = await request<unknown>("/edits/redo", { method: "POST", signal });
     return carriesEditHistory(payload) ? normalizeEditState(payload) : this.getEdits(signal).then(normalizeEditState);
+  },
+
+  /** Scripts Ghidra (G12, `docs/CONTRACT-scripts.md`) : bibliothèque, éditeur, exécution. */
+  scripts: {
+    /** `GET /api/uv/scripts` — bibliothèque user + builtin, triée par le service. */
+    async list(signal?: AbortSignal): Promise<ScriptInfo[]> {
+      const payload = await request<{ scripts: ScriptInfo[] }>("/scripts", { signal });
+      return payload.scripts;
+    },
+
+    /** `GET /api/uv/scripts/source?path=…` — texte UTF-8 (512 Ko au plus). */
+    source(path: string, signal?: AbortSignal): Promise<ScriptSource> {
+      return request<ScriptSource>(`/scripts/source?${new URLSearchParams({ path }).toString()}`, { signal });
+    },
+
+    /** `PUT /api/uv/scripts` — écrit (ou crée) un script user ; `403 read-only-script` pour un builtin. */
+    save(path: string, source: string, signal?: AbortSignal): Promise<ScriptInfo> {
+      return request<ScriptInfo>("/scripts", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path, source }),
+        signal,
+      });
+    },
+
+    /** `POST /api/uv/scripts/run` — `202 {runId, startedAt}` ; `args` : chaîne (découpée par le service) ou tableau. */
+    run(path: string, args?: string | string[], signal?: AbortSignal): Promise<ScriptRunStarted> {
+      const text = typeof args === "string" ? args.trim() : args;
+      const body: { path: string; args?: string | string[] } = { path };
+      if (text !== undefined && text.length > 0) body.args = text;
+      return request<ScriptRunStarted>("/scripts/run", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      });
+    },
+
+    /** `GET /api/uv/scripts/run/<id>/output?after=<seq>` — `after` = dernier `seq` déjà reçu ; absent : depuis le début. */
+    output(runId: string, after?: number, signal?: AbortSignal): Promise<ScriptOutput> {
+      const query = after === undefined ? "" : `?after=${after}`;
+      return request<ScriptOutput>(`/scripts/run/${encodeURIComponent(runId)}/output${query}`, { signal });
+    },
+
+    /** `POST /api/uv/scripts/run/<id>/stop` — `{stopped:false}` si le run était déjà fini. */
+    stop(runId: string, signal?: AbortSignal): Promise<{ stopped: boolean }> {
+      return request<{ stopped: boolean }>(`/scripts/run/${encodeURIComponent(runId)}/stop`, { method: "POST", signal });
+    },
   },
 };
 

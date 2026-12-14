@@ -214,6 +214,7 @@ Windows: Docker Desktop, started ("Engine running"), then `ultraviolet.ps1` belo
 | `Ctrl+Shift+S` | everywhere | toggle split view, C and ASM in sync |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | everywhere | undo / redo analysis edits |
 | `Ctrl+B` | everywhere | toggle the sidebar |
+| `Ctrl+J` | Ghidra projects | open / close the Scripts drawer (`Ctrl+Enter` runs, `Ctrl+S` saves, `Esc` closes) |
 | `Alt+←` / `Alt+→` | everywhere | history back / forward |
 | `Tab` | outside split | switch between C and disassembly |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | ASM | move |
