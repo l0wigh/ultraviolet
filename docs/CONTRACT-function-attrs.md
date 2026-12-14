@@ -123,3 +123,35 @@ puis les codes de session ci-dessus.
   `types.apply` accepte déjà `/address/0x…`).
 - C et D modifient tous deux `RizinWorkspace.tsx` : **hunks minimaux**, le code neuf va dans de nouveaux fichiers ;
   Orion résout les conflits.
+
+
+## Notes d'implémentation du service (G7, sous-agent B)
+
+Code : `service/src/engines/ghidra-function.ts` (logique pure), câblage dans `service/src/service.ts`
+(`typesTarget`, `functionAttributes`, `functionFrame`, `functionFrameEdit`, `#functionEdit`, `#functionStep`), routes dans
+`service/src/app.ts` (`functionsRoute`, segment réservé `target` de `typesRoute`). Tests : `service/test/ghidra-function.test.ts`
+(pur), `service/test/ghidra-function-routes.test.ts` (routes sur la session simulée `test/ghidra-function-fake-store.ts`).
+
+| Route / action | Fonction du service | Opération de session |
+|---|---|---|
+| `POST /edits` `set-cc` `noreturn` `clear-noreturn` `inline` `varargs` (ghidra) | `#functionEdit` | `function.set` |
+| `GET /functions/<id>/attributes` | `functionAttributes` | `function.info` |
+| `GET /functions/<id>/frame` | `functionFrame` | `function.frame` |
+| `POST /functions/<id>/frame` | `functionFrameEdit` | `function.frameEdit`, puis `function.frame` |
+| `GET /types/target` | `typesTarget` | `types.targetType` |
+| undo / redo des entrées G7 | `#functionStep` | `function.set` (côté voulu) ou `function.frameEdit` `restore` |
+
+Choix là où le contrat est muet ou ambigu :
+- **`noreturn` / `clear-noreturn` sur une valeur identique** : le contrat dit à la fois « valeur identique → 200 sans journal » et
+  « `409 already-noreturn` / `not-noreturn` (comme Rizin) ». Retenu : ces deux actions répondent `409` (comme Rizin) ; `set-cc`, `inline`,
+  `varargs` et les `frameEdit` sans changement répondent `200` sans entrée de journal ni ré-export.
+- **Erreurs de la session** : `function.*` suit la règle de `types.*` dans `ghidra-engine.ts` (une erreur métier de la session ne la
+  tue pas et n'ouvre pas de repli) ; le code HTTP vient de `FUNCTION_ERROR_STATUS`, puis `TYPE_ERROR_STATUS` pour `types.targetType`.
+- **Journal** : `before` / `after` d'un attribut = le texte de la valeur (`"__cdecl"`, `"true"`) ; d'une variable du frame =
+  `JSON.stringify(FrameVariable | null)`. Le rejeu n'utilise que le journal, jamais l'état courant.
+- **Corps de `POST …/frame`** : `offset` doit être un entier JSON ; `rename`/`create` exigent `name`, `retype`/`create` exigent `type`
+  (`400 invalid-request` sinon, sans appel à la session).
+- **`<id>` illisible** (ni `0x…` ni `/function/0x…`) : `400 invalid-request`. Route inconnue sous `/functions/` : `404 not-found`.
+- **`web/src/test/capabilities.fixture.json`** mis à jour (le test de capacités du service la compare à `CAPABILITIES`). Les tests web
+  `lib/capabilities.test.ts` (`canDo(ghidra,"function","noreturn")` attendu faux) et `screens/capabilities-menu.test.tsx` (menu fonction
+  ghidra sans noreturn ni convention) reposent sur l'ancienne table : à ajuster par C.
