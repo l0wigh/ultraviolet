@@ -97,6 +97,21 @@ export function serviceToGhidra(address: string, imageBase: number, mapBase: num
 	return value === null ? null : `0x${(value + imageBase - mapBase).toString(16)}`;
 }
 
+/** Cible d'édition Ghidra (`/function/0x106e80/local/x`) → cible du service (première adresse convertie). */
+export function targetToService(target: string, imageBase: number, mapBase: number): string {
+	if (target.startsWith("/type/")) return target;
+	return target.replace(/0x[0-9a-fA-F]+/, (hex) => ghidraToService(hex, imageBase, mapBase));
+}
+
+/** Cible du service → cible Ghidra ; `/type/<path>/field/<n>` n'a pas d'adresse et passe telle quelle. `null` : aucune adresse. */
+export function targetToGhidra(target: string, imageBase: number, mapBase: number): string | null {
+	if (target.startsWith("/type/")) return target;
+	const match = /0x[0-9a-fA-F]+/.exec(target);
+	if (!match) return null;
+	const converted = serviceToGhidra(match[0], imageBase, mapBase);
+	return converted === null ? null : target.replace(match[0], converted);
+}
+
 export interface TypeUsage {
 	address: string | null;
 	function: string | null;
@@ -121,6 +136,11 @@ export interface TypeDelta {
 	types: Array<{ path: string; before: string | null; after: string | null }>;
 	applies: Array<{ target: string; before: string; after: string }>;
 	archive?: { name: string; added: string[] };
+}
+
+/** Le journal garde des cibles **du service** (stables pour l'interface) : le delta de la session est converti. */
+export function deltaToService(delta: TypeDelta, imageBase: number, mapBase: number): TypeDelta {
+	return { ...delta, applies: delta.applies.map((item) => ({ ...item, target: targetToService(item.target, imageBase, mapBase) })) };
 }
 
 /** Un côté (avant ou après) d'un delta : ce que le journal sérialise dans `Edit.before` / `Edit.after`. */
