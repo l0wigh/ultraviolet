@@ -18,6 +18,7 @@ import {
   type Simplification,
 } from "../api/ghidra-decompiler";
 import { CANCEL_CLASS, SAVE_CLASS } from "./InlineEditor";
+import { MenuSelect } from "./MenuSelect";
 import { Segmented } from "./Segmented";
 
 /** Même gabarit que le `SECONDARY_CLASS` de `InlineRefPopover`, sans fond propre (l'état actif en pose un). */
@@ -182,18 +183,13 @@ export function DecompilerOptionsDrawer({ onApplied }: DecompilerOptionsDrawerPr
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="flex items-center gap-2">
           <span className={LABEL_CLASS}>Simplification</span>
-          <select
-            aria-label="Simplification"
+          <MenuSelect
+            label="Simplification"
             value={draft.simplification}
-            onChange={(event) => edit({ simplification: event.target.value as Simplification })}
-            className={`${FIELD_CLASS} cursor-pointer border-border focus:border-horizon-glow`}
-          >
-            {SIMPLIFICATIONS.map((value) => (
-              <option key={value} value={value}>
-                {value === body.defaults.simplification ? `${value} (default)` : value}
-              </option>
-            ))}
-          </select>
+            options={SIMPLIFICATIONS}
+            onChange={(value) => edit({ simplification: value as Simplification })}
+            className="min-w-[120px]"
+          />
         </label>
         <label className="flex items-center gap-2">
           <span className={LABEL_CLASS}>Max instructions</span>

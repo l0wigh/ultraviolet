@@ -66,7 +66,7 @@ describe("DecompilerOptionsDrawer — rendu", () => {
     const { calls } = boot({ maxInstructions: 5000, commentStyle: "c", respectReadonly: true, showCasts: false });
     await mount();
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(["GET /api/uv/decompiler/options"]);
-    expect((screen.getByRole("combobox", { name: "Simplification" }) as HTMLSelectElement).value).toBe("decompile");
+    expect(screen.getByRole("combobox", { name: "Simplification" }).textContent).toContain("decompile");
     expect((screen.getByRole("spinbutton", { name: "Max instructions" }) as HTMLInputElement).value).toBe("5000");
     expect((screen.getByRole("checkbox", { name: "Show casts" }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole("checkbox", { name: "Eliminate unreachable" }) as HTMLInputElement).checked).toBe(true);
@@ -78,13 +78,15 @@ describe("DecompilerOptionsDrawer — rendu", () => {
     for (const name of ["Apply", "Cancel"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
-  it("la liste de simplification propose les cinq passes, la valeur par défaut est signalée", async () => {
+  it("la liste de simplification propose les cinq passes et marque la valeur courante", async () => {
     boot();
     await mount();
-    const select = screen.getByRole("combobox", { name: "Simplification" }) as HTMLSelectElement;
-    expect([...select.options].map((option) => option.value)).toEqual(["decompile", "normalize", "register", "param-id", "firstpass"]);
-    expect(select.options[0]!.textContent).toBe("decompile (default)");
-    expect(select.options[1]!.textContent).toBe("normalize");
+    const trigger = screen.getByRole("combobox", { name: "Simplification" });
+    expect(trigger.tagName).toBe("BUTTON"); // menu de l'app, pas de <select> natif
+    await userEvent.setup().click(trigger);
+    const options = within(screen.getByRole("listbox", { name: "Simplification" })).getAllByRole("option");
+    expect(options.map((option) => option.textContent?.replace("✓", ""))).toEqual(["decompile", "normalize", "register", "param-id", "firstpass"]);
+    expect(options[0]!.getAttribute("aria-selected")).toBe("true");
   });
 
   it("les cases à cocher portent la classe de l'app (pas le bleu du navigateur)", async () => {
@@ -127,7 +129,8 @@ describe("DecompilerOptionsDrawer — modification, Apply, Cancel, Reset", () =>
     window.addEventListener(DECOMPILER_CHANGED_EVENT, changed);
     try {
       const user = userEvent.setup();
-      await user.selectOptions(screen.getByRole("combobox", { name: "Simplification" }), "normalize");
+      await user.click(screen.getByRole("combobox", { name: "Simplification" }));
+      await user.click(within(screen.getByRole("listbox", { name: "Simplification" })).getByRole("option", { name: /normalize/ }));
       fireEvent.change(screen.getByRole("spinbutton", { name: "Max instructions" }), { target: { value: "2000" } });
       await user.click(within(screen.getByRole("group", { name: "Comment style" })).getByRole("button", { name: "C /* */" }));
       await user.click(screen.getByRole("checkbox", { name: "Show casts" }));
@@ -166,10 +169,11 @@ describe("DecompilerOptionsDrawer — modification, Apply, Cancel, Reset", () =>
     await mount();
     const user = userEvent.setup();
     await user.click(screen.getByRole("checkbox", { name: "Eliminate unreachable" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Simplification" }), "firstpass");
+    await user.click(screen.getByRole("combobox", { name: "Simplification" }));
+      await user.click(within(screen.getByRole("listbox", { name: "Simplification" })).getByRole("option", { name: /firstpass/ }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect((screen.getByRole("checkbox", { name: "Eliminate unreachable" }) as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByRole("combobox", { name: "Simplification" }) as HTMLSelectElement).value).toBe("decompile");
+    expect(screen.getByRole("combobox", { name: "Simplification" }).textContent).toContain("decompile");
     expect(screen.queryByText(MODIFIED)).toBeNull();
     expect(puts(calls)).toHaveLength(0);
   });
@@ -180,7 +184,7 @@ describe("DecompilerOptionsDrawer — modification, Apply, Cancel, Reset", () =>
     const user = userEvent.setup();
     // des réglages déjà modifiés : Reset est offert sans rien avoir touché
     await user.click(screen.getByRole("button", { name: "Reset" }));
-    expect((screen.getByRole("combobox", { name: "Simplification" }) as HTMLSelectElement).value).toBe("decompile");
+    expect(screen.getByRole("combobox", { name: "Simplification" }).textContent).toContain("decompile");
     expect((screen.getByRole("spinbutton", { name: "Max instructions" }) as HTMLInputElement).value).toBe("100000");
     expect(screen.getByText(MODIFIED)).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);

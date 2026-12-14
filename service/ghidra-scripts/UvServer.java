@@ -213,7 +213,7 @@ public class UvServer extends GhidraScript {
         line.addProperty("bytes", hex(raw, LINE_BYTES));
         if (unit instanceof Instruction) {
             Instruction instruction = (Instruction) unit;
-            String text = instruction.toString();
+            String text = UvDecompiler.instructionText(instruction);
             String mnemonic = instruction.getMnemonicString();
             // mêmes champs qu'ExportModel : la vue ASM et le listing lisent la même instruction
             String operands = text.startsWith(mnemonic) ? text.substring(mnemonic.length()).trim() : text;

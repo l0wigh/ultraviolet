@@ -226,6 +226,28 @@ public class UvDecompiler {
         }
     }
 
+    /**
+     * Texte d'une instruction avec les equates appliqués : {@code Instruction.toString()} montre toujours
+     * la valeur brute, alors que le listing de Ghidra affiche le nom de l'equate posé sur l'opérande.
+     */
+    public static String instructionText(Instruction instruction) {
+        String text = instruction.toString();
+        try {
+            EquateTable table = instruction.getProgram().getEquateTable();
+            int count = instruction.getNumOperands();
+            for (int k = 0; k < count; k++) {
+                List<Equate> equates = table.getEquates(instruction.getAddress(), k);
+                if (equates == null || equates.isEmpty() || instruction.getScalar(k) == null) continue;
+                String rep = instruction.getDefaultOperandRepresentation(k);
+                String named = rep.replaceFirst("-?0x[0-9a-fA-F]+", java.util.regex.Matcher.quoteReplacement(equates.get(0).getDisplayName()));
+                if (!named.equals(rep)) text = text.replaceFirst(java.util.regex.Pattern.quote(rep), java.util.regex.Matcher.quoteReplacement(named));
+            }
+        } catch (RuntimeException e) {
+            // l'affichage brut reste correct si l'equate ne peut pas être lu
+        }
+        return text;
+    }
+
     private static String hexOf(Address address) {
         return "0x" + Long.toHexString(address.getOffset());
     }
