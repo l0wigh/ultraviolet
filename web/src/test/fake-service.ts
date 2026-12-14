@@ -255,6 +255,16 @@ export const DEFAULT_LANGUAGES: UvLanguage[] = [
   { id: "RISCV:LE:64:RV64GC", processor: "RISCV", endian: "LE", size: 64, variant: "RV64GC", description: "RISC-V 64 little endian", compilers: [{ id: "default", name: "default" }, { id: "gcc", name: "GCC" }], tested: false },
 ];
 
+/** Options du décompilateur Ghidra par défaut (`Options` du contrat G8). */
+const FAKE_DECOMPILER_DEFAULTS: Record<string, string | number | boolean> = {
+  simplification: "decompile",
+  showCasts: true,
+  eliminateUnreachable: true,
+  respectReadonly: false,
+  maxInstructions: 100000,
+  commentStyle: "cpp",
+};
+
 export class FakeService {
   projects: Project[];
   calls: RecordedCall[] = [];
@@ -1439,8 +1449,13 @@ export class FakeService {
       if (this.deferEdits) {
         await new Promise<void>((resolve) => this.pendingEdits.push(resolve));
       }
+      if (body.action === ("convert" as EditAction) || body.action === ("equate" as EditAction)) {
+        return this.applyConstantEdit(body as unknown as { action: "convert" | "equate"; target?: string; value?: string; constant?: string });
+      }
       return this.applyEdit(body);
     }
+
+    if (path === "/api/uv/decompiler/options") return this.decompilerOptions(method, init);
 
     if (path === "/api/uv/edits/undo" && method === "POST") return this.step("undo");
     if (path === "/api/uv/edits/redo" && method === "POST") return this.step("redo");
@@ -2587,5 +2602,85 @@ export class FakeService {
     project.elapsedMs = this.clock - (this.startClock.get(project.id) ?? this.clock);
     if (error) project.error = error;
     if (code) project.code = code;
+  }
+
+  /* --- G8 : décompileur avancé (options, convert, equate) ---------------------------------- */
+
+  /** Options du décompilateur Ghidra (`docs/CONTRACT-decompiler-advanced.md` § 2.1), en mémoire par service. */
+  private decompilerOptionState: Record<string, string | number | boolean> = { ...FAKE_DECOMPILER_DEFAULTS };
+  /** Equates posés par `convert` / `equate` : `<adresse>#<opérande>` → texte. */
+  readonly constantEdits = new Map<string, string>();
+
+  private decompilerBody(): Response {
+    return this.json({
+      options: this.decompilerOptionState,
+      defaults: FAKE_DECOMPILER_DEFAULTS,
+      limits: { maxInstructions: { min: 1, max: 10_000_000 } },
+    }) as Response;
+  }
+
+  private decompilerOptions(method: string, init?: RequestInit): Response {
+    if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
+    if (this.projects.find((entry) => entry.id === this.activeProjectId)?.engine !== "ghidra") {
+      return this.error("unsupported-for-engine", "Decompiler options are only available for ghidra projects.", 422);
+    }
+    if (method === "PUT") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { options?: Record<string, unknown>; reset?: boolean };
+      if (body.reset) {
+        this.decompilerOptionState = { ...FAKE_DECOMPILER_DEFAULTS };
+        return this.decompilerBody();
+      }
+      const next = { ...this.decompilerOptionState };
+      for (const [key, value] of Object.entries(body.options ?? {})) {
+        if (!(key in FAKE_DECOMPILER_DEFAULTS)) return this.error("invalid-option", `Unknown decompiler option "${key}".`, 400);
+        if (key === "simplification" && !["decompile", "normalize", "register", "param-id", "firstpass"].includes(String(value))) {
+          return this.error("invalid-option", `simplification: "${String(value)}" is not a simplification style.`, 400);
+        }
+        if (key === "maxInstructions" && !(Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 10_000_000)) {
+          return this.error("invalid-option", "maxInstructions must be between 1 and 10000000.", 400);
+        }
+        if (key === "commentStyle" && value !== "cpp" && value !== "c") {
+          return this.error("invalid-option", `commentStyle: "${String(value)}" is not a comment style.`, 400);
+        }
+        next[key] = value as string | number | boolean;
+      }
+      this.decompilerOptionState = next;
+    }
+    return this.decompilerBody();
+  }
+
+  private applyConstantEdit(body: { action: "convert" | "equate"; target?: string; value?: string; constant?: string }): Response {
+    if (this.projects.find((entry) => entry.id === this.activeProjectId)?.engine !== "ghidra") {
+      return this.error("unsupported-for-engine", "Constant conversions are only available for ghidra projects.", 422);
+    }
+    const target = body.target ?? "";
+    const match = /^\/address\/(0x[0-9a-f]+)\/operand\/(-?\d+)$/i.exec(target);
+    if (!match) return this.error("unsupported-target", `Cannot convert a constant at ${target}.`, 422);
+    const value = body.value ?? "";
+    if (body.action === "convert") {
+      const formats = ["hex", "dec", "oct", "bin", "char", "default"];
+      if (!formats.includes(value) && !value.startsWith("enum:")) {
+        return this.error("invalid-format", `"${value}" is not a constant format.`, 400);
+      }
+      if (value.startsWith("enum:") && !this.typeList.some((type) => type.name === value.slice(5))) {
+        return this.error("enum-not-found", `Enumeration ${value.slice(5)} does not exist.`, 404);
+      }
+    } else if (value !== "" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+      return this.error("invalid-name", `"${value}" is not a valid equate name.`, 400);
+    }
+    const key = `${match[1]!.toLowerCase()}#${match[2]}`;
+    const before = this.constantEdits.get(key) ?? "";
+    const after = value === "default" || value === "" ? "" : value;
+    if (after === "") this.constantEdits.delete(key);
+    else this.constantEdits.set(key, after);
+    this.engineFor(this.activeProjectId ?? "__none__").epoch += 1;
+    return this.json({
+      engine: "ghidra",
+      action: body.action,
+      target,
+      before,
+      after,
+      ...this.editState(),
+    }) as Response;
   }
 }

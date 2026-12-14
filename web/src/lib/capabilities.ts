@@ -71,7 +71,13 @@ export function actionFamily(action: string, target: string): string {
     case "undefine":
     case "define-data":
     case "define-string":
+    case "convert":
+    case "equate":
+    case "call-override":
       return "address";
+    case "split-var":
+    case "merge-vars":
+      return "local-variable";
     default:
       break;
   }

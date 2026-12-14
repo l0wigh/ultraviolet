@@ -29,6 +29,17 @@ describe("canDo", () => {
     expect(canDo(ghidra, "address", "disassemble")).toBe(true);
   });
 
+  it("G8 : le décompileur avancé n'est accordé qu'à Ghidra", () => {
+    for (const action of ["options", "slice"]) expect(canDo(ghidra, "decompiler", action), action).toBe(true);
+    for (const action of ["convert", "equate", "call-override"]) expect(canDo(ghidra, "address", action), action).toBe(true);
+    for (const action of ["split-var", "merge-vars"]) expect(canDo(ghidra, "local-variable", action), action).toBe(true);
+    // Rizin : ses options (`rizin/options`) restent, rien d'autre
+    expect(canDo(rizin, "decompiler", "options")).toBe(true);
+    expect(canDo(rizin, "decompiler", "slice")).toBe(false);
+    for (const action of ["convert", "equate", "call-override"]) expect(canDo(rizin, "address", action), action).toBe(false);
+    for (const action of ["split-var", "merge-vars"]) expect(canDo(rizin, "local-variable", action), action).toBe(false);
+  });
+
   it("famille ou action inconnue : refusé, sans exception", () => {
     expect(canDo(ghidra, "nope", "rename")).toBe(false);
     expect(canDo(ghidra, "function", "nope")).toBe(false);
@@ -65,6 +76,11 @@ describe("actionFamily", () => {
     ["undefine", "/address/0x1", "address"],
     ["define-data", "/address/0x1", "address"],
     ["define-string", "/address/0x1", "address"],
+    ["convert", "/address/0x401234/operand/-1", "address"],
+    ["equate", "/address/0x401234/operand/1", "address"],
+    ["call-override", "/address/0x401234", "address"],
+    ["split-var", "/function/0x401000/local/local_8", "local-variable"],
+    ["merge-vars", "/function/0x401000/local/local_8", "local-variable"],
     ["create-type", "/type/Foo", "type"],
     ["edit-type", "/type/Foo", "type"],
     ["delete-type", "/type/Foo", "type"],
