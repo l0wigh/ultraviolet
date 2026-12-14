@@ -29,7 +29,7 @@ import { readWholeFile } from "../src/binary";
 /** `model.json` réduit : deux fonctions, dont `main` à l'adresse de Ghidra. */
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -118,7 +118,7 @@ describe("rebasage des adresses ghidra", () => {
 		const model = parseGhidraModel(JSON.stringify(FIXTURE))!;
 		const functions = ghidraFunctions(model, map);
 		expect(functions.map((f) => f.address)).toEqual(["0x404000", "0x404d10"]);
-		expect(functions[1]!.id).toBe("/function/0x404d10:Code_x86_64");
+		expect(functions[1]!.id).toBe("/function/0x404d10:ram");
 		expect(functions[1]!.name).toBe("main");
 		expect(functions[1]!.size).toBe(7568);
 	});
@@ -190,7 +190,7 @@ const RICH = {
 	program: "ls",
 	format: "Executable and Linking Format (ELF)",
 	language: "x86:LE:64:default",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x100000",
 	functions: [
 		{ entry: "00104d10", name: "main", size: 100, signature: "int main()", c: "", tokens: [], params: [], locals: [] },
@@ -241,7 +241,7 @@ describe("routes simples ghidra — imports / exports", () => {
 		const exports = ghidraExports(model, map);
 		expect(exports.map((e) => e.address)).toEqual(["0x404000", "0x404d10"]);
 		expect(exports[0]!.target).toBeUndefined();
-		expect(exports[1]!.target).toBe("/function/0x404d10:Code_x86_64");
+		expect(exports[1]!.target).toBe("/function/0x404d10:ram");
 	});
 });
 
@@ -272,7 +272,7 @@ describe("routes simples ghidra — segments / names / strings", () => {
 		expect(kinds.filter((k) => k === "label").length).toBe(2);
 		const main = names.find((n) => n.name === "main" && n.kind === "function")!;
 		expect(main.address).toBe("0x404d10");
-		expect(main.target).toBe("/function/0x404d10:Code_x86_64");
+		expect(main.target).toBe("/function/0x404d10:ram");
 		expect(main.renamed).toBe(false);
 		const imp = names.find((n) => n.kind === "import")!;
 		expect(imp.target.startsWith("/dynamic-function/")).toBe(true);
@@ -329,7 +329,7 @@ const WITH_CODE = {
 describe("Bloc E — C décompilé et clic C→asm", () => {
 	test("un token de code porte l'adresse de son instruction", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
-		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:ram")!;
 		// `spans[].line` est 0-based (fix `ghidra-span-line`) : la 3ᵉ ligne du C
 		// est l'index 2, et se découpe avec `code.split("\n")[span.line]`.
 		const span = decompile.spans.find((s) => s.start === 2 && s.line === 2)!;
@@ -339,7 +339,7 @@ describe("Bloc E — C décompilé et clic C→asm", () => {
 
 	test("lines[].addresses donne l'inverse : instruction → ligne C", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
-		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:ram")!;
 		// ligne 3 (index 2) : les tokens adressés pointent sur 0x404a4b
 		expect(decompile.lines[2]!.addresses).toContain("0x404a4b");
 		expect(decompile.lines[2]!.addresses).not.toContain("0x404d10");
@@ -347,7 +347,7 @@ describe("Bloc E — C décompilé et clic C→asm", () => {
 
 	test("les séparateurs n'ont pas d'adresse inventée", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
-		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:ram")!;
 		// Les 6 tokens deviennent des spans — y compris `int` et `(`, qui n'ont
 		// **pas** d'adresse : ils sont colorés, mais n'alimentent jamais
 		// `lines[].addresses` (aucune adresse inventée).
@@ -362,17 +362,17 @@ describe("Bloc E — C décompilé et clic C→asm", () => {
 
 	test("un token qui désigne une fonction reçoit une cible canonique", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
-		const decompile = ghidraDecompile(model, map, "/function/0x404d10:Code_x86_64")!;
+		const decompile = ghidraDecompile(model, map, "/function/0x404d10:ram")!;
 		const span = decompile.spans.find((s) => s.start === 4 && s.line === 0)!;
 		expect(span.token).toBe("c.function");
-		expect(span.target).toBe("/function/0x404d10:Code_x86_64");
+		expect(span.target).toBe("/function/0x404d10:ram");
 	});
 });
 
 describe("Bloc E — désassemblage ghidra", () => {
 	test("instructions au format du contrat, octets et mnémonique inclus", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
-		const disasm = ghidraDisasm(model, map, "/function/0x404d10:Code_x86_64")!;
+		const disasm = ghidraDisasm(model, map, "/function/0x404d10:ram")!;
 		expect(disasm.name).toBe("main");
 		expect(disasm.instructions.length).toBe(3);
 		// `tokens` fait partie du contrat depuis la coloration (`uv-ghidra-color-1`) :
@@ -388,21 +388,21 @@ describe("Bloc E — désassemblage ghidra", () => {
 			targetFunction: call.targetFunction,
 		}).toEqual({
 			address: "0x404a4b", bytes: "e800000000", mnemonic: "call", operands: "getopt_long",
-			kind: "call", target: "0x404260", targetFunction: "/function/0x404260:Code_x86_64",
+			kind: "call", target: "0x404260", targetFunction: "/function/0x404260:ram",
 		});
 		expect(call.tokens!.map((token) => token.text).join("")).toBe("call getopt_long");
 	});
 
 	test("RET est classé `ret`, une instruction inconnue `other`", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
-		const disasm = ghidraDisasm(model, map, "/function/0x404d10:Code_x86_64")!;
+		const disasm = ghidraDisasm(model, map, "/function/0x404d10:ram")!;
 		expect(disasm.instructions[2]!.kind).toBe("ret");
 		expect(disasm.instructions[0]!.kind).toBe("other");
 	});
 
 	test("fonction inconnue → null (la route répond 404)", () => {
 		const model = parseGhidraModel(JSON.stringify(WITH_CODE))!;
-		expect(ghidraDecompile(model, map, "/function/0x999999:Code_x86_64")).toBeNull();
+		expect(ghidraDecompile(model, map, "/function/0x999999:ram")).toBeNull();
 		expect(ghidraDisasm(model, map, null)).toBeNull();
 	});
 });
@@ -527,7 +527,7 @@ describe("GhidraEngine — version de format du modèle", () => {
 		const engine = new GhidraEngine({
 			analyze: "x",
 			scripts: "y",
-			readModel: () => JSON.stringify({ ...RICH, modelVersion: 10 }),
+			readModel: () => JSON.stringify({ ...RICH, modelVersion: 11 }),
 			statModel: () => ({ stamp: "1:1" }),
 		});
 		expect(await engine.model("p", "/data/p/ls")).not.toBeNull();
@@ -587,7 +587,7 @@ describe("GhidraEngine — détection de migration", () => {
 		const engine = new GhidraEngine({ analyze: "x", scripts: "y" });
 		const v2 = join(dir, "v2-model.json");
 		const v1 = join(dir, "v1-model.json");
-		writeFileSync(v2, JSON.stringify({ modelVersion: 10, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		writeFileSync(v2, JSON.stringify({ modelVersion: 11, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		writeFileSync(v1, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.modelVersionAt(v2)).toBe(MODEL_FORMAT_VERSION);
 		expect(engine.modelVersionAt(v1)).toBe(1);
@@ -603,7 +603,7 @@ describe("GhidraEngine — détection de migration", () => {
 		writeFileSync(modelPath, JSON.stringify({ program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(false);
 		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(true);
-		writeFileSync(modelPath, JSON.stringify({ modelVersion: 10, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
+		writeFileSync(modelPath, JSON.stringify({ modelVersion: 11, program: "ls", imageBase: "0x100000", functions: [] }), "utf8");
 		expect(engine.healthSync("mig1", `${dir}/mig1/ls`)).toBe(true);
 		expect(engine.needsMigration("mig1", `${dir}/mig1/ls`)).toBe(false);
 	});
@@ -681,7 +681,7 @@ describe("GhidraEngine — session persistante", () => {
 		return { session, requests };
 	}
 
-	const intent = { action: "rename", target: "/function/0x104020:Code_x86_64", value: "b" };
+	const intent = { action: "rename", target: "/function/0x104020:ram", value: "b" };
 	const saved = process.env.UV_GHIDRA_SESSION;
 	beforeAll(() => {
 		delete process.env.UV_GHIDRA_SESSION;

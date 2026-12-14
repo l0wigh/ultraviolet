@@ -84,6 +84,7 @@ import {
 	ghidraResolve,
 	ghidraSegmentAt,
 	ghidraSegments,
+	serviceFunctionId,
 	ghidraStringAt,
 	ghidraStringUses,
 	ghidraRefCounts,
@@ -206,7 +207,9 @@ type CommandEdit = Extract<
 >;
 import { functionLocation, parseAddressTarget, type EngineName } from "./engines/engine";
 import { capabilitiesFor, supports } from "./capabilities";
-import { buildAddressMap } from "./engines/address-map";
+import { buildAddressMap, buildGhidraAddressMap } from "./engines/address-map";
+import { LanguageCatalog } from "./engines/ghidra-languages";
+import { UNKNOWN_FORMAT_MESSAGE, validateImportOptions, type ImportOptions } from "./engines/ghidra-import";
 import {
 	buildNames,
 	buildSegments,
@@ -347,6 +350,8 @@ export interface ServiceOptions {
 	rizinStarter?: (project: { id: string; name: string; path: string; timeoutMs: number }) => AnalysisHandle;
 	/** Binaire rizin (les tests branchent un faux répondant de pipe). */
 	rizinBin?: string;
+	/** Installation de Ghidra dont on lit les `.ldefs` (défaut : `UV_GHIDRA_HOME`, sinon déduite d'`UV_GHIDRA_ANALYZE`). */
+	ghidraHome?: string;
 }
 
 /** Comparaison de signatures tolérante aux espaces (`char*` = `char *`). */
@@ -360,6 +365,8 @@ export class UltravioletService {
 	/** Moteur Rizin : un processus par projet, créé à l'ouverture. */
 	#rizin: RizinEngine | null = null;
 	#ghidra: GhidraEngine | null = null;
+	/** Catalogue des langages Ghidra (`.ldefs`), lu à la demande puis gardé en mémoire. */
+	readonly #languages: LanguageCatalog;
 	readonly #cacheDir: string;
 	readonly #logsDir: string;
 	readonly #history: EditHistoryStore;
@@ -413,6 +420,7 @@ export class UltravioletService {
 		this.#version = options.version ?? SERVICE_VERSION;
 		this.#rizinStarter = options.rizinStarter;
 		this.#rizinBin = options.rizinBin ?? process.env.UV_RIZIN_BINARY ?? "rizin";
+		this.#languages = new LanguageCatalog(() => options.ghidraHome ?? ghidraHomeFromEnv());
 
 		mkdirSync(this.#projectsDir, { recursive: true });
 		mkdirSync(this.#cacheDir, { recursive: true });
@@ -486,8 +494,26 @@ export class UltravioletService {
 		if (analysisValue !== "default" && analysisValue !== "full") {
 			return apiError("invalid-analysis", 'analysis must be "default" or "full"', 400);
 		}
+		// G5 : options d'import ghidra. Validées **toujours** (comme `analysis`), conservées pour ghidra
+		// seulement, ignorées sur rizin.
+		const validated = validateImportOptions(
+			{
+				language: form.get("language"),
+				compiler: form.get("compiler"),
+				baseAddress: form.get("baseAddress"),
+				loader: form.get("loader"),
+			},
+			engineValue === "ghidra" ? this.#languages : null,
+		);
+		if (!validated.ok) return apiError(validated.code, validated.message, validated.status);
 		const bytes = new Uint8Array(await uploaded.arrayBuffer());
-		return this.#createFromBytes(basename(uploaded.name || "binary"), bytes, engineValue, analysisValue as AnalysisMode);
+		return this.#createFromBytes(
+			basename(uploaded.name || "binary"),
+			bytes,
+			engineValue,
+			analysisValue as AnalysisMode,
+			validated.options,
+		);
 	}
 
 	/**
@@ -500,6 +526,7 @@ export class UltravioletService {
 		bytes: Uint8Array,
 		engine: EngineName,
 		analysis: AnalysisMode,
+		importOptions?: ImportOptions,
 	): Response {
 		const id = this.#newId();
 		const dir = `${this.#projectsDir}/${id}`;
@@ -523,6 +550,7 @@ export class UltravioletService {
 					: this.#analysisTimeoutMs,
 			engine,
 			...(engine === "ghidra" ? { analysis } : {}),
+			...(engine === "ghidra" && importOptions ? importOptionsRecord(importOptions) : {}),
 		};
 		// Le contrat impose un 201 avec le statut `queued` : on enregistre une copie
 		// (que la file fera passer à `analyzing`) et on répond avec l'instantané.
@@ -656,7 +684,7 @@ export class UltravioletService {
 		let cancelled = false;
 		const done = (async (): Promise<AnalysisOutcome> => {
 			try {
-				await engine.start(project.id, path, project.analysis ?? "default");
+				await engine.start(project.id, path, project.analysis ?? "default", projectImportOptions(project));
 				if (cancelled) return { status: "cancelled" };
 				const finished = await Promise.race([
 					engine.completion(project.id),
@@ -664,6 +692,11 @@ export class UltravioletService {
 				]);
 				if (cancelled) return { status: "cancelled" };
 				if (!finished) {
+					// Ghidra sort avec le code 0 même quand il refuse le fichier : seul son log le dit.
+					if (engine.unknownFormat(project.id)) {
+						await engine.stop(project.id);
+						return { status: "failed", error: UNKNOWN_FORMAT_MESSAGE, code: "unknown-format" };
+					}
 					await engine.stop(project.id);
 					return { status: "failed", error: "Ghidra analysis failed: model.json was not produced in time." };
 				}
@@ -680,6 +713,15 @@ export class UltravioletService {
 	 * réponse d'erreur. Une seule lecture par requête ; les adresses sont
 	 * rebasées par les lecteurs de `ghidra-model.ts`.
 	 */
+	/**
+	 * Carte d'adresses du projet : celle de son moteur. Un projet Ghidra brut (`BinaryLoader`) est une
+	 * identité à `imageBase` ; sinon (ELF, PE, rizin) c'est `buildAddressMap`.
+	 */
+	#addressMapOf(projectId: string, path: string, bytes: Uint8Array): ReturnType<typeof buildAddressMap> {
+		if (this.#engineOf(projectId) !== "ghidra") return buildAddressMap(bytes);
+		return buildGhidraAddressMap(bytes, this.#ghidraEngine().peekModel(projectId, path));
+	}
+
 	async #ghidraContext(): Promise<
 		{ id: string; model: GhidraModel; map: ReturnType<typeof buildAddressMap>; path: string } | Response
 	> {
@@ -692,7 +734,7 @@ export class UltravioletService {
 		if (!model) {
 			return apiError("engine-down", "The ghidra model is not available for this project.", 503);
 		}
-		return { id: activeId, model, map: buildAddressMap(readWholeFile(path)), path };
+		return { id: activeId, model, map: buildGhidraAddressMap(readWholeFile(path), model), path };
 	}
 
 	/**
@@ -752,8 +794,8 @@ export class UltravioletService {
 			: this.#ghidraValueOf(context.model, imageBase, context.map.base, action, target);
 		if (before === null) return apiError("unsupported-target", `"${target}" is not editable in this engine.`, 422);
 		if (action === "signature") {
-			// Cible : une **fonction** (avec ou sans `:Code_x86_64`), rien d'autre.
-			if (!/\/function\/0x[0-9a-fA-F]+(:Code_x86_64)?$/.test(target)) {
+			// Cible : une **fonction** (`/function/0x…` avec ou sans `:<espace d'adresses>`), rien d'autre.
+			if (!/\/function\/0x[0-9a-fA-F]+(:[^/\s]+)?$/.test(target)) {
 				return apiError("unsupported-target", `"${target}" is not a function: a full signature only applies to one.`, 422);
 			}
 			// Signature identique à l'actuelle : 200, sans entrée d'historique.
@@ -2790,6 +2832,14 @@ export class UltravioletService {
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		const project = this.#store.get(activeId);
 		if (!project) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		// G5 : Qiling n'émule que de l'x86 ; la table des capacités le dit, le refus la consulte.
+		if (!supports(this.#engineOf(activeId), "emulator", "debug", this.#projectLanguage(activeId))) {
+			return apiError(
+				"unsupported-for-engine",
+				"The emulator only supports x86 programs; this project uses another processor.",
+				422,
+			);
+		}
 		const binaryPath = join(this.#projectsDir, activeId, basename(project.name));
 		if (!existsSync(binaryPath)) {
 			return apiError("binary-missing", "The project binary is missing on disk.", 404);
@@ -3195,7 +3245,7 @@ export class UltravioletService {
 			}
 			const file = new Uint8Array(readFileSync(binaryPath));
 			const address = Number.parseInt(body.address.replace(/^0x/i, ""), 16);
-			const map = buildAddressMap(file);
+			const map = this.#addressMapOf(active.id, binaryPath, file);
 			const offset = map.toFileOffset(address);
 			if (offset === null || offset < 0 || offset + size > file.length) {
 				return apiError("unmapped-address", `Address ${body.address} is not mapped in the file.`, 404);
@@ -3285,7 +3335,7 @@ export class UltravioletService {
 		}
 		const address = Number.parseInt(addressParam.slice(2), 16);
 		const file = readWholeFile(path);
-		const offset = buildAddressMap(file).toFileOffset(address);
+		const offset = this.#addressMapOf(activeId, path, file).toFileOffset(address);
 		if (offset === null) {
 			return { code: "unmapped-address", message: `no file bytes are mapped at ${addressParam}.`, status: 404 };
 		}
@@ -3594,7 +3644,7 @@ export class UltravioletService {
 				name: project.name,
 				size: bytes.byteLength,
 				sha256: project.sha256,
-				format: context.model.format ?? detectFormat(bytes),
+				format: context.model.format ?? "unknown",
 				...(context.model.language ? { language: context.model.language } : {}),
 				imageBase: context.model.imageBase,
 				sections: segments.map((segment) => ({
@@ -3664,7 +3714,7 @@ export class UltravioletService {
 		if (addressParam !== null) {
 			const address = parseAddress(addressParam);
 			if (address === null) return apiError("invalid-range", "address must look like 0x401000.", 400);
-			const mapped = buildAddressMap(readWholeFile(active.path)).toFileOffset(address);
+			const mapped = this.#addressMapOf(active.id, active.path, readWholeFile(active.path)).toFileOffset(address);
 			if (mapped === null) {
 				return apiError("unmapped-address", `no file bytes are mapped at ${hex(address)}.`, 404);
 			}
@@ -3767,7 +3817,7 @@ export class UltravioletService {
 				offset,
 				address: address === null ? null : hex(address),
 				section: section ? section.name : null,
-				function: owner ? { id: `/function/${hex(owner.address)}:Code_x86_64`, name: owner.name } : null,
+				function: owner ? { id: functionLocation(owner.address), name: owner.name } : null,
 				string: string ? { address: string.address, value: string.value } : null,
 			});
 		}
@@ -3882,7 +3932,28 @@ export class UltravioletService {
 	capabilities(): Response {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		return json(capabilitiesFor(this.#engineOf(activeId)));
+		return json(capabilitiesFor(this.#engineOf(activeId), this.#projectLanguage(activeId)));
+	}
+
+	/**
+	 * Langage Ghidra d'un projet : celui qu'on a demandé à l'import, sinon celui du modèle déjà exporté.
+	 * `undefined` pour rizin et pour un projet dont le modèle n'est pas (encore) lisible.
+	 */
+	#projectLanguage(projectId: string): string | undefined {
+		const project = this.#store.get(projectId);
+		if (!project || this.#engineOf(projectId) !== "ghidra") return undefined;
+		if (project.language) return project.language;
+		return this.#ghidraEngine().peekModel(projectId, `${this.#projectsDir}/${projectId}/${project.name}`)?.language;
+	}
+
+	/**
+	 * `GET /api/uv/languages` — langages de l'installation Ghidra (`.ldefs`), `tested` d'abord. Indépendant
+	 * du projet actif : la page d'import l'appelle avant tout projet.
+	 */
+	languages(): Response {
+		const list = this.#languages.list();
+		if (!list) return apiError("languages-unavailable", "The Ghidra language definitions (.ldefs) were not found.", 503);
+		return json(list);
 	}
 
 	/** `GET /api/uv/edits` — état de l'historique pour le projet actif. */
@@ -4382,7 +4453,7 @@ export class UltravioletService {
 		// Après une création, la fonction est **à l'adresse demandée** : son id se
 		// déduit sans relire l'index (une résolution immédiate pouvait encore voir
 		// l'ancien modèle, d'où un `navigate: null` mesuré sur ghidra et rizin).
-		const navigate = action === "create-function" ? `/function/${edit.address}:Code_x86_64` : null;
+		const navigate = action === "create-function" ? await this.#createdFunctionId(edit.address) : null;
 		return json({
 			ok: true,
 			command: action,
@@ -4565,6 +4636,17 @@ export class UltravioletService {
 		return { address: payload.address, function: payload.function ?? null };
 	}
 
+	/** Identifiant de la fonction qu'on vient de créer à `address` : suffixe du moteur actif (Ghidra : espace du modèle). */
+	async #createdFunctionId(address: string): Promise<string> {
+		const value = Number.parseInt(address.replace(/^0x/i, ""), 16);
+		const activeId = this.#activeProjectId;
+		if (activeId && this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext();
+			if (!(context instanceof Response)) return serviceFunctionId(context.model, value);
+		}
+		return functionLocation(value);
+	}
+
 	/** Résolution pour une action d'édition : adresse normalisée + fonction éventuelle. */
 	async #commandEditTarget(command: CommandEdit): Promise<Response | { address: string; function: string | null }> {
 		const resolved = await this.#commandResolve(command.target);
@@ -4671,7 +4753,7 @@ export class UltravioletService {
 			return json({
 				epoch: 0,
 				engine: "rizin",
-				function: `/function/0x${address.toString(16)}:Code_x86_64`,
+				function: functionLocation(address),
 				callees,
 				data: references,
 				// Sites d'appel indirect : aucune cible publiée (pas de pseudo-
@@ -4770,7 +4852,7 @@ export class UltravioletService {
 				}
 				return { ...node, children: nested };
 			};
-			const rootId = `/function/0x${wanted.toString(16)}:Code_x86_64`;
+			const rootId = functionLocation(wanted);
 			return json({
 				epoch: 0,
 				engine: "rizin",
@@ -4927,7 +5009,7 @@ export class UltravioletService {
 		const applied = await this.#rzApplyOne(
 			active,
 			"rename",
-			`/function/0x${address.toString(16)}:Code_x86_64`,
+			functionLocation(address),
 			name,
 		);
 		if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
@@ -5008,7 +5090,7 @@ export class UltravioletService {
 				exports: model.exports.map((entry) => ({
 					name: entry.name,
 					address: `0x${entry.address.toString(16)}`,
-					...(entry.type === "FUNC" ? { target: `/function/0x${entry.address.toString(16)}:Code_x86_64` } : {}),
+					...(entry.type === "FUNC" ? { target: functionLocation(entry.address) } : {}),
 				})),
 			});
 		}
@@ -5124,7 +5206,7 @@ export class UltravioletService {
 					if (raw === null) return null;
 					const start = toServiceAddress(context.model, context.map, raw);
 					return {
-						id: `/function/0x${start.toString(16)}:Code_x86_64`,
+						id: serviceFunctionId(context.model, start),
 						ranges: [[start, start + Math.max(fn.size, 1) - 1] as [number, number]],
 					};
 				})
@@ -5500,7 +5582,7 @@ export class UltravioletService {
 			if (value === null) return apiError("unsupported-target", `"${target}" is not known in this engine.`, 422);
 			// Une fonction expose aussi son **commentaire** : l'interface préremplit
 			// « Comment function… » avec. Forme stable : `""` quand il n'y en a pas,
-			// pour les deux écritures de cible (avec et sans `:Code_x86_64`).
+			// pour toutes les écritures de cible (avec ou sans suffixe d'espace).
 			if (kind === "function") {
 				const wantedFunction = Number.parseInt((/0x([0-9a-fA-F]+)/.exec(target) ?? ["", "0"])[1]!, 16);
 				const owner = context.model.functions.find((candidate) => {
@@ -5575,17 +5657,20 @@ export class UltravioletService {
 		// portent pas, et l'interface lit `default` comme « comme avant ».
 		const analysis: AnalysisMode =
 			engine !== "ghidra" ? "default" : project.analysis === "full" ? "full" : "default";
+		// G5 : un projet ghidra expose toujours son `loader` (`auto` pour ceux d'avant) ; rizin n'en porte pas.
+		const base: Project = { ...project, engine, analysis, ...(engine === "ghidra" ? { loader: project.loader ?? "auto" } : {}) };
 		if (project.status === "analyzing" && project.startedAt) {
-			return { ...project, engine, analysis, elapsedMs: Date.now() - Date.parse(project.startedAt) };
+			return { ...base, elapsedMs: Date.now() - Date.parse(project.startedAt) };
 		}
-		return { ...project, engine, analysis };
+		return base;
 	}
 
-	#finish(project: Project, status: Project["status"], error?: string): void {
+	#finish(project: Project, status: Project["status"], error?: string, code?: string): void {
 		project.status = status;
 		project.finishedAt = new Date().toISOString();
 		project.elapsedMs = project.startedAt ? Date.parse(project.finishedAt) - Date.parse(project.startedAt) : 0;
 		if (error) project.error = error;
+		if (code) project.code = code;
 		this.#store.put(project);
 	}
 
@@ -5627,7 +5712,7 @@ export class UltravioletService {
 			if (fresh) {
 				if (outcome.status === "ready") this.#finish(fresh, "ready");
 				else if (outcome.status === "cancelled") this.#finish(fresh, "cancelled");
-				else this.#finish(fresh, "failed", outcome.error);
+				else this.#finish(fresh, "failed", outcome.error, outcome.code);
 			}
 			this.#pump();
 		});
@@ -5647,6 +5732,32 @@ export class UltravioletService {
 	get activeProjectId(): string | null {
 		return this.#activeProjectId;
 	}
+}
+
+/** Installation de Ghidra : `UV_GHIDRA_HOME`, sinon déduite d'`analyzeHeadless` (`<home>/support/analyzeHeadless`). */
+function ghidraHomeFromEnv(): string {
+	if (process.env.UV_GHIDRA_HOME) return process.env.UV_GHIDRA_HOME;
+	return dirname(dirname(process.env.UV_GHIDRA_ANALYZE ?? "/ghidra/support/analyzeHeadless"));
+}
+
+/** Options d'import validées → champs du projet (rien d'autre que ce qui a été demandé, `loader` toujours). */
+function importOptionsRecord(options: ImportOptions): Pick<Project, "language" | "compiler" | "loader" | "baseAddress"> {
+	return {
+		loader: options.loader,
+		...(options.language ? { language: options.language } : {}),
+		...(options.compiler ? { compiler: options.compiler } : {}),
+		...(options.baseAddress ? { baseAddress: options.baseAddress } : {}),
+	};
+}
+
+/** Le chemin inverse : ce que le projet stocké demande à `analyzeHeadless`. */
+function projectImportOptions(project: Project): ImportOptions {
+	return {
+		loader: project.loader === "raw" ? "raw" : "auto",
+		...(project.language ? { language: project.language } : {}),
+		...(project.compiler ? { compiler: project.compiler } : {}),
+		...(project.baseAddress ? { baseAddress: project.baseAddress } : {}),
+	};
 }
 
 /** Identifiant C valide pour un renommage. */

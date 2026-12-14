@@ -47,7 +47,7 @@ function fakeAnalyze(dir: string, structureLine = "ApplyEdit: STRUCTURE OK befor
 }
 
 const MODEL = {
-	modelVersion: 10,
+	modelVersion: 11,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [

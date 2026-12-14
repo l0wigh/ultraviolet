@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 const MODEL = {
-	modelVersion: 10,
+	modelVersion: 11,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [

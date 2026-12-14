@@ -31,7 +31,7 @@ const map: AddressMap = {
 
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x100000",
 	format: "Executable and Linking Format (ELF)",
 	language: "x86:LE:64:default",
@@ -59,7 +59,7 @@ describe("ghidra — resolve", () => {
 	test("nom de fonction → identifiant et adresse rebasée", () => {
 		expect(ghidraResolve(model(), map, "helper")).toMatchObject({
 			kind: "function",
-			function: "/function/0x404260:Code_x86_64",
+			function: "/function/0x404260:ram",
 			address: "0x404260",
 			name: "helper",
 		});
@@ -69,7 +69,7 @@ describe("ghidra — resolve", () => {
 		expect(ghidraResolve(model(), map, "0x404d10").kind).toBe("function");
 		expect(ghidraResolve(model(), map, "0x404d20")).toMatchObject({
 			kind: "instruction",
-			function: "/function/0x404d10:Code_x86_64",
+			function: "/function/0x404d10:ram",
 		});
 	});
 
@@ -86,7 +86,7 @@ describe("ghidra — resolve", () => {
 describe("ghidra — helpers de locate", () => {
 	test("segment, fonction et chaîne à une adresse", () => {
 		expect(ghidraSegmentAt(model(), map, 0x404d20)).toMatchObject({ name: ".text", start: 0x404000, end: 0x404fff });
-		expect(ghidraFunctionAt(model(), map, 0x404d20)).toMatchObject({ id: "/function/0x404d10:Code_x86_64", entry: 0x404d10 });
+		expect(ghidraFunctionAt(model(), map, 0x404d20)).toMatchObject({ id: "/function/0x404d10:ram", entry: 0x404d10 });
 		expect(ghidraStringAt(model(), map, 0x42c002)).toEqual({ address: "0x42c000", value: "--help" });
 	});
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language_definitions>
+  <language processor="MIPS" endian="big" size="32" variant="default" version="1.5" slafile="mips32be.sla" processorspec="mips32.pspec" id="MIPS:BE:32:default">
+    <description>MIPS32 32-bit addresses, big endian, with mips16e</description>
+    <compiler name="default" spec="mips32be.cspec" id="default"/>
+  </language>
+</language_definitions>

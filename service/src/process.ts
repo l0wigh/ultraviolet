@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 
 export type AnalysisOutcome =
 	| { status: "ready" }
-	| { status: "failed"; error: string }
+	| { status: "failed"; error: string; code?: string }
 	| { status: "cancelled" };
 
 export interface AnalysisHandle {

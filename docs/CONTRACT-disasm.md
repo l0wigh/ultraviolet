@@ -78,7 +78,7 @@ type DisasmLine = {
 };
 type AddressRef = {
   kind: "call" | "jump" | "data";
-  function: string;         // location complète : "/function/0x404d10:Code_x86_64"
+  function: string;         // location complète : "/function/0x404d10:ram" (ghidra, espace du modèle) ou "…:Code_x86_64" (rizin)
   address: string;          // adresse de l'instruction qui référence
   text: string;             // texte réel de cette instruction, balises retirées :
                             // "lea rdi, [rip + offset_to(0x419c8b)]"

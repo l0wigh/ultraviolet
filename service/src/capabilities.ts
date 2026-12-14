@@ -49,15 +49,39 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 	},
 };
 
-/** Ce moteur accepte-t-il cette action sur cette famille ? Inconnu : `false`, jamais d'exception. */
-export function supports(engine: EngineName, family: string, action: string): boolean {
+/**
+ * Famille `emulator` (G5) : l'émulateur (Qiling) et l'onglet Debug ne savent faire que de l'**x86**.
+ * Elle dépend du **langage du projet**, pas du moteur, donc elle n'est pas dans `CAPABILITIES` :
+ *  - langage inconnu (projet rizin, projet ghidra d'avant G5 sans modèle lisible) : famille **absente**,
+ *    l'interface ne masque rien (`canDoIfDeclared`) ;
+ *  - langage `x86:…` : `emulator: ["debug"]` ;
+ *  - tout autre langage (`ARM:…`, `AARCH64:…`, `MIPS:…`) : `emulator: []`, le Debug se masque.
+ */
+export const EMULATOR_FAMILY = "emulator";
+
+/** Le langage Ghidra est-il de la famille x86 (`x86:LE:64:default`) ? */
+export function isX86Language(language: string): boolean {
+	return language.startsWith("x86:");
+}
+
+/**
+ * Ce moteur accepte-t-il cette action sur cette famille ? Inconnu : `false`, jamais d'exception.
+ * `language` (langage Ghidra du projet) ne sert qu'à la famille `emulator`.
+ */
+export function supports(engine: EngineName, family: string, action: string, language?: string): boolean {
+	if (family === EMULATOR_FAMILY) return action === "debug" && (language === undefined || isX86Language(language));
 	const actions = (CAPABILITIES[engine] as Partial<Record<string, readonly string[]>> | undefined)?.[family];
 	return actions?.includes(action) ?? false;
 }
 
 /** Corps de `GET /api/uv/capabilities` : une copie, jamais la table partagée. */
-export function capabilitiesFor(engine: EngineName): { engine: EngineName; actions: Record<string, string[]> } {
+export function capabilitiesFor(
+	engine: EngineName,
+	language?: string,
+): { engine: EngineName; actions: Record<string, string[]> } {
 	const actions: Record<string, string[]> = {};
 	for (const [family, list] of Object.entries(CAPABILITIES[engine])) actions[family] = [...list];
+	// G5 : `emulator` n'est publiée que si le langage du projet est connu (sinon l'interface ne masque rien).
+	if (language !== undefined) actions[EMULATOR_FAMILY] = supports(engine, EMULATOR_FAMILY, "debug", language) ? ["debug"] : [];
 	return { engine, actions };
 }

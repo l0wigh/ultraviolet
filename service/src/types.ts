@@ -22,6 +22,17 @@ export interface Project {
 	 * les projets créés avant ce bloc, et on ne les ré-analyse pas.
 	 */
 	analysis?: "default" | "full";
+	/**
+	 * G5 — options d'import **ghidra** (`docs/CONTRACT-import.md`). `language` : `x86:LE:64:default`,
+	 * `ARM:LE:32:v8`… (`-processor`) ; absent = Ghidra choisit. Un projet d'avant G5 n'en porte aucun.
+	 */
+	language?: string;
+	/** Spécification de compilateur (`-cspec`) : `gcc`, `windows`, `default`. */
+	compiler?: string;
+	/** `auto` (Ghidra reconnaît le format) ou `raw` (`BinaryLoader`). Absent = `auto`. */
+	loader?: "auto" | "raw";
+	/** Adresse de chargement d'un import `raw`, `0x` + hexadécimal minuscule. */
+	baseAddress?: string;
 	/** Date ISO 8601. */
 	createdAt: string;
 	startedAt?: string;
@@ -32,6 +43,8 @@ export interface Project {
 	timeoutMs: number;
 	/** Message anglais quand le statut est `failed`. */
 	error?: string;
+	/** Code stable de l'échec quand l'interface doit réagir (`unknown-format`) ; absent pour une erreur générique. */
+	code?: string;
 }
 
 export interface ApiError {

@@ -71,6 +71,9 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v11 (G5, multi-architecture) : `addressSpace` (espace d'adresses de code, suffixe des
+ * identifiants de fonction), `registers` (registres du langage), `compiler`, et `flow` par
+ * instruction du `disasm` (`call`/`jump`/`cjump`/`ret`/`other`).
  * v10 : `signature` est la forme **lue dans le C** (`void f(void)`), pas la
  * forme Ghidra brute (`undefined f()`).
  * v9 : les jetons qui référencent une **donnée globale** portent `global: true`
@@ -86,7 +89,13 @@ export interface GhidraFunction {
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 10;
+export const MODEL_FORMAT_VERSION = 11;
+
+/** Registre du langage : nom imprimé par Ghidra (`RAX`, `r0`, `x29`) et largeur en bits. */
+export interface GhidraRegister {
+	name: string;
+	bits: number;
+}
 
 export interface GhidraModel {
 	/** Version de format écrite par le script (absente = v1). */
@@ -101,7 +110,14 @@ export interface GhidraModel {
 	 */
 	decompileOnDemand?: boolean;
 	format?: string;
+	/** Langage Ghidra du programme (`x86:LE:64:default`, `ARM:LE:32:v8`). */
 	language?: string;
+	/** Compilateur (`gcc`, `default`, `windows`…), identifiant de la spécification. */
+	compiler?: string;
+	/** Espace d'adresses de code (`ram`) : suffixe des identifiants `/function/0x…:<espace>`. */
+	addressSpace?: string;
+	/** Registres du langage tels que Ghidra les imprime (sans contexte ni cachés), pour la tokenisation. */
+	registers?: GhidraRegister[];
 	imports: { name: string; library?: string }[];
 	exports: { name: string; address: string }[];
 	segments: GhidraSegment[];
@@ -123,6 +139,17 @@ export function parseHex(value: string | undefined): number | null {
 	if (!/^[0-9a-f]+$/i.test(cleaned)) return null;
 	const parsed = Number.parseInt(cleaned, 16);
 	return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Registres bien formés seulement (`name` non vide) : le reste du modèle ne dépend pas d'un champ douteux. */
+function parseRegisters(raw: unknown[]): GhidraRegister[] {
+	const out: GhidraRegister[] = [];
+	for (const entry of raw) {
+		if (!entry || typeof entry !== "object") continue;
+		const { name, bits } = entry as { name?: unknown; bits?: unknown };
+		if (typeof name === "string" && name !== "") out.push({ name, bits: typeof bits === "number" ? bits : 0 });
+	}
+	return out;
 }
 
 /** JSON brut → modèle, ou `null` si le fichier n'a pas la forme attendue. */
@@ -158,6 +185,9 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 		})),
 		format: typeof model.format === "string" ? model.format : undefined,
 		language: typeof model.language === "string" ? model.language : undefined,
+		compiler: typeof model.compiler === "string" ? model.compiler : undefined,
+		addressSpace: typeof model.addressSpace === "string" && model.addressSpace !== "" ? model.addressSpace : undefined,
+		registers: Array.isArray(model.registers) ? parseRegisters(model.registers) : undefined,
 		imports: Array.isArray(model.imports) ? model.imports : [],
 		exports: Array.isArray(model.exports) ? model.exports : [],
 		segments: Array.isArray(model.segments) ? model.segments : [],
@@ -227,7 +257,7 @@ export function ghidraFunctions(model: GhidraModel, map: AddressMap): EngineFunc
 		if (raw === null) continue;
 		const address = toServiceAddress(model, map, raw);
 		functions.push({
-			id: `/function/0x${address.toString(16)}:Code_x86_64`,
+			id: serviceFunctionId(model, address),
 			address: `0x${address.toString(16)}`,
 			name: fn.name,
 			size: fn.size,
@@ -278,7 +308,14 @@ export interface GhidraInstruction {
 	bytes: string;
 	length: number;
 	isCall: boolean;
+	/** Flux de l'instruction d'après `getFlowType()` (modèle v11) : remplace la déduction par mnémonique. */
+	flow?: GhidraFlow;
 }
+
+/** Nature du flux d'une instruction, telle que le script Java la calcule (`getFlowType`). */
+export type GhidraFlow = "call" | "jump" | "cjump" | "ret" | "other";
+
+const FLOWS: ReadonlySet<string> = new Set(["call", "jump", "cjump", "ret", "other"]);
 
 export interface GhidraString {
 	address: string;
@@ -325,7 +362,7 @@ export function ghidraExports(
 		out.push({
 			name: entry.name,
 			address: `0x${address.toString(16)}`,
-			...(starts.has(address) ? { target: `/function/0x${address.toString(16)}:Code_x86_64` } : {}),
+			...(starts.has(address) ? { target: serviceFunctionId(model, address) } : {}),
 		});
 	}
 	return out.sort((a, b) => Number.parseInt(a.address, 16) - Number.parseInt(b.address, 16));
@@ -405,7 +442,7 @@ export function ghidraNames(
 			name: fn.name,
 			address: `0x${address.toString(16)}`,
 			kind: "function",
-			target: `/function/0x${address.toString(16)}:Code_x86_64`,
+			target: serviceFunctionId(model, address),
 		});
 	}
 	for (const entry of model.imports) {
@@ -459,12 +496,27 @@ export function ghidraStrings(
 // ---------------------------------------------------------------------------
 // Bloc C — navigation (`xrefs`, `xrefs/from`, `callgraph`, `search`).
 // Mêmes formes de sortie que l'ancien moteur et Rizin (`service/src/nav.ts`,
-// `service/src/read-index.ts`), mêmes identifiants `/function/0x…:Code_x86_64`,
+// `service/src/read-index.ts`), mêmes identifiants `/function/0x…:<espace>` (`serviceFunctionId`),
 // et toutes les adresses passent par `toServiceAddress`.
 // ---------------------------------------------------------------------------
 
-/** Identifiant de fonction du service pour une adresse rebasée. */
-const serviceFunctionId = (address: number): string => `/function/0x${address.toString(16)}:Code_x86_64`;
+/**
+ * Identifiant de fonction du service pour une adresse **rebasée** : `/function/0x401136:ram`.
+ *
+ * C'est **le seul** endroit qui écrit ce suffixe pour un projet Ghidra : l'espace d'adresses de code
+ * vient du modèle (`addressSpace`, `getDefaultSpace().getName()`), jamais d'un nom d'architecture.
+ * Rizin garde son propre identifiant (`functionLocation`, `engine.ts`).
+ */
+export function serviceFunctionId(model: Pick<GhidraModel, "addressSpace">, address: number): string {
+	return `/function/0x${address.toString(16)}:${addressSpaceOf(model)}`;
+}
+
+/** Espace d'adresses de code du modèle (`ram` si le modèle n'en dit rien : c'est celui de x86, ARM et AArch64). */
+export function addressSpaceOf(model: Pick<GhidraModel, "addressSpace">): string {
+	return typeof model.addressSpace === "string" && model.addressSpace.length > 0 ? model.addressSpace : DEFAULT_ADDRESS_SPACE;
+}
+
+const DEFAULT_ADDRESS_SPACE = "ram";
 
 /** Extrait une adresse d'un identifiant (`/function/0x…`, `0x…`, `…`). */
 export function functionAddress(value: string): number | null {
@@ -489,7 +541,7 @@ function functionRanges(model: GhidraModel, map: AddressMap): FunctionRange[] {
 		if (raw === null) continue;
 		const start = toServiceAddress(model, map, raw);
 		ranges.push({
-			id: serviceFunctionId(start),
+			id: serviceFunctionId(model, start),
 			name: fn.name,
 			start,
 			end: start + Math.max(fn.size, 1) - 1,
@@ -613,7 +665,7 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 		for (const line of fn.lines) {
 			const raw = parseHex(line.address);
 			if (raw !== null) {
-				text.set(toServiceAddress(model, map, raw), lowerAsmLine(line, rebaseOperandAddresses(model, map, line.text ?? "")));
+				text.set(toServiceAddress(model, map, raw), lowerAsmLine(line, rebaseOperandAddresses(model, map, line.text ?? ""), asmDialect(model).registers));
 			}
 		}
 	}
@@ -734,7 +786,7 @@ export function ghidraCallNode(
 	const wanted = functionAddress(functionParam);
 	const root = wanted === null ? null : rangeStartingAt(ranges, wanted);
 	if (!root) {
-		return { target: serviceFunctionId(wanted ?? 0), name: "", kind: "function" };
+		return { target: serviceFunctionId(model, wanted ?? 0), name: "", kind: "function" };
 	}
 
 	const node = (target: string, name: string, kind: "function" | "import"): CallNode => ({ target, name, kind });
@@ -806,7 +858,7 @@ export function searchGhidraModel(
 		if (raw === null) continue;
 		const address = toServiceAddress(model, map, raw);
 		const range = ranges.find((candidate) => candidate.start === address);
-		const id = range?.id ?? serviceFunctionId(address);
+		const id = range?.id ?? serviceFunctionId(model, address);
 		const lines = fn.c.split("\n");
 		for (let index = 0; index < lines.length; index += 1) {
 			const line = lines[index] ?? "";
@@ -1240,9 +1292,10 @@ function functionStarts(model: GhidraModel, map: AddressMap): Set<number> {
 	return starts;
 }
 
-/** Registres x86_64, pour les jetons d'assemblage (`asm.register`). */
-// TODO: dériver de `model.language` quand un second jeu d'instructions arrivera
-// (le modèle publie `language`, ex. `x86:LE:64:default`).
+/**
+ * Registres x86_64 : **repli** quand le modèle n'a pas de `registers` (modèle d'avant G5, faux de
+ * test). Un modèle v11 publie la liste de son langage (`GhidraModel.registers`) et c'est elle qu'on lit.
+ */
 const X86_64_REGISTERS: ReadonlySet<string> = new Set(
 	[
 		"rax","rbx","rcx","rdx","rsi","rdi","rbp","rsp","rip",
@@ -1285,7 +1338,7 @@ const MNEMONIC_PREFIX_WORDS: ReadonlySet<string> = new Set(["rep", "repe", "repn
  * donnés par l'utilisateur), littéraux entre guillemets. Les registres dans un
  * opérande mémoire (`[RAX + 0x8]`) sont donc traités mot à mot, pas en bloc.
  */
-export function lowerAsmOperands(operands: string, afterPrefix = false): string {
+export function lowerAsmOperands(operands: string, afterPrefix = false, registers: ReadonlySet<string> = X86_64_REGISTERS): string {
 	let first = afterPrefix;
 	// Un littéral entre guillemets passe tel quel ; `(?<![\w.])` écarte les chiffres hexadécimaux (`0xAB`).
 	return operands.replace(/"[^"]*"|'[^']*'|(?<![\w.])[A-Za-z_][\w.]*/g, (word) => {
@@ -1293,45 +1346,104 @@ export function lowerAsmOperands(operands: string, afterPrefix = false): string 
 		const isWord = /^[A-Za-z_]/.test(word);
 		const promote = first && isWord;
 		if (isWord) first = false;
-		return promote || (isWord && (X86_64_REGISTERS.has(lower) || SIZE_KEYWORDS.has(lower))) ? lower : word;
+		return promote || (isWord && (registers.has(lower) || SIZE_KEYWORDS.has(lower))) ? lower : word;
 	});
 }
 
 /** Mnémonique + opérandes d'une instruction Ghidra, en minuscules (voir `lowerAsmOperands`). */
-export function lowerAsmInstruction(mnemonic: string, operands: string): { mnemonic: string; operands: string } {
+export function lowerAsmInstruction(
+	mnemonic: string,
+	operands: string,
+	registers: ReadonlySet<string> = X86_64_REGISTERS,
+): { mnemonic: string; operands: string } {
 	const lowerMnemonic = mnemonic.toLowerCase();
-	return { mnemonic: lowerMnemonic, operands: lowerAsmOperands(operands, MNEMONIC_PREFIX_WORDS.has(lowerMnemonic)) };
+	return { mnemonic: lowerMnemonic, operands: lowerAsmOperands(operands, MNEMONIC_PREFIX_WORDS.has(lowerMnemonic), registers) };
+}
+
+/**
+ * Ce que le modèle dit de l'assembleur de son langage : les **registres** (tokenisation, passage en
+ * minuscules) et la **casse** que Ghidra imprime et accepte (`upper` : x86 écrit `MOV RAX,RBX`,
+ * ARM et AArch64 écrivent `mov r0,r1`).
+ */
+export interface AsmDialect {
+	/** Noms de registres en minuscules. */
+	readonly registers: ReadonlySet<string>;
+	/** `true` : mnémonique et registres en majuscules chez Ghidra. */
+	readonly upper: boolean;
+}
+
+/** Dialecte quand le modèle ne dit rien : x86_64, majuscules (le comportement d'avant G5). */
+export const X86_64_DIALECT: AsmDialect = { registers: X86_64_REGISTERS, upper: true };
+
+const dialects = new WeakMap<object, AsmDialect>();
+
+/**
+ * Dialecte d'un modèle. Les registres viennent de `model.registers` (repli : x86_64). La casse se
+ * déduit des **noms de registres** du modèle (majoritairement en majuscules : `RAX` ; en minuscules :
+ * `r0`, `x29`), sinon des **mnémoniques** du désassemblage, sinon des majuscules.
+ */
+export function asmDialect(model: Pick<GhidraModel, "registers" | "disasm">): AsmDialect {
+	const cached = dialects.get(model);
+	if (cached) return cached;
+	const names = (model.registers ?? []).map((entry) => entry.name);
+	let dialect: AsmDialect;
+	if (names.length === 0) {
+		const mnemonics: string[] = [];
+		for (const block of model.disasm ?? []) {
+			for (const line of block.lines) if (/[A-Za-z]/.test(line.mnemonic ?? "")) mnemonics.push(line.mnemonic);
+			if (mnemonics.length >= 64) break;
+		}
+		dialect = { registers: X86_64_REGISTERS, upper: mnemonics.length === 0 || isMostlyUpper(mnemonics) };
+	} else {
+		dialect = { registers: new Set(names.map((name) => name.toLowerCase())), upper: isMostlyUpper(names) };
+	}
+	dialects.set(model, dialect);
+	return dialect;
+}
+
+/** La majorité des mots (hors ceux sans lettre) est-elle entièrement en majuscules ? */
+function isMostlyUpper(words: string[]): boolean {
+	let upper = 0;
+	let lower = 0;
+	for (const word of words) {
+		if (!/[A-Za-z]/.test(word)) continue;
+		if (word === word.toUpperCase()) upper += 1;
+		else if (word === word.toLowerCase()) lower += 1;
+	}
+	return upper > lower;
 }
 
 /**
  * Contraire de `lowerAsmInstruction`, pour l'**assembleur** de Ghidra (`assembleLine`), qui ne connaît
- * que sa propre écriture : mnémonique et registres en majuscules, qualificatifs de taille en minuscules
- * (`MOV RAX,qword ptr [RBP + -0x8]`). `xor eax, eax` → `XOR EAX, EAX`. Les symboles, les littéraux
- * (`0xab`, `"…"`) et tout mot inconnu gardent leur casse exacte.
+ * que sa propre écriture, **celle du langage** : x86 en majuscules (mnémonique et registres,
+ * qualificatifs de taille en minuscules : `MOV RAX,qword ptr [RBP + -0x8]`), ARM et AArch64 en
+ * minuscules (`MOV R0, R1` → `mov r0, r1`). `xor eax, eax` → `XOR EAX, EAX`. Les symboles, les
+ * littéraux (`0xab`, `"…"`) et tout mot inconnu gardent leur casse exacte. Le texte d'origine reste le
+ * repli de l'appelant (`ghidra-linear.ts`).
  */
-export function upperAsmInstruction(text: string): string {
+export function upperAsmInstruction(text: string, dialect: AsmDialect = X86_64_DIALECT): string {
 	let first = true;
 	return text.replace(/"[^"]*"|'[^']*'|(?<![\w.])[A-Za-z_][\w.]*/g, (word) => {
 		if (!/^[A-Za-z_]/.test(word)) return word;
 		const lower = word.toLowerCase();
 		const wasFirst = first;
 		first = wasFirst && MNEMONIC_PREFIX_WORDS.has(lower); // `rep movsb` : le mot suivant est le vrai mnémonique
-		if (wasFirst || X86_64_REGISTERS.has(lower)) return word.toUpperCase();
+		if (wasFirst || dialect.registers.has(lower)) return dialect.upper ? word.toUpperCase() : lower;
 		return SIZE_KEYWORDS.has(lower) ? lower : word;
 	});
 }
 
 /** Texte `mnémonique opérandes` d'une ligne du modèle, en minuscules (références croisées). */
-function lowerAsmLine(line: { text?: string; mnemonic?: string }, rebasedText: string): string {
+function lowerAsmLine(line: { text?: string; mnemonic?: string }, rebasedText: string, registers: ReadonlySet<string>): string {
 	const mnemonic = line.mnemonic ?? "";
 	if (mnemonic.length > 0 && rebasedText.startsWith(mnemonic)) {
-		const lowered = lowerAsmInstruction(mnemonic, rebasedText.slice(mnemonic.length));
+		const lowered = lowerAsmInstruction(mnemonic, rebasedText.slice(mnemonic.length), registers);
 		return `${lowered.mnemonic}${lowered.operands}`;
 	}
 	// Sans mnémonique exporté : le premier mot du texte en tient lieu.
 	const split = /^(\S+)([\s\S]*)$/.exec(rebasedText);
 	if (!split) return rebasedText;
-	const lowered = lowerAsmInstruction(split[1]!, split[2]!);
+	const lowered = lowerAsmInstruction(split[1]!, split[2]!, registers);
 	return `${lowered.mnemonic}${lowered.operands}`;
 }
 
@@ -1503,7 +1615,7 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		const raw = parseHex(candidate.entry);
 		if (raw === null) continue;
 		functionNames.add(candidate.name);
-		functionTarget.set(candidate.name, `/function/0x${toServiceAddress(model, map, raw).toString(16)}:Code_x86_64`);
+		functionTarget.set(candidate.name, serviceFunctionId(model, toServiceAddress(model, map, raw)));
 	}
 	let previousText: string | undefined;
 	let searchFrom = 0;
@@ -1558,9 +1670,9 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 			: globalAddress !== null
 				? `/global/0x${globalAddress.toString(16)}`
 				: isCalleeName
-				? `/function/0x${callee!.toString(16)}:Code_x86_64`
+				? serviceFunctionId(model, callee!)
 				: paramTarget.get(token.text) ?? localTarget.get(token.text) ??
-					functionTarget.get(token.text) ?? (isFunctionName ? `${functionId}:Code_x86_64` : undefined);
+					functionTarget.get(token.text) ?? (isFunctionName ? serviceFunctionId(model, address) : undefined);
 		previousText = token.text;
 		spans.push({
 			// `spans[].line` est **0-based** (contrat `RzDecompile` : l'UI compare
@@ -1576,7 +1688,7 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 	}
 	const lines = codeLines.map((_, index) => ({ addresses: byLine.get(index + 1) ?? [] }));
 	return {
-		function: `/function/0x${address.toString(16)}:Code_x86_64`,
+		function: serviceFunctionId(model, address),
 		name: fn.name,
 		code,
 		lines,
@@ -1604,12 +1716,17 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 	}
 	const block = model.disasm.find((item) => parseHex(item.entry) === parseHex(fn.entry));
 	const context = asmContext(model, map);
+	const dialect = asmDialect(model);
 	const refAt = inlineRefResolver(model, map);
 	const instructions = (block?.lines ?? []).map((line) => {
 		const raw = parseHex(line.address);
 		const instruction = raw === null ? null : toServiceAddress(model, map, raw);
 		const xref = instruction === null ? undefined : targetByAddress.get(`0x${instruction.toString(16)}`);
-		const kind = line.isCall || xref?.isCall ? "call" : mnemonicKind(line.mnemonic);
+		// `flow` (modèle v11) dit la nature du flux pour **tout** langage ; sans lui (modèle d'avant G5),
+		// l'ancienne déduction par mnémonique x86 reste le repli.
+		const kind = line.flow !== undefined && FLOWS.has(line.flow)
+			? line.flow
+			: line.isCall || xref?.isCall ? "call" : mnemonicKind(line.mnemonic);
 		const to = xref?.to ?? null;
 		// Adresses d'opérandes dans **notre** espace, comme avant et rizin :
 		// sinon l'utilisateur lit des adresses qui n'existent nulle part ailleurs
@@ -1617,7 +1734,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		const rebased = rebaseOperandAddresses(model, map, line.operands ?? "");
 		// Affichage en minuscules (mnémonique, registres, tailles) ; la résolution
 		// des références, elle, lit les opérandes d'origine.
-		const { mnemonic, operands } = lowerAsmInstruction(line.mnemonic, rebased);
+		const { mnemonic, operands } = lowerAsmInstruction(line.mnemonic, rebased, dialect.registers);
 		// Pas de `ref` sur un saut ou un appel **direct** : `target` le dit déjà.
 		// Un appel indirect (`call qword ptr [GOT]`) garde la sienne, c'est
 		// justement là que le nom de l'import est utile.
@@ -1636,11 +1753,11 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 			tokens: tokenizeInstruction(mnemonic, operands, context),
 			...(kind ? { kind } : {}),
 			...(to === null ? {} : { target: `0x${to.toString(16)}` }),
-			...(to === null || !starts.has(to) ? {} : { targetFunction: `/function/0x${to.toString(16)}:Code_x86_64` }),
+			...(to === null || !starts.has(to) ? {} : { targetFunction: serviceFunctionId(model, to) }),
 			...(ref === null ? {} : { ref }),
 		};
 	});
-	return { function: `/function/${entry}:Code_x86_64`, name: fn.name, instructions };
+	return { function: serviceFunctionId(model, address), name: fn.name, instructions };
 }
 
 /**
@@ -1686,15 +1803,16 @@ function asmContext(model: GhidraModel, map: AddressMap): RzNameContext {
 	}
 	return {
 		nameAt: (address: number) => names.get(address) ?? null,
-		functionAt: (address: number) => (starts.has(address) ? `/function/0x${address.toString(16)}:Code_x86_64` : null),
-		registers: X86_64_REGISTERS,
+		functionAt: (address: number) => (starts.has(address) ? serviceFunctionId(model, address) : null),
+		registers: asmDialect(model).registers,
 		// Aucune variable n'est éditable par ce chemin : les cibles du C sont
 		// posées par `ghidraDecompile` (partie C), pas par la tokenisation asm.
 		varTarget: () => null,
 	};
 }
 
-function mnemonicKind(mnemonic: string): "call" | "jump" | "cjump" | "ret" | "other" {
+/** Repli **x86** (modèle sans `flow`) : le flux se lit sur le mnémonique. Un modèle v11 n'y passe jamais. */
+function mnemonicKind(mnemonic: string): GhidraFlow {
 	const m = mnemonic.toUpperCase();
 	if (m.startsWith("CALL")) return "call";
 	if (m.startsWith("RET")) return "ret";

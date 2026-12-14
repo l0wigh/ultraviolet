@@ -155,7 +155,7 @@ export function ptmlToText(html: string): string {
 		.replace(/&amp;/g, "&");
 }
 
-/** Adresse `0x404000:Code_x86_64` → nombre. */
+/** Adresse `0x404000` ou `0x404000:<espace>` (n'importe quel suffixe) → nombre. */
 export function parseAddress(value: string): number | null {
 	const match = /^0x([0-9a-fA-F]+)/.exec(value.trim());
 	return match ? Number.parseInt(match[1]!, 16) : null;
@@ -333,7 +333,7 @@ export function extractStringLiterals(text: string): LiteralUse[] {
 /**
  * Adresses d'instruction d'une page de désassemblage PTML.
  *
- * La forme est `/instruction/<fonction>/<bloc>/<adresse>:Code_x86_64` dans les
+ * La forme est `/instruction/<fonction>/<bloc>/<adresse>:<espace>` dans les
  * attributs de contexte des spans : c'est la seule liste d'adresses que l'ancien moteur
  * expose, et elle sert à délimiter les fonctions.
  */
@@ -571,7 +571,7 @@ export function parseDisassembly(
 	const marks: Array<{ index: number; block: string; address: string }> = [];
 	for (const match of html.matchAll(pattern)) {
 		if (match[1] !== functionId) continue;
-		// L'adresse du PTML porte son suffixe de type : `0x1008:Code_x86_64`.
+		// L'adresse du PTML porte son suffixe d'espace d'adresses : `0x1008:<espace>`.
 		marks.push({ index: match.index ?? 0, block: match[2]!.split(":")[0]!, address: match[3]!.split(":")[0]! });
 	}
 	marks.sort((left, right) => left.index - right.index);

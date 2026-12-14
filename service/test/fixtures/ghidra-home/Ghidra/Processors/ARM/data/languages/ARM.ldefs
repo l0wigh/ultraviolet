@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language_definitions>
+  <language processor="ARM"
+            endian="little"
+            size="32"
+            variant="v8"
+            version="1.101"
+            slafile="ARM8_le.sla"
+            processorspec="ARMt.pspec"
+            id="ARM:LE:32:v8">
+    <description>Generic ARM/Thumb v8 little endian</description>
+    <compiler name="default" spec="ARM.cspec" id="default"/>
+  </language>
+  <language processor="ARM"
+            endian="big"
+            size="32"
+            variant="v8"
+            version="1.101"
+            slafile="ARM8_be.sla"
+            processorspec="ARMt.pspec"
+            id="ARM:BE:32:v8">
+    <description>Generic ARM/Thumb v8 big endian</description>
+    <compiler name="default" spec="ARM.cspec" id="default"/>
+  </language>
+  <language processor="ARM"
+            endian="little"
+            size="32"
+            variant="v4"
+            version="1.0"
+            slafile="ARM4_le.sla"
+            processorspec="ARM.pspec"
+            deprecated="true"
+            id="ARM:LE:32:v4">
+    <description>Old and gone</description>
+    <compiler name="default" spec="ARM.cspec" id="default"/>
+  </language>
+</language_definitions>

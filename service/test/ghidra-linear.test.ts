@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 const MODEL = {
-	modelVersion: 10,
+	modelVersion: 11,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [
@@ -136,7 +136,7 @@ describe("listing linéaire — projet ghidra", () => {
 		const body = (await response.json()) as { engine: string; lines: Line[] };
 		expect(body.engine).toBe("ghidra");
 		// `function` suit le modèle : 0x101000 (ghidra) = 0x401000 (service), `FUN_00101000`
-		const fn = "/function/0x401000:Code_x86_64";
+		const fn = "/function/0x401000:ram";
 		expect(body.lines).toEqual([
 			{ address: "0x401000", section: ".text", bytes: "55", disasm: "push rbp", function: fn, kind: "code" },
 			{ address: "0x401001", section: ".text", bytes: "4889e5", disasm: "mov rbp,rsp", function: fn, kind: "code" },
