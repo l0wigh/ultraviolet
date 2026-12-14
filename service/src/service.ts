@@ -43,6 +43,28 @@ import {
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
 import { GhidraEngine } from "./engines/ghidra-engine";
+import { SessionError } from "./engines/ghidra-session";
+import {
+	MAX_HEADER_BYTES,
+	TYPE_ERROR_STATUS,
+	type TypeAction,
+	categoryOf,
+	defineLabel,
+	deltaSides,
+	deltaToService,
+	ghidraToService,
+	isEmptyDelta,
+	isTypeAction,
+	nameOfPath,
+	normaliseDelta,
+	parseSide,
+	replaySteps,
+	serialiseSide,
+	serviceToGhidra,
+	targetToGhidra,
+	typePathFromTarget,
+	usagesToService,
+} from "./engines/ghidra-types";
 import {
 	appliedMemberValue,
 	ghidraAddressRefs,
@@ -357,6 +379,15 @@ export interface ServiceOptions {
 /** Comparaison de signatures tolérante aux espaces (`char*` = `char *`). */
 function squashSpaces(value: string): string {
 	return value.replace(/\s+/g, " ").replace(/\s*\*\s*/g, " *").trim();
+}
+
+/** Projet ghidra actif prêt pour une route de types (`#typesContext`). */
+interface TypesContext {
+	id: string;
+	model: GhidraModel;
+	map: ReturnType<typeof buildAddressMap>;
+	path: string;
+	imageBase: number;
 }
 
 export class UltravioletService {
@@ -927,6 +958,7 @@ export class UltravioletService {
 				}),
 			),
 		);
+		this.#bumpEpoch(activeId);
 		return json({
 			action,
 			target,
@@ -1115,6 +1147,7 @@ export class UltravioletService {
 		if (!entry) {
 			return apiError("history-conflict", direction === "undo" ? "Nothing to undo." : "Nothing to redo.", 409);
 		}
+		if (isTypeAction(entry.action)) return this.#typesStep(activeId, direction, history, entry);
 		const intent = direction === "undo" ? invertEdit(entry) : replayEdit(entry);
 		if (!intent) return apiError("history-conflict", "This entry cannot be replayed.", 409);
 		const context = await this.#ghidraContext();
@@ -1172,7 +1205,330 @@ export class UltravioletService {
 				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
 				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
 		this.#history.save(activeId, next);
+		this.#bumpEpoch(activeId);
 		return json({ action: intent.action, target: entry.target, value: intent.value, engine: "ghidra", code: result.code, canUndo: next.undo.length > 0, canRedo: next.redo.length > 0 });
+	}
+
+	// ------------------------------------------------------------------ Data Type Manager (G6)
+	// Contrat : `docs/CONTRACT-types.md`, section ghidra. Logique pure : `engines/ghidra-types.ts`.
+
+	/** Époque du journal ghidra, par projet : augmente à chaque écriture (édition, type, annulation). */
+	#ghidraEpochs = new Map<string, number>();
+
+	#bumpEpoch(projectId: string): void {
+		this.#ghidraEpochs.set(projectId, (this.#ghidraEpochs.get(projectId) ?? 0) + 1);
+	}
+
+	/** `EditState` du projet ghidra : le journal sur disque et l'époque. */
+	#ghidraState(projectId: string): Record<string, unknown> {
+		return { ...ghidraEditState(this.#history.load(projectId)), epoch: this.#ghidraEpochs.get(projectId) ?? 0 };
+	}
+
+	/** Projet ghidra actif prêt pour une route de types, ou la réponse d'erreur (409 / 422 / 503). */
+	async #typesContext(action: string): Promise<TypesContext | Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		// rizin accorde aussi `create-type`… (via `/edits`) : les routes `/types…` sont propres à ghidra.
+		if (this.#engineOf(activeId) !== "ghidra" || !supports(this.#engineOf(activeId), "type", action)) {
+			return apiError("unsupported-for-engine", "The Data Type Manager is only available for ghidra projects.", 422);
+		}
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		return { ...context, imageBase };
+	}
+
+	/** Erreur de la session (`types.*`) → réponse HTTP ; le code, les champs en plus (`line`, `usages`…) sont conservés. */
+	#typesError(error: unknown): Response {
+		if (!(error instanceof SessionError)) throw error;
+		const { code, message, ...extra } = error.body as Record<string, unknown>;
+		const name = String(code);
+		const status = TYPE_ERROR_STATUS[name] ?? 500;
+		return apiError(name, String(message), status, name === "invalid-declaration" ? { line: 0, column: 0, ...extra } : extra);
+	}
+
+	/** Une opération `types.*` de la session ; `null` du moteur = pas de session (aucun repli pour un projet ghidra). */
+	async #typesCall(
+		context: { id: string; path: string },
+		op: string,
+		payload: Record<string, unknown>,
+	): Promise<Record<string, unknown> | Response> {
+		try {
+			const body = await this.#ghidraEngine().sessionOp(context.id, context.path, op, payload);
+			return body ?? apiError("session-unavailable", "The ghidra session is not available.", 503);
+		} catch (error) {
+			return this.#typesError(error);
+		}
+	}
+
+	async #typesBody(request: Request): Promise<Record<string, unknown> | Response> {
+		try {
+			const body = await request.json();
+			if (typeof body === "object" && body !== null && !Array.isArray(body)) return body as Record<string, unknown>;
+		} catch {
+			// corps illisible : même réponse que « pas un objet »
+		}
+		return apiError("invalid-request", "The body must be a JSON object.", 400);
+	}
+
+	/**
+	 * Écriture réussie : ré-export du modèle (le C change), entrée de journal (delta de la session,
+	 * côtés avant / après), époque. Un delta vide (rien n'a changé) ne laisse ni entrée ni ré-export.
+	 */
+	async #typesCommit(
+		context: TypesContext,
+		delta: unknown,
+		entry: { action: TypeAction; target: string; label: string },
+	): Promise<void> {
+		const converted = deltaToService(normaliseDelta(delta), context.imageBase, context.map.base);
+		if (isEmptyDelta(converted)) return;
+		await this.#ghidraEngine().reexport(context.id, context.path);
+		const { before, after } = deltaSides(converted);
+		this.#history.save(
+			context.id,
+			pushEdit(
+				this.#history.load(context.id),
+				journalEntry({ ...entry, before: serialiseSide(before), after: serialiseSide(after), at: new Date().toISOString() }),
+			),
+		);
+		this.#bumpEpoch(context.id);
+	}
+
+	/** Adresses Ghidra d'une liste → adresses du service. */
+	#typesAddresses(list: unknown, context: { imageBase: number; map: { base: number } }): string[] {
+		return Array.isArray(list) ? list.map((address) => ghidraToService(String(address), context.imageBase, context.map.base)) : [];
+	}
+
+	/** `GET /api/uv/types/<path>` — détail d'un type. Session : `types.get`. */
+	async typesGet(path: string): Promise<Response> {
+		const context = await this.#typesContext("get");
+		if (context instanceof Response) return context;
+		const body = await this.#typesCall(context, "types.get", { path });
+		return body instanceof Response ? body : json(body);
+	}
+
+	/** `POST /api/uv/types` — crée / remplace des types depuis du C. Session : `types.define`. */
+	async typesDefine(request: Request): Promise<Response> {
+		const context = await this.#typesContext("create-type");
+		if (context instanceof Response) return context;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		const { declaration, replace, category } = body;
+		if (typeof declaration !== "string" || declaration.trim().length === 0) {
+			return apiError("invalid-request", "A C declaration is required.", 400);
+		}
+		if (replace !== undefined && typeof replace !== "boolean") return apiError("invalid-request", "\"replace\" must be a boolean.", 400);
+		if (category !== undefined && (typeof category !== "string" || !category.startsWith("/"))) {
+			return apiError("invalid-request", "\"category\" must be a path starting with \"/\".", 400);
+		}
+		return this.#typesDefineIn(context, declaration, replace ?? true, category ?? "/");
+	}
+
+	async #typesDefineIn(
+		context: TypesContext,
+		declaration: string,
+		replace: boolean,
+		category: string,
+	): Promise<Response> {
+		const result = await this.#typesCall(context, "types.define", { declaration, replace, category });
+		if (result instanceof Response) return result;
+		const types = Array.isArray(result.types) ? (result.types as Array<{ name: string; path: string }>) : [];
+		const replaced = Array.isArray(result.replaced) ? (result.replaced as string[]) : [];
+		const names = types.map((item) => item.name).join(", ");
+		await this.#typesCommit(context, result.delta, {
+			action: replaced.length === 0 ? "create-type" : "edit-type",
+			target: `/type${types[0]?.path ?? "/"}`,
+			label: defineLabel(replaced.length === 0, names),
+		});
+		return json({ types, replaced, ...this.#ghidraState(context.id) });
+	}
+
+	/** `DELETE /api/uv/types/<path>[?force=true]`. Session : `types.delete`. */
+	async typesDelete(path: string, force: boolean): Promise<Response> {
+		const context = await this.#typesContext("delete-type");
+		if (context instanceof Response) return context;
+		const result = await this.#typesCall(context, "types.delete", { paths: [path], force });
+		if (result instanceof Response) return result;
+		const inUse = result.inUse as { usageCount?: number; usages?: unknown } | undefined;
+		if (inUse) {
+			const usages = usagesToService(inUse.usages, context.imageBase, context.map.base).slice(0, 200);
+			return apiError("type-in-use", `Type ${path} is used ${inUse.usageCount ?? usages.length} time(s).`, 409, {
+				usageCount: inUse.usageCount ?? usages.length,
+				usages,
+			});
+		}
+		await this.#typesCommit(context, result.delta, { action: "delete-type", target: `/type${path}`, label: `Delete type ${nameOfPath(path)}` });
+		return json({ deleted: path, ...this.#ghidraState(context.id) });
+	}
+
+	/** `POST /api/uv/types/apply` — applique un type à une cible. Session : `types.apply`. */
+	async typesApply(request: Request): Promise<Response> {
+		const context = await this.#typesContext("apply-type");
+		if (context instanceof Response) return context;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		const { target, type } = body;
+		if (typeof target !== "string" || target.length === 0 || typeof type !== "string" || type.trim().length === 0) {
+			return apiError("invalid-request", "\"target\" and \"type\" are required.", 400);
+		}
+		const ghidraTarget = targetToGhidra(target, context.imageBase, context.map.base);
+		if (ghidraTarget === null) return apiError("unsupported-target", `The location "${target}" is not supported by the ghidra engine.`, 422);
+		const result = await this.#typesCall(context, "types.apply", { target: ghidraTarget, type });
+		if (result instanceof Response) return result;
+		await this.#typesCommit(context, result.delta, { action: "apply-type", target, label: `Apply ${type} to ${target}` });
+		return json({
+			target,
+			before: result.before,
+			after: result.after,
+			changedFunctions: this.#typesAddresses(result.changedFunctions, context),
+			...this.#ghidraState(context.id),
+		});
+	}
+
+	/** `POST /api/uv/types/auto-struct` — structure déduite des accès d'une variable. Session : `types.autoStruct`. */
+	async typesAutoStruct(request: Request): Promise<Response> {
+		const context = await this.#typesContext("auto-struct");
+		if (context instanceof Response) return context;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		const { function: functionAddress, variable } = body;
+		if (typeof functionAddress !== "string" || typeof variable !== "string" || variable.length === 0) {
+			return apiError("invalid-request", "\"function\" and \"variable\" are required.", 400);
+		}
+		const entry = serviceToGhidra(functionAddress, context.imageBase, context.map.base);
+		if (entry === null) return apiError("invalid-request", "\"function\" must be an address.", 400);
+		const result = await this.#typesCall(context, "types.autoStruct", { function: entry, variable });
+		if (result instanceof Response) return result;
+		const type = result.type as { name?: string };
+		await this.#typesCommit(context, result.delta, {
+			action: "auto-struct",
+			target: `/function/${functionAddress}/local/${variable}`,
+			label: `Auto create structure ${type?.name ?? ""}`.trim(),
+		});
+		return json({
+			type: result.type,
+			variable: result.variable,
+			before: result.before,
+			after: result.after,
+			snapshot: result.snapshot,
+			...this.#ghidraState(context.id),
+		});
+	}
+
+	/** `POST /api/uv/types/parse-header[?dryRun=true]` — C d'un en-tête (fichier ou `source`). Session : `types.parseHeader`. */
+	async typesParseHeader(request: Request, dryRun: boolean): Promise<Response> {
+		const context = await this.#typesContext("import-header");
+		if (context instanceof Response) return context;
+		let source: string | null = null;
+		const contentType = request.headers.get("content-type") ?? "";
+		if (contentType.startsWith("multipart/form-data")) {
+			// `formData()` est typé par undici dans @types/node et par le DOM dans Bun : même contournement qu'à l'import.
+			let form: { get(name: string): unknown };
+			try {
+				form = (await request.formData()) as unknown as { get(name: string): unknown };
+			} catch {
+				return apiError("invalid-request", "The multipart body is not valid.", 400);
+			}
+			const file = form.get("file");
+			if (file instanceof Blob) {
+				if (file.size > MAX_HEADER_BYTES) return apiError("file-too-large", "The header exceeds the 1 MB limit.", 413);
+				source = await file.text();
+			}
+		} else {
+			const body = await this.#typesBody(request);
+			if (body instanceof Response) return body;
+			if (typeof body.source === "string") source = body.source;
+		}
+		if (source === null) return apiError("invalid-request", "A header file (\"file\") or a \"source\" is required.", 400);
+		if (new TextEncoder().encode(source).length > MAX_HEADER_BYTES) {
+			return apiError("file-too-large", "The header exceeds the 1 MB limit.", 413);
+		}
+		const result = await this.#typesCall(context, "types.parseHeader", { source, dryRun });
+		if (result instanceof Response) return result;
+		const types = Array.isArray(result.types) ? result.types : [];
+		if (dryRun) return json({ dryRun: true, count: types.length, types });
+		await this.#typesCommit(context, result.delta, {
+			action: "import-header",
+			target: "/type",
+			label: `Import ${types.length} types`,
+		});
+		return json({
+			dryRun: false,
+			count: types.length,
+			types,
+			replaced: Array.isArray(result.replaced) ? result.replaced : [],
+			...this.#ghidraState(context.id),
+		});
+	}
+
+	/** `GET /api/uv/types/archives` — archives `.gdt` disponibles. Session : `types.archive` `list`. */
+	async typesArchives(): Promise<Response> {
+		const context = await this.#typesContext("archives");
+		if (context instanceof Response) return context;
+		const result = await this.#typesCall(context, "types.archive", { action: "list" });
+		return result instanceof Response ? result : json({ archives: result.archives ?? [] });
+	}
+
+	/** `POST /api/uv/types/archives/apply` — importe une archive. Session : `types.archive` `apply`. */
+	async typesArchiveApply(request: Request): Promise<Response> {
+		const context = await this.#typesContext("archives");
+		if (context instanceof Response) return context;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		if (typeof body.name !== "string" || body.name.length === 0) return apiError("invalid-request", "An archive \"name\" is required.", 400);
+		const result = await this.#typesCall(context, "types.archive", { action: "apply", name: body.name });
+		if (result instanceof Response) return result;
+		await this.#typesCommit(context, result.delta, {
+			action: "apply-archive",
+			target: `/archive/${body.name}`,
+			label: `Apply archive ${body.name}`,
+		});
+		return json({ name: body.name, imported: result.imported ?? 0, ...this.#ghidraState(context.id) });
+	}
+
+	/** `POST /api/uv/edits` `create-type` / `edit-type` / `delete-type` sur un projet ghidra (compatibilité). */
+	async #typesEdit(action: "create-type" | "edit-type" | "delete-type", target: string, value: string): Promise<Response> {
+		const context = await this.#typesContext(action);
+		if (context instanceof Response) return context;
+		const path = typePathFromTarget(target);
+		if (path === null) return apiError("unsupported-target", `"${target}" is not a /type/<name> target.`, 422);
+		if (action === "delete-type") return this.typesDelete(path, false);
+		return this.#typesDefineIn(context, value, action === "edit-type", categoryOf(path));
+	}
+
+	/** Annule / rétablit une entrée de journal de **type** : le côté voulu est rejoué par la session. */
+	async #typesStep(activeId: string, direction: "undo" | "redo", history: { undo: Edit[]; redo: Edit[] }, entry: Edit): Promise<Response> {
+		const side = parseSide(direction === "undo" ? entry.before : entry.after);
+		if (!side) return apiError("history-conflict", "This entry cannot be replayed.", 409);
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		let ran = 0;
+		for (const step of replaySteps(side, direction)) {
+			const payload = { ...step.payload };
+			if (step.op === "types.apply") {
+				const target = targetToGhidra(String(payload.target), imageBase, context.map.base);
+				if (target === null) return apiError("unsupported-target", `"${String(payload.target)}" is not editable.`, 422);
+				payload.target = target;
+			}
+			const result = await this.#typesCall({ id: activeId, path: context.path }, step.op, payload);
+			if (result instanceof Response) {
+				// Un type déjà absent est le but d'un undo de création, pas une erreur.
+				if (step.tolerateMissing && result.status === 404) continue;
+				return result;
+			}
+			ran++;
+		}
+		if (ran > 0) await this.#ghidraEngine().reexport(activeId, context.path);
+		const next =
+			direction === "undo"
+				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
+				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
+		this.#history.save(activeId, next);
+		this.#bumpEpoch(activeId);
+		return json({ action: entry.action, target: entry.target, engine: "ghidra", code: null, ...this.#ghidraState(activeId) });
 	}
 
 	/** Projet actif **rizin** et chemin de son binaire, ou réponse d'erreur. */
@@ -3965,7 +4321,7 @@ export class UltravioletService {
 			// Le journal ghidra est déjà sur disque (`edits.json`) : aucun daemon à
 			// interroger. Sans cette branche, l'ouverture d'un projet ghidra déjà
 			// édité répondait 503 et les boutons Undo/Redo étaient faux.
-			return json(ghidraEditState(this.#history.load(activeId)));
+			return json(this.#ghidraState(activeId));
 		}
 
 		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
@@ -4058,12 +4414,16 @@ export class UltravioletService {
 		}
 		if (typeAction) {
 			if (!supports(this.#engineOf(activeId), "type", action)) {
-				return apiError("unsupported-for-engine", "Type edits are only available for rizin projects.", 422);
+				return apiError("unsupported-for-engine", "Type edits are not available for this engine.", 422);
 			}
 			if (typeof target !== "string" || target.length === 0) {
 				return apiError("invalid-request", "A target is required.", 400);
 			}
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			// Ghidra : même logique que `POST /types` / `DELETE /types/<path>` (`docs/CONTRACT-types.md`).
+			if (this.#engineOf(activeId) === "ghidra") {
+				return this.#typesEdit(action as "create-type" | "edit-type" | "delete-type", target, value);
+			}
 			const nameMatch = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(target);
 			if (!nameMatch) return apiError("unsupported-target", `"${target}" is not a /type/<name> target.`, 422);
 			const active = this.#rzActive();
@@ -5489,19 +5849,26 @@ export class UltravioletService {
 	}
 
 	/** `GET /api/uv/types` — primitifs et types nommés, pour l'autocomplétion. */
-	async types(): Promise<Response> {
+	async types(query: URLSearchParams = new URLSearchParams()): Promise<Response> {
 		const activeTypes = this.#activeProjectId;
 		if (activeTypes && this.#engineOf(activeTypes) === "ghidra") {
-			const context = await this.#ghidraContext();
+			// Ghidra : la vraie liste du gestionnaire de types (`types.list`), `name`/`kind`/`size` en tête
+			// de chaque entrée pour l'autocomplétion historique ; `GET /types` reste lisible sans analyse C.
+			const context = await this.#typesContext("list");
 			if (context instanceof Response) return context;
-			const seen = new Set<string>(["void", "char", "int", "uint", "long", "ulong", "ushort", "undefined1", "size_t", "uint8_t[16]"]);
-			for (const fn of context.model.functions) {
-				for (const item of [...fn.params, ...fn.locals]) seen.add(item.type);
+			const payload: Record<string, unknown> = {};
+			for (const key of ["category", "q", "kind"]) {
+				const value = query.get(key);
+				if (value) payload[key] = value;
 			}
-			// Contrat `TypeEntry { name, kind }` : l'interface lit `kind` et
-			// `name.toLowerCase()`. Des chaînes nues faisaient planter l'éditeur
-			// de type (« Change type… » → PAGEERROR).
-			return json({ epoch: 0, engine: "ghidra", types: ghidraTypeEntries(seen) });
+			const result = await this.#typesCall(context, "types.list", payload);
+			if (result instanceof Response) return result;
+			return json({
+				epoch: this.#ghidraEpochs.get(context.id) ?? 0,
+				engine: "ghidra",
+				types: result.types ?? [],
+				categories: result.categories ?? ["/"],
+			});
 		}
 		const activeIdForTypes = this.#activeProjectId;
 		if (activeIdForTypes && this.#engineOf(activeIdForTypes) === "rizin") {

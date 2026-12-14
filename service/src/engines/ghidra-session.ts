@@ -30,6 +30,22 @@ export interface GhidraSessionOptions {
 
 type Body = Record<string, unknown>;
 
+/**
+ * Réponse `ok:false` de la session : le message reste `<code>: <message>` (compatibilité), le corps
+ * complet est joint pour les opérations qui rendent des champs en plus (`types.*` : `line`, `column`,
+ * `usages`…).
+ */
+export class SessionError extends Error {
+	readonly code: string;
+	readonly body: Body;
+	constructor(body: Body) {
+		super(`${String(body.code)}: ${String(body.message)}`);
+		this.name = "SessionError";
+		this.code = String(body.code);
+		this.body = body;
+	}
+}
+
 interface Pending {
 	resolve: (body: Body) => void;
 	reject: (error: Error) => void;
@@ -174,7 +190,7 @@ export class GhidraSession {
 		clearTimeout(pending.timer);
 		const body = reply.body ?? {};
 		if (reply.ok) pending.resolve(body);
-		else pending.reject(new Error(`${String(body.code)}: ${String(body.message)}`));
+		else pending.reject(new SessionError(body));
 	}
 
 	#die(error: Error): void {

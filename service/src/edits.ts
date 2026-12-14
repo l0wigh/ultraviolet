@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { buildTypeObject, formatTypeObject, parseTypeExpression, type TypeObject } from "./model-types";
 import { dirname, join } from "node:path";
+import type { TypeAction } from "./engines/ghidra-types";
 
 export type EditAction =
 	| "rename"
@@ -25,7 +26,9 @@ export type EditAction =
 	| "define-data"
 	| "define-string"
 	// Interne : rétablit un état d'unité pour l'undo/redo.
-	| "restore";
+	| "restore"
+	// Data Type Manager ghidra (`docs/CONTRACT-types.md`, bloc G6).
+	| TypeAction;
 
 /** Entrée d'historique (docs/CONTRACT-edit.md). */
 export interface Edit {

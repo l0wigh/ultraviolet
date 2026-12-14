@@ -20,7 +20,8 @@ describe("canDo", () => {
   it("lit la table : accordé ou non", () => {
     expect(canDo(ghidra, "function", "rename")).toBe(true);
     expect(canDo(ghidra, "function", "noreturn")).toBe(false);
-    expect(canDo(ghidra, "type", "create-type")).toBe(false);
+    expect(canDo(ghidra, "type", "create-type")).toBe(true); // G6 : Data Type Manager
+    expect(canDo(ghidra, "type", "info")).toBe(false); // `rizin/type` reste propre à Rizin
     expect(canDo(rizin, "type", "create-type")).toBe(true);
     expect(canDo(rizin, "address", "disassemble")).toBe(false);
     expect(canDo(ghidra, "address", "disassemble")).toBe(true);

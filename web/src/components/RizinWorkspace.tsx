@@ -58,6 +58,17 @@ import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable, keyZone } from "../lib/focus";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
+import { ghidraTypes, notifyTypesChanged, TYPE_DRAG_MIME } from "../api/ghidra-types";
+import { applyTypeTo, QuickApplyTypePopover } from "./QuickApplyTypePopover";
+import { StructEditorDialog } from "./StructEditor";
+import {
+  describeAutoStructError,
+  functionAddressOfTarget,
+  isApplyTypeTarget,
+  isVariableTarget,
+  targetLabel,
+  variableNameOfTarget,
+} from "../lib/type-actions";
 
 /** Adresse d'une location de fonction (`/function/0x401000:ram` → `0x401000`). */
 function functionAddress(id: string): string {
@@ -343,6 +354,10 @@ export function RizinWorkspace({
   const explain = useExplainPreference();
   const [goTo, setGoTo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** G6 : popover « Apply type to… » (touche T / menu), éditeur de struct ouvert par « Auto create structure », survol d'un dépôt. */
+  const [quickApply, setQuickApply] = useState<{ target: string; name: string; anchor: { x: number; y: number } | null } | null>(null);
+  const [structEditorPath, setStructEditorPath] = useState<string | null>(null);
+  const [dropOver, setDropOver] = useState<string | null>(null);
   /** Pliage de la ligne « N warnings » affichée au-dessus du C. */
   const [warningsOpen, setWarningsOpen] = useState(false);
   /** Cible `/rz-var/…` du dernier span cliqué dans le C (pour N et Y). */
@@ -979,6 +994,53 @@ export function RizinWorkspace({
     },
     [capabilities, engineLabel, onEdit, openEditor, selectedSpan],
   );
+
+  /** G6 : touche T / menu « Apply type… » → popover de recherche de type pour la cible. */
+  const openQuickApply = useCallback(
+    (target: string | null, text: string | null, anchor: { x: number; y: number } | null = null) => {
+      if (!capabilities.can("type", "apply-type")) return;
+      if (!isApplyTypeTarget(target)) {
+        setNotice("Select a variable, global or address first.");
+        return;
+      }
+      setQuickApply({ target, name: targetLabel(target, text), anchor });
+    },
+    [capabilities],
+  );
+
+  /** G6 : « Auto create structure » — flash des occurrences (400 ms), appel, puis éditeur de la struct créée. */
+  const autoCreateStructure = useCallback(
+    async (target: string, text: string) => {
+      const address = functionAddressOfTarget(target);
+      const variable = variableNameOfTarget(target, text);
+      if (!address || !variable) return;
+      setNotice(null);
+      setHighlight({ target, text });
+      try {
+        const [result] = await Promise.all([
+          ghidraTypes.autoStruct(address, variable),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 400)),
+        ]);
+        notifyTypesChanged({ paths: [result.type.path], functions: [address] });
+        window.setTimeout(() => setHighlight(null), 450);
+        setStructEditorPath(result.type.path);
+      } catch (cause) {
+        setHighlight(null);
+        setNotice(describeAutoStructError(cause));
+      }
+    },
+    [],
+  );
+
+  /** G6 : dépôt d'un type (glissé depuis l'onglet Types) sur une cible du C. */
+  const dropTypeOn = useCallback(async (target: string, typePath: string) => {
+    try {
+      const result = await applyTypeTo(target, typePath);
+      setNotice(`Applied ${result.after}`);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
 
   /** Clic droit : fonction (C ou ligne d'appel), ou adresse ASM. */
   const openEditMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
@@ -1633,6 +1695,13 @@ export function RizinWorkspace({
           event.preventDefault();
           void editName(event.key.toLowerCase() === "y" ? "retype" : "rename");
           return;
+        case "t":
+        case "T":
+          // G6 : même convention que `y` (minuscule ou majuscule), sur le span sélectionné du C
+          if (!capabilities.can("type", "apply-type")) return;
+          event.preventDefault();
+          openQuickApply(selectedSpan, document.querySelector<HTMLElement>(`[data-span-target="${selectedSpan}"]`)?.textContent ?? null);
+          return;
         case "Tab":
           event.preventDefault();
           void switchView();
@@ -1655,7 +1724,10 @@ export function RizinWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     addressXrefs,
+    capabilities,
     highlight,
+    openQuickApply,
+    selectedSpan,
     xrefIndex,
     comment,
     current,
@@ -1976,6 +2048,8 @@ export function RizinWorkspace({
         cursor = to;
         continue;
       }
+      const dropKey = `${line}:${from}`;
+      const droppable = span.target !== undefined && isApplyTypeTarget(span.target) && capabilities.can("type", "apply-type");
       parts.push(
         span.target ? (
           <button
@@ -1984,7 +2058,31 @@ export function RizinWorkspace({
             data-span-target={span.target}
             onClick={() => onNavigate(span.target as string)}
             onContextMenu={openEditMenu}
-            className={`hover:underline ${highlighted ? "rounded-sm bg-horizon-glow/20" : ""}`}
+            {...(droppable
+              ? {
+                  // G6 : un type glissé depuis l'onglet Types s'applique à la cible (SPEC § 1.3)
+                  onDragEnter: (event: React.DragEvent<HTMLElement>) => {
+                    if (!event.dataTransfer?.types?.includes(TYPE_DRAG_MIME)) return;
+                    event.preventDefault();
+                    setDropOver(dropKey);
+                  },
+                  onDragOver: (event: React.DragEvent<HTMLElement>) => {
+                    if (!event.dataTransfer?.types?.includes(TYPE_DRAG_MIME)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "copy";
+                    setDropOver(dropKey);
+                  },
+                  onDragLeave: () => setDropOver((current) => (current === dropKey ? null : current)),
+                  onDrop: (event: React.DragEvent<HTMLElement>) => {
+                    const typePath = event.dataTransfer?.getData(TYPE_DRAG_MIME);
+                    setDropOver(null);
+                    if (!typePath) return;
+                    event.preventDefault();
+                    void dropTypeOn(span.target as string, typePath);
+                  },
+                }
+              : {})}
+            className={`hover:underline ${highlighted ? "rounded-sm bg-horizon-glow/20" : ""}${dropOver === dropKey ? " outline-[1px] outline-horizon-glow bg-horizon-glow/15" : ""}`}
           >
             <span data-token={token} onClick={() => setSelectedSpan(span.target as string)}>
               {slice}
@@ -2562,6 +2660,16 @@ export function RizinWorkspace({
 
       {/* popups à la souris (position fixed) : hors de l'îlot du bas, sinon ils le rendent « non vide »
           et sa barre de 2 px (bordures) apparaît entre le code et la barre de commande */}
+      {quickApply ? (
+        <QuickApplyTypePopover
+          target={quickApply.target}
+          targetName={quickApply.name}
+          anchor={quickApply.anchor}
+          onClose={() => setQuickApply(null)}
+          onApplied={(result) => setNotice(`Applied ${result.after}`)}
+        />
+      ) : null}
+      {structEditorPath ? <StructEditorDialog path={structEditorPath} onClose={() => setStructEditorPath(null)} /> : null}
       {editMenu ? (() => {
         const m = editMenu;
         const isAddress = m.target.startsWith("/address/");
@@ -2638,6 +2746,21 @@ export function RizinWorkspace({
           edition.push(
             <MenuItem key="retype" shortcut="Y" onClick={() => { close(); void openEditor("retype", m.target, m.text); }}>
               {m.target.endsWith("/return") ? "Change return type…" : "Change type…"}
+            </MenuItem>,
+          );
+        }
+        if (isApplyTypeTarget(m.target) && capabilities.can("type", "apply-type")) {
+          edition.push(
+            <MenuItem key="apply-type" shortcut="T"
+              onClick={() => { close(); openQuickApply(m.target, m.text, { x: m.x, y: m.y }); }}>
+              Apply type…
+            </MenuItem>,
+          );
+        }
+        if (isVariableTarget(m.target) && capabilities.can("type", "auto-struct")) {
+          edition.push(
+            <MenuItem key="auto-struct" onClick={() => { close(); void autoCreateStructure(m.target, m.text); }}>
+              Auto create structure
             </MenuItem>,
           );
         }

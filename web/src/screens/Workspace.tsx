@@ -5,6 +5,7 @@ import { CapabilityStore, actionFamily, canDoIfDeclared, createCapabilityGate, t
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
+import { StructEditorDialog } from "../components/StructEditor";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
 import { PatchBanner, readBannerDismissed, writeBannerDismissed } from "../components/PatchBanner";
@@ -32,6 +33,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import type { ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
+import { onTypesChanged } from "../api/ghidra-types";
 import { serviceRizinSource, type RizinSource } from "../api/rizin";
 import type { DisplayStore } from "../components/useNumberFormats";
 import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
@@ -140,6 +142,8 @@ export function Workspace({
   const layout = useLayoutPrefs();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** Éditeur de struct (onglet Types, G6) : `path` null = nouvelle struct. */
+  const [structEditor, setStructEditor] = useState<{ path: string | null } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   /** Ligne à mettre en évidence après un résultat de recherche. */
   /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
@@ -375,6 +379,23 @@ export function Workspace({
       alive = false;
     };
   }, [demo]);
+
+  // G6 : un type créé, modifié ou appliqué (éditeur, popover, glisser-déposer, onglet Types) change le C :
+  // même rechargement qu'après une édition, et l'historique (undo/redo) est relu.
+  useEffect(
+    () =>
+      onTypesChanged(() => {
+        pendingScroll.current = panel.current
+          ? { top: panel.current.scrollTop, left: panel.current.scrollLeft }
+          : null;
+        cache.current.clear();
+        autoRetried.current.clear();
+        setReloadTick((tick) => tick + 1);
+        onFunctionsChanged?.();
+        if (!demo) service.getEdits().then(setEdits).catch(() => undefined);
+      }),
+    [demo, onFunctionsChanged],
+  );
 
   /**
    * Après une opération réussie, l'epoch change : on jette le cache d'artefacts
@@ -1373,6 +1394,7 @@ export function Workspace({
         <SidePanel
           capabilities={capabilityGate}
           engine={engine}
+          onOpenType={(path) => setStructEditor({ path })}
           demo={demo}
           functions={functions}
           selectedId={selectedId}
@@ -1657,6 +1679,8 @@ export function Workspace({
           onStart={(input) => void emu.start(input)}
         />
       ) : null}
+
+      {structEditor ? <StructEditorDialog path={structEditor.path} onClose={() => setStructEditor(null)} /> : null}
 
       {emu.bpMenu && emu.breakpoints.some((bp) => bp.address === emu.bpMenu) ? (
         <BreakpointDialog

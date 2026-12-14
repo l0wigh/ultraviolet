@@ -66,12 +66,17 @@ public class UvServer extends GhidraScript {
                     case "assemble": reply(id, true, assemble(req)); break;
                     case "read-bytes": reply(id, true, readBytes(req)); break;
                     case "write-bytes": reply(id, true, writeBytes(req)); break;
+                    case "types.list": case "types.get": case "types.define": case "types.delete": case "types.apply":
+                    case "types.autoStruct": case "types.parseHeader": case "types.archive":
+                        reply(id, true, types(op, req)); break;
                     case "save": save(); reply(id, true, prop("saved", true)); break;
                     case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
                 }
             } catch (UnknownFunction e) {
                 reply(id, false, error("unknown-function", e.getMessage()));
+            } catch (UvTypes.Fail e) {
+                reply(id, false, e.body());
             } catch (JsonParseException | IllegalStateException | ClassCastException e) {
                 reply(id, false, error("bad-request", String.valueOf(e)));
             } catch (Throwable e) {
@@ -326,6 +331,57 @@ public class UvServer extends GhidraScript {
         if (log.contains("ApplyEdit: ERROR")) throw new IllegalStateException(log.substring(log.indexOf("ApplyEdit: ERROR")).split("\n")[0]);
         body.addProperty("changed", true);
         return body;
+    }
+
+    // ---- G6 : gestionnaire de types (docs/CONTRACT-types.md § « Session Java ») ----
+
+    /**
+     * `types.*`. Lecture (liste, détail, dryRun, liste d'archives) : ni transaction ni sauvegarde.
+     * Écriture : même discipline qu'`apply` — une écriture = une transaction = une sauvegarde ; un échec
+     * (`UvTypes.Fail` ou autre) annule tout ce que la requête avait commencé ; jamais de session sans
+     * transaction ouverte.
+     */
+    private JsonObject types(String op, JsonObject req) throws Exception {
+        boolean dryRun = req.has("dryRun") && !req.get("dryRun").isJsonNull() && req.get("dryRun").getAsBoolean();
+        boolean archiveList = op.equals("types.archive") && req.has("action") && req.get("action").getAsString().equals("list");
+        boolean readOnly = op.equals("types.list") || op.equals("types.get") || archiveList
+            || (dryRun && (op.equals("types.define") || op.equals("types.parseHeader")));
+        ApplyEdit edit = new ApplyEdit();
+        edit.set(getState(), monitor, writer);
+        UvTypes types = new UvTypes(currentProgram, monitor, edit);
+        if (readOnly) return runTypes(types, op, req);
+
+        closeDecompiler(); // le programme va changer
+        closeTx(true);
+        openTx(); // la transaction de l'écriture
+        boolean committed = false;
+        JsonObject body;
+        try {
+            body = runTypes(types, op, req);
+            committed = true;
+        } finally {
+            closeTx(committed);
+            try {
+                if (committed && currentProgram.isChanged()) currentProgram.save("uv", monitor);
+            } finally {
+                openTx();
+            }
+        }
+        System.out.flush();
+        return body;
+    }
+
+    private JsonObject runTypes(UvTypes types, String op, JsonObject req) throws Exception {
+        switch (op) {
+            case "types.list": return types.list(req);
+            case "types.get": return types.get(req);
+            case "types.define": return types.define(req, false);
+            case "types.parseHeader": return types.define(req, true);
+            case "types.delete": return types.delete(req);
+            case "types.apply": return types.apply(req);
+            case "types.autoStruct": return types.autoStruct(req);
+            default: return types.archive(req);
+        }
     }
 
     private void closeDecompiler() {

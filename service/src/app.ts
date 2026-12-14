@@ -7,7 +7,10 @@
  */
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { UltravioletService } from "./service";
+import { RESERVED_SEGMENTS, typePathFromSegments } from "./engines/ghidra-types";
 import { apiError, json } from "./types";
+
+const RESERVED_TYPE_SEGMENTS = new Set(RESERVED_SEGMENTS);
 
 /**
  * Routes couvertes pour un projet Rizin (contrat `rizin-4`) : le reste répond
@@ -218,6 +221,43 @@ async function emuRoute(service: UltravioletService, request: Request, url: URL)
 	return apiError("not-found", "Unknown emulation route", 404);
 }
 
+/**
+ * Routes `/api/uv/types/…` du Data Type Manager Ghidra (G6, `docs/CONTRACT-types.md`). Les premiers
+ * segments `apply`, `auto-struct`, `parse-header`, `archives` sont réservés ; le reste est le `path`
+ * d'un type, chaque segment décodé.
+ */
+async function typesRoute(service: UltravioletService, request: Request, url: URL): Promise<Response> {
+	const method = request.method;
+	const notAllowed = () => apiError("method-not-allowed", "Method not allowed", 405);
+	let segments: string[];
+	try {
+		segments = url.pathname
+			.slice("/api/uv/types/".length)
+			.split("/")
+			.map((segment) => decodeURIComponent(segment))
+			.filter((segment) => segment.length > 0);
+	} catch {
+		return apiError("invalid-request", "The type path is not valid.", 400);
+	}
+	if (segments.length === 0) return apiError("not-found", "Unknown types route", 404);
+	const first = segments[0]!;
+	if (first === "apply" && segments.length === 1) return method === "POST" ? service.typesApply(request) : notAllowed();
+	if (first === "auto-struct" && segments.length === 1) return method === "POST" ? service.typesAutoStruct(request) : notAllowed();
+	if (first === "parse-header" && segments.length === 1) {
+		return method === "POST" ? service.typesParseHeader(request, url.searchParams.get("dryRun") === "true") : notAllowed();
+	}
+	if (first === "archives") {
+		if (segments.length === 1) return method === "GET" ? service.typesArchives() : notAllowed();
+		if (segments.length === 2 && segments[1] === "apply") return method === "POST" ? service.typesArchiveApply(request) : notAllowed();
+		return apiError("not-found", "Unknown types route", 404);
+	}
+	if (RESERVED_TYPE_SEGMENTS.has(first)) return apiError("not-found", "Unknown types route", 404);
+	const typePath = typePathFromSegments(segments);
+	if (method === "GET") return service.typesGet(typePath);
+	if (method === "DELETE") return service.typesDelete(typePath, url.searchParams.get("force") === "true");
+	return notAllowed();
+}
+
 export function createApp(service: UltravioletService, webRoot: string) {
 	return {
 		async fetch(request: Request): Promise<Response> {
@@ -232,6 +272,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!GH_COVERED.has(path) &&
 				!path.startsWith("/api/uv/projects/") &&
 				!path.startsWith("/api/uv/patches") &&
+				// Data Type Manager (G6) : routes propres à ghidra.
+				!path.startsWith("/api/uv/types/") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -259,6 +301,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!RZ_COVERED.has(path) &&
 				!path.startsWith("/api/uv/projects/") &&
 				!path.startsWith("/api/uv/patches/") &&
+				// Data Type Manager (G6) : un projet rizin y répond `422 unsupported-for-engine`.
+				!path.startsWith("/api/uv/types/") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -369,8 +413,11 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				return apiError("method-not-allowed", "Method not allowed", 405);
 			}
 			if (path === "/api/uv/types") {
-				return service.types();
+				if (method === "POST") return service.typesDefine(request);
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.types(url.searchParams);
 			}
+			if (path.startsWith("/api/uv/types/")) return typesRoute(service, request, url);
 			if (path === "/api/uv/rizin/function") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.rizinFunctionInfo(url.searchParams.get("target"));
