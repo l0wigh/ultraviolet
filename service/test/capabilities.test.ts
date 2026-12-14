@@ -19,17 +19,19 @@ const RIZIN = {
 	type: ["create-type", "edit-type", "delete-type", "info"],
 	decompiler: ["options"],
 	command: ["uv", "native", "rz"],
+	symbols: [],
 };
 
 const GHIDRA = {
 	function: ["rename", "comment", "signature", "create-function", "delete-function", "set-cc", "noreturn", "clear-noreturn", "inline", "varargs", "attributes", "frame", "edit-frame"],
 	"local-variable": ["rename", "retype", "split-var", "merge-vars"],
-	global: ["rename", "retype"],
+	global: ["rename", "retype", "rename-global", "rename-flag"],
 	segment: ["rename"],
-	address: ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"],
+	address: ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override", "create-name", "delete-name", "rename-flag"],
 	type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
 	decompiler: ["options", "slice"],
 	command: ["uv"],
+	symbols: ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
 };
 
 describe("CAPABILITIES", () => {

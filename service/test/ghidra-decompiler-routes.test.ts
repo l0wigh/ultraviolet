@@ -635,7 +635,8 @@ describe("slice — GET /api/uv/decompile/slice", () => {
 
 describe("capacités et projet rizin", () => {
 	test("CAPABILITIES.ghidra : address +convert/equate/call-override, local-variable +split-var/merge-vars, decompiler [options, slice]", () => {
-		expect(CAPABILITIES.ghidra.address).toEqual(["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"]);
+		// G9 : `create-name` / `delete-name` / `rename-flag` s'ajoutent à la suite des actions G8.
+		expect(CAPABILITIES.ghidra.address.slice(0, 8)).toEqual(["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"]);
 		expect(CAPABILITIES.ghidra["local-variable"]).toEqual(["rename", "retype", "split-var", "merge-vars"]);
 		expect(CAPABILITIES.ghidra.decompiler).toEqual(["options", "slice"]);
 	});
