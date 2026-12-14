@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
 import { buildGhidraAddressMap } from "./address-map";
+import { IMPORT_LOG_MARKER } from "./ghidra-analysis";
 import { detectUnknownFormat, importArgs, type ImportOptions } from "./ghidra-import";
 import type { Engine, EngineFunction } from "./engine";
 import { GhidraSession, SessionError } from "./ghidra-session";
@@ -45,6 +46,23 @@ export const MAIN_FROM_ENTRY_SCRIPT = "CreateMainFromEntry.java";
 /** Analyseurs activés par `analysis: "full"` (script de pré-analyse). */
 export const FULL_ANALYSIS_SCRIPT = "SetFullAnalysisOptions.java";
 
+/** Surcharges d'analyseurs de l'import (G11, `docs/CONTRACT-analysis.md` §1) : argument = chemin d'un JSON `{nom: bool}`. */
+export const ANALYZER_OPTIONS_SCRIPT = "SetAnalyzerOptions.java";
+
+/** Ops de la session servies pendant une analyse (miroir de `READ_ONLY_OPS` de `UvServer.java`), et les lectures / le contrôle d'`analysis.*`. */
+const READ_ONLY_SESSION_OPS = new Set([
+	"ping", "decompile", "listing", "mapped", "assemble", "read-bytes", "types.list", "types.get", "function.info",
+	"function.frame", "symbols.tree", "symbols.comments", "symbols.bookmarks", "decompiler.slice",
+	"search.bytes", "search.instruction", "search.scalar", "search.strings", "search.text", "quit",
+	// `analysis.*` : seules la lecture et le contrôle du run passent ; `setOptions` / `run` sont des écritures.
+	"analysis.options", "analysis.status", "analysis.cancel", "analysis.log",
+]);
+export const isReadOnlySessionOp = (op: string): boolean => READ_ONLY_SESSION_OPS.has(op);
+
+/** L'erreur de garde : même corps qu'une erreur de la session (`{code, message}`), donc même traitement. */
+export const analysisRunningError = (): SessionError =>
+	new SessionError({ code: "analysis-running", message: "An analysis is running; try again when it has finished." });
+
 /** Profondeur d'analyse ghidra (contrat `docs/CONTRACT-analysis.md`). */
 export type AnalysisMode = "default" | "full";
 
@@ -59,7 +77,7 @@ const GPR_DIR = "ghidra-gpr";
 export interface SessionLike {
 	readonly alive: boolean;
 	readonly exited: Promise<number>;
-	request(op: string, payload?: Record<string, unknown>): Promise<Record<string, unknown>>;
+	request(op: string, payload?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>;
 	close(graceMs?: number): Promise<void>;
 	kill(): void;
 }
@@ -216,6 +234,7 @@ export class GhidraEngine implements Engine {
 		before: string | null;
 		after: string | null;
 	}> {
+		if (this.#writesLocked.has(projectId)) throw analysisRunningError();
 		const work = this.#workDir(projectId, binaryPath);
 		const intentPath = join(work, "edit-intent.json");
 		const outDir = join(work, "edit-out");
@@ -414,7 +433,12 @@ export class GhidraEngine implements Engine {
 		binaryPath: string,
 		op: string,
 		payload: Record<string, unknown>,
+		timeoutMs?: number,
+		internal = false,
 	): Promise<Record<string, unknown> | null> {
+		// G11 : tant qu'une analyse tourne, seules les lectures et le contrôle du run passent
+		// (`internal` : le service lui-même, qui sauvegarde à la fin du run).
+		if (!internal && this.#writesLocked.has(projectId) && !isReadOnlySessionOp(op)) throw analysisRunningError();
 		let session: SessionLike | null;
 		try {
 			session = await this.openSession(projectId, binaryPath);
@@ -424,7 +448,7 @@ export class GhidraEngine implements Engine {
 		}
 		if (!session) return null;
 		try {
-			const body = await session.request(op, payload);
+			const body = await session.request(op, payload, timeoutMs);
 			this.#touch();
 			return body;
 		} catch (error) {
@@ -435,7 +459,7 @@ export class GhidraEngine implements Engine {
 			// `function.*` (G7) : même règle (`function-not-found`, `invalid-value`, `variable-exists`…).
 			// `decompiler.*` (G8) : même règle (`token-not-found`, `invalid-signature`, `cannot-split`…).
 			// `symbols.*` (G9) : même règle (`label-not-found`, `address-not-mapped`, `not-manual`…).
-			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.")) && error instanceof SessionError) throw error;
+			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.") || op.startsWith("analysis.") || op.startsWith("fid.") || op.startsWith("debuginfo.")) && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
@@ -455,8 +479,27 @@ export class GhidraEngine implements Engine {
 		binaryPath: string,
 		op: string,
 		payload: Record<string, unknown>,
+		timeoutMs?: number,
+		internal = false,
 	): Promise<Record<string, unknown> | null> {
-		return this.#sessionRequest(projectId, binaryPath, op, payload);
+		return this.#sessionRequest(projectId, binaryPath, op, payload, timeoutMs, internal);
+	}
+
+	// ------------------------------------------------ garde d'écriture (G11)
+
+	/** Projets dont l'analyse tourne (`running` / `exporting`) : toute écriture répond `analysis-running`. */
+	readonly #writesLocked = new Set<string>();
+
+	lockWrites(projectId: string): void {
+		this.#writesLocked.add(projectId);
+	}
+
+	unlockWrites(projectId: string): void {
+		this.#writesLocked.delete(projectId);
+	}
+
+	writesLocked(projectId: string): boolean {
+		return this.#writesLocked.has(projectId);
 	}
 
 	/**
@@ -757,6 +800,39 @@ export class GhidraEngine implements Engine {
 		return join(dirname(binaryPath), "ghidra");
 	}
 
+	/**
+	 * G11 : `analyze.log` est réécrit à chaque ré-export / réouverture ; le log de **l'import** (celui qui porte
+	 * l'analyse) est mis de côté une fois dans `analyze-import.log`, pour le journal d'analyse.
+	 */
+	#preserveImportLog(work: string): void {
+		const kept = join(work, "analyze-import.log");
+		const current = join(work, "analyze.log");
+		try {
+			if (existsSync(kept) || !existsSync(current)) return;
+			if (IMPORT_LOG_MARKER.test(readFileSync(current, "utf8"))) writeFileSync(kept, readFileSync(current));
+		} catch {
+			// le journal est un confort
+		}
+	}
+
+	/** Texte du log de l'import (G11) : la copie mise de côté, sinon `analyze.log` ; `""` si aucun. */
+	importLog(projectId: string, binaryPath: string): string {
+		const work = this.#workDir(projectId, binaryPath);
+		for (const name of ["analyze-import.log", "analyze.log"]) {
+			try {
+				if (existsSync(join(work, name))) return readFileSync(join(work, name), "utf8");
+			} catch {
+				// suivant
+			}
+		}
+		return "";
+	}
+
+	/** Dossier du projet Ultraviolet (celui du binaire) : `analysis-events.jsonl`, `debug/`, `analyzers.json`. */
+	projectDir(binaryPath: string): string {
+		return dirname(binaryPath);
+	}
+
 	modelPath(projectId: string, binaryPath: string): string {
 		return join(this.#workDir(projectId, binaryPath), "model.json");
 	}
@@ -777,6 +853,7 @@ export class GhidraEngine implements Engine {
 		modelPath: string,
 		analysis: AnalysisMode = "default",
 		importOptions?: ImportOptions,
+		analyzersFile?: string,
 	): string[] {
 		// `-scriptPath` doit précéder les options de script, et `-preScript`
 		// s'exécute **après l'import, avant l'analyse** : c'est là qu'on active
@@ -787,6 +864,8 @@ export class GhidraEngine implements Engine {
 			"-scriptPath",
 			this.#scripts,
 			...(analysis === "full" ? ["-preScript", FULL_ANALYSIS_SCRIPT] : []),
+			// G11 : les surcharges d'analyseurs passent **après** le préréglage (`full`), avant l'analyse.
+			...(analyzersFile ? ["-preScript", ANALYZER_OPTIONS_SCRIPT, analyzersFile] : []),
 			"-import",
 			binaryPath,
 			// G5 : `-processor` / `-cspec` / `-loader BinaryLoader` / `-loader-baseAddr`, juste après le fichier.
@@ -831,6 +910,7 @@ export class GhidraEngine implements Engine {
 		binaryPath: string,
 		analysis: AnalysisMode = "default",
 		importOptions?: ImportOptions,
+		analyzersFile?: string,
 	): Promise<void> {
 		if (this.healthSync(projectId, binaryPath)) return;
 		const running = this.#jobs.get(projectId);
@@ -844,6 +924,7 @@ export class GhidraEngine implements Engine {
 		mkdirSync(work, { recursive: true });
 		const modelPath = join(work, "model.json");
 		const logPath = join(work, "analyze.log");
+		this.#preserveImportLog(work);
 		const gpr = this.gprDir(projectId, binaryPath);
 		mkdirSync(gpr, { recursive: true });
 
@@ -855,7 +936,7 @@ export class GhidraEngine implements Engine {
 		if (this.needsMigration(projectId, binaryPath)) this.#clearScriptCache();
 		const args = reopening
 			? this.reopenArgs(binaryPath, modelPath)
-			: this.analysisArgs(binaryPath, modelPath, analysis, importOptions);
+			: this.analysisArgs(binaryPath, modelPath, analysis, importOptions, analyzersFile);
 		this.#log(reopening ? `réouverture de ${binaryPath} (sans analyse)` : `analyse de ${binaryPath} (${this.#analyze})`);
 		// Les sorties de Ghidra vont dans le log du projet : utiles au diagnostic
 		// et lisibles par l'opérateur (`docker exec … cat …/ghidra/analyze.log`).
@@ -888,6 +969,7 @@ export class GhidraEngine implements Engine {
 		const work = this.#workDir(projectId, binaryPath);
 		const modelPath = join(work, "model.json");
 		const logPath = join(work, "analyze.log");
+		this.#preserveImportLog(work);
 		const gpr = this.gprDir(projectId, binaryPath);
 		const fd = openSync(logPath, "w");
 		const child = spawn({

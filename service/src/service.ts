@@ -84,6 +84,32 @@ import {
 	type TreeNode,
 } from "./engines/ghidra-symbols";
 import {
+	ANALYSIS_ERROR_STATUS,
+	AnalysisTask,
+	EventsJournal,
+	IDLE_STATUS,
+	LONG_SESSION_TIMEOUT_MS,
+	MAX_DEBUG_INFO_BYTES,
+	convertFidResult,
+	detectDebugKind,
+	mergeLog,
+	parseAnalyzeLog,
+	parseAnalyzersField,
+	parseFidBody,
+	parseLogQuery,
+	parseOptionsBody,
+	parsePopulateBody,
+	parseRunBody,
+	readAnalyzers,
+	readCatalog,
+	readDwarfResult,
+	runPayload,
+	safeDebugName,
+	sessionLogEntries,
+	type AnalysisJournalEntry,
+	type AnalysisLogEntry,
+} from "./engines/ghidra-analysis";
+import {
 	SEARCH_ERROR_STATUS,
 	SEARCH_MODES,
 	SearchCache,
@@ -628,6 +654,9 @@ export class UltravioletService {
 			engineValue === "ghidra" ? this.#languages : null,
 		);
 		if (!validated.ok) return apiError(validated.code, validated.message, validated.status);
+		// G11 : surcharges d'analyseurs (`{nom: bool}`), validées pour tout moteur, ignorées sur rizin.
+		const analyzers = parseAnalyzersField(form.get("analyzers"));
+		if (!analyzers.ok) return apiError(analyzers.code, analyzers.message, analyzers.status);
 		const bytes = new Uint8Array(await uploaded.arrayBuffer());
 		return this.#createFromBytes(
 			basename(uploaded.name || "binary"),
@@ -635,6 +664,7 @@ export class UltravioletService {
 			engineValue,
 			analysisValue as AnalysisMode,
 			validated.options,
+			analyzers.analyzers,
 		);
 	}
 
@@ -649,11 +679,14 @@ export class UltravioletService {
 		engine: EngineName,
 		analysis: AnalysisMode,
 		importOptions?: ImportOptions,
+		analyzers: Record<string, boolean> = {},
 	): Response {
 		const id = this.#newId();
 		const dir = `${this.#projectsDir}/${id}`;
 		mkdirSync(dir, { recursive: true });
 		writeFileSync(`${dir}/${name}`, bytes);
+		const overrides = engine === "ghidra" && Object.keys(analyzers).length > 0;
+		if (overrides) writeFileSync(`${dir}/analyzers.json`, JSON.stringify(analyzers));
 
 		const project: Project = {
 			id,
@@ -673,6 +706,7 @@ export class UltravioletService {
 			engine,
 			...(engine === "ghidra" ? { analysis } : {}),
 			...(engine === "ghidra" && importOptions ? importOptionsRecord(importOptions) : {}),
+			...(overrides ? { analyzers } : {}),
 		};
 		// Le contrat impose un 201 avec le statut `queued` : on enregistre une copie
 		// (que la file fera passer à `analyzing`) et on répond avec l'instantané.
@@ -728,6 +762,7 @@ export class UltravioletService {
 			await this.closeProjectEngine(id);
 		}
 		this.#store.delete(id);
+		this.#analysisTasks.delete(id);
 		rmSync(`${this.#projectsDir}/${id}`, { recursive: true, force: true });
 		return new Response(null, { status: 204 });
 	}
@@ -805,13 +840,21 @@ export class UltravioletService {
 	 * (`analyzing` → `ready`). On attend la **sortie du processus** puis on
 	 * vérifie `model.json` : aucun sondage, et le délai du projet s'applique.
 	 */
+	/** `<dossier projet>/analyzers.json` (surcharges de l'import) : écrit au besoin, `undefined` s'il n'y en a pas. */
+	#analyzersFile(project: Project): string | undefined {
+		if (!project.analyzers || Object.keys(project.analyzers).length === 0) return undefined;
+		const file = `${this.#projectsDir}/${project.id}/analyzers.json`;
+		if (!existsSync(file)) writeFileSync(file, JSON.stringify(project.analyzers));
+		return file;
+	}
+
 	#startGhidraAnalysis(project: Project): AnalysisHandle {
 		const engine = this.#ghidraEngine();
 		const path = `${this.#projectsDir}/${project.id}/${project.name}`;
 		let cancelled = false;
 		const done = (async (): Promise<AnalysisOutcome> => {
 			try {
-				await engine.start(project.id, path, project.analysis ?? "default", projectImportOptions(project));
+				await engine.start(project.id, path, project.analysis ?? "default", projectImportOptions(project), this.#analyzersFile(project));
 				if (cancelled) return { status: "cancelled" };
 				const finished = await Promise.race([
 					engine.completion(project.id),
@@ -1347,7 +1390,7 @@ export class UltravioletService {
 			if (!(error instanceof SessionError)) throw error;
 			const { code, message, ...extra } = error.body as Record<string, unknown>;
 			const name = String(code);
-			return apiError(name, String(message), statuses[name] ?? 500, extra);
+			return apiError(name, String(message), statuses[name] ?? ANALYSIS_ERROR_STATUS[name] ?? 500, extra);
 		}
 	}
 
@@ -1674,6 +1717,296 @@ export class UltravioletService {
 	}
 
 
+	// ------------------------------------------------------------------ Contrôle de l'analyse (G11)
+	// Contrat : `docs/CONTRACT-analysis.md` (G11). Logique pure et tâche longue : `engines/ghidra-analysis.ts`. Session : `analysis.*`,
+	// `fid.*`, `debuginfo.*`. La garde « écriture pendant un run » est dans le moteur (`sessionOp` / `applyEdit`), pas ici.
+
+	/** Un run par projet : le dernier état reste lisible jusqu'au run suivant. */
+	#analysisTasks = new Map<string, AnalysisTask>();
+
+	/** Projet ghidra actif prêt pour une route d'analyse, ou la réponse d'erreur (409 / 422 / 503). */
+	async #analysisContext(action: string): Promise<TypesContext | Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (!supports(this.#engineOf(activeId), "analysis", action)) {
+			return apiError("unsupported-for-engine", "Analysis control is only available for ghidra projects.", 422);
+		}
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		return { ...context, imageBase };
+	}
+
+	/** Une opération `analysis.*` / `fid.*` / `debuginfo.*` ; le code de l'erreur de session est conservé (`ANALYSIS_ERROR_STATUS`). */
+	async #analysisCall(
+		context: { id: string; path: string },
+		op: string,
+		payload: Record<string, unknown>,
+		timeoutMs?: number,
+	): Promise<Record<string, unknown> | Response> {
+		try {
+			const body = await this.#ghidraEngine().sessionOp(context.id, context.path, op, payload, timeoutMs);
+			return body ?? apiError("session-unavailable", "The ghidra session is not available.", 503);
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			const { code, message, ...extra } = error.body as Record<string, unknown>;
+			const name = String(code);
+			return apiError(name, String(message), ANALYSIS_ERROR_STATUS[name] ?? SYMBOLS_ERROR_STATUS[name] ?? 500, extra);
+		}
+	}
+
+	#events(projectId: string): EventsJournal {
+		return new EventsJournal(`${this.#projectsDir}/${projectId}`);
+	}
+
+	/** Corps JSON d'une route d'analyse : absent = `{}` ; autre chose qu'un objet = `400 invalid-request`. */
+	async #analysisBody(request: Request, required = false): Promise<unknown | Response> {
+		const text = await request.text();
+		if (text.trim().length === 0 && !required) return {};
+		try {
+			return JSON.parse(text) as unknown;
+		} catch {
+			return apiError("invalid-request", "The body must be a JSON object.", 400);
+		}
+	}
+
+	/** Sauvegarde le programme, ré-exporte le modèle et fait avancer l'époque (fin d'un run, FID, debug-info). */
+	async #analysisExport(context: { id: string; path: string }): Promise<void> {
+		const engine = this.#ghidraEngine();
+		try {
+			await engine.sessionOp(context.id, context.path, "save", {}, undefined, true);
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			// La session peut avoir disparu : le ré-export relit le `.gpr` tel qu'il est.
+		}
+		await engine.reexport(context.id, context.path);
+		this.#bumpEpoch(context.id);
+	}
+
+	/** `GET /api/uv/analysis/options[?scope=catalog]` — analyseurs du programme ouvert, ou catalogue sans projet. Session : `analysis.options`. */
+	async analysisOptions(params: URLSearchParams): Promise<Response> {
+		const scope = params.get("scope");
+		if (scope !== null && scope !== "" && scope !== "program" && scope !== "catalog") {
+			return apiError("invalid-request", 'scope must be "program" or "catalog".', 400);
+		}
+		if (scope === "catalog") {
+			const activeId = this.#activeProjectId;
+			if (activeId && !supports(this.#engineOf(activeId), "analysis", "options")) {
+				return apiError("unsupported-for-engine", "Analysis control is only available for ghidra projects.", 422);
+			}
+			const catalog = readCatalog();
+			return catalog ? json(catalog) : apiError("catalog-unavailable", "The analyzer catalog is not available.", 500);
+		}
+		const context = await this.#analysisContext("options");
+		if (context instanceof Response) return context;
+		return this.#analyzerList(context);
+	}
+
+	async #analyzerList(context: TypesContext, raw?: unknown): Promise<Response> {
+		let list = raw;
+		if (list === undefined) {
+			const result = await this.#analysisCall(context, "analysis.options", {});
+			if (result instanceof Response) return result;
+			list = result.analyzers;
+		}
+		const analyzers = readAnalyzers(list);
+		if (!analyzers) return apiError("invalid-response", "The analysis session returned an unreadable analyzer list.", 502);
+		return json({ engine: "ghidra", source: "program", analyzers });
+	}
+
+	/** `PUT /api/uv/analysis/options` — écrit les options du programme (sans relancer). Session : `analysis.setOptions`. */
+	async analysisSetOptions(request: Request): Promise<Response> {
+		const context = await this.#analysisContext("set-options");
+		if (context instanceof Response) return context;
+		const body = await this.#analysisBody(request, true);
+		if (body instanceof Response) return apiError("invalid-options", "The body must be { analyzers: { \"<name>\": true | false } }.", 400);
+		const parsed = parseOptionsBody(body);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		const result = await this.#analysisCall(context, "analysis.setOptions", { analyzers: parsed.analyzers });
+		if (result instanceof Response) return result;
+		return this.#analyzerList(context, result.analyzers);
+	}
+
+	/** `POST /api/uv/analysis/run` — relance l'analyse (tâche longue, `202`). Session : `analysis.run`, puis `analysis.status`. */
+	async analysisRun(request: Request): Promise<Response> {
+		const context = await this.#analysisContext("run");
+		if (context instanceof Response) return context;
+		const body = await this.#analysisBody(request);
+		if (body instanceof Response) return body;
+		const parsed = parseRunBody(body);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		if (this.#analysisTasks.get(context.id)?.active) return apiError("analysis-running", "An analysis is already running.", 409);
+		const payload = runPayload(parsed.request, context.imageBase, context.map.base);
+		if (!payload) return apiError("address-not-mapped", "range is outside the program memory.", 422);
+		const started = await this.#analysisCall(context, "analysis.run", payload);
+		if (started instanceof Response) return started;
+		const engine = this.#ghidraEngine();
+		const events = this.#events(context.id);
+		const task = new AnalysisTask({
+			call: (op, args) => engine.sessionOp(context.id, context.path, op, args),
+			exportModel: () => this.#analysisExport(context),
+			bump: () => undefined,
+			lock: () => engine.lockWrites(context.id),
+			unlock: () => engine.unlockWrites(context.id),
+			collectLog: async () => {
+				const log = await engine.sessionOp(context.id, context.path, "analysis.log", {});
+				return sessionLogEntries(log?.entries, context.imageBase, context.map.base);
+			},
+			event: (entry) => events.append(entry),
+		}, this.#analysisPollMs);
+		this.#analysisTasks.set(context.id, task);
+		const status = task.begin(context.model.functions.length);
+		return json({ state: "running", startedAt: status.startedAt }, 202);
+	}
+	#analysisPollMs = Number(process.env.UV_ANALYSIS_POLL_MS ?? 1000);
+
+	/** `POST /api/uv/analysis/cancel` — `{cancelled}` ; `false` s'il n'y a rien à annuler. Session : `analysis.cancel`. */
+	async analysisCancel(): Promise<Response> {
+		const context = await this.#analysisContext("cancel");
+		if (context instanceof Response) return context;
+		const task = this.#analysisTasks.get(context.id);
+		if (!task?.active) return json({ cancelled: false });
+		try {
+			return json({ cancelled: await task.cancel() });
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			return json({ cancelled: false });
+		}
+	}
+
+	/** `POST /api/uv/analysis/fid` — applique les bases Function ID. Session : `fid.apply` (10 min). */
+	async analysisFid(request: Request): Promise<Response> {
+		const context = await this.#analysisContext("fid");
+		if (context instanceof Response) return context;
+		const body = await this.#analysisBody(request);
+		if (body instanceof Response) return body;
+		const parsed = parseFidBody(body);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		const result = await this.#analysisCall(context, "fid.apply", parsed.databases ? { databases: parsed.databases } : {}, LONG_SESSION_TIMEOUT_MS);
+		if (result instanceof Response) return result;
+		const fid = convertFidResult(result, (address) => ghidraToService(address, context.imageBase, context.map.base));
+		if (!fid) return apiError("invalid-response", "The analysis session returned an unreadable Function ID result.", 502);
+		if (fid.renamed > 0) await this.#analysisExport(context);
+		this.#events(context.id).append({
+			source: "fid",
+			level: "info",
+			message: fid.renamed > 0 ? `Function ID: ${fid.renamed} of ${fid.scanned} functions renamed` : (fid.message ?? "Function ID: no function renamed"),
+		});
+		return json(fid);
+	}
+
+	/** `POST /api/uv/analysis/fid/populate` — construit `<volume>/fid/<name>.fidb`. Session : `fid.populate` (10 min). */
+	async analysisFidPopulate(request: Request): Promise<Response> {
+		const context = await this.#analysisContext("fid-populate");
+		if (context instanceof Response) return context;
+		const body = await this.#analysisBody(request, true);
+		if (body instanceof Response) return body;
+		const parsed = parsePopulateBody(body);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		const result = await this.#analysisCall(context, "fid.populate", parsed.payload, LONG_SESSION_TIMEOUT_MS);
+		if (result instanceof Response) return result;
+		if (typeof result.name !== "string" || typeof result.path !== "string" || typeof result.functions !== "number") {
+			return apiError("invalid-response", "The analysis session returned an unreadable Function ID database.", 502);
+		}
+		this.#events(context.id).append({ source: "fid", level: "info", message: `Function ID database "${result.name}" built from ${result.functions} functions` });
+		return json({ name: result.name, path: result.path, functions: result.functions });
+	}
+
+	/** `POST /api/uv/projects/:id/debug-info` (multipart `file`, `kind?`) — DWARF séparé ; PDB prévu. Session : `debuginfo.dwarf` (10 min). */
+	async debugInfo(id: string, request: Request): Promise<Response> {
+		const project = this.#store.get(id);
+		if (!project) return apiError("project-not-found", "Project not found", 404);
+		if (!supports(this.#engineOf(id), "analysis", "debug-info")) {
+			return apiError("unsupported-for-engine", "Debug information is only available for ghidra projects.", 422);
+		}
+		if (project.status !== "ready" || this.#activeProjectId !== id) {
+			return apiError("project-not-ready", "The project must be ready and open to load debug information.", 409);
+		}
+		if (this.#analysisTasks.get(id)?.active) return apiError("analysis-running", "An analysis is running; try again when it has finished.", 409);
+		let form: { get(name: string): unknown };
+		try {
+			form = (await request.formData()) as unknown as { get(name: string): unknown };
+		} catch {
+			return apiError("missing-file", "Expected a multipart/form-data body with a `file` field", 400);
+		}
+		const uploaded = form.get("file") as { size: number; name?: string; arrayBuffer(): Promise<ArrayBuffer> } | null | undefined;
+		if (!uploaded || typeof uploaded.arrayBuffer !== "function") return apiError("missing-file", "Missing `file` field", 400);
+		if (uploaded.size === 0) return apiError("empty-file", "Uploaded file is empty", 400);
+		if (uploaded.size > MAX_DEBUG_INFO_BYTES) return apiError("file-too-large", "File exceeds the 256 MB limit", 413);
+		const requested = form.get("kind");
+		const kind = typeof requested === "string" && requested.length > 0 ? requested : "auto";
+		if (kind !== "auto" && kind !== "dwarf" && kind !== "pdb") return apiError("invalid-request", 'kind must be "auto", "dwarf" or "pdb".', 400);
+
+		const dir = `${this.#projectsDir}/${id}/debug`;
+		mkdirSync(dir, { recursive: true });
+		const file = `${dir}/${safeDebugName(uploaded.name ?? "debug.bin")}`;
+		writeFileSync(file, new Uint8Array(await uploaded.arrayBuffer()));
+		const detected = detectDebugKind(file);
+		const events = this.#events(id);
+		if (detected === null || (kind !== "auto" && kind !== detected)) {
+			rmSync(file, { force: true });
+			return apiError("unsupported-debug-format", "The file is not a supported debug information file (expected DWARF in an ELF file).", 415);
+		}
+		if (detected === "pdb") {
+			rmSync(file, { force: true });
+			events.append({ source: "debug-info", level: "warning", message: "PDB debug information is not supported yet" });
+			return apiError("debug-format-not-implemented", "PDB debug information is not supported yet", 422);
+		}
+		const context = await this.#analysisContext("debug-info");
+		if (context instanceof Response) return context;
+		const result = await this.#analysisCall(context, "debuginfo.dwarf", { path: file }, LONG_SESSION_TIMEOUT_MS);
+		if (result instanceof Response) {
+			rmSync(file, { force: true });
+			return result;
+		}
+		const applied = readDwarfResult(result);
+		if (!applied) return apiError("invalid-response", "The analysis session returned an unreadable debug information result.", 502);
+		await this.#analysisExport(context);
+		events.append({ source: "debug-info", level: "info", message: `DWARF applied: ${applied.functions} functions, ${applied.types} types` });
+		return json({ kind: "dwarf", applied });
+	}
+
+	/** `GET /api/uv/analysis/log?source=&level=&limit=` — journal fusionné (import, session, événements, signets). */
+	async analysisLog(params: URLSearchParams): Promise<Response> {
+		const context = await this.#analysisContext("log");
+		if (context instanceof Response) return context;
+		const query = parseLogQuery(params);
+		if (!query.ok) return apiError(query.code, query.message, query.status);
+		const convert = (address: string) => ghidraToService(address, context.imageBase, context.map.base);
+		const engine = this.#ghidraEngine();
+		let imported: AnalysisLogEntry[] = parseAnalyzeLog(engine.importLog(context.id, context.path), convert);
+		if (imported.length === 0) {
+			imported = [{ source: "analysis", level: "info", message: `Analysis complete: ${context.model.functions.length} functions` }];
+		}
+		const events: AnalysisLogEntry[] = this.#events(context.id).read();
+		if (this.#analysisTasks.get(context.id)?.active) {
+			// Run en cours : les messages de la session ne sont dans le journal qu'à la fin.
+			try {
+				const live = await engine.sessionOp(context.id, context.path, "analysis.log", {});
+				events.push(...sessionLogEntries(live?.entries, context.imageBase, context.map.base));
+			} catch {
+				// le journal reste lisible sans les messages en direct
+			}
+		}
+		const marks = await this.#analysisCall(context, "symbols.bookmarks", {});
+		const bookmarks: AnalysisLogEntry[] = [];
+		if (!(marks instanceof Response)) {
+			for (const value of Array.isArray(marks.bookmarks) ? marks.bookmarks : []) {
+				const bookmark = this.#symbolsBookmark(context, value);
+				if (!bookmark || (bookmark.type !== "Error" && bookmark.type !== "Warning")) continue;
+				bookmarks.push({
+					source: "bookmark",
+					level: bookmark.type === "Error" ? "error" : "warning",
+					message: bookmark.comment || bookmark.category || bookmark.type,
+					address: bookmark.address,
+				});
+			}
+		}
+		const { source, level, limit } = query;
+		return json(mergeLog({ imported, events, bookmarks }, { ...(source ? { source } : {}), ...(level ? { level } : {}), limit }));
+	}
+
 	// ------------------------------------------------------------------ Data Type Manager (G6)
 	// Contrat : `docs/CONTRACT-types.md`, section ghidra. Logique pure : `engines/ghidra-types.ts`.
 
@@ -1720,7 +2053,7 @@ export class UltravioletService {
 		if (!(error instanceof SessionError)) throw error;
 		const { code, message, ...extra } = error.body as Record<string, unknown>;
 		const name = String(code);
-		const status = TYPE_ERROR_STATUS[name] ?? FUNCTION_ERROR_STATUS[name] ?? DECOMPILER_ERROR_STATUS[name] ?? 500;
+		const status = TYPE_ERROR_STATUS[name] ?? FUNCTION_ERROR_STATUS[name] ?? DECOMPILER_ERROR_STATUS[name] ?? ANALYSIS_ERROR_STATUS[name] ?? 500;
 		return apiError(name, String(message), status, name === "invalid-declaration" ? { line: 0, column: 0, ...extra } : extra);
 	}
 
@@ -3535,6 +3868,8 @@ export class UltravioletService {
 		// Ghidra : la session persistante verrouille le `.gpr`, elle part avec le projet
 		// (changement de projet actif, suppression).
 		if (this.#engineOf(projectId) === "ghidra") {
+			// Un run en cours part avec la session : il ne peut plus aboutir.
+			this.#analysisTasks.get(projectId)?.stop();
 			await this.#ghidra?.closeSession(projectId);
 			return;
 		}
@@ -3630,7 +3965,15 @@ export class UltravioletService {
 			const total = context.model.functions.length;
 			// `decompiled` : avancement du C à la demande (préchauffage). La SPEC G10 (bandeau
 			// « Partial results ») et la ligne « Decompiling N/M » en dépendent : noms figés.
-			return json({ epoch: 0, state: "ready", done: total, total, decompiled: decompileProgress(context.model) });
+			// G11 : `epoch` = celui du journal (`GET /edits`), `analysis` = progression d'un run relancé.
+			return json({
+				epoch: this.#ghidraEpochs.get(context.id) ?? 0,
+				state: "ready",
+				done: total,
+				total,
+				decompiled: decompileProgress(context.model),
+				analysis: this.#analysisTasks.get(context.id)?.status() ?? IDLE_STATUS,
+			});
 		}
 
 	// Le moteur retiré servait cet index ; rizin et ghidra répondent
@@ -6966,7 +7309,14 @@ export class UltravioletService {
 		const analysis: AnalysisMode =
 			engine !== "ghidra" ? "default" : project.analysis === "full" ? "full" : "default";
 		// G5 : un projet ghidra expose toujours son `loader` (`auto` pour ceux d'avant) ; rizin n'en porte pas.
-		const base: Project = { ...project, engine, analysis, ...(engine === "ghidra" ? { loader: project.loader ?? "auto" } : {}) };
+		const base: Project = {
+			...project,
+			engine,
+			analysis,
+			// G11 : les surcharges d'analyseurs de l'import, `{}` si aucune (et toujours pour les autres moteurs).
+			analyzers: engine === "ghidra" ? (project.analyzers ?? {}) : {},
+			...(engine === "ghidra" ? { loader: project.loader ?? "auto" } : {}),
+		};
 		if (project.status === "analyzing" && project.startedAt) {
 			return { ...base, elapsedMs: Date.now() - Date.parse(project.startedAt) };
 		}
@@ -7030,6 +7380,7 @@ export class UltravioletService {
 	async shutdown(): Promise<void> {
 		// Moteurs Rizin : aucun processus ne doit survivre à l'arrêt du service.
 		await this.#rizin?.stopAll();
+		for (const task of this.#analysisTasks.values()) task.stop();
 		await this.#ghidra?.closeSession();
 		if (this.#current) {
 			this.#current.handle.cancel();
