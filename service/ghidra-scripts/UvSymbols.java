@@ -176,15 +176,25 @@ public class UvSymbols {
     /** Symboles regroupés par identifiant de namespace parent (global = 0). */
     private Map<Long, List<Symbol>> childrenIndex() {
         Map<Long, List<Symbol>> byParent = new HashMap<>();
+        java.util.Set<Long> seenNamespaces = new java.util.HashSet<>();
         SymbolIterator all = symbols.getAllSymbols(false);
         while (all.hasNext()) {
             Symbol symbol = all.next();
             SymbolType type = symbol.getSymbolType();
-            if (type != SymbolType.FUNCTION && type != SymbolType.LABEL && type != SymbolType.CLASS
-                && type != SymbolType.NAMESPACE) continue;
+            if (type != SymbolType.FUNCTION && type != SymbolType.LABEL) continue;
             if (symbol.isExternal()) continue; // adresses EXTERNAL:…, sans adresse hexadécimale utilisable
+            // un label qui double l'entrée d'une fonction (alias importé, ex. `_ZN5ShapeC1Ev` à côté de `Shape::Shape`) n'est pas un nœud
+            if (type == SymbolType.LABEL && program.getFunctionManager().getFunctionAt(symbol.getAddress()) != null) continue;
             Namespace parent = symbol.getParentNamespace();
             byParent.computeIfAbsent(parent == null ? 0L : parent.getID(), k -> new ArrayList<>()).add(symbol);
+            // `getAllSymbols` ne rend pas les symboles de classe / de namespace : on remonte la chaîne des parents
+            for (Namespace ns = parent; ns != null && !ns.isGlobal() && !ns.isExternal(); ns = ns.getParentNamespace()) {
+                Symbol nsSymbol = ns.getSymbol();
+                if (nsSymbol == null || (nsSymbol.getSymbolType() != SymbolType.CLASS && nsSymbol.getSymbolType() != SymbolType.NAMESPACE)) break;
+                if (!seenNamespaces.add(ns.getID())) break;
+                Namespace up = ns.getParentNamespace();
+                byParent.computeIfAbsent(up == null ? 0L : up.getID(), k -> new ArrayList<>()).add(nsSymbol);
+            }
         }
         return byParent;
     }
@@ -284,7 +294,7 @@ public class UvSymbols {
     private List<Symbol> labelsAt(Address address) {
         List<Symbol> out = new ArrayList<>();
         for (Symbol symbol : symbols.getSymbols(address)) if (symbol.getSymbolType() == SymbolType.LABEL) out.add(symbol);
-        out.sort(Comparator.<Symbol>comparingInt(s -> s.isPrimary() ? 0 : 1).thenComparing(Symbol::getName));
+        out.sort(Comparator.<Symbol>comparingInt(s -> s.isPrimary() ? 0 : 1).thenComparing(s -> s.getName()));
         return out;
     }
 
@@ -680,7 +690,7 @@ public class UvSymbols {
     }
 
     public JsonObject bookmarkDelete(JsonObject req) throws Exception {
-        String id = str(req, "id");
+        String id = str(req, "bookmarkId");
         if (!id.matches("b\\d{1,18}")) throw new UvTypes.Fail("invalid-request", "Invalid bookmark id \"" + id + "\".");
         long wanted = Long.parseLong(id.substring(1));
         Bookmark found = null;

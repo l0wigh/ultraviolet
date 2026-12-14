@@ -22,7 +22,7 @@ Lecture = pas de transaction. Écriture : `closeDecompiler()` avant, tout annul�
 | `symbols.comments` | `{from, to}` (bornes incluses) | `{comments: CommentEntry[]}` (uniquement les adresses qui en portent) |
 | `symbols.bookmarks` | `{type?, category?}` | `{bookmarks: Bookmark[]}` |
 | `symbols.bookmarkAdd` | `{address, type, category, comment}` | `{bookmark: Bookmark, before, after}` |
-| `symbols.bookmarkDelete` | `{id}` | `{bookmark: Bookmark, before, after}` |
+| `symbols.bookmarkDelete` | `{bookmarkId}` | `{bookmark: Bookmark, before, after}` |
 | `symbols.refAdd` | `{from, to, type, operandIndex}` | `{reference: Reference, before, after}` |
 | `symbols.refDelete` | `{from, to, operandIndex}` | `{reference: Reference, before, after}` |
 | `symbols.restore` | `{kind, address, state, ...}` voir ci-dessous | `{before, after}` |
@@ -54,8 +54,9 @@ interface Reference { from: string; to: string; type: "data" | "call" | "jump"; 
   fonctions, ses labels. Les noms sont ceux du **gestionnaire de symboles** après l'analyse (C++ : `Foo::bar` → classe `Foo`,
   méthode `bar`). Plafond 20 000 nœuds (`truncated:true`, les labels sautent d'abord). `count` seulement sur les nœuds avec enfants.
 - **Labels** (`SymbolTable.createLabel`, `SourceType.USER_DEFINED`, namespace global ; `setPrimary()` sur le nouveau).
-  `before` / `after` : JSON `{"labels":[{"name","primary","source"}]}` — tous les labels **non-fonction** de l'adresse (liste
-  vide = aucun). `labelCreate` : `name-conflict` si le nom existe déjà **à une autre adresse** (le global namespace refuse les
+  `before` / `after` : JSON `{"labels":[{"name","primary","source","namespace?"}],"function?","functionSource?"}` — tous les labels
+  **non-fonction** de l'adresse (liste vide = aucun) ; `function` / `functionSource` si l'adresse est une entrée de fonction (un rename sur
+  l'entrée renomme la fonction, donc l'état doit la porter pour être annulable). `labelCreate` : `name-conflict` si le nom existe déjà **à une autre adresse** (le global namespace refuse les
   doublons dans notre usage) ; `label-exists` si le label identique est déjà à cette adresse. `labelRename` : renomme le label
   principal (ou `from`) ; si l'adresse n'a aucun label : `label-not-found`. Une **fonction** a son propre nom : `labelRename`
   sur l'entrée d'une fonction renomme la fonction (comme `rename`), `labelDelete` sur une entrée de fonction → `cannot-delete`.
@@ -171,3 +172,5 @@ cases à cocher `accent-[var(--color-uv-solid)]`, **aucun titre en majuscules es
 `iris-bright`, `iris-soft`, `amber`, `mint`, `danger`, `text-dim-fog`, `text-t2/t3`, `border-uv-solid`…).
 `Ctrl+D` : `preventDefault()` obligatoire, ne se déclenche pas dans un `<input>` / `<textarea>`, et **ne doit pas** capter `d`
 seul (`define-data`, `command-keys.ts`). `Shift+S` (slice, G8) et `Ctrl+Shift+S` (split) restent inchangés.
+
+**Note** : le champ de `symbols.bookmarkDelete` s'appelle `bookmarkId` (et non `id`, qui écraserait l'identifiant de requête du protocole de session).
