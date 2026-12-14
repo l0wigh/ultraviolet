@@ -183,7 +183,7 @@ public class UvTypes {
         return current;
     }
 
-    private static String kindOf(DataType type) {
+    static String kindOf(DataType type) {
         if (type instanceof Structure) return "struct";
         if (type instanceof Union) return "union";
         if (type instanceof Enum) return "enum";
@@ -874,7 +874,7 @@ public class UvTypes {
     private static final Pattern FIELD_TARGET = Pattern.compile("^/type/(.+)/field/(\\d+)$");
 
     /** Expression de type C (`ctx_t *`, `uint8_t[16]`, `undefined4`) → type du programme. */
-    private DataType parseType(String text) throws Fail {
+    DataType parseType(String text) throws Fail {
         String spec = text == null ? "" : text.trim();
         while (spec.startsWith("const ") || spec.startsWith("volatile ")) spec = spec.substring(spec.indexOf(' ') + 1).trim();
         for (String keyword : new String[] { "struct ", "union ", "enum " }) {

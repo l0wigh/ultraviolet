@@ -69,6 +69,8 @@ public class UvServer extends GhidraScript {
                     case "types.list": case "types.get": case "types.define": case "types.delete": case "types.apply":
                     case "types.autoStruct": case "types.parseHeader": case "types.archive":
                         reply(id, true, types(op, req)); break;
+                    case "function.info": case "function.set": case "function.frame": case "function.frameEdit": case "types.targetType":
+                        reply(id, true, function(op, req)); break;
                     case "save": save(); reply(id, true, prop("saved", true)); break;
                     case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
@@ -381,6 +383,51 @@ public class UvServer extends GhidraScript {
             case "types.apply": return types.apply(req);
             case "types.autoStruct": return types.autoStruct(req);
             default: return types.archive(req);
+        }
+    }
+
+    // ---- G7 : attributs de fonction et frame de pile (docs/CONTRACT-function-attrs.md § 1) ----
+
+    /**
+     * `function.*` et `types.targetType`. Lecture (info, frame, targetType) : ni transaction ni sauvegarde.
+     * Écriture (set, frameEdit) : même discipline que `types()` — une requête = une transaction = une
+     * sauvegarde ; un échec annule tout. Une écriture sans effet (`before === after`) ne sauvegarde rien
+     * (`isChanged()` reste faux).
+     */
+    private JsonObject function(String op, JsonObject req) throws Exception {
+        boolean readOnly = !(op.equals("function.set") || op.equals("function.frameEdit"));
+        ApplyEdit edit = new ApplyEdit();
+        edit.set(getState(), monitor, writer);
+        UvFunction functions = new UvFunction(currentProgram, monitor, edit, new UvTypes(currentProgram, monitor, edit));
+        if (readOnly) return runFunction(functions, op, req);
+
+        closeDecompiler(); // le programme va changer
+        closeTx(true);
+        openTx(); // la transaction de l'écriture
+        boolean committed = false;
+        JsonObject body;
+        try {
+            body = runFunction(functions, op, req);
+            committed = true;
+        } finally {
+            closeTx(committed);
+            try {
+                if (committed && currentProgram.isChanged()) currentProgram.save("uv", monitor);
+            } finally {
+                openTx();
+            }
+        }
+        System.out.flush();
+        return body;
+    }
+
+    private JsonObject runFunction(UvFunction functions, String op, JsonObject req) throws Exception {
+        switch (op) {
+            case "function.info": return functions.info(req);
+            case "function.set": return functions.set(req);
+            case "function.frame": return functions.frame(req);
+            case "function.frameEdit": return functions.frameEdit(req);
+            default: return functions.targetType(req);
         }
     }
 
