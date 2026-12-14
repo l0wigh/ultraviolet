@@ -6,6 +6,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../App";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import rizinWorkspaceSrc from "../components/RizinWorkspace.tsx?raw";
 import { FakeService } from "../test/fake-service";
 import { ResizeHandle } from "../components/ResizeHandle";
 import {
@@ -104,6 +107,27 @@ describe("préférences", () => {
     expect(style.getPropertyValue("--uv-code-size")).toBe("15px");
     expect(style.getPropertyValue("--uv-code-row")).toBe("30px");
     expect(style.getPropertyValue("--uv-ui-size")).toBe("14px");
+  });
+});
+
+describe("gouttière du split (UV-004)", () => {
+  it("la poignée fait la largeur de la gouttière commune --uv-gutter", () => {
+    render(<ResizeHandle label="Resize split" value={0.5} min={0.15} max={0.85} onChange={() => undefined} />);
+    const handle = screen.getByRole("separator", { name: "Resize split" });
+    expect(handle.className).toContain("w-(--uv-gutter)");
+    expect(handle.className).not.toContain("11px");
+  });
+
+  it("les volets se partagent le reste par flex-grow : la gouttière est réservée à tout ratio", () => {
+    const css = readFileSync(resolve("src/index.css"), "utf8");
+    expect(css).toMatch(/--uv-gutter:\s*11px/);
+    const rule = /\.split-view > \[data-split-pane\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("flex: 1 1 0%");
+    expect(rule).toContain("min-width: 0");
+    const src = rizinWorkspaceSrc;
+    expect(src).toContain("basis={`${splitRatio} ${splitRatio} 0%`}");
+    expect(src).toContain("basis={`${1 - splitRatio} ${1 - splitRatio} 0%`}");
+    expect(src).not.toMatch(/gap-\[11px\]/);
   });
 });
 

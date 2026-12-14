@@ -57,7 +57,9 @@ export function ResizeHandle({
     }
     // largeur de référence mesurée **au pointerdown** : celle du conteneur
     // redimensionné, pas celle de la fenêtre
-    const span = event.currentTarget.parentElement?.clientWidth || window.innerWidth || 1;
+    // (la poignée ne se partage pas : elle est la gouttière, on la retire de la largeur partagée)
+    const own = unit === "ratio" ? event.currentTarget.offsetWidth : 0;
+    const span = (event.currentTarget.parentElement?.clientWidth || window.innerWidth || 1) - own || 1;
     start.current = { pointer: event.clientX, value, span };
     setDragging(true);
     // pas de sélection de texte pendant le glisser
@@ -116,7 +118,7 @@ export function ResizeHandle({
       onPointerCancel={endDrag}
       onKeyDown={onKeyDown}
       onDoubleClick={() => (onReset ? onReset() : onChange((min + max) / 2))}
-      className="group relative w-[11px] shrink-0 cursor-col-resize bg-transparent outline-none focus-visible:bg-horizon-glow/40"
+      className="group relative w-(--uv-gutter) shrink-0 cursor-col-resize bg-transparent outline-none focus-visible:bg-horizon-glow/40"
     >
       <span
         aria-hidden="true"
