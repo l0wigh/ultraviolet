@@ -354,7 +354,8 @@ public class UvTypes {
                 m.addProperty("type", component.getDataType().getDisplayName());
                 m.addProperty("size", component.getLength());
                 m.addProperty("comment", component.getComment() == null ? "" : component.getComment());
-                boolean undefined = component.getDataType().getName().startsWith("undefined");
+                DataType componentType = component.getDataType();
+                boolean undefined = !(componentType instanceof Pointer) && componentType.getName().startsWith("undefined");
                 m.addProperty("padding", undefined && (name.isEmpty() || DEFAULT_FIELD.matcher(name).matches()));
                 members.add(m);
             }
@@ -973,7 +974,7 @@ public class UvTypes {
                 HighSymbol symbol = highSymbolOf(function, name);
                 if (symbol == null) throw new Fail("unsupported-target", "no variable " + name + " in " + function.getName());
                 String before = symbol.getDataType().getDisplayName();
-                HighFunctionDBUtil.updateDBVariable(symbol, symbol.getName(), type, SourceType.USER_DEFINED);
+                commitVariable(function, symbol, type);
                 return applyResult(target, before, type.getDisplayName(), changed);
             }
         }
@@ -1037,6 +1038,25 @@ public class UvTypes {
         return name;
     }
 
+    /**
+     * Retype une variable du décompilateur. Un paramètre automatique (`this` d'une méthode `__thiscall`) refuse
+     * `updateDBVariable` (« Cannot modify auto-parameter ») : on passe le stockage en « personnalisé » (les
+     * paramètres existants deviennent explicites, comme le fait l'interface de Ghidra) puis on retype le
+     * paramètre par son emplacement.
+     */
+    private void commitVariable(Function function, HighSymbol symbol, DataType type) throws Exception {
+        Parameter[] parameters = function.getParameters();
+        int slot = symbol.isParameter() ? symbol.getCategoryIndex() : -1;
+        boolean auto = slot >= 0 && slot < parameters.length && parameters[slot].isAutoParameter();
+        if (!auto) {
+            HighFunctionDBUtil.updateDBVariable(symbol, symbol.getName(), type, SourceType.USER_DEFINED);
+            return;
+        }
+        function.setCustomVariableStorage(true);
+        Parameter[] explicit = function.getParameters();
+        explicit[slot].setDataType(type, SourceType.USER_DEFINED);
+    }
+
     /** `{function, variable}` → crée la struct (`/auto`), l'applique à la variable, rend le C. */
     public JsonObject autoStruct(JsonObject req) throws Exception {
         Address entry = addressOf(str(req, "function"));
@@ -1075,7 +1095,7 @@ public class UvTypes {
             if (!(structure.getCategoryPath().equals(auto))) name = uniqueName(auto, name);
             structure.setNameAndCategory(auto, name);
             Pointer pointer = dtm.getPointer(structure);
-            HighFunctionDBUtil.updateDBVariable(symbol, symbol.getName(), pointer, SourceType.USER_DEFINED);
+            commitVariable(function, symbol, pointer);
 
             List<DataType> one = new ArrayList<>();
             one.add(structure);
