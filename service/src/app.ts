@@ -246,6 +246,7 @@ async function typesRoute(service: UltravioletService, request: Request, url: UR
 	if (first === "parse-header" && segments.length === 1) {
 		return method === "POST" ? service.typesParseHeader(request, url.searchParams.get("dryRun") === "true") : notAllowed();
 	}
+	if (first === "target" && segments.length === 1) return method === "GET" ? service.typesTarget(url.searchParams.get("target")) : notAllowed();
 	if (first === "archives") {
 		if (segments.length === 1) return method === "GET" ? service.typesArchives() : notAllowed();
 		if (segments.length === 2 && segments[1] === "apply") return method === "POST" ? service.typesArchiveApply(request) : notAllowed();
@@ -255,6 +256,29 @@ async function typesRoute(service: UltravioletService, request: Request, url: UR
 	const typePath = typePathFromSegments(segments);
 	if (method === "GET") return service.typesGet(typePath);
 	if (method === "DELETE") return service.typesDelete(typePath, url.searchParams.get("force") === "true");
+	return notAllowed();
+}
+
+/**
+ * Routes `/api/uv/functions/<id>/attributes` et `/frame` (G7, `docs/CONTRACT-function-attrs.md`). `<id>` est
+ * `0x406920` ou `/function/0x406920:ram` (encodé : les barres obliques sont `%2F`, mais un `<id>` non encodé est
+ * accepté aussi : le suffixe `/attributes` ou `/frame` est retiré en premier).
+ */
+async function functionsRoute(service: UltravioletService, request: Request, url: URL): Promise<Response> {
+	const method = request.method;
+	const notAllowed = () => apiError("method-not-allowed", "Method not allowed", 405);
+	const rest = url.pathname.slice("/api/uv/functions/".length);
+	const match = /^(.+)\/(attributes|frame)$/.exec(rest);
+	if (!match) return apiError("not-found", "Unknown functions route", 404);
+	let id: string;
+	try {
+		id = decodeURIComponent(match[1]!);
+	} catch {
+		return apiError("invalid-request", "The function id is not valid.", 400);
+	}
+	if (match[2] === "attributes") return method === "GET" ? service.functionAttributes(id) : notAllowed();
+	if (method === "GET") return service.functionFrame(id);
+	if (method === "POST") return service.functionFrameEdit(id, request);
 	return notAllowed();
 }
 
@@ -274,6 +298,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/patches") &&
 				// Data Type Manager (G6) : routes propres à ghidra.
 				!path.startsWith("/api/uv/types/") &&
+				// Attributs de fonction et frame (G7) : routes propres à ghidra.
+				!path.startsWith("/api/uv/functions/") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -303,6 +329,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/patches/") &&
 				// Data Type Manager (G6) : un projet rizin y répond `422 unsupported-for-engine`.
 				!path.startsWith("/api/uv/types/") &&
+				// Attributs de fonction et frame (G7) : un projet rizin y répond `422 unsupported-for-engine`.
+				!path.startsWith("/api/uv/functions/") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -418,6 +446,7 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				return service.types(url.searchParams);
 			}
 			if (path.startsWith("/api/uv/types/")) return typesRoute(service, request, url);
+			if (path.startsWith("/api/uv/functions/")) return functionsRoute(service, request, url);
 			if (path === "/api/uv/rizin/function") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.rizinFunctionInfo(url.searchParams.get("target"));

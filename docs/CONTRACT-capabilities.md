@@ -14,12 +14,12 @@ G3 du plan Ghidra. Un seul endroit décrit ce que chaque moteur sait faire : la 
 {
   "engine": "ghidra",
   "actions": {
-    "function": ["rename", "comment", "signature", "create-function", "delete-function"],
+    "function": ["rename", "comment", "signature", "create-function", "delete-function", "set-cc", "noreturn", "clear-noreturn", "inline", "varargs", "attributes", "frame", "edit-frame"],
     "local-variable": ["rename", "retype"],
     "global": ["rename", "retype"],
     "segment": ["rename"],
     "address": ["comment", "disassemble", "undefine", "define-data", "define-string"],
-    "type": ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives"],
+    "type": ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
     "decompiler": [],
     "command": ["uv"]
   }
@@ -50,7 +50,7 @@ Les familles sont celles des cibles que l'interface manipule. `action` est le no
 
 | Famille | Cibles PTML | Ce qu'elle couvre |
 |---|---|---|
-| `function` | `/function/0x…`, et `/address/0x…` pour `create-function`, `delete-function`, `set-cc`, `noreturn`, `clear-noreturn` | la fonction : nom, commentaire, signature, création, suppression, attributs |
+| `function` | `/function/0x…`, et `/address/0x…` pour `create-function`, `delete-function`, `set-cc`, `noreturn`, `clear-noreturn`, `inline`, `varargs` (G7 : aussi `/function/0x…/frame/<offset>` pour le journal du frame) | la fonction : nom, commentaire, signature, création, suppression, attributs |
 | `local-variable` | `/function/0x…/local/<nom>`, `/param/<n>`, `/return`, `/rz-var/…` | variables locales, paramètres, type de retour |
 | `global` | `/global/0x…` (ghidra), `/address/0x…` (rizin) | globales et données nommées |
 | `segment` | `/segment/0x…` | blocs mémoire |
@@ -65,6 +65,8 @@ Actions qui ne sont pas des `action` d'édition :
 |---|---|
 | `function` / `info` | `GET /api/uv/rizin/function` : attributs de la fonction (convention d'appel, noreturn) |
 | `type` / `info` | `GET /api/uv/rizin/type` : déclaration et usages d'un type |
+| `function` / `attributes`, `frame`, `edit-frame` | Ghidra (G7) : `GET /api/uv/functions/<id>/attributes`, `GET` et `POST /api/uv/functions/<id>/frame` (`docs/CONTRACT-function-attrs.md`) |
+| `type` / `target-type` | Ghidra (G7) : `GET /api/uv/types/target?target=<PTML>` |
 | `type` / `list`, `get`, `apply-type`, `auto-struct`, `import-header`, `archives` | Ghidra (G6) : `GET /api/uv/types[/<path>]`, `POST /api/uv/types/apply`, `/auto-struct`, `/parse-header`, `GET /api/uv/types/archives`, `POST /api/uv/types/archives/apply` (`docs/CONTRACT-types.md`) ; la liste de ghidra n'a pas `info` |
 | `decompiler` / `options` | `GET` et `PUT /api/uv/rizin/options` |
 | `command` / `uv` | le langage `uv>` |
@@ -90,12 +92,12 @@ Actions qui ne sont pas des `action` d'édition :
 
 | Famille | Actions |
 |---|---|
-| `function` | `rename`, `comment`, `signature`, `create-function`, `delete-function` |
+| `function` | `rename`, `comment`, `signature`, `create-function`, `delete-function`, `set-cc`, `noreturn`, `clear-noreturn`, `inline`, `varargs`, `attributes`, `frame`, `edit-frame` |
 | `local-variable` | `rename`, `retype` |
 | `global` | `rename`, `retype` |
 | `segment` | `rename` |
 | `address` | `comment`, `disassemble`, `undefine`, `define-data`, `define-string` |
-| `type` | `list`, `get`, `create-type`, `edit-type`, `delete-type`, `apply-type`, `auto-struct`, `import-header`, `archives` |
+| `type` | `list`, `get`, `create-type`, `edit-type`, `delete-type`, `apply-type`, `auto-struct`, `import-header`, `archives`, `target-type` |
 | `decompiler` | — |
 | `command` | `uv` |
 
@@ -110,7 +112,8 @@ Une action absente de la table pour le moteur du projet reste refusée **comme a
 | `rizinFunctionInfo` | `function` / `info` | `422 unsupported-for-engine` : `Function attributes are only available for rizin projects.` |
 | `rizinTypeInfo` | `type` / `info` | `422 unsupported-for-engine` : `Type definitions are only available for rizin projects.` |
 | `POST /edits` : `disassemble` | `address` / `disassemble` | `422 unsupported-for-engine` : `"disassemble" is not available for the rizin engine.` |
-| `POST /edits` : `set-cc`, `noreturn`, `clear-noreturn` | `function` / l'action | `422 unsupported-for-engine` : `"set-cc", "noreturn" and "clear-noreturn" are only available for rizin projects.` |
+| `POST /edits` : `set-cc`, `noreturn`, `clear-noreturn` | `function` / l'action | accepté par ghidra depuis G7 (session `function.set`) ; `422 unsupported-for-engine` pour un moteur qui ne l'accorde pas |
+| `POST /edits` : `inline`, `varargs` ; `GET /functions/<id>/attributes`, `GET`/`POST /functions/<id>/frame` ; `GET /types/target` | `function` ou `type` / l'action | `422 unsupported-for-engine` sur un projet rizin (`"inline" is not available for the rizin engine.`, `Function attributes and the stack frame are only available for ghidra projects.`) |
 | `POST /edits` : actions globales | `global` / l'action | `422 unsupported-for-engine` : `Global/data edits are only available for rizin projects.` |
 | `POST /edits` : actions de type | `type` / l'action | `422 unsupported-for-engine` : `Type edits are only available for rizin projects.` (ghidra : accepté depuis G6, mêmes `create-type` / `edit-type` / `delete-type`) |
 | Routes `/api/uv/types…` de ghidra (G6) | `type` / l'action de la route | projet rizin : `422 unsupported-for-engine` : `The Data Type Manager is only available for ghidra projects.` |

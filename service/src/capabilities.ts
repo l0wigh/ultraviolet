@@ -37,14 +37,30 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		command: ["uv", "native", "rz"],
 	},
 	ghidra: {
-		function: ["rename", "comment", "signature", "create-function", "delete-function"],
+		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
+		// `GET` et `POST …/functions/<id>/frame` (`frame`, `edit-frame`). Pas de `info` : c'est `rizin/function`.
+		function: [
+			"rename",
+			"comment",
+			"signature",
+			"create-function",
+			"delete-function",
+			"set-cc",
+			"noreturn",
+			"clear-noreturn",
+			"inline",
+			"varargs",
+			"attributes",
+			"frame",
+			"edit-frame",
+		],
 		"local-variable": ["rename", "retype"],
 		// ghidra édite une globale par sa cible `/global/0x…` avec les actions génériques
 		global: ["rename", "retype"],
 		segment: ["rename"],
 		address: ["comment", "disassemble", "undefine", "define-data", "define-string"],
 		// Data Type Manager (G6, `docs/CONTRACT-types.md`) : pas de `info` (`GET /api/uv/rizin/type` est propre à Rizin)
-		type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives"],
+		type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
 		decompiler: [],
 		command: ["uv"],
 	},

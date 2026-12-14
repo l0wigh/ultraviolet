@@ -22,12 +22,12 @@ const RIZIN = {
 };
 
 const GHIDRA = {
-	function: ["rename", "comment", "signature", "create-function", "delete-function"],
+	function: ["rename", "comment", "signature", "create-function", "delete-function", "set-cc", "noreturn", "clear-noreturn", "inline", "varargs", "attributes", "frame", "edit-frame"],
 	"local-variable": ["rename", "retype"],
 	global: ["rename", "retype"],
 	segment: ["rename"],
 	address: ["comment", "disassemble", "undefine", "define-data", "define-string"],
-	type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives"],
+	type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
 	decompiler: [],
 	command: ["uv"],
 };
@@ -71,8 +71,14 @@ describe("supports(engine, family, action)", () => {
 	test("cas qui comptent pour les refus du service", () => {
 		expect(supports("rizin", "address", "disassemble")).toBe(false);
 		expect(supports("ghidra", "address", "disassemble")).toBe(true);
-		expect(supports("ghidra", "function", "noreturn")).toBe(false);
+		// G7 : noreturn, set-cc, inline, varargs, attributs et frame passent côté ghidra ; inline / varargs restent absents de rizin.
+		expect(supports("ghidra", "function", "noreturn")).toBe(true);
 		expect(supports("rizin", "function", "noreturn")).toBe(true);
+		expect(supports("ghidra", "function", "info")).toBe(false);
+		expect(supports("rizin", "function", "inline")).toBe(false);
+		expect(supports("rizin", "function", "edit-frame")).toBe(false);
+		expect(supports("ghidra", "type", "target-type")).toBe(true);
+		expect(supports("rizin", "type", "target-type")).toBe(false);
 		expect(supports("ghidra", "type", "create-type")).toBe(true);
 		expect(supports("ghidra", "type", "info")).toBe(false);
 		expect(supports("rizin", "type", "apply-type")).toBe(false);
@@ -97,8 +103,8 @@ describe("capabilitiesFor(engine)", () => {
 
 	test("rend une copie : modifier la réponse ne change pas la table", () => {
 		const copy = capabilitiesFor("ghidra");
-		copy.actions.function!.push("noreturn");
-		expect(supports("ghidra", "function", "noreturn")).toBe(false);
+		copy.actions.function!.push("nope");
+		expect(supports("ghidra", "function", "nope")).toBe(false);
 	});
 });
 
