@@ -1,19 +1,19 @@
-# Ultraviolet — script hôte Windows : start | stop | update | status | logs
+# Ultraviolet - script hote Windows : start | stop | update | status | logs
 #
-# Portage de ./ultraviolet (bash). Même comportement : une image, un conteneur,
-# 127.0.0.1:${UV_PORT:-7777} seulement. Docker Desktop doit être démarré.
+# Portage de ./ultraviolet (bash). Meme comportement : une image, un conteneur,
+# 127.0.0.1:${UV_PORT:-7777} seulement. Docker Desktop doit etre demarre.
 #
 # Usage :
 #   powershell -ExecutionPolicy Bypass -File .\ultraviolet.ps1 start
 #   powershell -ExecutionPolicy Bypass -File .\ultraviolet.ps1 start -DataDir D:\uv-data
 #
 # Options :
-#   -DataDir <chemin>  stocke les projets dans ce dossier au lieu du volume nommé.
-#                      Le choix est gardé dans ultraviolet.config.json (à côté de ce script).
+#   -DataDir <chemin>  stocke les projets dans ce dossier au lieu du volume nomme.
+#                      Le choix est garde dans ultraviolet.config.json (a cote de ce script).
 #   -NoBrowser         n'ouvre pas le navigateur
-#   -DryRun            affiche les commandes docker sans les exécuter
+#   -DryRun            affiche les commandes docker sans les executer
 #
-# Variables d'environnement (mêmes noms que le script bash) :
+# Variables d'environnement (memes noms que le script bash) :
 #   UV_PORT, UV_MEMORY (6g), UV_CPUS (4), UV_IMAGE (ultraviolet:local),
 #   UV_CONTAINER (ultraviolet), UV_VOLUME (ultraviolet-data), UV_DATA_DIR (= -DataDir),
 #   UV_ANALYSIS_TIMEOUT_MS, UV_MAX_UPLOAD_MB
@@ -61,11 +61,11 @@ function Invoke-Docker {
   $output = & docker @Arguments 2>&1
   $code = $LASTEXITCODE
   if ($Quiet) { return @{ Code = $code; Output = $output } }
-  if ($code -ne 0) { throw "docker $($Arguments -join ' ') a échoué ($code) : $output" }
+  if ($code -ne 0) { throw "docker $($Arguments -join ' ') failed ($code): $output" }
   return $output
 }
 
-# Docker existe-t-il, et le démon répond-il ?
+# Docker existe-t-il, et le demon repond-il ?
 function Require-Docker {
   if ($DryRun) { return }
   if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -127,7 +127,7 @@ function Build-Image {
   Invoke-Docker -Arguments @('build', '-t', $Image, $ScriptDir) | Out-Null
 }
 
-# -DataDir : chemin donné, sinon celui de la config, sinon le volume nommé.
+# -DataDir : chemin donne, sinon celui de la config, sinon le volume nomme.
 function Resolve-DataMount {
   $dir = $null
   if ($DataDir) { $dir = $DataDir }
@@ -159,7 +159,7 @@ function Cmd-Start {
       return
     }
     'exited' {
-      # Le volume garde les projets : on repart proprement, pas de bind obsolète.
+      # Le volume garde les projets : on repart proprement, pas de bind obsolete.
       Invoke-Docker -Arguments @('rm', '-f', $Container) -Quiet | Out-Null
     }
   }
@@ -176,7 +176,7 @@ function Cmd-Start {
   if ($MaxUploadMb) { $args += @('-e', "UV_MAX_UPLOAD_MB=$MaxUploadMb") }
   $args += $Image
   $run = Invoke-Docker -Arguments $args -Quiet
-  if (-not $DryRun -and $run.Code -ne 0) { Fail "docker run a échoué : $($run.Output)" }
+  if (-not $DryRun -and $run.Code -ne 0) { Fail "docker run failed: $($run.Output)" }
 
   if ($DryRun) { Say 'dry run: no container started, no health check.'; return }
   if (-not (Wait-Healthy)) { exit 1 }
@@ -234,7 +234,7 @@ function Cmd-Logs {
 
 function Show-Usage {
   @"
-Ultraviolet — local decompiler UI
+Ultraviolet - local decompiler UI
 
 Usage: .\ultraviolet.ps1 <command> [-DataDir <path>] [-NoBrowser] [-DryRun]
 
