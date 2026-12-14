@@ -1794,7 +1794,7 @@ export function RizinWorkspace({
         case "y":
         case "Y":
           // G9 : `N` sur une ligne de l'ASM Ghidra crée ou renomme le label de l'adresse
-          if (ghidraSymbols && view !== "c" && current && event.key.toLowerCase() === "n" && capabilities.can("address", "create-name")) {
+          if (ghidraSymbols && view !== "c" && current && event.key === "n" && capabilities.can("address", "create-name")) {
             event.preventDefault();
             setAddressEditor({ type: "label", address: current.address, name: current.label ?? null });
             return;

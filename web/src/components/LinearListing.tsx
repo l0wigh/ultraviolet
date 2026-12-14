@@ -557,7 +557,7 @@ export function LinearListing({
       if (event.key === ";" && capabilities.can("address", "comment")) {
         event.preventDefault();
         setAddressEditor({ type: "comment", address: line.address });
-      } else if (event.key.toLowerCase() === "n" && capabilities.can("address", "create-name")) {
+      } else if (event.key === "n" && !event.shiftKey && capabilities.can("address", "create-name")) {
         event.preventDefault();
         setAddressEditor({ type: "label", address: line.address, name: null });
       }

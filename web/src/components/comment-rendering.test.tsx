@@ -1,5 +1,6 @@
 // Rendu des cinq commentaires G9 dans l'ASM et le C (SPEC § 1.3), gouttière réservée, ordre des lignes visuelles.
-import indexCss from "../index.css?raw";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { blockInfo } from "../lib/block-labels";
@@ -85,7 +86,7 @@ describe("rendu des commentaires", () => {
   });
 
   it("C : les jetons c.comment sont en text-dim-fog italique, chaque ligne d'un commentaire multiligne a le sien", () => {
-    const css = indexCss;
+    const css = readFileSync(resolve(__dirname, "../index.css"), "utf8");
     const rule = css.match(/\.ptml \[data-token="c\.comment"\][^{]*\{([^}]*)\}/);
     expect(rule?.[1]).toContain("var(--color-dim-fog)");
     expect(rule?.[1]).toContain("italic");
