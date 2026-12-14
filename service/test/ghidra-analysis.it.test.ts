@@ -110,6 +110,7 @@ describe.skipIf(!IT)("G11 — contrôle de l'analyse sur un vrai Ghidra (hello-x
 	});
 
 	let gId = "";
+	let sId = "";
 
 	test("DWARF `-g` à l'import : vrais noms et vrais types, analyseur DWARF actif ; options lues sur le programme", async () => {
 		const catalog = await json("/api/uv/analysis/options?scope=catalog");
@@ -197,7 +198,7 @@ describe.skipIf(!IT)("G11 — contrôle de l'analyse sur un vrai Ghidra (hello-x
 		expect(populated.status).toBe(200);
 		expect(populated.body.functions).toBeGreaterThanOrEqual(3);
 
-		const sId = await importBinary(stripped, "hello-x86-nodebug");
+		sId = await importBinary(stripped, "hello-x86-nodebug");
 		await open(sId);
 		expect((await functions()).some((f) => f.name === "factorial")).toBe(false);
 		const before = await epoch();
@@ -212,9 +213,7 @@ describe.skipIf(!IT)("G11 — contrôle de l'analyse sur un vrai Ghidra (hello-x
 	}, 15 * 60_000);
 
 	test("debug-info : le `.debug` séparé donne les vrais types au binaire strippé ; PDB non pris en charge ; format inconnu 415", async () => {
-		const projects = (await json("/api/uv/projects")).body.projects as Json[];
-		const sId = projects.find((p) => p.name === "hello-x86-nodebug")?.id as string;
-		expect(sId).toBeDefined();
+		expect(sId).not.toBe("");
 		expect(await decompiled("factorial")).not.toContain("int n)");
 		const before = await epoch();
 		const upload = async (bytes: Uint8Array, name: string, kind?: string) => {
