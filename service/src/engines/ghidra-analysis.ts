@@ -593,6 +593,8 @@ export class EventsJournal {
 
 /** Lignes de résumé de l'analyse d'import qui méritent une entrée `info`. */
 const SUMMARY_LINE = /(REPORT:|Analysis succeeded|Import succeeded|ANALYZING|Total Time|SetFullAnalysisOptions:|SetAnalyzerOptions:|Analysis (?:completed|finished))/i;
+/** Lignes `info` de l'import qui parlent de scripts/chemins internes : écartées du journal affiché. */
+const INTERNAL_INFO_LINE = /(Execute script|changes made by post scripts|Post-analysis succeeded|Save succeeded|Import succeeded|Processing input files|ANALYZING all memory)/i;
 const LOG_LEVEL_PREFIX = /^\s*(?:\d{4}-\d\d-\d\d[ T][\d:,.]+\s+)?(ERROR|WARN|INFO|DEBUG|TRACE)\b\s*/;
 const MESSAGE_ADDRESS = /(?:\bat\b|@)\s*(?:0x)?([0-9a-fA-F]{6,16})\b/;
 const MAX_IMPORT_ENTRIES = 2000;
@@ -614,8 +616,11 @@ export function parseAnalyzeLog(text: string, convert: (address: string) => stri
 		if (!level && /(?:SetAnalyzerOptions|SetFullAnalysisOptions): ABSENT/.test(line)) level = "warning";
 		if (!level && SUMMARY_LINE.test(line)) level = "info";
 		if (!level || body.length === 0) continue;
+		// Lignes d'infrastructure (scripts, chemins) : pas pour l'interface.
+		if (level === "info" && INTERNAL_INFO_LINE.test(body)) continue;
 		const at = MESSAGE_ADDRESS.exec(body);
-		out.push({ source: "analysis", level, message: body.slice(0, 500), ...(at ? { address: convert(`0x${at[1]}`) } : {}) });
+		const shown = body.replace(/^REPORT:\s*/, "").replace(/\s+for file:\s*\S+/i, "").replace(/\b(?:file|uv):\/\/\/?\S*/g, "the program");
+		out.push({ source: "analysis", level, message: shown.slice(0, 500), ...(at ? { address: convert(`0x${at[1]}`) } : {}) });
 		if (out.length >= MAX_IMPORT_ENTRIES) break;
 	}
 	return out;

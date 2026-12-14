@@ -708,7 +708,10 @@ describe("journal", () => {
 		const entries = response.body.entries as Json[];
 		const messages = entries.map((entry) => `${entry.source}/${entry.level}: ${entry.message}`);
 		// l'import d'abord (ordre du fichier), puis les événements, puis les signets par adresse
-		expect(messages[0]).toContain("analysis/info:");
+		// lignes d'infrastructure (scripts, chemins) écartées : la première entrée est le premier avertissement
+		expect(messages[0]).toBe("analysis/warning: Decompiler Parameter ID: unable to resolve call at 00106e90");
+		expect(messages).toContain("analysis/info: Analysis succeeded");
+		expect(messages.some((line) => /REPORT|file:|\.java|HeadlessAnalyzer/.test(line))).toBe(false);
 		expect(messages).toContain("analysis/warning: Decompiler Parameter ID: unable to resolve call at 00106e90");
 		expect(messages).toContain("analysis/error: Disassembly failed at 00107000");
 		expect(messages).toContain("analysis/warning: SetAnalyzerOptions: ABSENT Nope");
