@@ -22,3 +22,6 @@ spike/bin/*
 !emu/test/fixtures/*.exe
 !emu/test/fixtures/*.elf
 !emu/test/fixtures/*.bin
+
+# ultraviolet.ps1 : emplacement des données choisi (local)
+ultraviolet.config.json

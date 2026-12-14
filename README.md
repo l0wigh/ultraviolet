@@ -171,6 +171,25 @@ Then open http://127.0.0.1:7777, import a binary and choose its engine:
 Rizin (default, Ghidra decompiler via rz-ghidra) or Ghidra (full analysis
 at import). A project keeps its engine for life.
 
+### Windows
+
+Docker Desktop is the only requirement. From the repository root, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\ultraviolet.ps1 start
+powershell -ExecutionPolicy Bypass -File .\ultraviolet.ps1 start -DataDir D:\uv-data
+powershell -ExecutionPolicy Bypass -File .\ultraviolet.ps1 status   # also: stop, update, logs
+```
+
+- The image (about 3.7 GB) and the Docker volumes live in the Docker Desktop
+  disk image. To move everything to another drive (recommended, fastest):
+  Docker Desktop, Settings, Resources, Advanced, **Disk image location**.
+- `-DataDir` moves only your projects, into a folder you choose. It is slower
+  than the Docker volume on a Windows drive, because the files go through the
+  WSL 2 file sharing. The choice is kept in `ultraviolet.config.json`, next to
+  the script, and git ignores it.
+- `-DryRun` prints the docker commands without running them.
+
 ## Requirements
 
 Docker, reachable by your user. On Linux, install `docker.io` or `docker-ce`
@@ -181,7 +200,9 @@ sudo usermod -aG docker "$USER"   # then log out and back in
 docker run --rm hello-world
 ```
 
-macOS and Windows: Docker Desktop.
+macOS: Docker Desktop.
+
+Windows: Docker Desktop, started ("Engine running"), then `ultraviolet.ps1` below.
 
 ## Keyboard
 
