@@ -23,9 +23,12 @@ import { InlineEditor } from "./InlineEditor";
 import { VirtualList } from "./VirtualList";
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
+import { TypesPanel } from "./TypesPanel";
 
-export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches";
+export type SideTab = "functions" | "imports" | "strings" | "names" | "exports" | "segments" | "patches" | "types";
 const SIDE_TABS: SideTab[] = ["functions", "imports", "strings", "names", "exports", "segments", "patches"];
+/** Ghidra (capacité `type`/`list`) ajoute l'onglet Types à la fin du rail (G6). */
+const SIDE_TABS_WITH_TYPES: SideTab[] = [...SIDE_TABS, "types"];
 
 const TAB_LABEL: Record<SideTab, string> = {
   functions: "Functions",
@@ -35,6 +38,7 @@ const TAB_LABEL: Record<SideTab, string> = {
   exports: "Exports",
   segments: "Segments",
   patches: "Patches",
+  types: "Types",
 };
 /** Onglets principaux : leur libellé reste affiché dès ~300 px de barre latérale. */
 const MAIN_TABS: SideTab[] = ["functions", "imports", "strings"];
@@ -47,6 +51,7 @@ const TAB_ICON: Record<SideTab, ReactNode> = {
   exports: <path d="M8 9.5v-7m0 0L5 5.5M8 2.5l3 3M3 13h10" />,
   segments: <path d="M2.5 4.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1ZM6.5 3.5v9" />,
   patches: <path d="M10.5 2.5l3 3-7.5 7.5H3v-3Z M9 4l3 3" />,
+  types: <path d="M6 3H5a1 1 0 0 0-1 1v2a1 1 0 0 1-1 1 1 1 0 0 1 1 1v2a1 1 0 0 0 1 1h1M10 3h1a1 1 0 0 1 1 1v2a1 1 0 0 0 1 1 1 1 0 0 0-1 1v2a1 1 0 0 1-1 1h-1" />,
 };
 
 function TabIcon({ tab, className = "" }: { tab: SideTab; className?: string }) {
@@ -123,6 +128,8 @@ interface Props {
   /** Liens d'export (téléchargement direct par le navigateur). */
   exportBinaryHref?: string;
   exportDifHref?: string;
+  /** Ouvre l'éditeur de struct (onglet Types, ghidra) : `null` = nouvelle struct. */
+  onOpenType?: (path: string | null) => void;
   /** Fork du projet patché : l'ancien moteur seulement. */
   loadingFunctions: boolean;
   errorFunctions?: string | null;
@@ -161,8 +168,16 @@ export function SidePanel({
   loadingFunctions,
   errorFunctions,
   engine = "rizin",
+  onOpenType,
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
+  const typesEnabled = engine === "ghidra" && capabilities.can("type", "list");
+  const tabs = typesEnabled ? SIDE_TABS_WITH_TYPES : SIDE_TABS;
+  const [typesCount, setTypesCount] = useState<number | null>(null);
+  // le projet change de moteur ou perd la capacité : l'onglet Types n'existe plus
+  useEffect(() => {
+    if (tab === "types" && !typesEnabled) setTab("functions");
+  }, [tab, typesEnabled]);
   const [refsShown, setRefsShown] = useState<{ entry: StringEntry; refs: AddressRef[] | null; error: string | null } | null>(null);
   /** Nombres découverts au chargement du détail, quand les données n'en portent pas. */
   const [loadedCounts, setLoadedCounts] = useState<Record<string, number>>({});
@@ -194,7 +209,7 @@ export function SidePanel({
     if (button && !button.disabled) button.focus();
     else button?.closest<HTMLElement>('[role="listbox"]')?.focus();
   }, [refsShown]);
-  const roving = useRovingTabindex(SIDE_TABS.indexOf(tab), SIDE_TABS.length);
+  const roving = useRovingTabindex(tabs.indexOf(tab), tabs.length);
   const [query, setQuery] = useState("");
   /** Filtre de type de l'onglet Names. */
   const [kind, setKind] = useState<"all" | NameEntry["kind"]>("all");
@@ -351,6 +366,7 @@ export function SidePanel({
     names: names ? names.filter((entry) => !isHiddenRelay(entry, showStubs)).length : null,
     exports: exports?.length ?? null,
     segments: segments?.length ?? null,
+    types: typesCount,
   };
 
   const placeholder =
@@ -380,7 +396,7 @@ export function SidePanel({
             data-side-tabs
             className="side-tabs-rail flex h-[calc(24px*var(--uv-ui-scale))] min-w-0 max-w-full items-center justify-between gap-px overflow-hidden"
           >
-            {SIDE_TABS.map((entry, index) => {
+            {tabs.map((entry, index) => {
               const active = tab === entry;
               const label = TAB_LABEL[entry];
               const count = counts[entry];
@@ -444,6 +460,10 @@ export function SidePanel({
         ) : null
       ) : null}
 
+      {tab === "types" ? <TypesPanel epochToken={epochToken} capabilities={capabilities} onOpenType={(path) => onOpenType?.(path)} onCount={setTypesCount} /> : null}
+
+      {tab !== "types" ? (
+      <>
       <div className="border-b border-glass-white-10 p-2">
         <input
           autoComplete="off"
@@ -811,6 +831,8 @@ export function SidePanel({
           )
         ) : null}
       </div>
+      </>
+      ) : null}
 
       {tab === "strings" && refsShown ? (
         <StringRefsDrawer
