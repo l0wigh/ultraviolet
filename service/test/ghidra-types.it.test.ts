@@ -84,7 +84,7 @@ describe.skipIf(!IT)("G6 — types sur un vrai Ghidra (cpp-x64)", () => {
 		rmSync(dir, { recursive: true, force: true });
 		if (saved === undefined) delete process.env.UV_GHIDRA_SESSION;
 		else process.env.UV_GHIDRA_SESSION = saved;
-	});
+	}, 60_000);
 
 	test("auto-struct : le constructeur Circle donne une struct d'au moins 2 champs, appliquée et reflétée dans le C ; undo", async () => {
 		const before = await json(`/api/uv/rz/decompile?function=${encodeURIComponent(`/function/${circle}:ram`)}`);
