@@ -1,0 +1,10 @@
+Ultraviolet - third-party notices
+
+This product uses the following third-party components:
+
+Rizin (engine host) ............ LGPLv3
+rz-ghidra (Ghidra decompiler integration for Rizin) ... LGPLv3
+Ghidra (decompiler and headless analysis) ............ Apache License 2.0
+React, Vite, Tailwind, DOMPurify, YAML (plumbing) ..... MIT
+
+Full license texts are shipped with each upstream project.

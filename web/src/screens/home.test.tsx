@@ -113,16 +113,14 @@ describe("Home — liste des projets", () => {
     expect(help()).toMatch(/Ghidra analysis at import/);
   });
 
-  it("l'import et la liste précèdent release info et greetz", async () => {
+  it("la carte d'import précède la liste des projets, et la carte NFO a disparu", async () => {
     install({ projects: [project()] });
     const { container } = render(<Home onOpen={() => {}} />);
     await screen.findByText("ls");
     const text = container.textContent ?? "";
-    const importAt = text.indexOf("Import a binary…");
-    expect(importAt).toBeGreaterThan(-1);
-    expect(importAt).toBeLessThan(text.indexOf("release info"));
-    expect(text.indexOf("Projects")).toBeLessThan(text.indexOf("release info"));
-    expect(text.indexOf("release info")).toBeLessThan(text.indexOf("greetz"));
+    expect(text.indexOf("Import a binary…")).toBeGreaterThan(-1);
+    expect(text).not.toMatch(/release info|greetz|docker volume persisted/);
+    expect(screen.queryByLabelText("Release NFO and credits")).toBeNull();
   });
 
   it("montre l'erreur d'une analyse échouée", async () => {
@@ -135,23 +133,38 @@ describe("Home — liste des projets", () => {
 });
 
 describe("Home — accueil compact (1024×600)", () => {
-  const NARROW = "max-[1099px]";
 
-  it("Identity passe en ligne avec un logo réduit sous 1100 px, quelle que soit la hauteur", async () => {
+  it("Identity ne garde que le logo, centré et réduit (~50 % de l'ancien 374 px)", async () => {
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
     const identity = screen.getByLabelText("Identity");
-    const row = identity.querySelector("h1")!.parentElement!;
-    expect(row.className).toContain(`${NARROW}:flex-row`);
-    expect(row.className).not.toContain("max-height");
-    expect(identity.querySelector("h1")!.className).toContain(`${NARROW}:w-[170px]`);
+    expect(identity.className).toContain("items-center");
+    expect(identity.className).toContain("justify-center");
+    expect(identity.querySelector("h1")!.className).toContain("w-[clamp(170px,13vw,187px)]");
+    expect(identity.textContent).not.toMatch(/public release|never leaves/);
   });
 
-  it("Projects et Release NFO se serrent sur écran court", async () => {
+  it("Projects prend toute la hauteur de sa colonne (liste défilante)", async () => {
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
     expect(screen.getByLabelText("Projects").className).toContain("min-h-[200px]");
-    expect(screen.getByLabelText("Release NFO and credits").className).toContain("[@media(max-height:700px)]:gap-1");
+    expect(screen.getByLabelText("Projects").className).toContain("flex-1");
+  });
+
+  it("la carte d'import défile en interne, boutons et pied restent fixes", async () => {
+    render(<Home onOpen={() => {}} />);
+    await screen.findByText(/No projects yet/i);
+    const card = screen.getByLabelText("Import a binary");
+    expect(card.className).toContain("min-h-0");
+    const body = card.querySelector(".overflow-y-auto") as HTMLElement | null;
+    expect(body).not.toBeNull();
+    expect(body!.className).toContain("min-h-0");
+    expect(body!.className).toContain("overscroll-contain");
+    // bouton d'import et pied HORS du corps défilant : toujours visibles
+    expect(body!.contains(screen.getByRole("button", { name: "Import a binary…" }))).toBe(false);
+    expect(card.contains(screen.getByRole("button", { name: "Import a binary…" }))).toBe(true);
+    expect(body!.textContent).not.toMatch(/Local container ready/);
+    expect(card.textContent).toMatch(/Local container ready/);
   });
 });
 
@@ -164,11 +177,15 @@ describe("Home — import", () => {
 
     await user.upload(screen.getByLabelText("Binary file"), new File(["ELF"], "ls", { type: "application/octet-stream" }));
 
-    await waitFor(() => expect(screen.getByText(/Imported ls — analysis queued/i)).toBeTruthy());
+    // UV-006 : un import réussi n'affiche aucun message (ni status, ni alert)
     const upload = service.calls.find((call) => call.method === "POST" && call.url === "/api/uv/projects");
+    await waitFor(() => expect(upload).toBeTruthy());
     expect((upload!.body as FormData).get("file")).toBeInstanceOf(File);
-    // le service passe le projet en `analyzing` dès la première lecture
     expect(await screen.findByText("Analyzing")).toBeTruthy();
+    // le seul role="status" autorisé est l'indicateur d'état « Analysis in progress » (liste), pas un toast
+    expect(screen.queryByText(/Imported ls/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("status").every((el) => el.textContent === "Analysis in progress")).toBe(true);
   });
 
   it("un dépôt de fichier sur la carte ne lance aucun import", async () => {
