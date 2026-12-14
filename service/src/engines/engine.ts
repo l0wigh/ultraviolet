@@ -7,7 +7,7 @@
 
 /** Fonction telle que le service l'expose, adresse **déjà dans notre espace**. */
 export interface EngineFunction {
-	/** `/function/0x404d10:Code_x86_64` */
+	/** Identifiant du moteur : rizin `/function/0x404d10:Code_x86_64`, ghidra `/function/0x401136:<espace>`. */
 	id: string;
 	address: string;
 	name: string;
@@ -28,10 +28,8 @@ export interface Engine {
 	functions(projectId: string): Promise<EngineFunction[]>;
 }
 
-/** Identifiant de location d'une fonction, comme partout dans le service. */
-export function functionLocation(address: number): string {
-	return `/function/0x${address.toString(16)}:Code_x86_64`;
-}
+/** Identifiant de location d'une fonction **Rizin** (le chemin Ghidra : `serviceFunctionId`). */
+export { rizinFunctionLocation as functionLocation } from "./rizin-location";
 
 /** Location → adresse numérique (`null` si ce n'est pas une fonction). */
 /** `/address/0x10017c0` → 0x10017c0 ; `null` sinon (contrat structurel). */

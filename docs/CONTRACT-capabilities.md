@@ -31,6 +31,19 @@ G3 du plan Ghidra. Un seul endroit décrit ce que chaque moteur sait faire : la 
 - `409 no-active-project` (`No project is open. Open a project first.`) sans projet actif, comme les autres routes de projet.
 - La réponse ne change qu'avec le moteur : l'interface peut la garder pour toute la session du projet.
 
+### G5 : famille `emulator` (dépend du langage, pas du moteur)
+
+Hors `CAPABILITIES` : elle dépend du `language` du projet. `GET /api/uv/capabilities` publie en plus `actions.emulator` **uniquement quand le langage est connu** (projet ghidra : `language` stocké, sinon celui du `model.json`) :
+
+| langage du projet | `actions.emulator` |
+|---|---|
+| `x86:…` (32/64) | `["debug"]` |
+| tout autre (`ARM:…`, `AARCH64:…`, `MIPS:…`) | `[]` |
+| inconnu (rizin, modèle illisible) | clé **absente** |
+
+Exemple (projet ARM) : `{ "engine": "ghidra", "actions": { "function": […], …, "command": ["uv"], "emulator": [] } }`.
+Le web lit `canDoIfDeclared(table, "emulator", "debug")` : famille absente ⇒ rien n'est masqué ; famille présente sans `debug` ⇒ l'onglet Debug disparaît. Garde service : `POST /emu/start` d'un projet non-x86 → `422 unsupported-for-engine` `The emulator only supports x86 programs; this project uses another processor.` (passe par `supports("…", "emulator", "debug", language)`).
+
 ## 2. Familles
 
 Les familles sont celles des cibles que l'interface manipule. `action` est le nom envoyé à `POST /api/uv/edits` quand il en existe un ; sinon un nom de lecture ou de mode (précisé ci-dessous).

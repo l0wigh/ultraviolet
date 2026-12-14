@@ -64,7 +64,7 @@ export function fromDisasmRow(row: { address: string; text: string; reference: s
   const target = !reference
     ? null
     : isFunction
-      ? // `/function/0x1001030:Code_x86_64` → `0x1001030`
+      ? // `/function/0x1001030:ram` → `0x1001030` (l'espace suffixe est celui du langage)
         normalizeAddress(reference.replace(/^\/(?:dynamic-)?function\//, "").split(":")[0])
       : lastAddressIn(reference);
   return {

@@ -248,7 +248,7 @@ describe("rizin (formatDisassembly)", () => {
 /** Modèle Ghidra minimal : une chaîne, un symbole, deux instructions. */
 const GHIDRA_MODEL = {
 	program: "revchall",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x1000000",
 	functions: [
 		{

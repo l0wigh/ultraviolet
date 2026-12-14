@@ -22,7 +22,7 @@ structures.
 
 ```ts
 type CalleeEntry = {
-  target: string;                 // "/function/0x409fa0:Code_x86_64" ou "/dynamic-function/getenv"
+  target: string;                 // "/function/0x409fa0:ram" (ghidra) / "…:Code_x86_64" (rizin) ou "/dynamic-function/getenv"
   name: string;                   // nom affiché (renommages de Thomas compris)
   kind: "function" | "import";
   count: number;                  // nombre de sites d'appel

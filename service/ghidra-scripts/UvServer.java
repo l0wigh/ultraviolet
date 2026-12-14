@@ -16,6 +16,7 @@ import ghidra.app.decompiler.DecompInterface;
 import ghidra.program.model.address.Address;
 import ghidra.app.plugin.assembler.Assembler;
 import ghidra.app.plugin.assembler.Assemblers;
+import ghidra.app.plugin.assembler.sleigh.AbstractSleighAssembler;
 import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Function;
@@ -232,7 +233,7 @@ public class UvServer extends GhidraScript {
         JsonObject body = new JsonObject();
         try {
             Assembler assembler = Assemblers.getAssembler(currentProgram);
-            byte[] raw = assembler.assembleLine(address, text);
+            byte[] raw = assembleInContext(assembler, address, text);
             body.addProperty("assembled", true);
             body.addProperty("bytes", hex(raw, Integer.MAX_VALUE));
         } catch (Exception e) {
@@ -240,6 +241,28 @@ public class UvServer extends GhidraScript {
             body.addProperty("message", String.valueOf(e.getMessage()).split("\n")[0]);
         }
         return body;
+    }
+
+    /**
+     * Assemble avec le **contexte du programme à l'adresse** (G5) : sans lui, `assembleLine(at, text)`
+     * prend le contexte par défaut du langage, donc du code ARM (4 octets) à une adresse Thumb.
+     * `getContextAt` rend un contexte partiel (bits inconnus) ; `fillMask()` le complète. Si ce chemin
+     * échoue (langage sans contexte exploitable), on retombe sur l'assemblage par défaut.
+     */
+    private byte[] assembleInContext(Assembler assembler, Address address, String text) throws Exception {
+        if (assembler instanceof AbstractSleighAssembler) {
+            AbstractSleighAssembler sleigh = (AbstractSleighAssembler) assembler;
+            try {
+                return sleigh.assembleLine(address, text, sleigh.getContextAt(address).fillMask());
+            } catch (Exception contextual) {
+                try {
+                    return assembler.assembleLine(address, text);
+                } catch (Exception plain) {
+                    throw contextual; // le message du chemin contextuel est le plus fidèle
+                }
+            }
+        }
+        return assembler.assembleLine(address, text);
     }
 
     /** `{address, length}` → `{bytes}` (hex) : les octets **du programme** (patchs compris), tronqués au bloc initialisé. */

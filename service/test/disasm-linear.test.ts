@@ -25,7 +25,7 @@ afterEach(() => {
  * superposé pour l'import `printf` à `0x41a10`.
  */
 const MODEL = {
-	modelVersion: 10,
+	modelVersion: 11,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [
@@ -166,7 +166,7 @@ describe("listing linéaire", () => {
 		await service.open("p1");
 		const response = await service.disasmLinear(params({ address: "0x406e80", after: "2" }));
 		const body = (await response.json()) as { lines: Array<{ function: string | null; kind: string }> };
-		expect(body.lines[0]!.function).toBe("/function/0x406e80:Code_x86_64");
+		expect(body.lines[0]!.function).toBe("/function/0x406e80:ram");
 		expect(body.lines[0]!.kind).toBe("code");
 	});
 
@@ -204,7 +204,7 @@ describe("listing linéaire", () => {
 	// plages sont fournies comme le font les moteurs (dernière adresse incluse)
 	// et l'adresse interrogée est au **milieu** de la fonction.
 	test("instruction au milieu d'une fonction : les trois moteurs la rattachent", async () => {
-		const ranges = [{ id: "/function/0x406e80:Code_x86_64", ranges: [[0x406e80, 0x406ebf] as [number, number]] }];
+		const ranges = [{ id: "/function/0x406e80:ram", ranges: [[0x406e80, 0x406ebf] as [number, number]] }];
 		for (const engine of ["ghidra", "rizin"]) {
 			const { service, engines } = harness({ ranges });
 			await service.open("p1");
@@ -212,7 +212,7 @@ describe("listing linéaire", () => {
 			expect(response.status).toBe(200);
 			const body = (await response.json()) as { lines: Array<{ address: string; function: string | null }> };
 			const middle = body.lines.find((line) => line.address === "0x406e90");
-			expect(middle?.function).toBe("/function/0x406e80:Code_x86_64");
+			expect(middle?.function).toBe("/function/0x406e80:ram");
 			// L'injection a bien été interrogée pour ce moteur-là.
 			expect(engines.length).toBeGreaterThan(0);
 		}

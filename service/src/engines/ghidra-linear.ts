@@ -7,8 +7,9 @@
  * (`service = ghidra − imageBase + base`), comme `ghidra-model.ts` et `ghidra-edits.ts`.
  */
 import { readWholeFile } from "../binary";
-import { buildAddressMap, type AddressMap } from "./address-map";
+import { buildGhidraAddressMap, type AddressMap } from "./address-map";
 import {
+	asmDialect,
 	lowerAsmInstruction,
 	parseHex,
 	rebaseOperandAddresses,
@@ -85,7 +86,7 @@ export class GhidraLinear implements LinearDisassembler {
 		if (imageBase === null) throw new Error("The ghidra model has no imageBase.");
 		let cached = this.#maps.get(projectId);
 		if (!cached || cached.path !== binaryPath) {
-			cached = { path: binaryPath, map: buildAddressMap(readWholeFile(binaryPath)) };
+			cached = { path: binaryPath, map: buildGhidraAddressMap(readWholeFile(binaryPath), model) };
 			this.#maps.set(projectId, cached);
 		}
 		return { model, map: cached.map, imageBase };
@@ -134,7 +135,7 @@ export class GhidraLinear implements LinearDisassembler {
 			// Minuscules comme la vue ASM (PR #88) : seulement pour du **code** ; une donnée garde sa casse.
 			const text =
 				unit === "code"
-					? lowerAsmInstruction(entry.mnemonic ?? "", operands)
+					? lowerAsmInstruction(entry.mnemonic ?? "", operands, asmDialect(model).registers)
 					: { mnemonic: entry.mnemonic ?? "", operands };
 			out.push({
 				start,
@@ -162,7 +163,8 @@ export class GhidraLinear implements LinearDisassembler {
 		address: number,
 		asm: string,
 	): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; message: string }> {
-		const { imageBase, map } = await this.#frame(projectId, binaryPath);
+		const { model, imageBase, map } = await this.#frame(projectId, binaryPath);
+		const dialect = asmDialect(model);
 		const instructions = asm
 			.split(";")
 			.map((part) => part.trim())
@@ -170,8 +172,9 @@ export class GhidraLinear implements LinearDisassembler {
 		if (instructions.length === 0) return { ok: false, message: "Empty assembler input." };
 		const out: number[] = [];
 		for (const instruction of instructions) {
-			// Ghidra n'assemble que sa propre écriture (`XOR EAX,EAX`) : on essaie celle-là d'abord, puis le texte tel quel.
-			const candidates = [...new Set([upperAsmInstruction(instruction), instruction])];
+			// Ghidra n'assemble que sa propre écriture, celle du langage (x86 `XOR EAX,EAX`, ARM `mov r0,r1`) :
+			// on essaie celle-là d'abord, puis le texte tel quel.
+			const candidates = [...new Set([upperAsmInstruction(instruction, dialect), instruction])];
 			let hex = "";
 			let failure = "";
 			for (const text of candidates) {

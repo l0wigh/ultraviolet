@@ -33,7 +33,7 @@ Réponse `200` :
   native est **tronquée à 256 Kio** et terminée par `… (output truncated)`.
 - `effects.reload` : l'interface doit recharger le C et le listing.
 - `effects.functionsChanged` : l'index des fonctions a changé.
-- `effects.navigate` : id de fonction (`/function/0x…:Code_x86_64`) ou adresse
+- `effects.navigate` : id de fonction (`/function/0x…:<espace>` : `:ram` ghidra, `:Code_x86_64` rizin) ou adresse
   (`/address/0x…`) vers laquelle aller, sinon `null`.
 - `effects.navigateAddress` : l'adresse **visée**, normalisée en `0x…` minuscule, ou `null`.
   Il est renseigné par `goto` seulement — c'est un **ajout** : `navigate` garde son type et

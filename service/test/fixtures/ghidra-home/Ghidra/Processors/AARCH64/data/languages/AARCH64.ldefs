@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language_definitions>
+  <language processor="AARCH64"
+            endian="little"
+            size="64"
+            variant="v8A"
+            version="1.5"
+            slafile="AARCH64.sla"
+            processorspec="AARCH64.pspec"
+            id="AARCH64:LE:64:v8A">
+    <description>Generic ARM v8.5-A LE instructions, LE data, missing some 8.5 features</description>
+    <compiler name="default" spec="AARCH64.cspec" id="default"/>
+    <compiler name="golang" spec="AARCH64_golang.cspec" id="golang"/>
+  </language>
+</language_definitions>

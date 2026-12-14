@@ -59,7 +59,7 @@ import type { IndexSource } from "../api/indexSource";
 import { focusIsEditable, keyZone } from "../lib/focus";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 
-/** Adresse d'une location de fonction (`/function/0x401000:Code_x86_64` → `0x401000`). */
+/** Adresse d'une location de fonction (`/function/0x401000:ram` → `0x401000`). */
 function functionAddress(id: string): string {
   const match = /0x[0-9a-f]+/i.exec(id);
   return match ? match[0].toLowerCase() : id.toLowerCase();
@@ -84,9 +84,9 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
  * Actions d'édition permises par une cible du service.
  * Ghidra expose des cibles plus fines que Rizin : paramètre
  * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
- * (`/function/0x…:Code_x86_64`). Une fonction n'a pas de type à changer.
+ * (`/function/0x…:<espace>`). Une fonction n'a pas de type à changer.
  */
-function editableActions(
+export function editableActions(
   target: string | null,
   gate: CapabilityGate,
 ): { rename: boolean; retype: boolean; comment: boolean; signature: boolean } {
@@ -109,7 +109,8 @@ function editableActions(
   // segment : renommage du bloc (ghidra), refusé en 422 pour un bloc overlay
   if (/^\/segment\/0x[0-9a-f]+$/i.test(target)) return { ...none, rename: gate.can("segment", "rename") };
   // la fonction elle-même : renommage, commentaire et signature complète
-  if (/^\/function\/[^:]+(?::Code_[A-Za-z0-9_]+)?$/.test(target)) {
+  // (l'espace d'adresses suffixe est celui du langage : `Code_x86_64`, `ram`, `mem`…)
+  if (/^\/function\/[^:]+(?::[\w.$-]+)?$/.test(target)) {
     return {
       ...none,
       rename: gate.can("function", "rename"),

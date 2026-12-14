@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Mini .ldefs de test : même forme que celui de Ghidra (x86.ldefs), version réduite. -->
+<language_definitions>
+  <language processor="x86"
+            endian="little"
+            size="16"
+            variant="Real Mode"
+            version="3.0"
+            slafile="x86.sla"
+            processorspec="x86-16.pspec"
+            id="x86:LE:16:Real Mode">
+    <description>Intel/AMD 16-bit x86 &amp; Real Mode</description>
+    <compiler name="Real-Mode Near" spec="x86-16.cspec" id="default"/>
+  </language>
+  <language processor="x86"
+            endian="little"
+            size="32"
+            variant="default"
+            version="4.0"
+            slafile="x86.sla"
+            processorspec="x86.pspec"
+            manualindexfile="../manuals/x86.idx"
+            id="x86:LE:32:default">
+    <description>Intel/AMD 32-bit x86</description>
+    <compiler name="Visual Studio" spec="x86win.cspec" id="windows"/>
+    <compiler name="gcc" spec="x86gcc.cspec" id="gcc"/>
+    <external_name tool="DWARF.register.mapping.file" name="x86.dwarf"/>
+  </language>
+  <language processor="x86"
+            endian="little"
+            size="64"
+            variant="default"
+            version="4.0"
+            slafile="x86-64.sla"
+            processorspec="x86-64.pspec"
+            id="x86:LE:64:default">
+    <description>Intel/AMD 64-bit x86</description>
+    <compiler name="gcc" spec="x86-64-gcc.cspec" id="gcc"/>
+    <compiler name="Visual Studio" spec="x86-64-win.cspec" id="windows"/>
+  </language>
+</language_definitions>

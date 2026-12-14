@@ -49,7 +49,7 @@ const line = (address: string, mnemonic: string, operands: string, isCall = fals
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x400000",
 	functions: [fn("00401000", "FUN_00401000", 0x40), fn("00401040", "MyRenamedFunc", 0x20)],
 	imports: [],
@@ -86,7 +86,7 @@ const MODEL = {
 };
 
 const model = parseGhidraModel(JSON.stringify(MODEL))!;
-const disasm = ghidraDisasm(model, map, "/function/0x401000:Code_x86_64")!;
+const disasm = ghidraDisasm(model, map, "/function/0x401000:ram")!;
 const at = (address: string) => disasm.instructions.find((entry) => entry.address === address)!;
 const text = (address: string) => {
 	const instruction = at(address);
@@ -120,7 +120,7 @@ describe("casse du désassemblage Ghidra", () => {
 		const call = at("0x40100c");
 		expect(call.mnemonic).toBe("call");
 		expect(call.target).toBe("0x401040");
-		expect(call.targetFunction).toBe("/function/0x401040:Code_x86_64");
+		expect(call.targetFunction).toBe("/function/0x401040:ram");
 		expect(call.kind).toBe("call");
 	});
 

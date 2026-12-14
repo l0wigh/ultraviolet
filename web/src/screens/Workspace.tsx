@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeAddress } from "../lib/disasm";
 import { service, ServiceError, type EditState, type FunctionSummary, type SourceStatus } from "../api";
-import { CapabilityStore, actionFamily, createCapabilityGate, type Capabilities } from "../lib/capabilities";
+import { CapabilityStore, actionFamily, canDoIfDeclared, createCapabilityGate, type Capabilities } from "../lib/capabilities";
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
@@ -782,6 +782,13 @@ export function Workspace({
 
 
 
+  /**
+   * Debug (émulateur) : masqué quand la table du projet déclare la famille `emulator` sans `debug`
+   * (projet non-x86, G5). Table sans cette famille : rien n'est masqué.
+   */
+  const debugAvailable = canDoIfDeclared(capabilities, "emulator", "debug");
+  const debugAvailableRef = useRef(debugAvailable);
+  debugAvailableRef.current = debugAvailable;
   const emuRef = useRef<ReturnType<typeof useEmu> | null>(null);
   const emu = useEmu(projectId);
   // Un patch change `patches.json`, pas la session en cours : on relit l'état
@@ -930,7 +937,7 @@ export function Workspace({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const session = emuRef.current;
-      if (!session) return;
+      if (!session || !debugAvailableRef.current) return;
       const alias: Record<string, string> = {
         f9: "F9",
         f7: "F7",
@@ -1237,23 +1244,27 @@ export function Workspace({
                           setTab("listing");
                         },
                       },
+                  ]
+                  : []),
+                ...(debugAvailable
+                  ? [
+                    {
+                      id: "debug",
+                      label: "Debug",
+                      ariaLabel: "Debug",
+                      // une session n'allume pas le segment : la vue courante reste la seule
+                      // allumée, la session se lit au point vert
+                      live: emu.active,
+                      title: emu.active ? "Debug session running (F9)" : "Debug (F9)",
+                      onClick: () => {
+                        // après `exited` / `faulted`, Debug relance : la boîte se rouvre
+                        const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
+                        if (!emu.active || finished) emu.openStart();
+                        else emu.setDrawerOpen(!emu.drawerOpen);
+                      },
+                    },
                     ]
                   : []),
-                {
-                  id: "debug",
-                  label: "Debug",
-                  ariaLabel: "Debug",
-                  // une session n'allume pas le segment : la vue courante reste la seule
-                  // allumée, la session se lit au point vert
-                  live: emu.active,
-                  title: emu.active ? "Debug session running (F9)" : "Debug (F9)",
-                  onClick: () => {
-                    // après `exited` / `faulted`, Debug relance : la boîte se rouvre
-                    const finished = emu.state?.status === "exited" || emu.state?.status === "faulted";
-                    if (!emu.active || finished) emu.openStart();
-                    else emu.setDrawerOpen(!emu.drawerOpen);
-                  },
-                },
               ]}
             />
           </div>

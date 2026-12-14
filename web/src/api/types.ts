@@ -103,6 +103,41 @@ export interface Project {
   timeoutMs: number;
   /** Message anglais quand `status === "failed"`. */
   error?: string;
+  /**
+   * Code stable de l'échec (`status === "failed"`). `"unknown-format"` : le loader `auto` de
+   * Ghidra n'a reconnu aucun format ; l'interface bascule alors sur `Raw binary` (G5).
+   */
+  code?: string;
+  /** Langage Ghidra du projet (`ARM:LE:32:v8`) ; absent tant que le service ne le donne pas. */
+  language?: string;
+  /** Compilateur Ghidra du projet (`default`, `gcc`…). */
+  compiler?: string;
+}
+
+/** Code porté par un projet (ou une réponse d'import) dont le loader `auto` a échoué. */
+export const UNKNOWN_FORMAT_CODE = "unknown-format";
+
+/** Loader d'import Ghidra : `auto` (reconnu par l'en-tête) ou `raw` (BinaryLoader). */
+export type ImportLoader = "auto" | "raw";
+
+/** Un compilateur proposé pour un langage Ghidra. */
+export interface UvLanguageCompiler {
+  id: string;
+  name: string;
+}
+
+/** Une entrée de `GET /api/uv/languages` (lue dans les `.ldefs` de l'installation Ghidra). */
+export interface UvLanguage {
+  /** Identifiant Ghidra, ex. `ARM:LE:32:v8`. */
+  id: string;
+  processor: string;
+  endian: "LE" | "BE";
+  size: number;
+  variant: string;
+  description: string;
+  compilers: UvLanguageCompiler[];
+  /** `false` : sélectionnable mais jamais testé (affiché « untested »). */
+  tested: boolean;
 }
 
 /** Corps d'erreur uniforme du service : `{ "error": { code, message } }`. */
@@ -408,7 +443,7 @@ export interface IndexStatus {
 }
 
 export interface FunctionEntry {
-  /** Location PTML, ex. `/function/0x404870:Code_x86_64`. */
+  /** Location PTML, ex. `/function/0x404870:Code_x86_64` (Rizin) ou `/function/0x404870:ram` (Ghidra) : l'espace est celui du langage. */
   id: string;
   address: string;
   /** Renseigné si l'entrée est un relais PLT vers cet import. */
@@ -555,7 +590,7 @@ export interface DisplayState {
 /* --- Navigation : appels sortants, arbre d'appels, noms, exports, segments --- */
 
 export interface CalleeEntry {
-  /** "/function/0x409fa0:Code_x86_64" ou "/dynamic-function/getenv" */
+  /** "/function/0x409fa0:<espace>" (`Code_x86_64` Rizin, `ram` Ghidra…) ou "/dynamic-function/getenv" */
   target: string;
   name: string;
   kind: "function" | "import";

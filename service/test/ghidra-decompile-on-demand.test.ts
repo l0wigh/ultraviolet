@@ -28,7 +28,7 @@ const FUNCTIONS = [
 
 function lightModel(extra: Record<string, unknown> = {}) {
 	return {
-		modelVersion: 10,
+		modelVersion: 11,
 		program: "ls",
 		imageBase: "0x100000",
 		decompileOnDemand: true,

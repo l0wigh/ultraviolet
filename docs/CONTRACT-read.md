@@ -46,7 +46,7 @@ type IndexStatus = {
 };
 
 type FunctionEntry = {
-  id: string;             // location PTML, ex. "/function/0x404870:Code_x86_64"
+  id: string;             // location PTML, ex. "/function/0x404870:ram" (ghidra) ou "…:Code_x86_64" (rizin)
   address: string;        // "0x404870"
   name: string;           // nom courant (renommages inclus)
   size?: number;          // octets, si connu

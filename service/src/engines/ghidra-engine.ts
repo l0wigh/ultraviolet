@@ -20,7 +20,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
-import { buildAddressMap } from "./address-map";
+import { buildGhidraAddressMap } from "./address-map";
+import { detectUnknownFormat, importArgs, type ImportOptions } from "./ghidra-import";
 import type { Engine, EngineFunction } from "./engine";
 import { GhidraSession } from "./ghidra-session";
 import {
@@ -148,6 +149,11 @@ export class GhidraEngine implements Engine {
 					return null;
 				}
 			});
+	}
+
+	/** Modèle déjà en mémoire ou lisible sur disque, sans attendre (`null` s'il n'est pas prêt). */
+	peekModel(projectId: string, binaryPath: string): GhidraModel | null {
+		return this.#cachedModel(this.modelPath(projectId, binaryPath));
 	}
 
 	/**
@@ -695,7 +701,12 @@ export class GhidraEngine implements Engine {
 	 * est **conservé** (plus de `-deleteProject`) : c'est ce `.gpr` qui rend la
 	 * réouverture possible sans ré-analyser.
 	 */
-	analysisArgs(binaryPath: string, modelPath: string, analysis: AnalysisMode = "default"): string[] {
+	analysisArgs(
+		binaryPath: string,
+		modelPath: string,
+		analysis: AnalysisMode = "default",
+		importOptions?: ImportOptions,
+	): string[] {
 		// `-scriptPath` doit précéder les options de script, et `-preScript`
 		// s'exécute **après l'import, avant l'analyse** : c'est là qu'on active
 		// les analyseurs désactivés par défaut (`full` seulement).
@@ -707,6 +718,8 @@ export class GhidraEngine implements Engine {
 			...(analysis === "full" ? ["-preScript", FULL_ANALYSIS_SCRIPT] : []),
 			"-import",
 			binaryPath,
+			// G5 : `-processor` / `-cspec` / `-loader BinaryLoader` / `-loader-baseAddr`, juste après le fichier.
+			...importArgs(importOptions),
 			"-postScript",
 			MAIN_FROM_ENTRY_SCRIPT,
 			"-postScript",
@@ -742,7 +755,12 @@ export class GhidraEngine implements Engine {
 	 * Lance l'analyse en tâche de fond. Rejouer `start` sur un projet déjà
 	 * analysé (ou en cours) ne relance rien : c'est idempotent.
 	 */
-	async start(projectId: string, binaryPath: string, analysis: AnalysisMode = "default"): Promise<void> {
+	async start(
+		projectId: string,
+		binaryPath: string,
+		analysis: AnalysisMode = "default",
+		importOptions?: ImportOptions,
+	): Promise<void> {
 		if (this.healthSync(projectId, binaryPath)) return;
 		const running = this.#jobs.get(projectId);
 		if (running && running.process.exitCode === null) return;
@@ -766,7 +784,7 @@ export class GhidraEngine implements Engine {
 		if (this.needsMigration(projectId, binaryPath)) this.#clearScriptCache();
 		const args = reopening
 			? this.reopenArgs(binaryPath, modelPath)
-			: this.analysisArgs(binaryPath, modelPath, analysis);
+			: this.analysisArgs(binaryPath, modelPath, analysis, importOptions);
 		this.#log(reopening ? `réouverture de ${binaryPath} (sans analyse)` : `analyse de ${binaryPath} (${this.#analyze})`);
 		// Les sorties de Ghidra vont dans le log du projet : utiles au diagnostic
 		// et lisibles par l'opérateur (`docker exec … cat …/ghidra/analyze.log`).
@@ -821,6 +839,20 @@ export class GhidraEngine implements Engine {
 	 * (on attend la sortie du processus, sans sondage) ; le service applique son
 	 * propre délai maximal par-dessus.
 	 */
+	/**
+	 * Ghidra a-t-il refusé le fichier faute de loader (`No load spec found`) ? Lu dans le log de la
+	 * dernière passe : le code de sortie d'`analyzeHeadless` vaut 0 même dans ce cas.
+	 */
+	unknownFormat(projectId: string): boolean {
+		const job = this.#jobs.get(projectId);
+		if (!job) return false;
+		try {
+			return detectUnknownFormat(readFileSync(job.logPath, "utf8"));
+		} catch {
+			return false;
+		}
+	}
+
 	async completion(projectId: string): Promise<boolean> {
 		const job = this.#jobs.get(projectId);
 		if (!job) return false;
@@ -921,7 +953,7 @@ export class GhidraEngine implements Engine {
 		const model = this.#cachedModel(modelPath);
 		if (!model) throw new Error("model.json is not ready or not readable");
 		const binary = binaryPath ?? this.#binaryOf(modelPath);
-		const map = buildAddressMap(readWholeFile(binary));
+		const map = buildGhidraAddressMap(readWholeFile(binary), model);
 		return ghidraFunctions(model, map);
 	}
 

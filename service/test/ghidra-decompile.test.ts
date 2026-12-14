@@ -55,7 +55,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -108,7 +108,7 @@ const map: AddressMap = {
 };
 
 const model = parseGhidraModel(JSON.stringify(MODEL))!;
-const decompile = ghidraDecompile(model, map, "/function/0x400000:Code_x86_64")!;
+const decompile = ghidraDecompile(model, map, "/function/0x400000:ram")!;
 
 /**
  * Texte réel du span, découpé dans le C. **`spans[].line` est 0-based** (contrat
@@ -223,7 +223,7 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		"}",
 	].join("\n");
 	const SYNTAX_MODEL = {
-		modelVersion: 10,
+		modelVersion: 11,
 		program: "ls",
 		imageBase: "0x100000",
 		format: "Executable and Linking Format (ELF)",
@@ -270,7 +270,7 @@ describe("nature Ghidra des jetons (`syntax`)", () => {
 		toCanonicalFromOffset: () => null,
 	};
 	const syntaxModel = parseGhidraModel(JSON.stringify(SYNTAX_MODEL))!;
-	const result = ghidraDecompile(syntaxModel, syntaxMap, "/function/0x406e80:Code_x86_64")!;
+	const result = ghidraDecompile(syntaxModel, syntaxMap, "/function/0x406e80:ram")!;
 	const spanOf = (text: string) =>
 		result.spans.find((span) => result.code.split("\n")[span.line]!.slice(span.start, span.end) === text);
 
@@ -331,7 +331,7 @@ describe("cibles des variables du décompilateur", () => {
 		"}",
 	].join("\n");
 	const HV_MODEL = {
-		modelVersion: 10,
+		modelVersion: 11,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -375,7 +375,7 @@ describe("cibles des variables du décompilateur", () => {
 		toCanonicalFromOffset: () => null,
 	};
 	const hvModel = parseGhidraModel(JSON.stringify(HV_MODEL))!;
-	const hv = ghidraDecompile(hvModel, hvMap, "/function/0x406e80:Code_x86_64")!;
+	const hv = ghidraDecompile(hvModel, hvMap, "/function/0x406e80:ram")!;
 	const at = (text: string, line: number) =>
 		hv.spans.find((s) => hv.code.split("\n")[s.line]!.slice(s.start, s.end) === text && s.line === line);
 
@@ -408,7 +408,7 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 	const OLD_CODE = ["undefined4 fn(int cVar1)", "{", "  cVar1 = '\\0';", "  return 0;", "}"].join("\n");
 	const NEW_CODE = ["undefined4 fn(int ch)", "{", "  ch = '\\0';", "  return 0;", "}"].join("\n");
 	const baseModel = () => ({
-		modelVersion: 10,
+		modelVersion: 11,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -465,7 +465,7 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 		const raw = baseModel();
 		expect(mergeFunctionSnapshot(raw.functions as unknown as Array<Record<string, unknown>>, "00106e80", snapshot)).toBe(true);
 		const merged = parseGhidraModel(JSON.stringify(raw))!;
-		const result = ghidraDecompile(merged, ovMap, "/function/0x406e80:Code_x86_64")!;
+		const result = ghidraDecompile(merged, ovMap, "/function/0x406e80:ram")!;
 		expect(result.code).toBe(NEW_CODE);
 		expect(result.spans.length).toBe(5);
 		const lines = result.code.split("\n");
@@ -484,7 +484,7 @@ describe("instantané d'édition (`mergeFunctionSnapshot`)", () => {
 			tokens: [],
 		});
 		const merged = parseGhidraModel(JSON.stringify(raw))!;
-		const result = ghidraDecompile(merged, ovMap, "/function/0x406e80:Code_x86_64")!;
+		const result = ghidraDecompile(merged, ovMap, "/function/0x406e80:ram")!;
 		expect(result.spans.length).toBe(0);
 	});
 });
@@ -502,7 +502,7 @@ describe("valeur réellement appliquée (`appliedMemberValue`)", () => {
 		tokens: [],
 		c: "",
 	};
-	const target = "/function/0x406e80:Code_x86_64";
+	const target = "/function/0x406e80:ram";
 
 	test("le type renvoyé est celui de l'instantané, pas celui demandé", () => {
 		expect(appliedMemberValue(snapshot, `${target}/local/pcVar7`, "retype")).toBe("char *");
@@ -567,7 +567,7 @@ describe("types et état d'édition ghidra", () => {
 // ---------------------------------------------------------------------------
 describe("type de retour", () => {
 	const MODEL_RET = {
-		modelVersion: 10,
+		modelVersion: 11,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -634,12 +634,12 @@ describe("type de retour", () => {
 			tokens: [],
 			c: "",
 		};
-		expect(appliedMemberValue(snapshot, "/function/0x406e80:Code_x86_64/return", "retype")).toBe("char *");
+		expect(appliedMemberValue(snapshot, "/function/0x406e80:ram/return", "retype")).toBe("char *");
 	});
 
 	test("un instantané sans type de retour ne prétend rien", () => {
 		const snapshot = { name: "f", params: [], locals: [], highvars: [], tokens: [], c: "" };
-		expect(appliedMemberValue(snapshot, "/function/0x406e80:Code_x86_64/return", "retype")).toBeNull();
+		expect(appliedMemberValue(snapshot, "/function/0x406e80:ram/return", "retype")).toBeNull();
 	});
 });
 
@@ -650,7 +650,7 @@ describe("type de retour", () => {
 // ---------------------------------------------------------------------------
 describe("cible du type de retour dans la signature", () => {
 	const MODEL_RET_TOKEN = {
-		modelVersion: 10,
+		modelVersion: 11,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -687,7 +687,7 @@ describe("cible du type de retour dans la signature", () => {
 		toCanonicalFromOffset: () => null,
 	};
 	const parsed = parseGhidraModel(JSON.stringify(MODEL_RET_TOKEN))!;
-	const result = ghidraDecompile(parsed, retMap2, "/function/0x406e80:Code_x86_64")!;
+	const result = ghidraDecompile(parsed, retMap2, "/function/0x406e80:ram")!;
 	const onSignature = result.spans.filter((span) => span.line === 0);
 	const textOf = (span: { line: number; start: number; end: number }) =>
 		result.code.split("\n")[span.line]!.slice(span.start, span.end);
@@ -701,7 +701,7 @@ describe("cible du type de retour dans la signature", () => {
 
 	test("le nom de la fonction garde sa cible de fonction, pas /return", () => {
 		const nameSpan = onSignature.find((span) => textOf(span) === "FUN_00106e80")!;
-		expect(nameSpan.target).toBe("/function/0x406e80:Code_x86_64");
+		expect(nameSpan.target).toBe("/function/0x406e80:ram");
 	});
 
 	test("aucun span non aligné après l'ajout de la cible", () => {
@@ -718,7 +718,7 @@ describe("cible du type de retour dans la signature", () => {
 describe("cible des données globales dans le C", () => {
 	const parsedGlobal = parseGhidraModel(
 		JSON.stringify({
-			modelVersion: 10,
+			modelVersion: 11,
 			program: "ls",
 			imageBase: "0x100000",
 			functions: [
@@ -758,7 +758,7 @@ describe("cible des données globales dans le C", () => {
 		toFileOffset: () => null,
 		toCanonicalFromOffset: () => null,
 	};
-	const result = ghidraDecompile(parsedGlobal, globalMap, "/function/0x4044aa:Code_x86_64")!;
+	const result = ghidraDecompile(parsedGlobal, globalMap, "/function/0x4044aa:ram")!;
 	const codeLines = result.code.split("\n");
 	const spanOf = (text: string) =>
 		result.spans.find(

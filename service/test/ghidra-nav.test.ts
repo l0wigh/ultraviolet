@@ -34,7 +34,7 @@ const map: AddressMap = {
 /** Deux fonctions : `main` (0x404d10) appelle `helper` (0x404260) et lit une chaîne. */
 const FIXTURE = {
 	program: "ls",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -99,7 +99,7 @@ describe("ghidra — appelants (`xrefs?target=`)", () => {
 		const callers = ghidraCallers(model(), map, 0x404260);
 		expect(callers).toHaveLength(1);
 		expect(callers[0]).toMatchObject({
-			function: "/function/0x404d10:Code_x86_64",
+			function: "/function/0x404d10:ram",
 			name: "main",
 			count: 1,
 		});
@@ -113,7 +113,7 @@ describe("ghidra — appelants (`xrefs?target=`)", () => {
 	test("les chaînes : fonctions qui les utilisent", () => {
 		const uses = ghidraStringUses(model(), map, 0x42c000);
 		expect(uses).toHaveLength(1);
-		expect(uses[0]).toMatchObject({ function: "/function/0x404d10:Code_x86_64", name: "main", count: 1 });
+		expect(uses[0]).toMatchObject({ function: "/function/0x404d10:ram", name: "main", count: 1 });
 		expect(ghidraStringUses(model(), map, 0x42c800)).toEqual([]);
 	});
 });
@@ -123,7 +123,7 @@ describe("ghidra — appels sortants (`xrefs/from`)", () => {
 		const { callees, data } = ghidraCallees(model(), map, "0x404d10");
 		expect(callees.map((entry) => entry.target).sort()).toEqual([
 			"/dynamic-function/puts",
-			"/function/0x404260:Code_x86_64",
+			"/function/0x404260:ram",
 		]);
 		expect(callees[0]).toMatchObject({ name: "helper", kind: "function", count: 1, sites: ["0x404d20"] });
 		// `main` référence aussi la chaîne `--help` : elle sort en `data`
@@ -205,7 +205,7 @@ describe("ghidra — recherche", () => {
 	test("cherche dans le C, insensible à la casse, avec la ligne", () => {
 		const hits = searchGhidraModel(model(), map, "HELPER", 10);
 		expect(hits[0]).toMatchObject({
-			function: "/function/0x404d10:Code_x86_64",
+			function: "/function/0x404d10:ram",
 			name: "main",
 			line: 2,
 			text: "helper(1);",
@@ -242,7 +242,7 @@ describe("ghidra — cohérence appelants / callees", () => {
 				if (callee.kind !== "function") continue;
 				const calleeAddress = Number.parseInt(callee.target.slice("/function/".length), 16);
 				const callers = ghidraCallers(fixture, map, calleeAddress);
-				expect(callers.some((entry) => entry.function === `/function/${a.address}:Code_x86_64`)).toBe(true);
+				expect(callers.some((entry) => entry.function === `/function/${a.address}:ram`)).toBe(true);
 			}
 		}
 	});

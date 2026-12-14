@@ -364,6 +364,7 @@ describe("suivi de pc hors de la fonction affichée", () => {
 });
 
 describe("suivi de pc par onglet (point 3)", () => {
+  // le test monte tout l'espace de travail en jsdom : ~4,7 s avant G5, ~5,6 s après, trop juste pour 5 s
   it("onglet Listing : il navigue jusqu'à pc à l'arrêt", async () => {
     const { view, user } = await openWorkspace({ listing: true });
     // un `g` hors fonction ouvre le Listing (l'onglet n'existe qu'à ce moment)
@@ -380,7 +381,7 @@ describe("suivi de pc par onglet (point 3)", () => {
     // le listing a suivi pc (le défilement lui-même est couvert par le test
     // « Listing déjà ouvert sur une autre adresse »)
     await waitFor(() => expect(view.container.querySelector('[data-linear-row="0x1001846"]')).toBeTruthy());
-  });
+  }, 15_000);
 
   it("onglet C : on bascule sur l'ASM pour montrer le marqueur", async () => {
     const { user } = await openWorkspace();

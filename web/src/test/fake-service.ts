@@ -34,6 +34,7 @@ import type {
   ResolveResult,
   TypeEntry,
   TypesPayload,
+  UvLanguage,
   SearchHit,
   StringEntry,
   XrefEntry,
@@ -83,6 +84,11 @@ export interface FakeServiceOptions {
    * service). `null` : service sans la route (404), rien n'est masqué.
    */
   capabilities?: Capabilities | null;
+  /**
+   * Réponse de `GET /api/uv/languages` (G5). Absent : trois langages d'exemple ; `null` : service
+   * sans la route (404).
+   */
+  languages?: UvLanguage[] | null;
   /**
    * `decompiled` renvoyé par `/api/uv/index/status` (ghidra). Une liste est
    * servie appel après appel, la dernière valeur se répétant. Absent par défaut.
@@ -238,6 +244,17 @@ function modelYaml(engine: Engine): string {
 /** Validation du contrat : identifiant C, 1 à 128 caractères. */
 const VALID_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
+/** Langages d'exemple de `GET /api/uv/languages` : un testé, deux qui ne le sont pas. */
+export const DEFAULT_LANGUAGES: UvLanguage[] = [
+  { id: "x86:LE:32:default", processor: "x86", endian: "LE", size: 32, variant: "default", description: "Intel/AMD 32-bit x86", compilers: [{ id: "default", name: "Visual Studio" }, { id: "gcc", name: "GCC" }], tested: true },
+  { id: "x86:LE:64:default", processor: "x86", endian: "LE", size: 64, variant: "default", description: "Intel/AMD 64-bit x86", compilers: [{ id: "gcc", name: "GCC" }, { id: "clang", name: "clang" }], tested: true },
+  { id: "ARM:LE:32:v8", processor: "ARM", endian: "LE", size: 32, variant: "v8", description: "ARM v8 32-bit little endian", compilers: [{ id: "default", name: "default" }], tested: true },
+  { id: "AARCH64:LE:64:v8A", processor: "AARCH64", endian: "LE", size: 64, variant: "v8A", description: "AARCH64 v8A little endian", compilers: [{ id: "default", name: "default" }], tested: true },
+  { id: "MIPS:BE:32:default", processor: "MIPS", endian: "BE", size: 32, variant: "default", description: "MIPS 32-bit big endian", compilers: [{ id: "default", name: "default" }], tested: false },
+  { id: "PowerPC:BE:64:default", processor: "PowerPC", endian: "BE", size: 64, variant: "default", description: "PowerPC 64-bit big endian", compilers: [{ id: "default", name: "default" }], tested: false },
+  { id: "RISCV:LE:64:RV64GC", processor: "RISCV", endian: "LE", size: 64, variant: "RV64GC", description: "RISC-V 64 little endian", compilers: [{ id: "default", name: "default" }, { id: "gcc", name: "GCC" }], tested: false },
+];
+
 export class FakeService {
   projects: Project[];
   calls: RecordedCall[] = [];
@@ -261,6 +278,8 @@ export class FakeService {
 
   /** Erreur unique sur le prochain `POST /projects` (formulaire d'import). */
   nextUploadError: { status: number; code: string; message: string } | null = null;
+  /** Champs texte de chaque `POST /projects` reçu (options d'import G5 : language, loader…). */
+  uploadFields: Record<string, string>[] = [];
   /** Prochaine erreur d'undo/redo à renvoyer (consommée une fois). */
   nextHistoryError: { status: number; code: string; message: string } | null = null;
   private nextEditId = 1;
@@ -297,6 +316,7 @@ export class FakeService {
   private readonly startClock = new Map<string, number>();
   private readonly functionCount: number;
   private readonly capabilities: Capabilities | null | undefined;
+  private readonly languages: UvLanguage[] | null | undefined;
   private readonly decompiledSequence: { done: number; total: number }[];
   private statusCalls = 0;
   private readonly maxUploadBytes: number;
@@ -316,6 +336,7 @@ export class FakeService {
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
     this.capabilities = options.capabilities;
+    this.languages = options.languages;
     this.decompiledSequence = Array.isArray(options.decompiled) ? options.decompiled : options.decompiled ? [options.decompiled] : [];
     this.patchList = [...(options.patches ?? [])];
     this.disasmExtra = [...(options.disasmExtra ?? [])];
@@ -783,6 +804,11 @@ export class FakeService {
       return this.error("emu_not_running", "No session", 409);
     }
 
+    if (path === "/api/uv/languages" && method === "GET") {
+      if (this.languages === null) return this.error("not-found", "Not found", 404);
+      return this.json(this.languages ?? DEFAULT_LANGUAGES);
+    }
+
     if (path === "/api/uv/projects" && method === "GET") {
       return this.json([...this.projects].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     }
@@ -795,6 +821,9 @@ export class FakeService {
       }
       const form = init?.body;
       if (!(form instanceof FormData)) return this.error("malformed-request", "Expected multipart form data", 400);
+      this.uploadFields.push(
+        Object.fromEntries([...form.entries()].filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+      );
       const file = form.get("file");
       if (!(file instanceof File)) return this.error("missing-file", "Missing `file` field", 400);
       if (file.size > this.maxUploadBytes) {
@@ -816,6 +845,11 @@ export class FakeService {
         return this.error("invalid-analysis", 'analysis must be "default" or "full"', 400);
       }
       project.analysis = requested === "ghidra" && analysis === "full" ? "full" : "default";
+      // options d'import G5 : le service les renvoie dans la vue projet
+      const language = form.get("language");
+      if (typeof language === "string" && language) project.language = language;
+      const compiler = form.get("compiler");
+      if (typeof compiler === "string" && compiler) project.compiler = compiler;
       this.projects.unshift(project);
       return this.json(project, 201);
     }
@@ -2544,7 +2578,7 @@ export class FakeService {
   }
 
   /** Marque un projet comme prêt, comme le ferait une analyse terminée. */
-  finish(id: string, status: "ready" | "failed" = "ready", error?: string): void {
+  finish(id: string, status: "ready" | "failed" = "ready", error?: string, code?: string): void {
     const project = this.projects.find((item) => item.id === id);
     if (!project) return;
     project.status = status;
@@ -2552,5 +2586,6 @@ export class FakeService {
     project.finishedAt = this.nowIso();
     project.elapsedMs = this.clock - (this.startClock.get(project.id) ?? this.clock);
     if (error) project.error = error;
+    if (code) project.code = code;
   }
 }

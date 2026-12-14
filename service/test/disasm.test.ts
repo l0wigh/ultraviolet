@@ -21,7 +21,7 @@ const FN = "0x1000:Code_x86_64";
  * Ghidra : le modèle suffit, comme dans `patch-ghidra.test.ts`.
  */
 const GHIDRA_MODEL = {
-	modelVersion: 10,
+	modelVersion: 11,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [

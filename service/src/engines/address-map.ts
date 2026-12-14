@@ -205,3 +205,45 @@ export function buildAddressMap(bytes: Uint8Array): AddressMap {
 	};
 	return { delta, base, format, toCanonical, toEngine, toFileOffset, toCanonicalFromOffset };
 }
+
+/** Ce que la carte d'un projet Ghidra lit du modèle : sa base et le format que Ghidra a retenu. */
+export interface GhidraFraming {
+	/** `ELF`, `Portable Executable (PE)`, `Raw Binary`… (`program.getExecutableFormat()`). */
+	format?: string;
+	/** Début du premier bloc mémoire, hex (`08000000`), mesuré par l'export. */
+	imageBase: string;
+}
+
+/** Le modèle vient-il d'un import **brut** (`BinaryLoader`) : aucun en-tête, le fichier *est* la mémoire ? */
+export function isRawFormat(format: string | undefined): boolean {
+	return typeof format === "string" && /^raw\b/i.test(format.trim());
+}
+
+/**
+ * Carte d'un import **brut** : adresse du service = adresse Ghidra (`base = imageBase`, `delta = 0`),
+ * l'offset fichier est `adresse − base`. Aucune lecture d'en-tête ELF/PE : un fichier brut n'en a pas
+ * (et un ELF importé en brut ne doit pas être relu comme tel).
+ */
+export function buildRawAddressMap(size: number, base: number): AddressMap {
+	return {
+		delta: 0,
+		base,
+		format: "unknown",
+		toCanonical: (address) => address,
+		toEngine: (address) => address,
+		toFileOffset: (address) => (address >= base && address - base < size ? address - base : null),
+		toCanonicalFromOffset: (offset) => (offset >= 0 && offset < size ? base + offset : null),
+	};
+}
+
+/**
+ * Carte d'adresses d'un **projet Ghidra** : identité pour un import brut, `buildAddressMap` (ELF PT_LOAD,
+ * PE) sinon. Toute lecture d'adresses du chemin Ghidra passe par ici, jamais par `buildAddressMap` seul.
+ */
+export function buildGhidraAddressMap(bytes: Uint8Array, framing: GhidraFraming | null | undefined): AddressMap {
+	if (framing && isRawFormat(framing.format)) {
+		const base = Number.parseInt(framing.imageBase.replace(/^0x/i, ""), 16);
+		if (Number.isFinite(base)) return buildRawAddressMap(bytes.length, base);
+	}
+	return buildAddressMap(bytes);
+}

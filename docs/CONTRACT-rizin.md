@@ -58,7 +58,7 @@ Toute conversion passe par `AddressMap` ; aucun `+ 0x400000` en dur.
 
 | Route | Comportement |
 |---|---|
-| `GET /api/uv/index/functions` | disponible pour les **deux** moteurs, **même format** : `{ epoch, functions: [{ id, address, name, size }] }`, `id` = `/function/<adresse du service>:Code_x86_64`, adresses **rebasées**. |
+| `GET /api/uv/index/functions` | disponible pour les **deux** moteurs, **même format** : `{ epoch, functions: [{ id, address, name, size }] }`, `id` = `/function/<adresse du service>:<espace>` (`:Code_x86_64` rizin ; ghidra : `addressSpace` du modèle, voir CONTRACT-import.md §4), adresses **rebasées**. |
 | toute autre route existante | pour un projet `rizin` : **`501 not-implemented-for-engine`**, message « Not implemented for the rizin engine in this block. » |
 
 Les projets `ghidra` gardent exactement le comportement actuel, y compris les

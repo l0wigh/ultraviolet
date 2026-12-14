@@ -29,7 +29,7 @@ const ALLOWED_ATTR = [
   "data-allowed-actions",
 ];
 
-/** Cible interne du PTML : `/function/0x404870:Code_x86_64`, `/macro/_ALWAYS_INLINE`, … */
+/** Cible interne du PTML : `/function/0x404870:Code_x86_64` ou `:ram`, `/macro/_ALWAYS_INLINE`, … */
 const SAFE_LOCATION = /^\/[A-Za-z][\w./:@<>~$-]*$/;
 
 /** Actions PTML réellement déclarées par le service (toutes inactives au bloc 0). */

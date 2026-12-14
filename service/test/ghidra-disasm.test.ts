@@ -18,7 +18,7 @@ import type { AddressMap } from "../src/engines/address-map";
 /** Modèle minimal : une fonction avec un `MOV` immédiat et un `CALL` résolu. */
 const MODEL = {
 	program: "sample",
-	modelVersion: 10,
+	modelVersion: 11,
 	imageBase: "0x100000",
 	functions: [
 		{
@@ -90,7 +90,7 @@ const map: AddressMap = {
 };
 
 const model = parseGhidraModel(JSON.stringify(MODEL))!;
-const disasm = ghidraDisasm(model, map, "/function/0x400000:Code_x86_64")!;
+const disasm = ghidraDisasm(model, map, "/function/0x400000:ram")!;
 
 describe("tokenisation du désassemblage ghidra", () => {
 	test("chaque instruction porte des tokens, et leur concaténation reconstruit le texte", () => {
@@ -123,7 +123,7 @@ describe("tokenisation du désassemblage ghidra", () => {
 		expect(operand).toBeDefined();
 		expect(operand!.token).toBe("asm.immediate-value");
 		expect(call.target).toBe("0x400040");
-		expect(call.targetFunction).toBe("/function/0x400040:Code_x86_64");
+		expect(call.targetFunction).toBe("/function/0x400040:ram");
 	});
 
 	test("les adresses restent dans l'espace du service", () => {
@@ -139,7 +139,7 @@ describe("tokenisation du désassemblage ghidra", () => {
 // ---------------------------------------------------------------------------
 describe("réécriture des adresses d'opérandes", () => {
 	const REBASE = {
-		modelVersion: 10,
+		modelVersion: 11,
 		program: "ls",
 		imageBase: "0x100000",
 		functions: [
@@ -176,7 +176,7 @@ describe("réécriture des adresses d'opérandes", () => {
 		toCanonicalFromOffset: () => null,
 	};
 	const parsed = parseGhidraModel(JSON.stringify(REBASE))!;
-	const result = ghidraDisasm(parsed, rebaseMap, "/function/0x404000:Code_x86_64")!;
+	const result = ghidraDisasm(parsed, rebaseMap, "/function/0x404000:ram")!;
 
 	test("une adresse dans `[0x…]` est réécrite dans l'espace service", () => {
 		expect(result.instructions[0]!.operands).toBe("rsi,[0x41d838]");
@@ -206,7 +206,7 @@ describe("réécriture des adresses d'opérandes", () => {
 		const parsedRefs = ghidraAddressRefs(parseGhidraModel(JSON.stringify(withString))!, rebaseMap, 0x41d838);
 		expect(parsedRefs.length).toBe(1);
 		expect(parsedRefs[0]!.text).toBe("lea rsi,[0x41d838]");
-		expect(parsedRefs[0]!.function).toBe("/function/0x404000:Code_x86_64");
+		expect(parsedRefs[0]!.function).toBe("/function/0x404000:ram");
 	});
 
 	test("`ghidraRefCounts` compte les xrefs par adresse de service, en une passe", () => {

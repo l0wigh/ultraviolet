@@ -115,8 +115,19 @@ export function canonicalTarget(target: string, functions: NavFunction[], relays
 	const entry = functions.find((candidate) => candidate.address.toLowerCase() === target.toLowerCase());
 	// `functions.json` porte déjà `/function/…` : sans ce retrait, la clé sortait
 	// en `/function//function/0x…` (repéré au smoke, corrigé ici).
-	const id = (entry?.id ?? `${target}:Code_x86_64`).replace(/^\/function\//, "");
+	// Cible hors liste (fonction non encore connue) : le suffixe d'espace d'adresses est celui des
+	// fonctions connues du moteur (`ram`, `Code_x86_64`…), jamais un nom d'architecture écrit ici.
+	const id = (entry?.id ?? `${target}${spaceSuffix(functions)}`).replace(/^\/function\//, "");
 	return `/function/${id}`;
+}
+
+/** `:<espace>` des identifiants de la liste (le premier qui en a un), `""` si aucun n'en porte. */
+function spaceSuffix(functions: NavFunction[]): string {
+	for (const candidate of functions) {
+		const match = /:[^/:\s]+$/.exec(candidate.id);
+		if (match) return match[0];
+	}
+	return "";
 }
 
 /** Nom courant d'une cible de référence (fonction, import, ou adresse nue). */

@@ -12,7 +12,7 @@ Le contrat du bloc 1 (`docs/CONTRACT-bloc1.md`) reste valable ; ceci s'y ajoute.
   (« renommer cette cible en X », « commenter cette cible »). Le **service** traduit l'intention
   en édition du modèle du moteur, l'applique et tient l'historique.
 - La cible est la valeur brute de l'attribut PTML `data-action-context-location`
-  (ex. `/function/0x404870:Code_x86_64`). L'action demandée doit figurer dans
+  (ex. `/function/0x404870:ram` ghidra, `/function/0x404870:Code_x86_64` rizin). L'action demandée doit figurer dans
   `data-allowed-actions` de cette même cible (`rename`, `comment` ; `editType` et `codeSwitch`
   restent inactifs dans ce bloc).
 - L'historique est **côté service**, par projet, persistant (`/data/projects/<id>/edits.json`) :

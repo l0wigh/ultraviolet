@@ -22,6 +22,7 @@ import { apiError, json } from "./types";
 const GH_COVERED = new Set([
 	"/api/uv/health",
 	"/api/uv/projects",
+	"/api/uv/languages",
 	"/api/uv/index/functions",
 	"/api/uv/index/status",
 	"/api/uv/index/imports",
@@ -71,6 +72,7 @@ const GH_COVERED = new Set([
 const RZ_COVERED = new Set([
 	"/api/uv/health",
 	"/api/uv/projects",
+	"/api/uv/languages",
 	"/api/uv/index/functions",
 	"/api/uv/index/strings",
 	"/api/uv/index/imports",
@@ -381,6 +383,10 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				if (method === "GET") return service.rizinOptions();
 				if (method === "PUT") return service.setRizinOption(request);
 				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/languages") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.languages();
 			}
 			if (path === "/api/uv/capabilities") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
