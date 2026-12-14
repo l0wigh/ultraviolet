@@ -408,6 +408,20 @@ export class GhidraEngine implements Engine {
 	}
 
 	/**
+	 * Requête brute à la session du projet, pour le listing linéaire (`GhidraLinear`) : `listing`,
+	 * `mapped`, `assemble`, `read-bytes`, `write-bytes`. `null` = pas de session utilisable ; un
+	 * projet Ghidra n'a **pas** de repli rizin, l'appelant remonte l'erreur.
+	 */
+	sessionOp(
+		projectId: string,
+		binaryPath: string,
+		op: string,
+		payload: Record<string, unknown>,
+	): Promise<Record<string, unknown> | null> {
+		return this.#sessionRequest(projectId, binaryPath, op, payload);
+	}
+
+	/**
 	 * Applique l'édition dans la session. `null` = pas de session utilisable : l'appelant
 	 * retombe sur le processus par édition. Un échec **métier** n'est pas une erreur ici : il
 	 * est dans le journal (`ApplyEdit: ERROR`).

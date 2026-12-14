@@ -183,9 +183,139 @@ de `ref` de type `function` (le texte répéterait `address`).
 - Coût : démarrage **sans analyse**, mesuré dans la PR ; il ne dépend pas de la taille des
   fonctions analysées par le moteur du projet.
 
+## Listing linéaire sans rizin — moteur ghidra (G4)
+
+**Principe.** Un projet ghidra ne lance **jamais** rizin. `GET /api/uv/disasm/linear`, la commande `x` et le patch
+(`assemble` / `instructionsAt` / `applyBytes` de `LinearDisassembler`) passent par la **session persistante**
+(`docs/CONTRACT-ghidra-session.md`) : cinq opérations en plus de `ping`/`apply`/`save`/`quit`, implémentées par
+`service/ghidra-scripts/UvServer.java`. Un projet rizin est **inchangé** (processus `-q0` sans analyse). Le choix se
+fait **par moteur du projet actif**, à chaque appel.
+
+Enveloppe : celle de la session (`{"id","op",…}` → `UVRPC {"id","ok","body"}`). Les cinq opérations sont
+**synchrones et dans l'ordre**, comme les autres. Un échec **métier** de `assemble` est `ok:true` (`assembled:false`).
+
+### Opérations de session
+
+Adresses en entrée : `0x104020`, `00104020` ou `104020` (1 à 16 chiffres hexa) ; en sortie : format Ghidra,
+`00104020`. Octets : hexadécimal minuscule, sans séparateur.
+
+| `op` | Requête | Réponse `body` | Erreurs `ok:false` | Bornes |
+|---|---|---|---|---|
+| `mapped` | `{"address"}` | `{"mapped","section"}` | `bad-request` (adresse absente ou illisible) | — |
+| `listing` | `{"address","before"?,"after"?}` | `{"lines":[…]}` | `bad-request` | `before` ≤ **5000** (défaut 0), `after` ≤ **5000** (défaut 20) ; valeur négative → 0 |
+| `assemble` | `{"address","text"}` | `{"assembled":true,"bytes"}` ou `{"assembled":false,"message"}` | `bad-request` (`address` ou `text` absent) | — (Ghidra n'écrit rien) |
+| `read-bytes` | `{"address","length"?}` | `{"bytes"}` | `bad-request` | `length` ≤ **4096** (défaut 16) ; tronqué au premier octet non chargé/initialisé |
+| `write-bytes` | `{"address","hex"}` | `{"changed"}` | `bad-request` (`hex` absent, vide, impair ou non hexa), `exception` (échec d'`apply`) | — (aucune borne côté session) |
+
+Les bornes **de la route** ne changent pas : `before` ≤ **200**, `after` ≤ **2000**. Celles de la session sont plus larges
+(le service peut demander davantage pour compenser les lignes filtrées).
+
+Exemples (une ligne par message ; réponses sans le préfixe `UVRPC `) :
+
+```json
+{"id":"1","op":"mapped","address":"00104020"}
+{"id":"1","ok":true,"body":{"mapped":true,"section":".text"}}
+
+{"id":"2","op":"listing","address":"00104020","before":1,"after":2}
+{"id":"2","ok":true,"body":{"lines":[
+ {"address":"0010401e","section":".text","length":2,"bytes":"31ed","unit":"code","mnemonic":"XOR","operands":"EBP,EBP","flow":"FALL_THROUGH"},
+ {"address":"00104020","section":".text","length":3,"bytes":"4989d1","unit":"code","mnemonic":"MOV","operands":"R9,RDX","flow":"FALL_THROUGH"},
+ {"address":"00104023","section":".rodata","length":4,"bytes":"01000200","unit":"data","mnemonic":"ddw","operands":"20001h","flow":""}]}}
+
+{"id":"3","op":"assemble","address":"00104020","text":"nop"}
+{"id":"3","ok":true,"body":{"assembled":true,"bytes":"90"}}
+{"id":"4","op":"assemble","address":"00104020","text":"frobnicate eax"}
+{"id":"4","ok":true,"body":{"assembled":false,"message":"Syntax Error: No instruction matches 'frobnicate eax'"}}
+
+{"id":"5","op":"read-bytes","address":"00104020","length":3}
+{"id":"5","ok":true,"body":{"bytes":"4989d1"}}
+
+{"id":"6","op":"write-bytes","address":"00104020","hex":"909090"}
+{"id":"6","ok":true,"body":{"changed":true}}
+{"id":"7","op":"write-bytes","address":"00104020","hex":"909090"}
+{"id":"7","ok":true,"body":{"changed":false}}
+{"id":"8","op":"write-bytes","address":"00104020","hex":"9"}
+{"id":"8","ok":false,"body":{"code":"bad-request","message":"java.lang.IllegalStateException: hex invalide"}}
+```
+
+Ligne de `listing` : `{address, section, length, bytes, unit, mnemonic, operands, flow}`.
+- une ligne = une **unité de code** du Listing de Ghidra : `unit` = `code` (instruction), `data` (donnée définie) ou
+  `undefined` (octet sans définition, trous d'analyse compris) ;
+- `before` = unités **avant** celle qui contient l'adresse ; `after` = unités à partir d'elle (elle comprise) ;
+- `bytes` : **32 octets au plus** (64 caractères) ; `length` donne la vraie taille ; `""` pour un bloc non initialisé ;
+- `section` : nom du bloc mémoire, `""` si aucun ;
+- code : `mnemonic` / `operands` viennent de l'instruction (mêmes champs qu'`ExportModel`), `flow` = `FlowType` de
+  Ghidra (`FALL_THROUGH`, `UNCONDITIONAL_CALL`, `CONDITIONAL_JUMP`, `TERMINATOR`…) ; données : `mnemonic` = type
+  (`ddw`, `ds`…), `operands` = valeur par défaut, `flow` = `""`.
+
+### Adresses
+
+La session ne connaît que les adresses **Ghidra** (espace avec `imageBase`). Le service convertit dans les deux sens :
+
+```
+service = ghidra − imageBase + base      (base = map.base, l'espace d'adresses d'Ultraviolet)
+ghidra  = service − base + imageBase     (requêtes : address)
+```
+
+Les adresses de **réponse** (`address` des lignes) sont reconverties ; les adresses d'**opérandes** citées dans
+`operands` sont réécrites avec `rebaseOperandAddresses` (comme pour `/api/uv/disasm/lines`). L'interface ne voit jamais une
+adresse Ghidra.
+
+### Correspondance `LinearDisassembler` → session
+
+| méthode | opération de session |
+|---|---|
+| `mapped` | `mapped` |
+| `lines` | `listing` |
+| `assemble` | `assemble` |
+| `instructionsAt` | `read-bytes` **puis** `listing` (les instructions couvertes par les octets lus) |
+| `hexdump` | `read-bytes` (le formatage `px` est refait côté service) |
+| `applyBytes` | `write-bytes` |
+
+### `write-bytes`
+
+- **Idempotent** : si les octets demandés sont déjà ceux du programme, réponse `changed:false`, **ni transaction ni
+  sauvegarde**. La resynchronisation des patchs par le service est donc gratuite.
+- Sinon : **même transaction et même sauvegarde** qu'une édition `apply` (intention `patch-bytes`, 1 écriture = 1 étape
+  d'annulation, programme enregistré avant la réponse) ; listing, vue ASM et décompilation voient le patch.
+- **Annuler un patch** = `write-bytes` des octets d'**origine** (que le service a lus dans le fichier du projet à la création du patch, `service.ts` `planned.original`) ; il n'existe pas d'opération
+  « revert ».
+- `read-bytes` lit les octets **du programme** (patchs compris), pas ceux du fichier.
+
+### Minuscules
+
+Ghidra rend les mnémoniques et registres en **majuscules** (`MOV R9,RDX`). Le service applique `lowerAsmInstruction` au
+mnémonique **et** aux opérandes, pour les lignes `unit:"code"` **seulement** ; les données (`ddw 20001h`) et les
+commentaires restent **inchangés**. Même règle que `/api/uv/disasm/lines`.
+
+### `mapped` et bloc EXTERNAL
+
+- `mapped` est **faux** pour le bloc `EXTERNAL` (imports, sans octets) et pour une adresse hors de **tout** bloc ;
+  `section` vaut alors `""`.
+- Les lignes des unités du bloc `EXTERNAL` ne sont **jamais** renvoyées par `GET /api/uv/disasm/linear`.
+
+### Erreurs de la route (inchangées)
+
+`400 invalid-address`, `404 address-not-mapped`, `409 no-active-project`, `503 engine-down` (session absente, morte,
+`timeout: <op>` ou `session exited`).
+
 ## Hygiène
 - Interface en anglais, `en-US`. Commentaires de code et commits en français, Conventional Commits.
 - Docker (agent service) : image `ultraviolet:backend-disasm`, et son propre conteneur, son propre volume et son propre
   port `127.0.0.1`. **Jamais** `ultraviolet:local`, `ultraviolet` (7777), `uv-integ` (7778) ni leurs volumes. Tout est
   supprimé à la fin, image comprise.
 - Agent interface : pas de Docker, `web/` uniquement, aucun serveur laissé en écoute.
+
+### Inventaire des chemins `rizin` / `rz-*` pour un projet Ghidra (G4)
+
+| Chemin | Verdict |
+|---|---|
+| `engines/linear-disasm.ts` (`RizinLinear`, 6 appels) | Jamais choisi pour un projet Ghidra : `service.ts#linearDisassembler` prend `GhidraLinear`. |
+| `service.ts` listing, `x`, patch (`assemble` / `instructionsAt` / `applyBytes`) | Passent par `#linearDisassembler(projectId)` → session Ghidra. |
+| `service.ts` mode `rz>` et commandes `native` (`command/rizin-raw.ts`, `command/rizin-guard.ts`) | **Refusés** (422 `unsupported-for-engine`, table `CAPABILITIES`, G3) : ils ne démarrent rien. |
+| `emu/session.ts` | Démon Python (`python3 + démon d'émulation`), **pas rizin** : aucun processus rizin. Ouvert seulement sur demande (Debug). |
+| `inline-refs.ts` | Calcul pur sur le modèle, aucun processus. |
+| `engines/address-map.ts` | Calcul pur sur le binaire (ELF/PE), aucun processus ; ne fait que **nommer** la base `-B` de rizin. |
+| `engines/rizin-engine.ts` | Seulement pour un projet rizin (`#rzActive` refuse les projets Ghidra). |
+
+Preuve : `ps aux | grep -c [r]izin` = 0 pendant `test/ghidra-listing.it.test.ts` (Ghidra réel, import `ls-x64`).

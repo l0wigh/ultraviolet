@@ -1303,6 +1303,24 @@ export function lowerAsmInstruction(mnemonic: string, operands: string): { mnemo
 	return { mnemonic: lowerMnemonic, operands: lowerAsmOperands(operands, MNEMONIC_PREFIX_WORDS.has(lowerMnemonic)) };
 }
 
+/**
+ * Contraire de `lowerAsmInstruction`, pour l'**assembleur** de Ghidra (`assembleLine`), qui ne connaît
+ * que sa propre écriture : mnémonique et registres en majuscules, qualificatifs de taille en minuscules
+ * (`MOV RAX,qword ptr [RBP + -0x8]`). `xor eax, eax` → `XOR EAX, EAX`. Les symboles, les littéraux
+ * (`0xab`, `"…"`) et tout mot inconnu gardent leur casse exacte.
+ */
+export function upperAsmInstruction(text: string): string {
+	let first = true;
+	return text.replace(/"[^"]*"|'[^']*'|(?<![\w.])[A-Za-z_][\w.]*/g, (word) => {
+		if (!/^[A-Za-z_]/.test(word)) return word;
+		const lower = word.toLowerCase();
+		const wasFirst = first;
+		first = wasFirst && MNEMONIC_PREFIX_WORDS.has(lower); // `rep movsb` : le mot suivant est le vrai mnémonique
+		if (wasFirst || X86_64_REGISTERS.has(lower)) return word.toUpperCase();
+		return SIZE_KEYWORDS.has(lower) ? lower : word;
+	});
+}
+
 /** Texte `mnémonique opérandes` d'une ligne du modèle, en minuscules (références croisées). */
 function lowerAsmLine(line: { text?: string; mnemonic?: string }, rebasedText: string): string {
 	const mnemonic = line.mnemonic ?? "";
