@@ -61,6 +61,7 @@ import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 import { ghidraTypes, notifyTypesChanged, TYPE_DRAG_MIME } from "../api/ghidra-types";
 import { applyTypeTo, QuickApplyTypePopover } from "./QuickApplyTypePopover";
 import { StructEditorDialog } from "./StructEditor";
+import { useEditableTargetType } from "./types-target-actions";
 import {
   describeAutoStructError,
   functionAddressOfTarget,
@@ -872,6 +873,8 @@ export function RizinWorkspace({
     /** Ouvert sur une ligne du désassemblage : le groupe « Patch » s'applique. */
     asmRow?: boolean;
   } | null>(null);
+  /** G7 : type de base (éditable) de la cible du menu du C, pour « Edit type… ». */
+  const editableType = useEditableTargetType(editMenu && !editMenu.asmRow ? editMenu.target : null, capabilities);
 
   /** Nom de fonction pour « Create function here » (éditeur en place, pas de prompt). */
   const [functionNameEditor, setFunctionNameEditor] = useState<{
@@ -2754,6 +2757,13 @@ export function RizinWorkspace({
             <MenuItem key="apply-type" shortcut="T"
               onClick={() => { close(); openQuickApply(m.target, m.text, { x: m.x, y: m.y }); }}>
               Apply type…
+            </MenuItem>,
+          );
+        }
+        if (editableType) {
+          edition.push(
+            <MenuItem key="edit-type" onClick={() => { close(); setStructEditorPath(editableType.path); }}>
+              Edit type…
             </MenuItem>,
           );
         }
