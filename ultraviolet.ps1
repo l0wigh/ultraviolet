@@ -51,6 +51,17 @@ function Fail([string]$Message) {
   exit 1
 }
 
+# Appelle docker avec ErrorActionPreference='Continue' en portee locale.
+# Windows PowerShell 5.1 transforme le stderr d'une commande native en erreur
+# terminante sous 'Stop' ; on decide donc seulement par le code de sortie.
+# Renvoie @{ Code; Output } (Output = stdout+stderr).
+function Invoke-Native {
+  param([string[]]$Arguments)
+  $ErrorActionPreference = 'Continue'
+  $output = & docker @Arguments 2>&1
+  return @{ Code = $LASTEXITCODE; Output = $output }
+}
+
 # Lance docker, ou n'affiche la commande en mode -DryRun.
 function Invoke-Docker {
   param([string[]]$Arguments, [switch]$Quiet)
@@ -58,11 +69,10 @@ function Invoke-Docker {
     Say ('docker ' + ($Arguments -join ' '))
     return ''
   }
-  $output = & docker @Arguments 2>&1
-  $code = $LASTEXITCODE
-  if ($Quiet) { return @{ Code = $code; Output = $output } }
-  if ($code -ne 0) { throw "docker $($Arguments -join ' ') failed ($code): $output" }
-  return $output
+  $r = Invoke-Native -Arguments $Arguments
+  if ($Quiet) { return $r }
+  if ($r.Code -ne 0) { throw "docker $($Arguments -join ' ') failed ($($r.Code)): $($r.Output)" }
+  return $r.Output
 }
 
 # Docker existe-t-il, et le demon repond-il ?
@@ -71,23 +81,21 @@ function Require-Docker {
   if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Fail 'Docker is not installed. Install Docker Desktop (https://docs.docker.com/desktop/setup/install/windows-install/) and run this command again.'
   }
-  & docker info *> $null
-  if ($LASTEXITCODE -ne 0) {
+  if ((Invoke-Native -Arguments @('info')).Code -ne 0) {
     Fail "Docker is installed but cannot be reached. Start Docker Desktop and wait until it says 'Engine running', then run this command again."
   }
 }
 
 function Get-ContainerState {
   if ($DryRun) { return 'absent' }
-  $r = & docker inspect -f '{{.State.Status}}' $Container 2>$null
-  if ($LASTEXITCODE -ne 0) { return 'absent' }
-  return ($r | Select-Object -First 1).Trim()
+  $r = Invoke-Native -Arguments @('inspect', '-f', '{{.State.Status}}', $Container)
+  if ($r.Code -ne 0) { return 'absent' }
+  return ($r.Output | Select-Object -First 1).Trim()
 }
 
 function Test-ImageExists {
   if ($DryRun) { return $false }
-  & docker image inspect $Image *> $null
-  return ($LASTEXITCODE -eq 0)
+  return ((Invoke-Native -Arguments @('image', 'inspect', $Image)).Code -eq 0)
 }
 
 function Test-Health {
@@ -105,7 +113,7 @@ function Wait-Healthy {
     if ((Get-ContainerState) -ne 'running') {
       Write-Host ''
       Say 'Container stopped unexpectedly. Last logs:'
-      & docker logs --tail 30 $Container 2>&1
+      (Invoke-Native -Arguments @('logs', '--tail', '30', $Container)).Output | Write-Host
       return $false
     }
     Write-Host -NoNewline '.'
@@ -113,7 +121,7 @@ function Wait-Healthy {
   }
   Write-Host ''
   Say "The service did not answer on ${Url}api/uv/health within 60s. Last logs:"
-  & docker logs --tail 30 $Container 2>&1
+  (Invoke-Native -Arguments @('logs', '--tail', '30', $Container)).Output | Write-Host
   return $false
 }
 
@@ -214,7 +222,7 @@ function Cmd-Status {
   Say "image     : $Image ($imageState)"
   Say "container : $Container ($state)"
   if ($state -eq 'running') {
-    & docker stats --no-stream --format 'cpu {{.CPUPerc}}  mem {{.MemUsage}}' $Container 2>$null
+    (Invoke-Native -Arguments @('stats', '--no-stream', '--format', 'cpu {{.CPUPerc}}  mem {{.MemUsage}}', $Container)).Output | Write-Host
     if (Test-Health) {
       Say ('health    : ' + (Invoke-RestMethod -Uri ($Url + 'api/uv/health') -TimeoutSec 2 | ConvertTo-Json -Compress))
     } else {
@@ -229,6 +237,7 @@ function Cmd-Logs {
   if ((Get-ContainerState) -eq 'absent') {
     Fail "no container named '$Container'. Start it with: .\ultraviolet.ps1 start"
   }
+  $ErrorActionPreference = 'Continue'
   & docker logs -f --tail 200 $Container
 }
 
