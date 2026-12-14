@@ -2918,7 +2918,7 @@ export function RizinWorkspace({
               </MenuItem>,
             );
           }
-          if (capabilities.can("address", "reference-add")) {
+          if (capabilities.can("symbols", "reference-add")) {
             edition.push(
               <MenuItem key="add-reference" onClick={() => { close(); setAddressEditor({ type: "reference", address, target: row?.target ?? null, anchor: { x: m.x, y: m.y } }); }}>
                 Add reference…

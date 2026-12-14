@@ -664,7 +664,7 @@ export function LinearListing({
               {fm.info?.globalKind === "flag" || fm.isFunction ? "Rename label…" : "Create label…"}
             </MenuItem>,
           );
-          if (capabilities.can("address", "reference-add")) edition.push(
+          if (capabilities.can("symbols", "reference-add")) edition.push(
             <MenuItem key="g9-reference" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "reference", address: fm.address, anchor: { x: fm.x, y: fm.y } }); }}>
               Add reference…
             </MenuItem>,

@@ -115,11 +115,14 @@ export function BookmarksPanel({ epochToken, capabilities = PERMISSIVE_GATE, onG
             ↓
           </button>
         </div>
-        <Segmented
-          label="Bookmark type"
-          size="sm"
-          segments={BOOKMARK_FILTERS.map((entry) => ({ id: entry, label: entry, pressed: filter === entry, onClick: () => setFilter(entry) }))}
-        />
+        <div className="min-w-0 rounded-lg border border-border bg-well p-[2px] [&_button]:!px-1.5">
+          <Segmented
+            label="Bookmark type"
+            size="sm"
+            bare
+            segments={BOOKMARK_FILTERS.map((entry) => ({ id: entry, label: entry, pressed: filter === entry, onClick: () => setFilter(entry) }))}
+          />
+        </div>
       </div>
 
       {actionError ? (
