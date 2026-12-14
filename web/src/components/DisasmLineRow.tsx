@@ -9,12 +9,20 @@
  * listing linéaire (`LinearListing`) réutilise exactement le même rendu.
  */
 import type { MouseEvent } from "react";
-import { AsmComment } from "./AsmComment";
+import type { BookmarkType, LineComments, RepeatedFrom } from "../api/ghidra-symbols";
+import { AsmComment, AsmCommentLine, commentLines } from "./AsmComment";
+import { BookmarkGutter } from "./BookmarkGutter";
 import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
 import { formatBytes, formatIdaAddress, type DisasmRow } from "../lib/disasm";
 
 export interface DisasmLineRowProps {
   row: DisasmRow;
+  /** G9 : les cinq commentaires de la ligne (`plate`/`pre`/`post` ont leurs propres lignes). */
+  comments?: LineComments | null;
+  /** G9 : commentaires repeatable des adresses référencées par la ligne. */
+  repeatedFrom?: RepeatedFrom[] | null;
+  /** G9 : type du signet de la ligne (gouttière de 18 px, toujours réservée). */
+  bookmarkType?: BookmarkType;
   /** Ligne sélectionnée (fond + barre). */
   selected?: boolean;
   /** Ligne mise en évidence par la synchronisation C ↔ désassemblage. */
@@ -58,6 +66,9 @@ export interface DisasmLineRowProps {
 export function DisasmLineRow({
   compactAddress = false,
   row,
+  comments = null,
+  repeatedFrom = null,
+  bookmarkType,
   selected = false,
   highlighted = false,
   striped = false,
@@ -79,7 +90,7 @@ export function DisasmLineRow({
   emuCovered = false,
   emuBranch = null,
 }: DisasmLineRowProps) {
-  return (
+  const line = (
     <div
       data-row={row.address}
       data-selected={selected ? "true" : "false"}
@@ -107,6 +118,7 @@ export function DisasmLineRow({
         covered={emuCovered}
         onBreakpointMenu={onBreakpointMenu}
       />
+      <BookmarkGutter type={bookmarkType} />
       <span className="uv-asm-addr ml-2">
         {formatIdaAddress(row.section, row.address, compactAddress)}
       </span>
@@ -148,6 +160,8 @@ export function DisasmLineRow({
       ) : (
         <AsmComment
           comment={row.comment ?? null}
+          comments={comments}
+          repeatedFrom={repeatedFrom}
           ref={row.ref ?? null}
           mnemonicText={row.text}
           explain={explain}
@@ -160,5 +174,23 @@ export function DisasmLineRow({
         </span>
       ) : null}
     </div>
+  );
+  // G9 : `plate` / `pre` au-dessus et `post` au-dessous ont leurs propres lignes, sans boîte (SPEC § 1.3)
+  const above = [
+    ...(comments?.plate ? commentLines(comments.plate).map((text, at, all) => ({ kind: "plate" as const, text, first: at === 0, last: at === all.length - 1 })) : []),
+    ...(comments?.pre ? commentLines(comments.pre).map((text) => ({ kind: "pre" as const, text, first: true, last: true })) : []),
+  ];
+  const below = comments?.post ? commentLines(comments.post) : [];
+  if (above.length === 0 && below.length === 0) return line;
+  return (
+    <>
+      {above.map((entry, at) => (
+        <AsmCommentLine key={`above-${at}`} {...entry} />
+      ))}
+      {line}
+      {below.map((text, at) => (
+        <AsmCommentLine key={`below-${at}`} kind="post" text={text} />
+      ))}
+    </>
   );
 }
