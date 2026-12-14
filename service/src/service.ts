@@ -45,6 +45,45 @@ import { RizinEngine } from "./engines/rizin-engine";
 import { GhidraEngine } from "./engines/ghidra-engine";
 import { SessionError } from "./engines/ghidra-session";
 import {
+	SYMBOLS_ERROR_STATUS,
+	bookmarkAddLabel,
+	bookmarkDeleteLabel,
+	bookmarkListing,
+	bookmarkTarget,
+	buildCommentPlan,
+	buildLabelPlan,
+	commentLabel,
+	commentRange,
+	commentTarget,
+	commentsToService,
+	convertTree,
+	hexOf,
+	isLabelAction,
+	isSymbolsEntry,
+	labelEditLabel,
+	overlayComments,
+	parseBookmarkQuery,
+	parseBookmarkRequest,
+	parseCommentKind,
+	parseOutcome as parseSymbolsOutcome,
+	parseReferenceRequest,
+	readBookmark,
+	referencedAddresses,
+	readComments,
+	readReference,
+	readTree,
+	referenceAddLabel,
+	referenceDeleteLabel,
+	referenceTarget,
+	symbolsReplayPlan,
+	type Bookmark,
+	type CommentKind,
+	type LabelAction,
+	type LineComments,
+	type Reference,
+	type TreeNode,
+} from "./engines/ghidra-symbols";
+import {
 	FUNCTION_ERROR_STATUS,
 	attributeLabel,
 	attributeRequest,
@@ -1101,7 +1140,7 @@ export class UltravioletService {
 		model: GhidraModel,
 		imageBase: number,
 		base: number,
-		action: "rename" | "comment" | "retype" | "signature" | StructureAction | "restore",
+		action: EditAction,
 		target: string,
 	): string | null {
 		const address = /0x([0-9a-fA-F]+)/.exec(target);
@@ -1193,6 +1232,7 @@ export class UltravioletService {
 		if (isTypeAction(entry.action)) return this.#typesStep(activeId, direction, history, entry);
 		if (isFunctionAction(entry.action)) return this.#functionStep(activeId, direction, history, entry);
 		if (isDecompilerAction(entry.action)) return this.#decompilerStep(activeId, direction, history, entry);
+		if (isSymbolsEntry(entry)) return this.#symbolsStep(activeId, direction, history, entry);
 		const intent = direction === "undo" ? invertEdit(entry) : replayEdit(entry);
 		if (!intent) return apiError("history-conflict", "This entry cannot be replayed.", 409);
 		const context = await this.#ghidraContext();
@@ -1253,6 +1293,363 @@ export class UltravioletService {
 		this.#bumpEpoch(activeId);
 		return json({ action: intent.action, target: entry.target, value: intent.value, engine: "ghidra", code: result.code, canUndo: next.undo.length > 0, canRedo: next.redo.length > 0 });
 	}
+
+	// ------------------------------------------------------------------ symboles (G9)
+	// Contrat : `docs/CONTRACT-symbols.md`. Logique pure : `engines/ghidra-symbols.ts`. Session : `symbols.*`.
+
+	/** Projet ghidra actif prêt pour les routes de symboles, ou la réponse d'erreur (409 / 422 / 503). */
+	async #symbolsContext(): Promise<TypesContext | Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (!supports(this.#engineOf(activeId), "symbols", "tree")) {
+			return apiError("unsupported-for-engine", "Symbols, bookmarks and references are only available for ghidra projects.", 422);
+		}
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+		return { ...context, imageBase };
+	}
+
+	/** Une opération `symbols.*` ; l'erreur de la session garde son code et prend son statut dans `SYMBOLS_ERROR_STATUS`. */
+	async #symbolsCall(
+		context: { id: string; path: string },
+		op: string,
+		payload: Record<string, unknown>,
+	): Promise<Record<string, unknown> | Response> {
+		try {
+			const body = await this.#ghidraEngine().sessionOp(context.id, context.path, op, payload);
+			return body ?? apiError("session-unavailable", "The ghidra session is not available.", 503);
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			const { code, message, ...extra } = error.body as Record<string, unknown>;
+			const name = String(code);
+			return apiError(name, String(message), SYMBOLS_ERROR_STATUS[name] ?? 500, extra);
+		}
+	}
+
+	/** Adresse du service d'un texte : `0x…` tel quel, sinon nom de fonction, de nom ou de globale du modèle. */
+	#symbolsResolve(context: TypesContext, text: string): number | null {
+		if (/^0x[0-9a-fA-F]+$/.test(text)) return Number.parseInt(text.slice(2), 16);
+		if (text.length === 0 || /^0x/i.test(text)) return null;
+		const candidates: Array<{ name: string; raw: string }> = [
+			...context.model.functions.map((entry) => ({ name: entry.name, raw: entry.entry })),
+			...context.model.names.map((entry) => ({ name: entry.name, raw: entry.address })),
+			...context.model.globals.map((entry) => ({ name: entry.name, raw: entry.address })),
+		];
+		for (const candidate of candidates) {
+			if (candidate.name !== text) continue;
+			const raw = parseHex(candidate.raw);
+			if (raw !== null) return toServiceAddress(context.model, context.map, raw);
+		}
+		return null;
+	}
+
+	/** Ce que l'écriture change dans le reste du service : labels et références → ré-export ; commentaire → C invalidé. */
+	async #symbolsRefresh(context: TypesContext, scope: "label" | "comment" | "bookmark" | "reference", ghidraAddress: string): Promise<void> {
+		const engine = this.#ghidraEngine();
+		if (scope === "bookmark") return;
+		if (scope === "comment") {
+			if (!engine.invalidateDecompiled(context.id, context.path, ghidraAddress)) await engine.reexport(context.id, context.path);
+			return;
+		}
+		await engine.reexport(context.id, context.path);
+	}
+
+	/**
+	 * Une écriture de session = une transaction = une entrée de journal (`before` / `after` opaques) + époque.
+	 * Valeur identique : ni ré-export, ni entrée, ni époque.
+	 */
+	async #symbolsWrite(
+		context: TypesContext,
+		op: string,
+		payload: Record<string, unknown>,
+		scope: "label" | "comment" | "bookmark" | "reference",
+		ghidraAddress: string,
+		journal: (outcome: { before: string; after: string }, result: Record<string, unknown>) => { action: EditAction; target: string; label: string },
+	): Promise<Response | { result: Record<string, unknown>; outcome: { before: string; after: string }; entry: { action: EditAction; target: string; label: string }; changed: boolean }> {
+		const result = await this.#symbolsCall(context, op, payload);
+		if (result instanceof Response) return result;
+		const outcome = parseSymbolsOutcome(result);
+		if (!outcome) return apiError("invalid-response", "The symbols session returned an unreadable result.", 502);
+		const entry = journal(outcome, result);
+		const changed = outcome.before !== outcome.after;
+		if (changed) {
+			await this.#symbolsRefresh(context, scope, ghidraAddress);
+			this.#history.save(
+				context.id,
+				pushEdit(
+					this.#history.load(context.id),
+					journalEntry({ ...entry, before: outcome.before, after: outcome.after, at: new Date().toISOString() }),
+				),
+			);
+			this.#bumpEpoch(context.id);
+		}
+		return { result, outcome, entry, changed };
+	}
+
+	/** `POST /api/uv/edits` `create-name` / `rename-flag` / `rename-global` / `delete-name` (ghidra). Session : `symbols.label*`. */
+	async #symbolsLabelEdit(action: LabelAction, target: string, value: string): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const plan = buildLabelPlan(action, target, value, (address) => serviceToGhidra(address, context.imageBase, context.map.base));
+		if (!plan.ok) return apiError(plan.code, plan.message, plan.status);
+		const written = await this.#symbolsWrite(context, plan.op, plan.payload, "label", String(plan.payload.address), (outcome, result) => ({
+			action,
+			target: `/address/${plan.address}`,
+			label: labelEditLabel(action, { ...outcome, name: typeof result.name === "string" ? result.name : value }),
+		}));
+		if (written instanceof Response) return written;
+		return json({
+			action,
+			target: written.entry.target,
+			before: written.outcome.before,
+			after: written.outcome.after,
+			engine: "ghidra",
+			code: null,
+			...this.#ghidraState(context.id),
+		});
+	}
+
+	/** `POST /api/uv/edits` `comment` sur `/address/0x…` (ghidra, tous les `kind`). Session : `symbols.comment`. */
+	async #symbolsCommentEdit(target: string, value: string, kind: CommentKind): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const plan = buildCommentPlan(target, value, kind, (address) => serviceToGhidra(address, context.imageBase, context.map.base));
+		if (!plan.ok) return apiError(plan.code, plan.message, plan.status);
+		const written = await this.#symbolsWrite(context, plan.op, plan.payload, "comment", String(plan.payload.address), () => ({
+			action: "comment",
+			target: commentTarget(plan.address, kind),
+			label: commentLabel(kind, plan.address),
+		}));
+		if (written instanceof Response) return written;
+		return json({
+			action: "comment",
+			target: written.entry.target,
+			before: written.outcome.before,
+			after: written.outcome.after,
+			engine: "ghidra",
+			code: null,
+			...this.#ghidraState(context.id),
+		});
+	}
+
+	/** Annule / rétablit une entrée G9 : la session rétablit le côté voulu (`symbols.restore`), opaque. */
+	async #symbolsStep(activeId: string, direction: "undo" | "redo", history: { undo: Edit[]; redo: Edit[] }, entry: Edit): Promise<Response> {
+		const plan = symbolsReplayPlan(entry, direction);
+		if (!plan) return apiError("history-conflict", "This entry cannot be replayed.", 409);
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const address = serviceToGhidra(plan.address, context.imageBase, context.map.base);
+		const to = plan.to === undefined ? undefined : serviceToGhidra(plan.to, context.imageBase, context.map.base);
+		if (address === null || to === null) return apiError("history-conflict", "The address of this entry is not valid any more.", 409);
+		const result = await this.#symbolsCall(context, "symbols.restore", { ...plan.payload, address, ...(to === undefined ? {} : { to }) });
+		if (result instanceof Response) return result;
+		await this.#symbolsRefresh(context, plan.scope, address);
+		const next =
+			direction === "undo"
+				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
+				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
+		this.#history.save(activeId, next);
+		this.#bumpEpoch(activeId);
+		return json({
+			action: entry.action,
+			target: entry.target,
+			...(typeof result.before === "string" ? { before: result.before } : {}),
+			...(typeof result.after === "string" ? { after: result.after } : {}),
+			engine: "ghidra",
+			code: null,
+			...this.#ghidraState(activeId),
+		});
+	}
+
+	/** Adresses d'un signet de la session → adresses du service. */
+	#symbolsBookmark(context: TypesContext, value: unknown): Bookmark | null {
+		const bookmark = readBookmark(value);
+		return bookmark ? { ...bookmark, address: ghidraToService(bookmark.address, context.imageBase, context.map.base) } : null;
+	}
+
+	/** `GET /api/uv/symbols/tree` — arbre des symboles, en cache par époque. Session : `symbols.tree`. */
+	async symbolsTree(): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const epoch = this.#ghidraEpochs.get(context.id) ?? 0;
+		const cached = this.#symbolsTrees.get(context.id);
+		if (cached && cached.epoch === epoch) return json({ epoch, engine: "ghidra", root: cached.root, truncated: cached.truncated });
+		const result = await this.#symbolsCall(context, "symbols.tree", {});
+		if (result instanceof Response) return result;
+		const tree = readTree(result);
+		if (!tree) return apiError("invalid-response", "The symbols session returned an unreadable tree.", 502);
+		const root = convertTree(tree.root, (address) => ghidraToService(address, context.imageBase, context.map.base));
+		this.#symbolsTrees.set(context.id, { epoch, root, truncated: tree.truncated });
+		return json({ epoch, engine: "ghidra", root, truncated: tree.truncated });
+	}
+	#symbolsTrees = new Map<string, { epoch: number; root: TreeNode; truncated: boolean }>();
+
+	/** `GET /api/uv/bookmarks?type=&category=` — signets triés, compteurs sur la liste complète. Session : `symbols.bookmarks`. */
+	async bookmarksList(params: URLSearchParams): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const query = parseBookmarkQuery(params);
+		if (!query.ok) return apiError(query.code, query.message, query.status);
+		const result = await this.#symbolsCall(context, "symbols.bookmarks", {});
+		if (result instanceof Response) return result;
+		const all = (Array.isArray(result.bookmarks) ? result.bookmarks : [])
+			.map((value) => this.#symbolsBookmark(context, value))
+			.filter((bookmark): bookmark is Bookmark => bookmark !== null);
+		const { type, category } = query;
+		const listing = bookmarkListing(all, { ...(type === undefined ? {} : { type }), ...(category === undefined ? {} : { category }) });
+		return json({ epoch: this.#ghidraEpochs.get(context.id) ?? 0, engine: "ghidra", ...listing });
+	}
+
+	/** `POST /api/uv/bookmarks` — pose un signet (`201`) ou en remplace un identique (`200`). Session : `symbols.bookmarkAdd`. */
+	async bookmarksAdd(request: Request): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		const parsed = parseBookmarkRequest(body, (text) => this.#symbolsResolve(context, text));
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		const address = serviceToGhidra(parsed.address, context.imageBase, context.map.base);
+		if (address === null) return apiError("invalid-address", `Invalid address "${parsed.address}": expected hex address or known symbol.`, 400);
+		const written = await this.#symbolsWrite(
+			context,
+			"symbols.bookmarkAdd",
+			{ address, type: parsed.type, category: parsed.category, comment: parsed.comment },
+			"bookmark",
+			address,
+			() => ({ action: "bookmark-add", target: bookmarkTarget(parsed.address), label: bookmarkAddLabel(parsed.type, parsed.address) }),
+		);
+		if (written instanceof Response) return written;
+		const bookmark = this.#symbolsBookmark(context, written.result.bookmark);
+		if (!bookmark) return apiError("invalid-response", "The symbols session returned an unreadable bookmark.", 502);
+		return json({ bookmark, ...this.#ghidraState(context.id) }, written.outcome.before === "" ? 201 : 200);
+	}
+
+	/** `DELETE /api/uv/bookmarks?id=` — retire un signet modifiable. Session : `symbols.bookmarkDelete`. */
+	// `bookmarkId` et non `id` : `id` est l'identifiant de requête du protocole de session (écart au contrat, voir le rapport).
+	async bookmarksDelete(params: URLSearchParams): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const id = params.get("id");
+		if (!id) return apiError("invalid-request", "A bookmark id is required.", 400);
+		const written = await this.#symbolsWrite(context, "symbols.bookmarkDelete", { bookmarkId: id }, "bookmark", "0x0", (_outcome, result) => {
+			const bookmark = this.#symbolsBookmark(context, result.bookmark);
+			return {
+				action: "bookmark-delete",
+				target: bookmarkTarget(bookmark?.address ?? "0x0"),
+				label: bookmarkDeleteLabel(bookmark?.type ?? "Note", bookmark?.address ?? "0x0"),
+			};
+		});
+		if (written instanceof Response) return written;
+		const bookmark = this.#symbolsBookmark(context, written.result.bookmark);
+		if (!bookmark) return apiError("invalid-response", "The symbols session returned an unreadable bookmark.", 502);
+		return json({ bookmark, ...this.#ghidraState(context.id) });
+	}
+
+	/** Référence de la session → adresses du service. */
+	#symbolsReference(context: TypesContext, value: unknown): Reference | null {
+		const reference = readReference(value);
+		return reference
+			? {
+					...reference,
+					from: ghidraToService(reference.from, context.imageBase, context.map.base),
+					to: ghidraToService(reference.to, context.imageBase, context.map.base),
+				}
+			: null;
+	}
+
+	/** `POST /api/uv/references` — ajoute une référence manuelle. Session : `symbols.refAdd`. */
+	async referencesAdd(request: Request): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const body = await this.#typesBody(request);
+		if (body instanceof Response) return body;
+		const parsed = parseReferenceRequest(body, (text) => this.#symbolsResolve(context, text), true);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		const from = serviceToGhidra(parsed.from, context.imageBase, context.map.base);
+		const to = serviceToGhidra(parsed.to, context.imageBase, context.map.base);
+		if (from === null || to === null) return apiError("invalid-address", "Invalid address: expected hex address or known symbol.", 400);
+		const written = await this.#symbolsWrite(
+			context,
+			"symbols.refAdd",
+			{ from, to, type: parsed.type, operandIndex: parsed.operandIndex },
+			"reference",
+			from,
+			() => ({
+				action: "reference-add",
+				target: referenceTarget(parsed.from, parsed.to, parsed.operandIndex),
+				label: referenceAddLabel(parsed.type ?? "data", parsed.from, parsed.to),
+			}),
+		);
+		if (written instanceof Response) return written;
+		const reference = this.#symbolsReference(context, written.result.reference);
+		if (!reference) return apiError("invalid-response", "The symbols session returned an unreadable reference.", 502);
+		return json({ reference, ...this.#ghidraState(context.id) }, 201);
+	}
+
+	/** `DELETE /api/uv/references?from=&to=&operandIndex=` — retire une référence manuelle. Session : `symbols.refDelete`. */
+	async referencesDelete(params: URLSearchParams): Promise<Response> {
+		const context = await this.#symbolsContext();
+		if (context instanceof Response) return context;
+		const parsed = parseReferenceRequest(
+			{ from: params.get("from") ?? undefined, to: params.get("to") ?? undefined, operandIndex: params.get("operandIndex") ?? undefined },
+			(text) => this.#symbolsResolve(context, text),
+			false,
+		);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		const from = serviceToGhidra(parsed.from, context.imageBase, context.map.base);
+		const to = serviceToGhidra(parsed.to, context.imageBase, context.map.base);
+		if (from === null || to === null) return apiError("invalid-address", "Invalid address: expected hex address or known symbol.", 400);
+		const written = await this.#symbolsWrite(
+			context,
+			"symbols.refDelete",
+			{ from, to, operandIndex: parsed.operandIndex },
+			"reference",
+			from,
+			(_outcome, result) => ({
+				action: "reference-delete",
+				target: referenceTarget(parsed.from, parsed.to, parsed.operandIndex),
+				label: referenceDeleteLabel(readReference(result.reference)?.type ?? "data", parsed.from, parsed.to),
+			}),
+		);
+		if (written instanceof Response) return written;
+		const reference = this.#symbolsReference(context, written.result.reference);
+		if (!reference) return apiError("invalid-response", "The symbols session returned an unreadable reference.", 502);
+		return json({ reference, ...this.#ghidraState(context.id) });
+	}
+
+	/**
+	 * Commentaires lus en direct pour des lignes d'ASM (`symbols.comments`, une requête par appel). Session indisponible,
+	 * adresse hors modèle, réponse illisible : table vide, jamais d'erreur (les champs sont simplement absents).
+	 */
+	async #commentsOverlay(
+		context: { id: string; path: string; model: GhidraModel; map: ReturnType<typeof buildAddressMap> },
+		rawLines: Array<{ address: number; referenced: number[] }>,
+	): Promise<Map<number, LineComments>> {
+		let lines = rawLines;
+		try {
+			const imageBase = imageBaseOf(context.model);
+			// Un littéral d'opérande (`0x1`) n'est une référence que s'il tombe dans un segment chargé.
+			const mapped = context.map;
+			lines = lines.map((line) => ({
+				address: line.address,
+				referenced: line.referenced.filter((address) => ghidraSectionAt(context.model, mapped, address) !== ""),
+			}));
+			const range = commentRange(lines);
+			if (imageBase === null || range === null) return new Map();
+			const from = serviceToGhidra(hexOf(range.from), imageBase, context.map.base);
+			const to = serviceToGhidra(hexOf(range.to), imageBase, context.map.base);
+			if (from === null || to === null) return new Map();
+			const body = await this.#ghidraEngine().sessionOp(context.id, context.path, "symbols.comments", { from, to });
+			const entries = readComments(body);
+			if (entries === null) return new Map();
+			return overlayComments(lines, commentsToService(entries, (address) => ghidraToService(address, imageBase, context.map.base)));
+		} catch {
+			return new Map();
+		}
+	}
+
 
 	// ------------------------------------------------------------------ Data Type Manager (G6)
 	// Contrat : `docs/CONTRACT-types.md`, section ghidra. Logique pure : `engines/ghidra-types.ts`.
@@ -4691,12 +5088,13 @@ export class UltravioletService {
 		if (typeof body !== "object" || body === null) {
 			return apiError("invalid-request", "The body must be a JSON object.", 400);
 		}
-		const { action, target, value, token, constant } = body as {
+		const { action, target, value, token, constant, kind } = body as {
 			action?: unknown;
 			target?: unknown;
 			value?: unknown;
 			token?: unknown;
 			constant?: unknown;
+			kind?: unknown;
 		};
 		const decompilerAction = typeof action === "string" && isDecompilerAction(action);
 		const structuralAction = typeof action === "string" && isStructureAction(action);
@@ -4709,12 +5107,37 @@ export class UltravioletService {
 			action === "delete-global" ||
 			action === "rename-flag";
 		const typeAction = action === "create-type" || action === "edit-type" || action === "delete-type";
-		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction && !typeAction && !decompilerAction) {
+		// G9 : `create-name` / `delete-name` (labels). Les signets et les références ont leurs routes (`/bookmarks`, `/references`).
+		const labelAction = action === "create-name" || action === "delete-name";
+		if (action === "bookmark-add" || action === "bookmark-delete" || action === "reference-add" || action === "reference-delete") {
+			return apiError("unsupported-target", `Action "${action}" goes through /api/uv/${action.startsWith("bookmark") ? "bookmarks" : "references"}, not /api/uv/edits.`, 422);
+		}
+		if (action !== "rename" && action !== "comment" && action !== "retype" && action !== "signature" && !structuralAction && !functionAction && !globalAction && !typeAction && !decompilerAction && !labelAction) {
 			return apiError(
 				"unsupported-target",
-				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, inline, varargs, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag, create-type, edit-type, delete-type, convert, equate, split-var, merge-vars, call-override).`,
+				`Action "${String(action)}" is not supported in this release (rename, comment, retype, signature, create-function, delete-function, disassemble, undefine, define-data, define-string, set-cc, noreturn, clear-noreturn, inline, varargs, create-global, convert-global, rename-global, retype-global, delete-global, rename-flag, create-type, edit-type, delete-type, convert, equate, split-var, merge-vars, call-override, create-name, delete-name).`,
 				422,
 			);
+		}
+		// Commentaire typé (G9) : `kind` n'existe que pour ghidra ; rizin ne connaît que `eol`.
+		let commentKind: CommentKind = "eol";
+		if (action === "comment" && kind !== undefined) {
+			const parsedKind = parseCommentKind(kind);
+			if (parsedKind === null) return apiError("invalid-kind", `The comment kind must be one of eol, pre, post, plate, repeatable.`, 400);
+			if (parsedKind !== "eol" && !supports(this.#engineOf(activeId), "symbols", "comment-kinds")) {
+				return apiError("unsupported-for-engine", `Comment kind "${parsedKind}" is not available for the ${this.#engineOf(activeId)} engine.`, 422);
+			}
+			commentKind = parsedKind;
+		}
+		if (labelAction) {
+			const engine = this.#engineOf(activeId);
+			if (!supports(engine, "address", action)) {
+				return apiError("unsupported-for-engine", `"${action}" is not available for the ${engine} engine.`, 422);
+			}
+			if (typeof target !== "string" || target.length === 0) return apiError("invalid-request", "A target is required.", 400);
+			const name = value === undefined && action === "delete-name" ? "" : value;
+			if (typeof name !== "string") return apiError("invalid-request", "A value is required.", 400);
+			return this.#symbolsLabelEdit(action, target, name);
 		}
 		// Opérations structurelles : par moteur, selon ce que le moteur sait faire.
 		// Ce que chaque moteur accepte : `CAPABILITIES` (`capabilities.ts`). Aujourd'hui, rizin
@@ -4776,6 +5199,10 @@ export class UltravioletService {
 				return apiError("invalid-request", "The target must be a PTML location string.", 400);
 			}
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			// ghidra (G9) : `rename-global` / `rename-flag` renomment le label (`symbols.labelRename`).
+			if (this.#engineOf(activeId) === "ghidra" && (action === "rename-global" || action === "rename-flag")) {
+				return this.#symbolsLabelEdit(action, target, value);
+			}
 			const active = this.#rzActive();
 			if (active instanceof Response) return active;
 			const parsed = this.#rzParseTarget(target);
@@ -4835,6 +5262,13 @@ export class UltravioletService {
 				return apiError("invalid-request", "A target is required.", 400);
 			}
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+			// Commentaire d'adresse : toujours via `symbols.comment` (G9) — le vrai commentaire d'avant, tous les `kind`.
+			if (action === "comment" && target.startsWith("/address/")) {
+				return this.#symbolsCommentEdit(target, value, commentKind);
+			}
+			if (action === "comment" && commentKind !== "eol") {
+				return apiError("unsupported-target", `Comment kind "${commentKind}" only applies to /address/0x… targets.`, 422);
+			}
 			return this.#ghidraApply(activeId, action, target, value);
 		}
 		if (typeof target !== "string" || target.length === 0) {
@@ -5610,7 +6044,22 @@ export class UltravioletService {
 			if (context instanceof Response) return context;
 			const disasm = ghidraDisasm(context.model, context.map, functionParam);
 			if (!disasm) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-			return json(disasm);
+			// G9 : commentaires d'adresse (cinq champs distincts), lus en direct ; session absente → champs absents.
+			const overlay = await this.#commentsOverlay(
+				context,
+				disasm.instructions.map((instruction) => ({
+					address: Number.parseInt(instruction.address.replace(/^0x/, ""), 16),
+					referenced: referencedAddresses(`${instruction.operands} ${instruction.target ?? ""}`),
+				})),
+			);
+			if (overlay.size === 0) return json(disasm);
+			return json({
+				...disasm,
+				instructions: disasm.instructions.map((instruction) => {
+					const extra = overlay.get(Number.parseInt(instruction.address.replace(/^0x/, ""), 16));
+					return extra ? { ...instruction, ...extra } : instruction;
+				}),
+			});
 		}
 		const active = this.#rzActive();
 		if (active instanceof Response) return active;
@@ -6003,6 +6452,20 @@ export class UltravioletService {
 		}
 		const names = await this.#linearNames();
 		const functions = await this.#linearRanges(activeId);
+		// G9 : commentaires d'adresse (ghidra seulement) ; contexte ou session indisponibles → aucun champ ajouté.
+		let overlay = new Map<number, LineComments>();
+		if (this.#engineOf(activeId) === "ghidra") {
+			const context = await this.#ghidraContext().catch(() => null);
+			if (context && !(context instanceof Response)) {
+				overlay = await this.#commentsOverlay(
+					context,
+					rawLines.map((line) => ({
+						address: Number.parseInt(line.address.replace(/^0x/, ""), 16),
+						referenced: referencedAddresses(line.disasm),
+					})),
+				);
+			}
+		}
 		const lines = rawLines.map((line) => {
 			const lineAddress = Number.parseInt(line.address.replace(/^0x/, ""), 16);
 			// Bornes **incluses** : une fonction couvre ses instructions, pas un
@@ -6022,6 +6485,7 @@ export class UltravioletService {
 				disasm,
 				function: owner?.id ?? null,
 				kind: line.kind ?? (line.code ? "code" : "undefined"),
+				...(overlay.get(lineAddress) ?? {}),
 			};
 		});
 		return json({ epoch: 0, engine: this.#engineOf(activeId), address: raw, lines });
@@ -6038,12 +6502,20 @@ export class UltravioletService {
 			if (context instanceof Response) return context;
 			const disasm = ghidraDisasm(context.model, context.map, functionParam);
 			if (!disasm) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+			const overlay = await this.#commentsOverlay(
+				context,
+				disasm.instructions.map((instruction) => ({
+					address: Number.parseInt(instruction.address.replace(/^0x/, ""), 16),
+					referenced: referencedAddresses(`${instruction.operands} ${instruction.target ?? ""}`),
+				})),
+			);
 			const lines = disasm.instructions.map((instruction) => {
 				const address = Number.parseInt(instruction.address.replace(/^0x/, ""), 16);
 				return {
 					address: instruction.address,
 					section: ghidraSectionAt(context.model, context.map, address),
 					bytes: instruction.bytes,
+					...(overlay.get(address) ?? {}),
 				};
 			});
 			return json({ epoch: 0, engine: "ghidra", function: disasm.function, lines });
@@ -6110,7 +6582,14 @@ export class UltravioletService {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
 			const refs = ghidraAddressRefs(context.model, context.map, parsed);
-			return json({ epoch: 0, engine: "ghidra", address: `0x${parsed.toString(16)}`, refs });
+			// G9 : commentaire repeatable de l'adresse demandée, répété sur chaque ligne (session absente : champ absent).
+			const repeatable = refs.length === 0 ? undefined : (await this.#commentsOverlay(context, [{ address: parsed, referenced: [] }])).get(parsed)?.comments?.repeatable;
+			return json({
+				epoch: 0,
+				engine: "ghidra",
+				address: `0x${parsed.toString(16)}`,
+				refs: repeatable === undefined ? refs : refs.map((ref) => ({ ...ref, comment: repeatable })),
+			});
 		}
 		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);

@@ -9,6 +9,7 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DecompilerError, FakeDecompilerStore, decompilerFile } from "./ghidra-decompiler-fake-store";
+import { FakeSymbolsStore, SymbolsError, symbolsFile } from "./ghidra-symbols-fake-store";
 import { FakeFunctionStore, FunctionError, functionFile } from "./ghidra-function-fake-store";
 import { FakeTypeStore, TypeError_, typesFile } from "./ghidra-types-fake-store";
 
@@ -77,6 +78,8 @@ const typeStore = new FakeTypeStore(typesFile(stateDir));
 const functionStore = new FakeFunctionStore(functionFile(stateDir));
 // Décompilateur avancé simulé (bloc G8) : même persistance.
 const decompilerStore = new FakeDecompilerStore(decompilerFile(stateDir));
+// Symboles, signets et références simulés (bloc G9) : même persistance.
+const symbolsStore = new FakeSymbolsStore(symbolsFile(stateDir));
 const note = (line: string) => appendFileSync(join(stateDir, "calls.log"), `${line}\n`);
 
 if (args.includes("UvServer.java")) {
@@ -181,6 +184,14 @@ if (args.includes("UvServer.java")) {
 					reply(true, decompilerStore.handle(request.op, request as unknown as Record<string, unknown>));
 				} catch (error) {
 					if (!(error instanceof DecompilerError)) throw error;
+					reply(false, { code: error.code, message: error.message });
+				}
+			} else if (request.op.startsWith("symbols.")) {
+				note(`${request.op} ${JSON.stringify(request)}`);
+				try {
+					reply(true, symbolsStore.handle(request.op, request as unknown as Record<string, unknown>));
+				} catch (error) {
+					if (!(error instanceof SymbolsError)) throw error;
 					reply(false, { code: error.code, message: error.message });
 				}
 			} else if (request.op.startsWith("types.")) {

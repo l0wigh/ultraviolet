@@ -17,7 +17,7 @@
 import type { EngineName } from "./engines/engine";
 
 /** Famille de cible, telle que l'interface la manipule (voir le contrat pour la correspondance avec les cibles PTML). */
-export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command";
+export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols";
 
 export type EngineCapabilities = Record<CapabilityFamily, readonly string[]>;
 
@@ -35,6 +35,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		decompiler: ["options"],
 		// `uv` : langage uv ; `native` : commandes rizin gardées (`rz …`) ; `rz` : le mode `rz>`
 		command: ["uv", "native", "rz"],
+		// G9 : arbre, bookmarks, références manuelles et types de commentaire sont propres à Ghidra.
+		symbols: [],
 	},
 	ghidra: {
 		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
@@ -56,16 +58,20 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		],
 		// G8 (`docs/CONTRACT-decompiler-advanced.md`) : `split-var` et `merge-vars` (`POST /edits`, jeton `t<index>` du C).
 		"local-variable": ["rename", "retype", "split-var", "merge-vars"],
-		// ghidra édite une globale par sa cible `/global/0x…` avec les actions génériques
-		global: ["rename", "retype"],
+		// ghidra édite une globale par sa cible `/global/0x…` avec les actions génériques ; G9 : `rename-global` /
+		// `rename-flag` (cible `/address/0x…`) renomment le label (`symbols.labelRename`)
+		global: ["rename", "retype", "rename-global", "rename-flag"],
 		segment: ["rename"],
 		// G8 : `convert` / `equate` sur un opérande scalaire, `call-override` sur une instruction d'appel.
-		address: ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"],
+		address: ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override", "create-name", "delete-name", "rename-flag"],
 		// Data Type Manager (G6, `docs/CONTRACT-types.md`) : pas de `info` (`GET /api/uv/rizin/type` est propre à Rizin)
 		type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
 		// G8 : `GET` et `PUT /api/uv/decompiler/options`, `GET /api/uv/decompile/slice`. `rizin/options` reste propre à Rizin.
 		decompiler: ["options", "slice"],
 		command: ["uv"],
+		// G9 (`docs/CONTRACT-symbols.md`) : `GET /symbols/tree`, `GET`/`POST`/`DELETE /bookmarks`, `POST`/`DELETE /references`,
+		// et `kind` du commentaire d'adresse (`comment-kinds`).
+		symbols: ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
 	},
 };
 

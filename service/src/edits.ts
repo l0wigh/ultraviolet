@@ -13,6 +13,7 @@ import { buildTypeObject, formatTypeObject, parseTypeExpression, type TypeObject
 import { dirname, join } from "node:path";
 import type { DecompilerAction } from "./engines/ghidra-decompiler";
 import type { FunctionAction } from "./engines/ghidra-function";
+import type { SymbolsAction } from "./engines/ghidra-symbols";
 import type { TypeAction } from "./engines/ghidra-types";
 
 export type EditAction =
@@ -34,7 +35,11 @@ export type EditAction =
 	// Attributs de fonction et frame de pile ghidra (`docs/CONTRACT-function-attrs.md`, bloc G7).
 	| FunctionAction
 	// Décompileur avancé ghidra (`docs/CONTRACT-decompiler-advanced.md`, bloc G8).
-	| DecompilerAction;
+	| DecompilerAction
+	// Symboles ghidra (`docs/CONTRACT-symbols.md`, bloc G9) : labels (`rename-flag` / `rename-global` ghidra aussi), bookmarks, références.
+	| SymbolsAction
+	| "rename-flag"
+	| "rename-global";
 
 /** Entrée d'historique (docs/CONTRACT-edit.md). */
 export interface Edit {

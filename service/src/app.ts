@@ -52,6 +52,10 @@ const GH_COVERED = new Set([
 	// Décompileur avancé (G8) : propre à ghidra, répond 422 `unsupported-for-engine` pour rizin.
 	"/api/uv/decompiler/options",
 	"/api/uv/decompile/slice",
+	// Symboles, signets et références manuelles (G9) : propres à ghidra, 422 `unsupported-for-engine` pour rizin.
+	"/api/uv/symbols/tree",
+	"/api/uv/bookmarks",
+	"/api/uv/references",
 	"/api/uv/capabilities",
 	"/api/uv/rz/decompile",
 	"/api/uv/rz/disasm",
@@ -105,6 +109,10 @@ const RZ_COVERED = new Set([
 	// Décompileur avancé (G8) : propre à ghidra, répond 422 `unsupported-for-engine` pour rizin.
 	"/api/uv/decompiler/options",
 	"/api/uv/decompile/slice",
+	// Symboles, signets et références manuelles (G9) : propres à ghidra, 422 `unsupported-for-engine` pour rizin.
+	"/api/uv/symbols/tree",
+	"/api/uv/bookmarks",
+	"/api/uv/references",
 	"/api/uv/capabilities",
 	"/api/uv/rz/disasm",
 	"/api/uv/rz/decompile",
@@ -464,6 +472,21 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/decompiler/options") {
 				if (method === "GET") return service.decompilerOptions();
 				if (method === "PUT") return service.setDecompilerOptions(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/symbols/tree") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.symbolsTree();
+			}
+			if (path === "/api/uv/bookmarks") {
+				if (method === "GET") return service.bookmarksList(url.searchParams);
+				if (method === "POST") return service.bookmarksAdd(request);
+				if (method === "DELETE") return service.bookmarksDelete(url.searchParams);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/references") {
+				if (method === "POST") return service.referencesAdd(request);
+				if (method === "DELETE") return service.referencesDelete(url.searchParams);
 				return apiError("method-not-allowed", "Method not allowed", 405);
 			}
 			if (path === "/api/uv/decompile/slice") {
