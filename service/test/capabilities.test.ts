@@ -23,12 +23,12 @@ const RIZIN = {
 
 const GHIDRA = {
 	function: ["rename", "comment", "signature", "create-function", "delete-function", "set-cc", "noreturn", "clear-noreturn", "inline", "varargs", "attributes", "frame", "edit-frame"],
-	"local-variable": ["rename", "retype"],
+	"local-variable": ["rename", "retype", "split-var", "merge-vars"],
 	global: ["rename", "retype"],
 	segment: ["rename"],
-	address: ["comment", "disassemble", "undefine", "define-data", "define-string"],
+	address: ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"],
 	type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
-	decompiler: [],
+	decompiler: ["options", "slice"],
 	command: ["uv"],
 };
 
@@ -85,7 +85,9 @@ describe("supports(engine, family, action)", () => {
 		expect(supports("rizin", "type", "create-type")).toBe(true);
 		expect(supports("ghidra", "command", "rz")).toBe(false);
 		expect(supports("ghidra", "command", "uv")).toBe(true);
-		expect(supports("ghidra", "decompiler", "options")).toBe(false);
+		expect(supports("ghidra", "decompiler", "options")).toBe(true); // G8 : /decompiler/options
+		expect(supports("ghidra", "decompiler", "slice")).toBe(true);
+		expect(supports("rizin", "decompiler", "slice")).toBe(false);
 	});
 
 	test("famille ou action inconnue : faux, jamais d'exception", () => {

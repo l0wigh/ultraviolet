@@ -49,6 +49,9 @@ const GH_COVERED = new Set([
 	"/api/uv/rizin/function",
 	"/api/uv/rizin/type",
 	"/api/uv/rizin/options",
+	// Décompileur avancé (G8) : propre à ghidra, répond 422 `unsupported-for-engine` pour rizin.
+	"/api/uv/decompiler/options",
+	"/api/uv/decompile/slice",
 	"/api/uv/capabilities",
 	"/api/uv/rz/decompile",
 	"/api/uv/rz/disasm",
@@ -99,6 +102,9 @@ const RZ_COVERED = new Set([
 	"/api/uv/rizin/function",
 	"/api/uv/rizin/type",
 	"/api/uv/rizin/options",
+	// Décompileur avancé (G8) : propre à ghidra, répond 422 `unsupported-for-engine` pour rizin.
+	"/api/uv/decompiler/options",
+	"/api/uv/decompile/slice",
 	"/api/uv/capabilities",
 	"/api/uv/rz/disasm",
 	"/api/uv/rz/decompile",
@@ -454,6 +460,15 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/rizin/type") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.rizinTypeInfo(url.searchParams.get("name"));
+			}
+			if (path === "/api/uv/decompiler/options") {
+				if (method === "GET") return service.decompilerOptions();
+				if (method === "PUT") return service.setDecompilerOptions(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/decompile/slice") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.decompileSlice(url.searchParams);
 			}
 			if (path === "/api/uv/rizin/options") {
 				if (method === "GET") return service.rizinOptions();
