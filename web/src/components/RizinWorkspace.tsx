@@ -61,6 +61,7 @@ import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 import { ghidraTypes, notifyTypesChanged, TYPE_DRAG_MIME } from "../api/ghidra-types";
 import { applyTypeTo, QuickApplyTypePopover } from "./QuickApplyTypePopover";
 import { StructEditorDialog } from "./StructEditor";
+import { ghidraFunctionMenuItems, useFunctionPanel, useGhidraFunctionMenu } from "./function-panel-host";
 import {
   describeAutoStructError,
   functionAddressOfTarget,
@@ -1160,6 +1161,16 @@ export function RizinWorkspace({
     [onEdit],
   );
 
+  // G7 : panneau Function (touche F) et état de la fonction du menu côté Ghidra (`function-panel-host`)
+  const functionPanel = useFunctionPanel({
+    functionId,
+    functionName,
+    capabilities,
+    refreshKey: epochToken,
+    openSignatureEditor: (target, name) => void openEditor("signature", target, name),
+  });
+  const ghidraMenu = useGhidraFunctionMenu(editMenu?.target ?? null, capabilities);
+
   /** « Create function here » : nom dans l'éditeur en place (pas de prompt natif). */
   const loadTypes = useCallback(
     async () => service.getTypes().then((payload) => payload.types).catch(() => [] as TypeEntry[]),
@@ -1702,6 +1713,11 @@ export function RizinWorkspace({
           event.preventDefault();
           openQuickApply(selectedSpan, document.querySelector<HTMLElement>(`[data-span-target="${selectedSpan}"]`)?.textContent ?? null);
           return;
+        case "f":
+        case "F":
+          // G7 : panneau Function de la fonction courante (Ghidra, capacité `attributes`)
+          functionPanel.handleKey(event);
+          return;
         case "Tab":
           event.preventDefault();
           void switchView();
@@ -1725,6 +1741,7 @@ export function RizinWorkspace({
   }, [
     addressXrefs,
     capabilities,
+    functionPanel,
     highlight,
     openQuickApply,
     selectedSpan,
@@ -2670,6 +2687,7 @@ export function RizinWorkspace({
         />
       ) : null}
       {structEditorPath ? <StructEditorDialog path={structEditorPath} onClose={() => setStructEditorPath(null)} /> : null}
+      {functionPanel.element}
       {editMenu ? (() => {
         const m = editMenu;
         const isAddress = m.target.startsWith("/address/");
@@ -2808,6 +2826,19 @@ export function RizinWorkspace({
           );
         }
 
+        // G7 (Ghidra) : convention d'appel, noreturn, panneau Function ; « Create function here… » (C et ASM)
+        edition.push(
+          ...ghidraFunctionMenuItems({
+            target: m.target,
+            state: ghidraMenu,
+            capabilities,
+            close,
+            run: (action, target, value) => void runFunctionAction(action, target, value),
+            openPanel: functionPanel.open,
+            createHere: createFunctionHere,
+          }),
+        );
+
         // « Delete function… » : l'adresse vient de `GET /rizin/function` (rizin) ou, quand la table ne
         // l'accorde pas (ghidra, pas de `info`), de la cible `/function/0x…` elle-même. Un seul rendu pour les deux.
         const entryTarget = /^\/function\/(0x[0-9a-f]+)(?::[A-Za-z0-9_]+)?$/i.exec(m.target);
@@ -2815,7 +2846,9 @@ export function RizinWorkspace({
           ? { address: m.info.address, name: m.info.name ?? m.target }
           : !m.info && !capabilities.can("function", "info") && entryTarget
             ? { address: entryTarget[1]!, name: m.text.length > 0 ? m.text : m.target }
-            : null;
+            : ghidraMenu?.status === "function"
+              ? { address: ghidraMenu.info.address, name: ghidraMenu.info.name }
+              : null;
         if (deletable && capabilities.can("function", "delete-function")) destructive.push(
           m.confirmDelete ? (
             <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
