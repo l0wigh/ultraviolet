@@ -163,7 +163,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 	if (!parsed || typeof parsed !== "object") return null;
 	const model = parsed as Partial<GhidraModel>;
 	if (!Array.isArray(model.functions) || typeof model.imageBase !== "string") return null;
-	return {
+	const loaded: GhidraModel = {
 		modelVersion: typeof model.modelVersion === "number" ? model.modelVersion : 1,
 		program: typeof model.program === "string" ? model.program : "",
 		imageBase: model.imageBase,
@@ -200,6 +200,8 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 		disasm: Array.isArray(model.disasm) ? model.disasm : [],
 		stats: model.stats,
 	};
+	reconcileFunctionNameCopies(loaded);
+	return loaded;
 }
 
 /**
@@ -1032,6 +1034,57 @@ export interface GhidraFunctionSnapshot {
 	tokens: GhidraCTokenRaw[];
 	warnings?: string[];
 	c: string;
+}
+
+/**
+ * `names[]` (entrée `Function` par fonction) et `calls[].callees[].name` portent chacun une copie du
+ * nom de la fonction : les lecteurs du listing (`#linearNames`, `stringRefResolver`) les préfèrent à
+ * `functions[].name`. Un renommage doit donc les suivre, sinon les appelants gardent l'ancien nom
+ * dans l'ASM (UV-001). `entryHex` : forme du modèle (`0010b3f0`). Renvoie le nombre de copies changées.
+ */
+export function syncFunctionNameCopies(
+	model: { names?: Array<{ address?: unknown; name?: unknown; type?: unknown }>; calls?: Array<{ callees?: Array<{ to?: unknown; name?: unknown }> }> },
+	entryHex: string,
+	name: string,
+): number {
+	const wanted = entryHex.toLowerCase().padStart(8, "0");
+	const same = (value: unknown): boolean => typeof value === "string" && value.toLowerCase().padStart(8, "0") === wanted;
+	let changed = 0;
+	for (const entry of model.names ?? []) {
+		if (entry.type === "Function" && same(entry.address) && entry.name !== name) {
+			entry.name = name;
+			changed += 1;
+		}
+	}
+	for (const call of model.calls ?? []) {
+		for (const callee of call.callees ?? []) {
+			if (same(callee.to) && callee.name !== name) {
+				callee.name = name;
+				changed += 1;
+			}
+		}
+	}
+	return changed;
+}
+
+/**
+ * Réconciliation au chargement : un modèle écrit avant le correctif peut avoir des copies périmées.
+ * Une passe, en O(names + callees), sans effet sur un modèle déjà cohérent.
+ */
+function reconcileFunctionNameCopies(model: GhidraModel): void {
+	const byEntry = new Map<string, string>();
+	for (const fn of model.functions) byEntry.set(fn.entry.toLowerCase().padStart(8, "0"), fn.name);
+	for (const entry of model.names) {
+		if (entry.type !== "Function") continue;
+		const name = byEntry.get(String(entry.address).toLowerCase().padStart(8, "0"));
+		if (name !== undefined && entry.name !== name) entry.name = name;
+	}
+	for (const call of model.calls) {
+		for (const callee of call.callees ?? []) {
+			const name = byEntry.get(String(callee.to).toLowerCase().padStart(8, "0"));
+			if (name !== undefined && callee.name !== name) callee.name = name;
+		}
+	}
 }
 
 /**

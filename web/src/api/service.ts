@@ -7,7 +7,7 @@
  * remonte telle quelle dans un `ServiceError` pour que l'interface affiche le
  * message du service plutôt qu'une paraphrase.
  */
-import { normalizeEditState } from "../lib/edit-state";
+import { carriesEditHistory, normalizeEditState } from "../lib/edit-state";
 import type {
   CommandCompletion,
   CommandHelp,
@@ -247,7 +247,9 @@ export const service = {
       body: JSON.stringify({ action, target, value }),
       signal,
     });
-    return normalizeEditState(payload);
+    // le service pousse l'état d'historique avec la réponse ; un service plus ancien ne le fait pas :
+    // on le relit plutôt que de griser « Undo » (UV-003)
+    return carriesEditHistory(payload) ? normalizeEditState(payload) : this.getEdits(signal).then(normalizeEditState);
   },
 
   /** `GET /api/uv/types` — types applicables, pour l'autocomplétion. */
@@ -287,12 +289,14 @@ export const service = {
 
   /** `POST /api/uv/edits/undo` — 409 `nothing-to-undo` si la pile est vide. */
   async undoEdit(signal?: AbortSignal): Promise<EditState> {
-    return normalizeEditState(await request<unknown>("/edits/undo", { method: "POST", signal }));
+    const payload = await request<unknown>("/edits/undo", { method: "POST", signal });
+    return carriesEditHistory(payload) ? normalizeEditState(payload) : this.getEdits(signal).then(normalizeEditState);
   },
 
   /** `POST /api/uv/edits/redo` — 409 `nothing-to-redo` si la pile est vide. */
   async redoEdit(signal?: AbortSignal): Promise<EditState> {
-    return normalizeEditState(await request<unknown>("/edits/redo", { method: "POST", signal }));
+    const payload = await request<unknown>("/edits/redo", { method: "POST", signal });
+    return carriesEditHistory(payload) ? normalizeEditState(payload) : this.getEdits(signal).then(normalizeEditState);
   },
 };
 
