@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 10;
+    static final int MODEL_VERSION = 11;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -51,6 +51,37 @@ public class ExportModel extends GhidraScript {
             }
         }
         return b.toString();
+    }
+
+    /**
+     * Nature du flot d'une instruction (contrat G5) : call | jump | cjump | ret | other.
+     * `isCall` d'abord (un appel n'est ni jump ni ret), puis les sauts, puis le terminal.
+     */
+    private static String flowLabel(FlowType flow) {
+        if (flow == null) return "other";
+        if (flow.isCall()) return "call";
+        if (flow.isJump()) return flow.isConditional() ? "cjump" : "jump";
+        if (flow.isTerminal()) return "ret";
+        return "other";
+    }
+
+    /** Bloc exporté comme segment : ni overlay ni bloc EXTERNAL (pas de mémoire du binaire). */
+    private static boolean isExportedBlock(MemoryBlock b) {
+        return !b.isOverlay() && !b.isExternalBlock();
+    }
+
+    /**
+     * Base d'image exportée. Un binaire brut (`Raw Binary`) n'a pas d'image base
+     * fiable (`Program.getImageBase()` rend 0 même avec `-loader-baseAddr`) : on
+     * prend le début du premier bloc initialisé.
+     */
+    private String exportedImageBase() {
+        if ("Raw Binary".equals(currentProgram.getExecutableFormat())) {
+            for (MemoryBlock b : currentProgram.getMemory().getBlocks()) {
+                if (isExportedBlock(b) && b.isInitialized()) return b.getStart().toString();
+            }
+        }
+        return currentProgram.getImageBase().toString();
     }
 
     /** Types scalaires dont la valeur est un littéral numérique exploitable. */
@@ -100,9 +131,26 @@ public class ExportModel extends GhidraScript {
         // contenu (ce bloc : options du décompilateur).
         json.append("{\"modelVersion\":").append(MODEL_VERSION).append(",");
         json.append("\"program\":\"").append(esc(currentProgram.getName())).append("\",");
-        json.append("\"imageBase\":\"").append(currentProgram.getImageBase()).append("\",");
+        json.append("\"imageBase\":\"").append(exportedImageBase()).append("\",");
         json.append("\"format\":\"").append(esc(currentProgram.getExecutableFormat())).append("\",");
         json.append("\"language\":\"").append(esc(currentProgram.getLanguageID().toString())).append("\",");
+        json.append("\"compiler\":\"").append(esc(currentProgram.getCompilerSpec().getCompilerSpecID().getIdAsString())).append("\",");
+        json.append("\"addressSpace\":\"").append(esc(currentProgram.getLanguage().getDefaultSpace().getName())).append("\",");
+        // --- registres du langage : sans contexte (`isProcessorContext`) ni cachés (`isHidden`),
+        // noms tels que Ghidra les imprime, tri stable par nom.
+        List<ghidra.program.model.lang.Register> regs = new ArrayList<>();
+        for (ghidra.program.model.lang.Register reg : currentProgram.getLanguage().getRegisters()) {
+            if (reg.isProcessorContext() || reg.isHidden()) continue;
+            regs.add(reg);
+        }
+        regs.sort(Comparator.comparing(ghidra.program.model.lang.Register::getName));
+        json.append("\"registers\":[");
+        for (int ri = 0; ri < regs.size(); ri++) {
+            if (ri > 0) json.append(",");
+            json.append("{\"name\":\"").append(esc(regs.get(ri).getName())).append("\",\"bits\":")
+                .append(regs.get(ri).getBitLength()).append("}");
+        }
+        json.append("],");
         // Modèle allégé : le C est à la demande (`decompiled:false` ne veut pas dire « échec »).
         if (skipDecompile) json.append("\"decompileOnDemand\":true,");
 
@@ -110,6 +158,8 @@ public class ExportModel extends GhidraScript {
         json.append("\"segments\":[");
         boolean first = true;
         for (MemoryBlock b : currentProgram.getMemory().getBlocks()) {
+            // Blocs non initialisés (.bss) conservés ; overlays et EXTERNAL exclus.
+            if (!isExportedBlock(b)) continue;
             if (!first) json.append(",");
             first = false;
             json.append("{\"name\":\"").append(esc(b.getName())).append("\",\"start\":\"")
@@ -239,7 +289,8 @@ public class ExportModel extends GhidraScript {
                     .append(esc(text)).append("\",\"mnemonic\":\"").append(esc(mnemonic))
                     .append("\",\"operands\":\"").append(esc(operands)).append("\",\"bytes\":\"")
                     .append(hex.toString()).append("\",\"length\":").append(raw.length)
-                    .append(",\"isCall\":").append(i.getFlowType().isCall()).append("}");
+                    .append(",\"isCall\":").append(i.getFlowType().isCall())
+                    .append(",\"flow\":\"").append(flowLabel(i.getFlowType())).append("\"}");
             }
             json.append("]}");
         }
