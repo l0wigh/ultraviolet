@@ -435,7 +435,7 @@ export class GhidraEngine implements Engine {
 			// `function.*` (G7) : même règle (`function-not-found`, `invalid-value`, `variable-exists`…).
 			// `decompiler.*` (G8) : même règle (`token-not-found`, `invalid-signature`, `cannot-split`…).
 			// `symbols.*` (G9) : même règle (`label-not-found`, `address-not-mapped`, `not-manual`…).
-			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.")) && error instanceof SessionError) throw error;
+			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.")) && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();

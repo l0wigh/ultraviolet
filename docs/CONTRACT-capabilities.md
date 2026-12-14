@@ -22,7 +22,8 @@ G3 du plan Ghidra. Un seul endroit décrit ce que chaque moteur sait faire : la 
     "type": ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
     "decompiler": ["options", "slice"],
     "command": ["uv"],
-    "symbols": ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"]
+    "symbols": ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
+    "search": ["bytes", "instruction", "scalar", "text", "strings"]
   }
 }
 ```
@@ -72,6 +73,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `decompiler` / `options` | Rizin : `GET` et `PUT /api/uv/rizin/options` ; Ghidra (G8) : `GET` et `PUT /api/uv/decompiler/options` (`docs/CONTRACT-decompiler-advanced.md`) |
 | `decompiler` / `slice` | Ghidra (G8) : `GET /api/uv/decompile/slice` |
 | `symbols` (G9) | Ghidra : `tree` = `GET /api/uv/symbols/tree` ; `bookmarks` = `GET /api/uv/bookmarks` ; `bookmark-add` / `bookmark-delete` = `POST` / `DELETE /api/uv/bookmarks` ; `reference-add` / `reference-delete` = `POST` / `DELETE /api/uv/references` ; `comment-kinds` = `kind` (`eol`, `pre`, `post`, `plate`, `repeatable`) du `comment` d'adresse. Rizin : `[]` (`docs/CONTRACT-symbols.md`) |
+| `search` (G10) | Ghidra : un mode de `POST /api/uv/search` avec `mode` par action (`bytes`, `instruction`, `scalar`, `text`, `strings`) ; le `GET /api/uv/search` historique reste commun aux deux moteurs. Rizin : `[]` (`422 unsupported-for-engine` sur tout `POST` avec `mode`, `docs/CONTRACT-search.md`) |
 | `address` / `create-name`, `delete-name`, `rename-flag` ; `global` / `rename-global`, `rename-flag` | Ghidra (G9) : labels, actions de `POST /api/uv/edits` (`docs/CONTRACT-symbols.md` §2.1) |
 | `address` / `convert`, `equate`, `call-override` ; `local-variable` / `split-var`, `merge-vars` | Ghidra (G8) : actions de `POST /api/uv/edits` (`docs/CONTRACT-decompiler-advanced.md`) |
 | `command` / `uv` | le langage `uv>` |
@@ -93,6 +95,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `decompiler` | `options` |
 | `command` | `uv`, `native`, `rz` |
 | `symbols` | — |
+| `search` | — |
 
 ### ghidra
 
@@ -107,6 +110,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `decompiler` | `options`, `slice` |
 | `command` | `uv` |
 | `symbols` | `tree`, `bookmarks`, `bookmark-add`, `bookmark-delete`, `reference-add`, `reference-delete`, `comment-kinds` |
+| `search` | `bytes`, `instruction`, `scalar`, `text`, `strings` |
 
 `global` n'a pas les mêmes noms d'un moteur à l'autre : c'est le format du fil. Rizin édite une globale par `/address/…` avec `rename-global`, `retype-global`… ; ghidra par `/global/0x…` avec `rename` et `retype`. La table dit ce que chaque moteur **accepte**.
 
