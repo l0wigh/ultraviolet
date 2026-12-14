@@ -138,6 +138,8 @@ describe("Home — accueil compact (1024×600)", () => {
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
     const identity = screen.getByLabelText("Identity");
+    expect(identity.className).not.toContain("uv-island");
+    expect(identity.className).toContain("flex flex-col");
     expect(identity.className).toContain("items-center");
     expect(identity.className).toContain("justify-center");
     expect(identity.querySelector("h1")!.className).toContain("w-[clamp(170px,13vw,187px)]");
