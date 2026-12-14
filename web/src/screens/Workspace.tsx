@@ -1132,11 +1132,11 @@ export function Workspace({
   );
 
   return (
-    <div className="relative z-10 flex h-full min-h-0 flex-col gap-[11px] p-3 text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-t1">
+    <div className="relative z-10 flex h-full min-h-0 flex-col gap-(--uv-gutter) p-3 text-[calc(12px*var(--uv-ui-scale))] leading-[18px] text-t1">
       <header
         data-epoch={status?.epoch ?? ""}
         data-topbar=""
-        className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-[11px] min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,24vw)_minmax(0,1fr)]"
+        className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-(--uv-gutter) min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,24vw)_minmax(0,1fr)]"
       >
         {/* Bloc 1 : tuile « U », bascule du navigateur, précédent / suivant, fil d'Ariane */}
         <div data-topbar-block="identity" className="uv-cluster order-1 min-[1000px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
@@ -1435,7 +1435,7 @@ export function Workspace({
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 gap-[11px]">
+      <div className="flex min-h-0 flex-1 gap-(--uv-gutter)">
         {layout.sidebarOpen ? (
           <>
             <div
@@ -1498,13 +1498,13 @@ export function Workspace({
           </>
         ) : null}
 
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-[11px]">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--uv-gutter)">
           {/* min-h-0 : autorise le rétrécissement ; la vue porte le défilement,
               ce conteneur ne fait que clipper. La garde de rendu évite qu'une
               vue en erreur laisse un écran noir. */}
           <ErrorBoundary onRetry={() => setReloadTick((tick) => tick + 1)}>
           {/* rangée stable : ouvrir le volet Listing ne remonte jamais la vue courante */}
-          <div className="flex min-h-0 flex-1 gap-[11px]">
+          <div className="flex min-h-0 flex-1 gap-(--uv-gutter)">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`). */}
             {tab === "listing" && listingAddress ? (

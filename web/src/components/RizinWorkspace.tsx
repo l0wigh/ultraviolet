@@ -2376,7 +2376,7 @@ export function RizinWorkspace({
   const hexStrip = <HexDiffStrip instruction={selectedInstruction} patch={selectedPatch} />;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-[11px]">
+    <div className="flex h-full min-h-0 flex-col gap-(--uv-gutter)">
       {split ? (
         <div className="split-view min-h-0 flex-1">
           <WorkIsland
@@ -2385,7 +2385,7 @@ export function RizinWorkspace({
             aside={<>{optionsToggle}{cHeaderExtra}{codeTools}</>}
             pane="c"
             label="Rizin C"
-            basis={`0 0 ${splitRatio * 100}%`}
+            basis={`${splitRatio} ${splitRatio} 0%`}
           >
             {warningsNode}
             {decompilerAdvanced.bar}
@@ -2458,7 +2458,7 @@ export function RizinWorkspace({
             aside={toolbar}
             pane="asm"
             label="Rizin disassembly"
-            basis={`0 0 ${(1 - splitRatio) * 100}%`}
+            basis={`${1 - splitRatio} ${1 - splitRatio} 0%`}
           >
             {statusNodes}
             {graph ? (

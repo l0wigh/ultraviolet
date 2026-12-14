@@ -265,6 +265,11 @@ html[data-theme="light"] {
  * sur `<html>` par `lib/layout-prefs.ts` et par le script d'`index.html`
  * (appliquées avant le premier rendu, donc aucun saut de mise en page).
  */
+/* Gouttière : l'espace entre deux cartes du workspace (écart des colonnes, poignée du split). */
+:root {
+  --uv-gutter: 11px;
+}
+
 :root {
   --uv-code-font: "JetBrains Mono";
   --uv-code-size: 12px;
@@ -605,10 +610,15 @@ html[data-theme="light"] {
   min-height: 0;
 }
 
-/* Les deux volets partagent la largeur au ratio mémorisé (`uv.layout.split`). */
+/*
+ * Les deux volets partagent la largeur au ratio mémorisé (`uv.layout.split`).
+ * La poignée (`--uv-gutter` de large) est la gouttière : les volets se partagent
+ * ce qui reste par `flex-grow` (base 0), donc elle est réservée quel que soit le
+ * ratio, et le conteneur ne déborde pas.
+ */
 .split-view > [data-split-pane] {
   min-width: 0;
-  flex: 0 0 auto;
+  flex: 1 1 0%;
 }
 
 .ptml {
