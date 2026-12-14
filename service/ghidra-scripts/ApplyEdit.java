@@ -1013,10 +1013,11 @@ public class ApplyEdit extends GhidraScript {
         DecompInterface dec = new DecompInterface();
         DecompileOptions options = new DecompileOptions();
         options.grabFromProgram(currentProgram);
+        String simplification = UvDecompiler.configure(options); // options du décompilateur avancé (G8), en mémoire
         dec.setOptions(options);
         dec.toggleCCode(true);
         dec.toggleSyntaxTree(true);
-        dec.setSimplificationStyle("decompile");
+        dec.setSimplificationStyle(simplification);
         dec.openProgram(currentProgram);
         return dec;
     }
@@ -1030,7 +1031,8 @@ public class ApplyEdit extends GhidraScript {
      */
     public String decompileSnapshot(Function function, DecompInterface dec) {
         DecompileResults results = dec.decompileFunction(function, 60, monitor);
-        boolean completed = results != null && results.decompileCompleted();
+        // Les styles de simplification autres que `decompile` (G8) n'impriment pas de C : getDecompiledFunction() est null.
+        boolean completed = results != null && results.decompileCompleted() && results.getDecompiledFunction() != null;
         String code = completed ? results.getDecompiledFunction().getC() : "";
         String json = snapshotJson(function, code, completed ? results : null, null);
         return json.substring(0, json.length() - 1) + ",\"decompiled\":" + completed + "}";

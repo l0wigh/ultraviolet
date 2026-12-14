@@ -72,6 +72,10 @@ public class UvServer extends GhidraScript {
                     case "function.info": case "function.set": case "function.frame": case "function.frameEdit": case "types.targetType":
                         reply(id, true, function(op, req)); break;
                     case "save": save(); reply(id, true, prop("saved", true)); break;
+                    case "decompiler.options": closeDecompiler(); reply(id, true, UvDecompiler.options(currentProgram, req)); break;
+                    case "decompiler.convert": case "decompiler.equate": case "decompiler.splitVar": case "decompiler.mergeVars":
+                    case "decompiler.callOverride": case "decompiler.restore": case "decompiler.slice":
+                        reply(id, true, decompilerOp(op, req)); break;
                     case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
                 }
@@ -429,6 +433,39 @@ public class UvServer extends GhidraScript {
             case "function.frameEdit": return functions.frameEdit(req);
             default: return functions.targetType(req);
         }
+    }
+
+    /**
+     * `decompiler.*` (G8). `slice` = lecture (ni transaction ni sauvegarde, décompilateur de la session). Écritures
+     * (convert, equate, splitVar, mergeVars, callOverride, restore) : même discipline que `function()` — une requête =
+     * une transaction = une sauvegarde ; un échec annule tout.
+     */
+    private JsonObject decompilerOp(String op, JsonObject req) throws Exception {
+        ApplyEdit edit = new ApplyEdit();
+        edit.set(getState(), monitor, writer);
+        UvTypes types = new UvTypes(currentProgram, monitor, edit);
+        if (op.equals("decompiler.slice")) {
+            if (decompiler == null) decompiler = edit.openDecompiler();
+            return new UvDecompiler(currentProgram, monitor, edit, types, decompiler).run(op, req);
+        }
+        closeDecompiler(); // le programme va changer
+        closeTx(true);
+        openTx(); // la transaction de l'écriture
+        boolean committed = false;
+        JsonObject body;
+        try {
+            body = new UvDecompiler(currentProgram, monitor, edit, types, null).run(op, req);
+            committed = true;
+        } finally {
+            closeTx(committed);
+            try {
+                if (committed && currentProgram.isChanged()) currentProgram.save("uv", monitor);
+            } finally {
+                openTx();
+            }
+        }
+        System.out.flush();
+        return body;
     }
 
     private void closeDecompiler() {
