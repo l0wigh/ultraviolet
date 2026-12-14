@@ -2082,7 +2082,7 @@ export function RizinWorkspace({
                   },
                 }
               : {})}
-            className={`hover:underline ${highlighted ? "rounded-sm bg-horizon-glow/20" : ""}${dropOver === dropKey ? " outline-1 outline-horizon-glow bg-horizon-glow/15" : ""}`}
+            className={`hover:underline ${highlighted ? "rounded-sm bg-horizon-glow/20" : ""}${dropOver === dropKey ? " outline-[1px] outline-horizon-glow bg-horizon-glow/15" : ""}`}
           >
             <span data-token={token} onClick={() => setSelectedSpan(span.target as string)}>
               {slice}

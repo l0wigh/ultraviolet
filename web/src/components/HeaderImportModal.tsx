@@ -140,6 +140,7 @@ export function HeaderImportModal({ onClose, onImported }: Props) {
               <>
                 <textarea
                   ref={area}
+                  autoComplete="off"
                   aria-label="C declarations"
                   value={source}
                   onChange={(event) => setSource(event.target.value)}

@@ -495,7 +495,7 @@ export function StructEditorDialog({ path, onClose, onChanged }: StructEditorDia
                           {row.padding ? (
                             <span className="flex items-center gap-1 font-mono text-[calc(11.5px*var(--uv-ui-scale))] text-t2">
                               <span>undefined1 ×</span>
-                              <input
+                              <input autoComplete="off"
                                 type="number"
                                 min={1}
                                 aria-label="Padding size"

@@ -195,7 +195,7 @@ export function QuickApplyTypePopover({ target, targetName, onClose, onApplied, 
                   ref={index === active ? activeRow : undefined}
                   onMouseEnter={() => setActive(index)}
                   onClick={() => void apply(entry)}
-                  className={`flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 ${index === active ? "bg-elevated outline-1 outline-border" : ""}`}
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 ${index === active ? "bg-elevated outline-[1px] outline-border" : ""}`}
                 >
                   <span
                     className={`min-w-[44px] rounded-sm border border-border bg-well px-[5px] py-[1px] text-center font-mono text-[calc(9.5px*var(--uv-ui-scale))] font-semibold ${KIND_CLASS[entry.kind] ?? "text-t2"}`}

@@ -95,7 +95,7 @@ const HEADER_CLASS =
 
 // Sombre : `elevated` + contour ; clair : violet pâle (`ultraviolet-core` à 12 %, comme les onglets et les lignes de ASM).
 const SELECTED_CLASS =
-  "bg-elevated outline outline-1 outline-border [html[data-theme=light]_&]:bg-[color-mix(in_oklab,var(--color-ultraviolet-core)_12%,transparent)]";
+  "bg-elevated outline outline-[1px] outline-border [html[data-theme=light]_&]:bg-[color-mix(in_oklab,var(--color-ultraviolet-core)_12%,transparent)]";
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -256,7 +256,7 @@ export function TypesTree({ types, query, selectedPath, onSelect, onOpen, onDele
               event.dataTransfer.effectAllowed = "copy";
             }}
             className={[
-              "group flex cursor-default items-center gap-1.5 rounded-md py-1 pr-2 transition-colors duration-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-horizon-glow",
+              "group flex cursor-default items-center gap-1.5 rounded-md py-1 pr-2 transition-colors duration-100 focus-visible:outline focus-visible:outline-[1px] focus-visible:outline-horizon-glow",
               row.level === 2 ? "pl-6" : "pl-4",
               selected ? SELECTED_CLASS : "hover:bg-glass-white-04",
             ].join(" ")}
@@ -278,12 +278,12 @@ export function TypesTree({ types, query, selectedPath, onSelect, onOpen, onDele
                   event.stopPropagation();
                   onDelete(entry);
                 }}
-                className="shrink-0 rounded px-1 text-[11px] leading-none text-t3 opacity-0 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                className="shrink-0 rounded px-1 text-[calc(11px*var(--uv-ui-scale))] leading-none text-t3 opacity-0 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
               >
                 ×
               </button>
             ) : null}
-            <span aria-hidden="true" className="shrink-0 cursor-grab select-none text-[10px] leading-none text-t3 opacity-0 group-hover:opacity-100">
+            <span aria-hidden="true" className="shrink-0 cursor-grab select-none text-[calc(10px*var(--uv-ui-scale))] leading-none text-t3 opacity-0 group-hover:opacity-100">
               ⋮⋮
             </span>
           </div>
