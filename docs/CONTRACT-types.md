@@ -269,3 +269,17 @@ Adresses = adresses **Ghidra** (hex).
 Le `delta` est ce que le service met au journal (`before`/`after` de l'entrée = le delta sérialisé, côté « avant »
 et côté « après »). Rejouer un `delta` = `types.define` (replace) des `after`, `types.delete` (force) des `null`,
 `types.apply` des `applies`, ré-application de l'archive.
+
+## Notes d'implémentation du service (bloc G6, sous-agent B)
+
+- Statuts HTTP des erreurs de session (`TYPE_ERROR_STATUS`, `service/src/engines/ghidra-types.ts`) : `invalid-declaration`,
+  `invalid-type`, `unknown-type` → 400 ; `type-not-found`, `unknown-function`, `archive-not-found` → 404 ;
+  `type-exists`, `type-in-use`, `type-conflict`, `auto-struct-empty` → 409 ; `unsupported-target` → 422.
+  `type-in-use` : `usages` est tronqué à 200 entrées (`usageCount` reste le total).
+- L'`epoch` est tenu par le service, par projet ghidra : il augmente à chaque écriture de type, à chaque
+  édition ghidra existante et à chaque undo/redo ; `GET /api/uv/types` (ghidra) le renvoie avec `engine`,
+  `types`, `categories`.
+- Le journal garde des **cibles du service** (`/global/0x406920`) ; la conversion vers Ghidra se fait au rejeu.
+- Une écriture qui ne change rien (delta vide, p. ex. archive déjà appliquée) ne laisse ni entrée de journal ni ré-export.
+- `POST /api/uv/edits` `delete-type` sur ghidra équivaut à `DELETE /api/uv/types/<path>` **sans** `force`.
+- Les routes `/api/uv/types/*` d'un projet rizin répondent `422 unsupported-for-engine` ; sans projet actif `409 no-active-project`.

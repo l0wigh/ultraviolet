@@ -19,7 +19,7 @@ G3 du plan Ghidra. Un seul endroit décrit ce que chaque moteur sait faire : la 
     "global": ["rename", "retype"],
     "segment": ["rename"],
     "address": ["comment", "disassemble", "undefine", "define-data", "define-string"],
-    "type": [],
+    "type": ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives"],
     "decompiler": [],
     "command": ["uv"]
   }
@@ -65,6 +65,7 @@ Actions qui ne sont pas des `action` d'édition :
 |---|---|
 | `function` / `info` | `GET /api/uv/rizin/function` : attributs de la fonction (convention d'appel, noreturn) |
 | `type` / `info` | `GET /api/uv/rizin/type` : déclaration et usages d'un type |
+| `type` / `list`, `get`, `apply-type`, `auto-struct`, `import-header`, `archives` | Ghidra (G6) : `GET /api/uv/types[/<path>]`, `POST /api/uv/types/apply`, `/auto-struct`, `/parse-header`, `GET /api/uv/types/archives`, `POST /api/uv/types/archives/apply` (`docs/CONTRACT-types.md`) ; la liste de ghidra n'a pas `info` |
 | `decompiler` / `options` | `GET` et `PUT /api/uv/rizin/options` |
 | `command` / `uv` | le langage `uv>` |
 | `command` / `native` | une commande native rizin gardée (`rz …`, mode `rizin`) |
@@ -94,7 +95,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `global` | `rename`, `retype` |
 | `segment` | `rename` |
 | `address` | `comment`, `disassemble`, `undefine`, `define-data`, `define-string` |
-| `type` | — |
+| `type` | `list`, `get`, `create-type`, `edit-type`, `delete-type`, `apply-type`, `auto-struct`, `import-header`, `archives` |
 | `decompiler` | — |
 | `command` | `uv` |
 
@@ -111,7 +112,8 @@ Une action absente de la table pour le moteur du projet reste refusée **comme a
 | `POST /edits` : `disassemble` | `address` / `disassemble` | `422 unsupported-for-engine` : `"disassemble" is not available for the rizin engine.` |
 | `POST /edits` : `set-cc`, `noreturn`, `clear-noreturn` | `function` / l'action | `422 unsupported-for-engine` : `"set-cc", "noreturn" and "clear-noreturn" are only available for rizin projects.` |
 | `POST /edits` : actions globales | `global` / l'action | `422 unsupported-for-engine` : `Global/data edits are only available for rizin projects.` |
-| `POST /edits` : actions de type | `type` / l'action | `422 unsupported-for-engine` : `Type edits are only available for rizin projects.` |
+| `POST /edits` : actions de type | `type` / l'action | `422 unsupported-for-engine` : `Type edits are only available for rizin projects.` (ghidra : accepté depuis G6, mêmes `create-type` / `edit-type` / `delete-type`) |
+| Routes `/api/uv/types…` de ghidra (G6) | `type` / l'action de la route | projet rizin : `422 unsupported-for-engine` : `The Data Type Manager is only available for ghidra projects.` |
 | `POST /edits` : `signature` (garde de rétrécissement de type) | `function` / `signature` | `501 not-implemented-for-engine` : `Full signature editing is only available for the ghidra engine.` Inatteignable aujourd'hui : les deux moteurs la prennent. |
 | `POST /command` mode `rz` | `command` / `rz` | `422 unsupported-for-engine` : `The rz> mode is only available for rizin projects.` |
 | `POST /command` commande native | `command` / `native` | `422 unsupported-for-engine` : `Native commands are only available for rizin projects.` |

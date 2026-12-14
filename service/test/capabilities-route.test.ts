@@ -176,15 +176,13 @@ describe("refus sur un projet ghidra : codes et messages inchangés", () => {
 		});
 	}
 
+	// Depuis G6 (`docs/CONTRACT-types.md`) la table de ghidra accorde les actions de type :
+	// le refus `unsupported-for-engine` a disparu (la logique est testée dans ghidra-types-routes.test.ts).
 	for (const action of ["create-type", "edit-type", "delete-type"]) {
-		test(`POST /edits ${action} (famille type)`, async () => {
+		test(`POST /edits ${action} (famille type) n'est plus refusé sur ghidra`, async () => {
 			const app = await ghidraApp();
-			refused(
-				await call(app, "POST", "/api/uv/edits", { action, target: "/type/Foo", value: "struct Foo { int a; };" }),
-				422,
-				"unsupported-for-engine",
-				"Type edits are only available for rizin projects.",
-			);
+			const result = await call(app, "POST", "/api/uv/edits", { action, target: "/type/Foo", value: "struct Foo { int a; };" });
+			expect(result.body.error?.code).not.toBe("unsupported-for-engine");
 		});
 	}
 

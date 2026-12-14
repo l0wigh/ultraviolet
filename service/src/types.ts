@@ -48,7 +48,8 @@ export interface Project {
 }
 
 export interface ApiError {
-	error: { code: string; message: string };
+	/** `extra` : champs en plus du contrat (`line`, `column`, `usageCount`, `usages`…). */
+	error: { code: string; message: string; [extra: string]: unknown };
 }
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
@@ -57,5 +58,5 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
 		headers: { "content-type": "application/json; charset=utf-8", ...headers },
 	});
 
-export const apiError = (code: string, message: string, status: number): Response =>
-	json({ error: { code, message } } satisfies ApiError, status);
+export const apiError = (code: string, message: string, status: number, extra: Record<string, unknown> = {}): Response =>
+	json({ error: { code, message, ...extra } } satisfies ApiError, status);
