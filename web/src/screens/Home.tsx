@@ -78,7 +78,7 @@ const ENGINES: { id: Engine; label: string }[] = [
  *
  * Barre du haut en 3 blocs (marque + hôte réel, recherche rapide, actions),
  * puis deux colonnes d'îlots (0.95fr / 1.05fr) : identité et nouvelle analyse
- * à gauche, projets et release NFO à droite. Sous 900 px : une colonne.
+ * à gauche, projets à droite. Sous 900 px : une colonne.
  *
  * Le suivi d'une analyse se fait toutes les 2 s et s'arrête dès qu'il n'y a plus
  * rien en cours ; la durée affichée vient du service (`elapsedMs`), jamais d'un
@@ -88,7 +88,6 @@ export function Home({ onOpen }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   /** Moteur d'analyse choisi à l'import (`rizin` par défaut). */
@@ -229,7 +228,6 @@ export function Home({ onOpen }: Props) {
     async (file: File) => {
       setUploading(true);
       setError(null);
-      setNotice(null);
       try {
         const project = await service.upload(file, {
           engine,
@@ -242,7 +240,6 @@ export function Home({ onOpen }: Props) {
         });
         setRawFallback(0);
         watched.current.add(project.id);
-        setNotice(`Imported ${project.name} — analysis queued.`);
         await refresh();
       } catch (cause) {
         if (cause instanceof ServiceError && cause.code === UNKNOWN_FORMAT_CODE) {
@@ -268,7 +265,6 @@ export function Home({ onOpen }: Props) {
   const act = async (project: Project, action: "cancel" | "delete" | "open") => {
     setBusy(project.id);
     setError(null);
-    setNotice(null);
     try {
       if (action === "cancel") await service.cancelProject(project.id);
       if (action === "delete") await service.deleteProject(project.id);
@@ -365,48 +361,45 @@ export function Home({ onOpen }: Props) {
             {error}
           </p>
         ) : null}
-        {notice ? (
-          <p role="status" className="uv-island px-4 py-3 text-body text-success">
-            {notice}
-          </p>
-        ) : null}
 
         {/* 2. Grille asymétrique d'îlots */}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-[11px] min-[900px]:grid-cols-[0.95fr_1.05fr]">
           {/* Colonne gauche : identité + nouvelle analyse */}
           <div className="flex min-h-0 flex-col gap-[11px]">
-            <section className="uv-island gap-3 px-[18px] py-4" aria-label="Identity">
-              {/* Logo et texte côte à côte à toute largeur : réduit à 170 px sous
-                  1100 px, il garde la page dans la fenêtre, quelle que soit la hauteur. */}
-              <div className="flex flex-col gap-3 min-[1100px]:flex-row min-[1100px]:items-center min-[1100px]:gap-4 max-[1099px]:flex-row max-[1099px]:items-center max-[1099px]:gap-4">
-                <h1 className="m-0 w-full max-w-[420px] font-normal min-[1100px]:w-[clamp(340px,26vw,380px)] min-[1100px]:shrink-0 max-[1099px]:w-[170px] max-[1099px]:shrink-0">
-                  <WarezLogo variant="compact" />
-                </h1>
-                <div className="flex min-w-0 flex-col gap-[6px]">
-                  <p
-                    data-tagline-part=""
-                    className="m-0 font-mono text-[calc(11px*var(--uv-ui-scale))] tracking-[0.06em] text-iris-soft"
-                  >
-                    ░▒▓█▓▒░ public release ░▒▓█▓▒░
-                  </p>
-                  <p className="m-0 text-[calc(13px*var(--uv-ui-scale))] leading-[1.5] text-t2">
-                    Import a binary, Ultraviolet analyses it locally and gives you decompiled C, disassembly and
-                    control-flow graphs. Your file never leaves this machine.
-                  </p>
-                </div>
-              </div>
+            {/* UV-008 : carte identité = logo seul, centré, à 50 % (WarezLogo en SVG : pas d'étirement). */}
+            <section className="uv-island items-center justify-center px-3 py-2" aria-label="Identity">
+              <h1 className="m-0 w-[clamp(170px,13vw,187px)] font-normal">
+                <WarezLogo variant="compact" />
+              </h1>
             </section>
 
               <section
                 aria-label="Import a binary"
-                className="uv-island flex-1"
+                className="uv-island min-h-0 flex-1"
               >
                 <div className="uv-island-head">
                   <span className="font-medium text-t1">New analysis</span>
                   <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">ELF / PE · x86 &amp; x64</span>
                 </div>
 
-                <div className="flex flex-1 flex-col gap-4 p-4">
+                {/* Barre fixe : bouton d'import, hors du défilement. */}
+                <div className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => input.current?.click()}
+                      disabled={uploading || importBlocked}
+                      title={importBlocked ? "Fix the import options in Advanced first" : undefined}
+                      className="h-8 rounded-md border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
+                    >
+                      {uploading ? "Uploading…" : "Import a binary…"}
+                    </button>
+                  </div>
+                  <p className="m-0 font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
+                    Original file stays read-only; patches saved to patches.json
+                  </p>
+                </div>
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
                   {rawFallback > 0 ? (
                     <div
                       role="alert"
@@ -425,23 +418,6 @@ export function Home({ onOpen }: Props) {
                     onChange={onPick}
                     disabled={uploading}
                   />
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => input.current?.click()}
-                        disabled={uploading || importBlocked}
-                        title={importBlocked ? "Fix the import options in Advanced first" : undefined}
-                        className="h-8 rounded-md border border-iris-bright bg-uv-solid px-[15px] text-[calc(12.5px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
-                      >
-                        {uploading ? "Uploading…" : "Import a binary…"}
-                      </button>
-                    </div>
-                    <p className="m-0 font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
-                      Original file stays read-only; patches saved to patches.json
-                    </p>
-                  </div>
-
                   <div className="flex flex-col gap-[7px]">
                     <div className={`flex items-center justify-between ${small} text-t2`}>
                       <span>Analysis engine</span>
@@ -575,17 +551,16 @@ export function Home({ onOpen }: Props) {
                       </div>
                     ) : null}
                   </div>
-
-                  <div className="mt-auto border-t border-border pt-2">
-                    <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
-                      Local container ready · a few minutes, over 30 for large static binaries
-                    </span>
-                  </div>
+                </div>
+                <div className="shrink-0 border-t border-border px-4 py-2">
+                  <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
+                    Local container ready · a few minutes, over 30 for large static binaries
+                  </span>
                 </div>
               </section>
           </div>
 
-          {/* Colonne droite : projets + release NFO */}
+          {/* Colonne droite : projets (occupe toute la hauteur, liste en défilement) */}
           <div className="flex min-h-0 flex-col gap-[11px]">
             <section className="uv-island min-h-[200px] flex-1" aria-label="Projects">
               <div className="uv-island-head">
@@ -714,36 +689,6 @@ export function Home({ onOpen }: Props) {
               </div>
             </section>
 
-            <section
-              aria-label="Release NFO and credits"
-              className="uv-island gap-2 px-[14px] py-3 [@media(max-height:700px)]:gap-1 [@media(max-height:700px)]:py-2 font-mono text-[calc(11px*var(--uv-ui-scale))] leading-[1.55] text-t2"
-            >
-              <p data-nfo-title="" className="m-0 text-t1">▄▄▄▓▒░ release info ░▒▓▄▄▄</p>
-              <dl className="m-0 grid grid-cols-[82px_1fr] gap-x-[10px] gap-y-[2px]">
-                <dt>NAME</dt>
-                <dd className="m-0">Ultraviolet (no DRM, no key, no telemetry)</dd>
-                <dt>GROUP</dt>
-                <dd className="m-0">ULTRAViOLET</dd>
-                <dt>TYPE</dt>
-                <dd className="m-0">decompiler + disassembler + hex viewer, in a browser</dd>
-                <dt>FORMAT</dt>
-                <dd className="m-0">one image, one command, no cloud</dd>
-                <dt>ENGINES</dt>
-                <dd className="m-0">Rizin + rz-ghidra (default) · Ghidra</dd>
-              </dl>
-              <p className="m-0 mt-1 text-t1">▄▄▄▓▒░ greetz ░▒▓▄▄▄</p>
-              <p className="m-0">
-                to everyone who decompiles their own binaries · to the reverse-engineering scene · no DRM, no key,
-                no phone home — your binary never leaves the box
-              </p>
-              <p className="m-0 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[calc(10.5px*var(--uv-ui-scale))]">
-                <span>
-                  <span data-engine-credit="true">Credits:{" "}</span>
-                  Rizin and rz-ghidra (LGPLv3) · Ghidra (Apache 2.0)
-                </span>
-                <span>docker volume persisted</span>
-              </p>
-            </section>
           </div>
         </div>
       </div>
