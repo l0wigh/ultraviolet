@@ -17,7 +17,7 @@
 import type { EngineName } from "./engines/engine";
 
 /** Famille de cible, telle que l'interface la manipule (voir le contrat pour la correspondance avec les cibles PTML). */
-export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search";
+export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search" | "analysis";
 
 export type EngineCapabilities = Record<CapabilityFamily, readonly string[]>;
 
@@ -39,6 +39,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		symbols: [],
 		// G10 : la recherche multi-modes (`POST /api/uv/search` avec `mode`) est propre à Ghidra ; le `GET` historique reste commun.
 		search: [],
+		// G11 (`docs/CONTRACT-analysis.md`) : contrôle de l'analyse, propre à Ghidra.
+		analysis: [],
 	},
 	ghidra: {
 		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
@@ -76,6 +78,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		symbols: ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
 		// G10 (`docs/CONTRACT-search.md`) : un mode de `POST /api/uv/search` par action.
 		search: ["bytes", "instruction", "scalar", "text", "strings"],
+		// G11 (`docs/CONTRACT-analysis.md`) : une action par groupe de routes `/api/uv/analysis/*` et `…/debug-info`.
+		analysis: ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"],
 	},
 };
 

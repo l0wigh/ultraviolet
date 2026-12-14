@@ -1,0 +1,26 @@
+{
+  "ghidraVersion": "12.2",
+  "source": "stub (A1 regenerates from Ghidra)",
+  "analyzers": [
+    {
+      "name": "Decompiler Parameter ID",
+      "defaultEnabled": false,
+      "description": "Uses the decompiler to recover parameter information for functions."
+    },
+    {
+      "name": "Aggressive Instruction Finder",
+      "defaultEnabled": false,
+      "description": "Searches for code in undefined regions of memory."
+    },
+    {
+      "name": "Condense Filler Bytes",
+      "defaultEnabled": false,
+      "description": "Condenses repeated filler bytes into a single array."
+    },
+    {
+      "name": "Stack",
+      "defaultEnabled": true,
+      "description": "Creates stack variables and references."
+    }
+  ]
+}

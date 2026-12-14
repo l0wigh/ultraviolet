@@ -47,7 +47,8 @@
         "rz"
       ],
       "symbols": [],
-      "search": []
+      "search": [],
+      "analysis": []
     }
   },
   "ghidra": {
@@ -130,6 +131,16 @@
         "scalar",
         "text",
         "strings"
+      ],
+      "analysis": [
+        "options",
+        "set-options",
+        "run",
+        "cancel",
+        "fid",
+        "fid-populate",
+        "debug-info",
+        "log"
       ]
     }
   }

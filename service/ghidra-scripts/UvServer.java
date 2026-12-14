@@ -41,6 +41,21 @@ public class UvServer extends GhidraScript {
      * le prochain `decompile` en ouvre un neuf, donc le C reflète toujours la base.
      */
     private DecompInterface decompiler;
+    // G11 (docs/CONTRACT-analysis.md §6) : analyseurs, relance (thread), FunctionID, infos de debug.
+    private final UvAnalysis analysis = new UvAnalysis(this);
+    private final UvFid fid = new UvFid(this);
+    private final UvDebugInfo debugInfo = new UvDebugInfo(this);
+    /** Ops de lecture, servies pendant qu'une analyse tourne (toute autre op répond `analysis-running`). */
+    private static final java.util.Set<String> READ_ONLY_OPS = java.util.Set.of(
+        "ping", "decompile", "listing", "mapped", "assemble", "read-bytes", "types.list", "types.get", "function.info",
+        "function.frame", "symbols.tree", "symbols.comments", "symbols.bookmarks", "decompiler.slice",
+        "search.bytes", "search.instruction", "search.scalar", "search.strings", "search.text", "quit");
+
+    // Points d'accès pour UvAnalysis / UvFid / UvDebugInfo (même paquet) : le script garde seul la transaction ouverte.
+    void hostSave() throws Exception { save(); }
+    void hostCloseTx(boolean commit) { closeTx(commit); }
+    void hostOpenTx() { openTx(); }
+    void hostCloseDecompiler() { closeDecompiler(); }
 
     @Override
     public void run() throws Exception {
@@ -58,6 +73,11 @@ public class UvServer extends GhidraScript {
                 JsonObject req = JsonParser.parseString(line).getAsJsonObject();
                 id = req.has("id") && !req.get("id").isJsonNull() ? req.get("id").getAsString() : null;
                 String op = req.has("op") ? req.get("op").getAsString() : "";
+                analysis.reconcile(); // une analyse terminée : on rouvre la transaction du script
+                if (analysis.running() && !op.startsWith("analysis.") && !READ_ONLY_OPS.contains(op)) {
+                    reply(id, false, error("analysis-running", "An analysis is running; try again when it has finished."));
+                    continue;
+                }
                 switch (op) {
                     case "ping": reply(id, true, prop("pong", true)); break;
                     case "apply": reply(id, true, apply(req)); break;
@@ -83,6 +103,11 @@ public class UvServer extends GhidraScript {
                         reply(id, true, symbolsOp(op, req)); break;
                     case "search.bytes": case "search.instruction": case "search.scalar": case "search.strings": case "search.text":
                         reply(id, true, new UvSearch(currentProgram, monitor).run(op, req)); break; // lecture seule (G10) : pas de transaction
+                    case "analysis.options": case "analysis.setOptions": case "analysis.run": case "analysis.status":
+                    case "analysis.cancel": case "analysis.log":
+                        reply(id, true, analysis.run(op, req)); break;
+                    case "fid.apply": case "fid.populate": reply(id, true, fid.run(op, req)); break;
+                    case "debuginfo.dwarf": reply(id, true, debugInfo.run(op, req)); break;
                     case "quit": closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
                 }

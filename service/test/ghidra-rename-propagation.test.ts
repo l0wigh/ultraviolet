@@ -57,7 +57,7 @@ describe("réconciliation au chargement d'un modèle déjà périmé", () => {
 		const model = parseGhidraModel(rawModel("FUN_0010b3f0", "FUN_0010b3f0"));
 		expect(model).not.toBeNull();
 		expect(model!.names.find((n) => n.address === "0010b3f0" && n.type === "Function")?.name).toBe("ren_ok");
-		expect(model!.calls[0].callees![0].name).toBe("ren_ok");
+		expect(model!.calls[0]!.callees![0]!.name).toBe("ren_ok");
 		const names = ghidraNames(model!, { base: 0x400000 } as never).filter((n) => n.address === "0x40b3f0" && n.kind !== "label");
 		expect(names.every((n) => n.name !== "FUN_0010b3f0")).toBe(true);
 	});
@@ -65,7 +65,7 @@ describe("réconciliation au chargement d'un modèle déjà périmé", () => {
 	test("un modèle cohérent n'est pas modifié", () => {
 		const text = rawModel("ren_ok", "ren_ok");
 		const model = parseGhidraModel(text)!;
-		expect(model.names[0].name).toBe("ren_ok");
-		expect(model.calls[0].callees![1].name).toBe("other");
+		expect(model.names[0]!.name).toBe("ren_ok");
+		expect(model.calls[0]!.callees![1]!.name).toBe("other");
 	});
 });
