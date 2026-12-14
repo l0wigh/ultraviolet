@@ -8,6 +8,7 @@
  */
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { FakeFunctionStore, FunctionError, functionFile } from "./ghidra-function-fake-store";
 import { FakeTypeStore, TypeError_, typesFile } from "./ghidra-types-fake-store";
 
 const [stateDir, ...args] = process.argv.slice(2) as [string, ...string[]];
@@ -71,6 +72,8 @@ const simLine = (unit: SimUnit) => ({
 const simAddress = (request: { address?: string }): number => Number.parseInt(String(request.address).replace(/^0x/, ""), 16);
 // Types simulés (bloc G6) : le magasin survit au redémarrage de la session, comme le programme Ghidra.
 const typeStore = new FakeTypeStore(typesFile(stateDir));
+// Attributs de fonction et frame simulés (bloc G7) : même persistance que les types.
+const functionStore = new FakeFunctionStore(functionFile(stateDir));
 const note = (line: string) => appendFileSync(join(stateDir, "calls.log"), `${line}\n`);
 
 if (args.includes("UvServer.java")) {
@@ -161,6 +164,14 @@ if (args.includes("UvServer.java")) {
 				reply(true, { bye: true });
 				note("session-quit");
 				process.exit(0);
+			} else if (request.op.startsWith("function.") || request.op === "types.targetType") {
+				note(`${request.op} ${JSON.stringify(request)}`);
+				try {
+					reply(true, functionStore.handle(request.op, request as unknown as Record<string, unknown>));
+				} catch (error) {
+					if (!(error instanceof FunctionError)) throw error;
+					reply(false, { code: error.code, message: error.message });
+				}
 			} else if (request.op.startsWith("types.")) {
 				note(`${request.op} ${JSON.stringify(request)}`);
 				try {
