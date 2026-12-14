@@ -221,6 +221,39 @@ export function completeUv(word: string, limit = MAX_ITEMS): CompletionItem[] {
 	return items.slice(0, limit).map(({ exact: _exact, ...item }) => item);
 }
 
+/** Au plus 20 noms de scripts (contrat G12 § 4). */
+export const MAX_SCRIPT_ITEMS = 20;
+
+/** Premier argument de `script` en cours de frappe (`script Re` → `Re`, `script ` → ``) ; `null` hors de ce cas. */
+export function scriptWord(line: string): string | null {
+	const segment = (line.split(";").at(-1) ?? "").trimStart();
+	const match = /^script[ \t]+(\S*)$/i.exec(segment);
+	return match ? (match[1] ?? "") : null;
+}
+
+/** Noms de scripts (`RenameMain.java`, sans doublons, scripts utilisateur d'abord) commençant par `word`, avec ou sans `.java`. */
+export function completeScripts(
+	word: string,
+	scripts: ReadonlyArray<{ name: string; description: string; category: string }>,
+	limit = MAX_SCRIPT_ITEMS,
+): CompletionItem[] {
+	const wanted = word.toLowerCase();
+	const seen = new Set<string>();
+	const items: CompletionItem[] = [];
+	for (const script of scripts) {
+		if (seen.has(script.name) || !script.name.toLowerCase().startsWith(wanted)) continue;
+		seen.add(script.name);
+		items.push({
+			insert: `${script.name} `,
+			usage: "script <name> [args]",
+			description: script.description || script.category,
+			allowed: true,
+		});
+		if (items.length >= limit) break;
+	}
+	return items;
+}
+
 /** `usage` / `description` / `example` d'une commande `uv` déjà tapée. */
 export function currentUv(segment: string): CompletionCurrent | null {
 	const head = (segment.split(/\s+/, 1)[0] ?? "").toLowerCase();

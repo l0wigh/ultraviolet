@@ -22,6 +22,7 @@ const RIZIN = {
 	symbols: [],
 	search: [],
 	analysis: [],
+	scripts: [],
 };
 
 const GHIDRA = {
@@ -36,6 +37,7 @@ const GHIDRA = {
 	symbols: ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
 	search: ["bytes", "instruction", "scalar", "text", "strings"],
 	analysis: ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"],
+	scripts: ["list", "read", "write", "run", "stop"],
 };
 
 describe("CAPABILITIES", () => {

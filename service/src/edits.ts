@@ -39,7 +39,9 @@ export type EditAction =
 	// Symboles ghidra (`docs/CONTRACT-symbols.md`, bloc G9) : labels (`rename-flag` / `rename-global` ghidra aussi), bookmarks, références.
 	| SymbolsAction
 	| "rename-flag"
-	| "rename-global";
+	| "rename-global"
+	// Scripts Ghidra (`docs/CONTRACT-scripts.md`, bloc G12) : un run qui a modifié le programme = une entrée.
+	| "script-run";
 
 /** Entrée d'historique (docs/CONTRACT-edit.md). */
 export interface Edit {

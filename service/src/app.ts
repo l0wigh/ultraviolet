@@ -305,8 +305,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				return await app.dispatch(request);
 			} catch (error) {
 				// G11 : une écriture refusée par la garde du moteur pendant un run (édition, types, patch…).
-				if (error instanceof SessionError && error.code === "analysis-running") {
-					return apiError("analysis-running", error.message.replace(/^analysis-running: /, ""), 409);
+				if (error instanceof SessionError && (error.code === "analysis-running" || error.code === "script-running")) {
+					return apiError(error.code, error.message.replace(/^(analysis|script)-running: /, ""), 409);
 				}
 				throw error;
 			}
@@ -329,6 +329,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/functions/") &&
 				// Contrôle de l'analyse (G11) : routes propres à ghidra.
 				!path.startsWith("/api/uv/analysis/") &&
+				// Scripts Ghidra (G12) : routes propres à ghidra (422 pour rizin), servies sans projet.
+				!path.startsWith("/api/uv/scripts") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -362,6 +364,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/functions/") &&
 				// Contrôle de l'analyse (G11) : un projet rizin y répond `422 unsupported-for-engine`.
 				!path.startsWith("/api/uv/analysis/") &&
+				// Scripts Ghidra (G12) : routes propres à ghidra (422 pour rizin), servies sans projet.
+				!path.startsWith("/api/uv/scripts") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -538,6 +542,30 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			if (path === "/api/uv/xrefs") {
 				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.xrefs(url.searchParams.get("target"));
+			}
+			// --- scripts Ghidra (G12, `docs/CONTRACT-scripts.md`)
+			if (path === "/api/uv/scripts") {
+				if (method === "GET") return service.scriptsList();
+				if (method === "PUT") return service.scriptsWrite(request);
+				return apiError("method-not-allowed", "Method not allowed", 405);
+			}
+			if (path === "/api/uv/scripts/source") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.scriptsSource(url.searchParams.get("path"));
+			}
+			if (path === "/api/uv/scripts/run") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.scriptsRun(request);
+			}
+			const scriptRun = /^\/api\/uv\/scripts\/run\/([^/]+)\/(output|stop)$/.exec(path);
+			if (scriptRun) {
+				const runId = decodeURIComponent(scriptRun[1]!);
+				if (scriptRun[2] === "output") {
+					if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+					return service.scriptsOutput(runId, url.searchParams.get("after"));
+				}
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.scriptsStop(runId);
 			}
 			// --- contrôle de l'analyse (G11, `docs/CONTRACT-analysis.md`)
 			if (path === "/api/uv/analysis/options") {

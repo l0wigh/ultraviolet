@@ -15,6 +15,7 @@ import { ghidraToService, serviceToGhidra } from "./ghidra-types";
 /** Statut HTTP des codes d'erreur de la session pour `analysis.*`, `fid.*` et `debuginfo.*` (contrat §6). */
 export const ANALYSIS_ERROR_STATUS: Readonly<Record<string, number>> = {
 	"analysis-running": 409,
+	"script-running": 409,
 	"unknown-analyzer": 422,
 	"invalid-range": 400,
 	"address-not-mapped": 422,
