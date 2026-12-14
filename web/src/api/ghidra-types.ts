@@ -195,3 +195,24 @@ export const ghidraTypes = {
     return post<WithEditState<{ name: string; imported: number }>>("/types/archives/apply", { name }, signal);
   },
 };
+
+/* ------------------------------------------------------------------ *
+ * Rafraîchissement : toute écriture de type prévient l'arbre et le C.
+ * ------------------------------------------------------------------ */
+
+export const TYPES_CHANGED_EVENT = "uv:types-changed";
+
+/** À appeler après chaque écriture réussie (define, remove, apply, auto-struct, import, archive). */
+export function notifyTypesChanged(detail: { paths?: string[]; functions?: string[] } = {}): void {
+  window.dispatchEvent(new CustomEvent(TYPES_CHANGED_EVENT, { detail }));
+}
+
+/** Abonnement ; renvoie la fonction de désabonnement. */
+export function onTypesChanged(listener: (detail: { paths?: string[]; functions?: string[] }) => void): () => void {
+  const handler = (event: Event) => listener((event as CustomEvent).detail ?? {});
+  window.addEventListener(TYPES_CHANGED_EVENT, handler);
+  return () => window.removeEventListener(TYPES_CHANGED_EVENT, handler);
+}
+
+/** Glisser-déposer d'un type depuis l'arbre : `dataTransfer.setData(TYPE_DRAG_MIME, path)`. */
+export const TYPE_DRAG_MIME = "application/x-uv-type";
