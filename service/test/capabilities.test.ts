@@ -27,7 +27,7 @@ const GHIDRA = {
 	global: ["rename", "retype"],
 	segment: ["rename"],
 	address: ["comment", "disassemble", "undefine", "define-data", "define-string"],
-	type: [],
+	type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives"],
 	decompiler: [],
 	command: ["uv"],
 };
@@ -73,7 +73,9 @@ describe("supports(engine, family, action)", () => {
 		expect(supports("ghidra", "address", "disassemble")).toBe(true);
 		expect(supports("ghidra", "function", "noreturn")).toBe(false);
 		expect(supports("rizin", "function", "noreturn")).toBe(true);
-		expect(supports("ghidra", "type", "create-type")).toBe(false);
+		expect(supports("ghidra", "type", "create-type")).toBe(true);
+		expect(supports("ghidra", "type", "info")).toBe(false);
+		expect(supports("rizin", "type", "apply-type")).toBe(false);
 		expect(supports("rizin", "type", "create-type")).toBe(true);
 		expect(supports("ghidra", "command", "rz")).toBe(false);
 		expect(supports("ghidra", "command", "uv")).toBe(true);

@@ -76,7 +76,17 @@
         "define-data",
         "define-string"
       ],
-      "type": [],
+      "type": [
+        "list",
+        "get",
+        "create-type",
+        "edit-type",
+        "delete-type",
+        "apply-type",
+        "auto-struct",
+        "import-header",
+        "archives"
+      ],
       "decompiler": [],
       "command": [
         "uv"

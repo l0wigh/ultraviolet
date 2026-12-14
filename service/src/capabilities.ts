@@ -43,7 +43,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		global: ["rename", "retype"],
 		segment: ["rename"],
 		address: ["comment", "disassemble", "undefine", "define-data", "define-string"],
-		type: [],
+		// Data Type Manager (G6, `docs/CONTRACT-types.md`) : pas de `info` (`GET /api/uv/rizin/type` est propre à Rizin)
+		type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives"],
 		decompiler: [],
 		command: ["uv"],
 	},
