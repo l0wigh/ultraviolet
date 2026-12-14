@@ -23,7 +23,7 @@ import { readWholeFile } from "../binary";
 import { buildGhidraAddressMap } from "./address-map";
 import { detectUnknownFormat, importArgs, type ImportOptions } from "./ghidra-import";
 import type { Engine, EngineFunction } from "./engine";
-import { GhidraSession } from "./ghidra-session";
+import { GhidraSession, SessionError } from "./ghidra-session";
 import {
 	MODEL_FORMAT_VERSION,
 	applyDecompileSnapshot,
@@ -404,6 +404,9 @@ export class GhidraEngine implements Engine {
 		} catch (error) {
 			const message = (error as Error).message;
 			if (/^(unknown-function|bad-request):/.test(message)) throw error;
+			// `types.*` : la session a répondu, elle est saine ; le code et les champs en plus sont
+			// l'affaire de l'appelant (`invalid-declaration` + ligne, `type-in-use`…), sans repli.
+			if (op.startsWith("types.") && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
