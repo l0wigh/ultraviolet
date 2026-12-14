@@ -43,7 +43,10 @@ const withG7 = (...skip: string[]): Capabilities => ({
   engine: "ghidra",
   actions: {
     ...CAPABILITIES_FIXTURE.ghidra.actions,
-    function: [...CAPABILITIES_FIXTURE.ghidra.actions.function!, ...NEW_ACTIONS.filter((action) => !skip.includes(action))],
+    function: [
+      ...CAPABILITIES_FIXTURE.ghidra.actions.function!.filter((action) => !NEW_ACTIONS.includes(action)),
+      ...NEW_ACTIONS.filter((action) => !skip.includes(action)),
+    ],
   },
 });
 
@@ -102,7 +105,7 @@ describe("menu d'une fonction Ghidra (C)", () => {
   });
 
   it("sans les capacités G7, aucune entrée nouvelle et aucune requête /functions", async () => {
-    const { view, calls } = await openC(CAPABILITIES_FIXTURE.ghidra);
+    const { view, calls } = await openC(withG7(...NEW_ACTIONS));
     const menu = await menuOn(view);
     for (const absent of [/noreturn/i, /Calling convention/, /Function attributes/]) {
       expect(within(menu).queryByRole("menuitem", { name: absent }), String(absent)).toBeNull();

@@ -19,7 +19,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe("canDo", () => {
   it("lit la table : accordé ou non", () => {
     expect(canDo(ghidra, "function", "rename")).toBe(true);
-    expect(canDo(ghidra, "function", "noreturn")).toBe(false);
+    expect(canDo(ghidra, "function", "noreturn")).toBe(true); // G7 : attributs de fonction
+    expect(canDo(ghidra, "function", "info")).toBe(false); // `rizin/function` reste propre à Rizin
+    expect(canDo(rizin, "function", "inline")).toBe(false);
     expect(canDo(ghidra, "type", "create-type")).toBe(true); // G6 : Data Type Manager
     expect(canDo(ghidra, "type", "info")).toBe(false); // `rizin/type` reste propre à Rizin
     expect(canDo(rizin, "type", "create-type")).toBe(true);
@@ -129,7 +131,8 @@ describe("createCapabilityGate", () => {
     const store = new CapabilityStore();
     const gate = createCapabilityGate(ghidra, store);
     expect(gate.can("function", "rename")).toBe(true);
-    expect(gate.can("function", "noreturn")).toBe(false);
+    expect(gate.can("function", "noreturn")).toBe(true);
+    expect(gate.can("function", "info")).toBe(false);
     store.markUnsupported("/function/0x1", "refusé par le service", "rename");
     expect(gate.can("function", "rename")).toBe(false);
     expect(gate.can("function", "comment")).toBe(true);
