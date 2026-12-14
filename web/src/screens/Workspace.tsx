@@ -5,6 +5,7 @@ import { CapabilityStore, actionFamily, canDoIfDeclared, createCapabilityGate, t
 import { CommandPalette } from "../components/CommandPalette";
 import { SearchPanel } from "../components/SearchPanel";
 import { SidePanel } from "../components/SidePanel";
+import { StructEditorDialog } from "../components/StructEditor";
 import { LinearListing } from "../components/LinearListing";
 import { CommandBar } from "../components/CommandBar";
 import { PatchBanner, readBannerDismissed, writeBannerDismissed } from "../components/PatchBanner";
@@ -140,6 +141,8 @@ export function Workspace({
   const layout = useLayoutPrefs();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** Éditeur de struct (onglet Types, G6) : `path` null = nouvelle struct. */
+  const [structEditor, setStructEditor] = useState<{ path: string | null } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   /** Ligne à mettre en évidence après un résultat de recherche. */
   /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
@@ -1373,6 +1376,7 @@ export function Workspace({
         <SidePanel
           capabilities={capabilityGate}
           engine={engine}
+          onOpenType={(path) => setStructEditor({ path })}
           demo={demo}
           functions={functions}
           selectedId={selectedId}
@@ -1657,6 +1661,8 @@ export function Workspace({
           onStart={(input) => void emu.start(input)}
         />
       ) : null}
+
+      {structEditor ? <StructEditorDialog path={structEditor.path} onClose={() => setStructEditor(null)} /> : null}
 
       {emu.bpMenu && emu.breakpoints.some((bp) => bp.address === emu.bpMenu) ? (
         <BreakpointDialog
