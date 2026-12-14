@@ -110,6 +110,24 @@ import {
 	type AnalysisLogEntry,
 } from "./engines/ghidra-analysis";
 import {
+	HISTORY_CONFLICT_MESSAGE,
+	SCRIPT_ERROR_STATUS,
+	ScriptRuns,
+	ScriptTask,
+	newRunId,
+	parseArgs,
+	parseRunBody as parseScriptRunBody,
+	parseWriteBody as parseScriptWriteBody,
+	readScriptSource,
+	resolveScript,
+	scanLibrary,
+	scriptInfo,
+	scriptsDirFromEnv,
+	writeUserScript,
+	type ResolvedScript,
+	type ScriptRoots,
+} from "./engines/ghidra-scripts";
+import {
 	SEARCH_ERROR_STATUS,
 	SEARCH_MODES,
 	SearchCache,
@@ -322,9 +340,11 @@ import {
 import {
 	MAX_ITEMS,
 	completeRizin,
+	completeScripts,
 	completeUv,
 	currentFromHelp,
 	currentUv,
+	scriptWord,
 	splitLine,
 } from "./command/complete";
 
@@ -763,6 +783,7 @@ export class UltravioletService {
 		}
 		this.#store.delete(id);
 		this.#analysisTasks.delete(id);
+		this.#scriptRuns.drop(id);
 		rmSync(`${this.#projectsDir}/${id}`, { recursive: true, force: true });
 		return new Response(null, { status: 204 });
 	}
@@ -1294,6 +1315,8 @@ export class UltravioletService {
 		if (!entry) {
 			return apiError("history-conflict", direction === "undo" ? "Nothing to undo." : "Nothing to redo.", 409);
 		}
+		// Un run de script : une seule étape d'annulation Ghidra (`uv-script:<runId>`), à rejouer par la session.
+		if (entry.action === "script-run") return this.#scriptStep(activeId, direction, history, entry);
 		if (isTypeAction(entry.action)) return this.#typesStep(activeId, direction, history, entry);
 		if (isFunctionAction(entry.action)) return this.#functionStep(activeId, direction, history, entry);
 		if (isDecompilerAction(entry.action)) return this.#decompilerStep(activeId, direction, history, entry);
@@ -1873,6 +1896,253 @@ export class UltravioletService {
 			if (!(error instanceof SessionError)) throw error;
 			return json({ cancelled: false });
 		}
+	}
+
+	// ---------------------------------------------------------------- scripts Ghidra (G12, `docs/CONTRACT-scripts.md`)
+
+	/** Les runs de scripts (10 derniers, en mémoire). La garde d'écriture est dans le moteur (`script-running`). */
+	#scriptRuns = new ScriptRuns();
+	#scriptPollMs = Number(process.env.UV_SCRIPT_POLL_MS ?? process.env.UV_ANALYSIS_POLL_MS ?? 1000);
+
+	#scriptRoots(): ScriptRoots {
+		return { userDir: scriptsDirFromEnv(), ghidraHome: ghidraHomeFromEnv() };
+	}
+
+	/** Un projet Rizin ouvert : `422 unsupported-for-engine`. Sans projet (ou Ghidra) : la route est servie. */
+	#scriptsEngineGuard(action: string): Response | null {
+		const activeId = this.#activeProjectId;
+		if (activeId && !supports(this.#engineOf(activeId), "scripts", action)) {
+			return apiError("unsupported-for-engine", "Scripts are only available for ghidra projects.", 422);
+		}
+		return null;
+	}
+
+	/** Erreur de session `scripts.*` → réponse (code conservé). */
+	#scriptsError(error: SessionError): Response {
+		const { code, message, ...extra } = error.body as Record<string, unknown>;
+		const name = String(code);
+		return apiError(name, String(message), SCRIPT_ERROR_STATUS[name] ?? ANALYSIS_ERROR_STATUS[name] ?? SYMBOLS_ERROR_STATUS[name] ?? 500, extra);
+	}
+
+	/** `GET /api/uv/scripts` — bibliothèque (utilisateur + intégrés), triée. */
+	async scriptsList(): Promise<Response> {
+		const refused = this.#scriptsEngineGuard("list");
+		if (refused) return refused;
+		return json({ scripts: scanLibrary(this.#scriptRoots()) });
+	}
+
+	/** `GET /api/uv/scripts/source?path=` — source d'un script (≤ 512 Ko). */
+	async scriptsSource(path: string | null): Promise<Response> {
+		const refused = this.#scriptsEngineGuard("read");
+		if (refused) return refused;
+		const script = resolveScript(path, this.#scriptRoots());
+		if (!script.ok) return apiError(script.code, script.message, script.status);
+		const read = readScriptSource(script);
+		if (!read.ok) return apiError(read.code, read.message, read.status);
+		return json({ path: script.path, source: read.source, readOnly: script.origin === "builtin" });
+	}
+
+	/** `PUT /api/uv/scripts` — écrit (crée ou remplace) un script utilisateur. */
+	async scriptsWrite(request: Request): Promise<Response> {
+		const refused = this.#scriptsEngineGuard("write");
+		if (refused) return refused;
+		const raw = await this.#analysisBody(request, true);
+		if (raw instanceof Response) return raw;
+		const body = parseScriptWriteBody(raw);
+		if (!body.ok) return apiError(body.code, body.message, body.status);
+		const script = resolveScript(body.path, this.#scriptRoots());
+		if (!script.ok) return apiError(script.code, script.message, script.status);
+		if (script.origin === "builtin") return apiError("read-only-script", "A built-in script cannot be changed. Duplicate it first.", 403);
+		for (const run of this.#scriptRuns.running()) {
+			if (run.info.path === script.path) return apiError("script-running", "This script is running; try again when it has finished.", 409);
+		}
+		try {
+			writeUserScript(script, body.source);
+		} catch (error) {
+			return apiError("write-failed", `The script could not be written: ${(error as Error).message}`, 500);
+		}
+		const written = resolveScript(body.path, this.#scriptRoots());
+		const info = written.ok ? scriptInfo(written) : null;
+		if (!info) return apiError("write-failed", "The script could not be read back.", 500);
+		return json(info);
+	}
+
+	/** `POST /api/uv/scripts/run` — lance un script dans la session ; `202 {runId, startedAt}`. */
+	async scriptsRun(request: Request): Promise<Response> {
+		const context = await this.#scriptsContext("run");
+		if (context instanceof Response) return context;
+		const raw = await this.#analysisBody(request, true);
+		if (raw instanceof Response) return raw;
+		const body = parseScriptRunBody(raw);
+		if (!body.ok) return apiError(body.code, body.message, body.status);
+		const script = resolveScript(body.path, this.#scriptRoots());
+		if (!script.ok) return apiError(script.code, script.message, script.status);
+		if (!script.exists) return apiError("script-not-found", "The script was not found.", 404);
+		const started = await this.#scriptsStart(context, script, body.args);
+		if (started instanceof Response) return started;
+		return json(started, 202);
+	}
+
+	/** Projet ghidra actif pour une route de scripts qui touche la session : 409 / 422 / 503. */
+	async #scriptsContext(action: string): Promise<{ id: string; path: string } | Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		if (!supports(this.#engineOf(activeId), "scripts", action)) {
+			return apiError("unsupported-for-engine", "Scripts are only available for ghidra projects.", 422);
+		}
+		const project = this.#store.get(activeId);
+		if (!project) return apiError("project-not-found", "Project not found", 404);
+		return { id: activeId, path: `${this.#projectsDir}/${activeId}/${project.name}` };
+	}
+
+	/** Verrou, `scripts.run`, tâche de suivi. Un seul run (script ou analyse) à la fois par projet. */
+	async #scriptsStart(
+		context: { id: string; path: string },
+		script: ResolvedScript,
+		args: string[],
+	): Promise<{ runId: string; startedAt: string } | Response> {
+		if (this.#scriptRuns.activeFor(context.id)) return apiError("script-running", "A script is running; try again when it has finished.", 409);
+		if (this.#analysisTasks.get(context.id)?.active) return apiError("analysis-running", "An analysis is running; try again when it has finished.", 409);
+		const engine = this.#ghidraEngine();
+		const runId = newRunId();
+		engine.lockWrites(context.id, "script-running");
+		try {
+			const accepted = await engine.sessionOp(context.id, context.path, "scripts.run", { runId, file: script.file, args }, undefined, true);
+			if (!accepted) {
+				engine.unlockWrites(context.id, "script-running");
+				return apiError("session-unavailable", "The ghidra session is not available.", 503);
+			}
+		} catch (error) {
+			engine.unlockWrites(context.id, "script-running");
+			if (!(error instanceof SessionError)) throw error;
+			return this.#scriptsError(error);
+		}
+		const task = new ScriptTask(
+			{
+				call: (op, payload) => engine.sessionOp(context.id, context.path, op, payload),
+				exportModel: async () => {
+					try {
+						await engine.sessionOp(context.id, context.path, "save", {}, undefined, true);
+					} catch (error) {
+						if (!(error instanceof SessionError)) throw error;
+						// La session peut avoir disparu : le ré-export relit le `.gpr` tel qu'il est.
+					}
+					await engine.reexport(context.id, context.path);
+				},
+				journal: (entry) => {
+					const label = `Ran ${entry.name}`;
+					this.#history.save(
+						context.id,
+						pushEdit(
+							this.#history.load(context.id),
+							journalEntry({
+								action: "script-run",
+								target: `/script/${entry.runId}`,
+								label,
+								before: `script:${entry.runId}`,
+								after: `script:${entry.runId}`,
+								at: entry.at,
+							}),
+						),
+					);
+				},
+				bump: () => this.#bumpEpoch(context.id),
+				epoch: () => this.#ghidraEpochs.get(context.id) ?? 0,
+				unlock: () => engine.unlockWrites(context.id, "script-running"),
+			},
+			{ runId, name: script.name, path: script.path, projectId: context.id },
+			this.#scriptPollMs,
+		);
+		this.#scriptRuns.add(task);
+		const { startedAt } = task.begin();
+		return { runId, startedAt };
+	}
+
+	/** `GET /api/uv/scripts/run/<runId>/output?after=<seq>` — suite de la sortie et état. */
+	async scriptsOutput(runId: string, after: string | null): Promise<Response> {
+		const refused = this.#scriptsEngineGuard("run");
+		if (refused) return refused;
+		let cursor: number | null = null;
+		if (after !== null && after !== "") {
+			cursor = Number(after);
+			if (!Number.isInteger(cursor) || cursor < -1) return apiError("invalid-request", "after must be a whole number of 0 or more.", 400);
+		}
+		const task = this.#scriptRuns.get(runId);
+		if (!task) return apiError("run-not-found", "This script run is not known.", 404);
+		return json(task.output(cursor));
+	}
+
+	/** `POST /api/uv/scripts/run/<runId>/stop` — `{stopped}` ; `false` si le run est déjà fini. */
+	async scriptsStop(runId: string): Promise<Response> {
+		const refused = this.#scriptsEngineGuard("stop");
+		if (refused) return refused;
+		const task = this.#scriptRuns.get(runId);
+		if (!task) return apiError("run-not-found", "This script run is not known.", 404);
+		try {
+			return json({ stopped: await task.requestStop() });
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			return json({ stopped: false });
+		}
+	}
+
+	/** Annule / rétablit un run de script : la session rejoue l'étape d'annulation `uv-script:<runId>`. */
+	async #scriptStep(activeId: string, direction: "undo" | "redo", history: { undo: Edit[]; redo: Edit[] }, entry: Edit): Promise<Response> {
+		const match = /^script:([A-Za-z0-9_-]{1,64})$/.exec(entry.after ?? "");
+		if (!match) return apiError("history-conflict", "This entry cannot be replayed.", 409);
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const engine = this.#ghidraEngine();
+		if (this.#scriptRuns.activeFor(activeId)) return apiError("script-running", "A script is running; try again when it has finished.", 409);
+		try {
+			const result = await engine.sessionOp(activeId, context.path, `scripts.${direction}`, { tag: `uv-script:${match[1]}` });
+			if (!result) return apiError("session-unavailable", "The ghidra session is not available.", 503);
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			if (error.code === "history-conflict") return apiError("history-conflict", HISTORY_CONFLICT_MESSAGE, 409);
+			return this.#scriptsError(error);
+		}
+		await engine.reexport(activeId, context.path);
+		const next =
+			direction === "undo"
+				? { undo: history.undo.slice(0, -1), redo: [...history.redo, entry] }
+				: { undo: [...history.undo, entry], redo: history.redo.slice(0, -1) };
+		this.#history.save(activeId, next);
+		this.#bumpEpoch(activeId);
+		return json({ action: entry.action, target: entry.target, before: entry.before, after: entry.after, engine: "ghidra", code: null, ...this.#ghidraState(activeId) });
+	}
+
+	/** `script <nom> [args]` (barre de commandes) : même tâche que `POST /scripts/run`. */
+	async #scriptCommand(activeId: string, command: { name: string; args: string }): Promise<Response> {
+		const context = await this.#scriptsContext("run");
+		if (context instanceof Response) return context;
+		const file = command.name.endsWith(".java") ? command.name : `${command.name}.java`;
+		const library = scanLibrary(this.#scriptRoots());
+		const user = library.filter((entry) => entry.origin === "user" && entry.name === file);
+		const matches = user.length > 0 ? user : library.filter((entry) => entry.origin === "builtin" && entry.name === file);
+		if (matches.length === 0) return apiError("script-not-found", `No script is named ${file}.`, 404);
+		if (matches.length > 1) {
+			return apiError("invalid-command", `${file} is ambiguous: ${matches.map((entry) => entry.path).join(", ")}.`, 400);
+		}
+		const args = parseArgs(command.args);
+		if (!args.ok) return apiError(args.code, args.message, args.status);
+		const script = resolveScript(matches[0]!.path, this.#scriptRoots());
+		if (!script.ok) return apiError(script.code, script.message, script.status);
+		const started = await this.#scriptsStart(context, script, args.args);
+		if (started instanceof Response) return started;
+		void activeId;
+		return json({
+			ok: true,
+			command: "script",
+			output: `Started ${script.name}`,
+			runId: started.runId,
+			effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
+		});
+	}
+
+	/** Noms de scripts pour la complétion de `script <nom>`. */
+	scriptNames(): Array<{ name: string; description: string; category: string }> {
+		return scanLibrary(this.#scriptRoots()).map((entry) => ({ name: entry.name, description: entry.description, category: entry.category }));
 	}
 
 	/** `POST /api/uv/analysis/fid` — applique les bases Function ID. Session : `fid.apply` (10 min). */
@@ -3870,6 +4140,7 @@ export class UltravioletService {
 		if (this.#engineOf(projectId) === "ghidra") {
 			// Un run en cours part avec la session : il ne peut plus aboutir.
 			this.#analysisTasks.get(projectId)?.stop();
+			this.#scriptRuns.abandon(projectId);
 			await this.#ghidra?.closeSession(projectId);
 			return;
 		}
@@ -5794,6 +6065,8 @@ export class UltravioletService {
 			return this.#emuCommandBar(activeId, line, command);
 		}
 
+		if (command.kind === "script") return this.#scriptCommand(activeId, command);
+
 		if (command.kind === "native") {
 			if (!supports(engine, "command", "native")) {
 				return apiError("unsupported-for-engine", "Native commands are only available for rizin projects.", 422);
@@ -6089,6 +6362,13 @@ export class UltravioletService {
 		const { segment, word, inArguments } = splitLine(text);
 
 		if (wantedMode === "uv") {
+			// `script <nom>` : les noms de la bibliothèque (Ghidra seulement ; rien pour un projet Rizin).
+			const scriptStart = scriptWord(text);
+			if (scriptStart !== null) {
+				const activeId = this.#activeProjectId;
+				const allowed = !activeId || supports(this.#engineOf(activeId), "scripts", "run");
+				return json({ items: allowed ? completeScripts(scriptStart, this.scriptNames()) : [], current: currentUv("script") });
+			}
 			const items = word === "" || inArguments ? [] : completeUv(word);
 			return json({ items, current: inArguments ? currentUv(segment) : null });
 		}
@@ -7381,6 +7661,7 @@ export class UltravioletService {
 		// Moteurs Rizin : aucun processus ne doit survivre à l'arrêt du service.
 		await this.#rizin?.stopAll();
 		for (const task of this.#analysisTasks.values()) task.stop();
+		this.#scriptRuns.abandon();
 		await this.#ghidra?.closeSession();
 		if (this.#current) {
 			this.#current.handle.cancel();

@@ -17,7 +17,7 @@
 import type { EngineName } from "./engines/engine";
 
 /** Famille de cible, telle que l'interface la manipule (voir le contrat pour la correspondance avec les cibles PTML). */
-export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search" | "analysis";
+export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search" | "analysis" | "scripts";
 
 export type EngineCapabilities = Record<CapabilityFamily, readonly string[]>;
 
@@ -41,6 +41,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		search: [],
 		// G11 (`docs/CONTRACT-analysis.md`) : contrôle de l'analyse, propre à Ghidra.
 		analysis: [],
+		// G12 (`docs/CONTRACT-scripts.md`) : scripts Ghidra, propres à Ghidra.
+		scripts: [],
 	},
 	ghidra: {
 		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
@@ -80,6 +82,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		search: ["bytes", "instruction", "scalar", "text", "strings"],
 		// G11 (`docs/CONTRACT-analysis.md`) : une action par groupe de routes `/api/uv/analysis/*` et `…/debug-info`.
 		analysis: ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"],
+		// G12 (`docs/CONTRACT-scripts.md`) : bibliothèque (list, read, write), exécution (run) et arrêt (stop).
+		scripts: ["list", "read", "write", "run", "stop"],
 	},
 };
 
