@@ -20,6 +20,7 @@ const RIZIN = {
 	decompiler: ["options"],
 	command: ["uv", "native", "rz"],
 	symbols: [],
+	search: [],
 };
 
 const GHIDRA = {
@@ -32,6 +33,7 @@ const GHIDRA = {
 	decompiler: ["options", "slice"],
 	command: ["uv"],
 	symbols: ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
+	search: ["bytes", "instruction", "scalar", "text", "strings"],
 };
 
 describe("CAPABILITIES", () => {

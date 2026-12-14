@@ -17,7 +17,7 @@
 import type { EngineName } from "./engines/engine";
 
 /** Famille de cible, telle que l'interface la manipule (voir le contrat pour la correspondance avec les cibles PTML). */
-export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols";
+export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search";
 
 export type EngineCapabilities = Record<CapabilityFamily, readonly string[]>;
 
@@ -37,6 +37,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		command: ["uv", "native", "rz"],
 		// G9 : arbre, bookmarks, références manuelles et types de commentaire sont propres à Ghidra.
 		symbols: [],
+		// G10 : la recherche multi-modes (`POST /api/uv/search` avec `mode`) est propre à Ghidra ; le `GET` historique reste commun.
+		search: [],
 	},
 	ghidra: {
 		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
@@ -72,6 +74,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		// G9 (`docs/CONTRACT-symbols.md`) : `GET /symbols/tree`, `GET`/`POST`/`DELETE /bookmarks`, `POST`/`DELETE /references`,
 		// et `kind` du commentaire d'adresse (`comment-kinds`).
 		symbols: ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
+		// G10 (`docs/CONTRACT-search.md`) : un mode de `POST /api/uv/search` par action.
+		search: ["bytes", "instruction", "scalar", "text", "strings"],
 	},
 };
 

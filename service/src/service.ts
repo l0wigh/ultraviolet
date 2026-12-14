@@ -84,6 +84,19 @@ import {
 	type TreeNode,
 } from "./engines/ghidra-symbols";
 import {
+	SEARCH_ERROR_STATUS,
+	SEARCH_MODES,
+	SearchCache,
+	cacheKey,
+	convertHits,
+	finishComputation,
+	pageOf,
+	parseSearchRequest,
+	searchDecompiledC,
+	sessionPayload,
+	type SearchComputation,
+} from "./engines/ghidra-search";
+import {
 	FUNCTION_ERROR_STATUS,
 	attributeLabel,
 	attributeRequest,
@@ -1311,11 +1324,12 @@ export class UltravioletService {
 		return { ...context, imageBase };
 	}
 
-	/** Une opération `symbols.*` ; l'erreur de la session garde son code et prend son statut dans `SYMBOLS_ERROR_STATUS`. */
+	/** Une opération `symbols.*` ; l'erreur de la session garde son code et prend son statut dans `statuses` (`SYMBOLS_ERROR_STATUS`). */
 	async #symbolsCall(
 		context: { id: string; path: string },
 		op: string,
 		payload: Record<string, unknown>,
+		statuses: Readonly<Record<string, number>> = SYMBOLS_ERROR_STATUS,
 	): Promise<Record<string, unknown> | Response> {
 		try {
 			const body = await this.#ghidraEngine().sessionOp(context.id, context.path, op, payload);
@@ -1324,7 +1338,7 @@ export class UltravioletService {
 			if (!(error instanceof SessionError)) throw error;
 			const { code, message, ...extra } = error.body as Record<string, unknown>;
 			const name = String(code);
-			return apiError(name, String(message), SYMBOLS_ERROR_STATUS[name] ?? 500, extra);
+			return apiError(name, String(message), statuses[name] ?? 500, extra);
 		}
 	}
 
@@ -4978,6 +4992,66 @@ export class UltravioletService {
 		}
 		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
+	}
+
+	// ------------------------------------------------------------------ recherche multi-modes (G10)
+	// Contrat : `docs/CONTRACT-search.md`. Logique pure : `engines/ghidra-search.ts`. Session : `search.*` (lecture seule,
+	// ni transaction ni journal).
+
+	/** Les 8 derniers calculs (projet + epoch + requête) : changer de page ne relance pas la session. */
+	readonly #searchCache = new SearchCache();
+
+	/**
+	 * `POST /api/uv/search` avec `mode` : bytes, instruction, scalar, text, strings. Le `GET` historique (`search`) ne change pas.
+	 * `body` est le JSON de la requête (l'appelant a vérifié que `mode` y figure).
+	 */
+	async searchModes(body: Record<string, unknown>): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		const engine = this.#engineOf(activeId);
+		if (!SEARCH_MODES.some((mode) => supports(engine, "search", mode))) {
+			return apiError("unsupported-for-engine", "Search modes are only available for ghidra projects.", 422);
+		}
+		const parsed = parseSearchRequest(body);
+		if (!parsed.ok) return apiError(parsed.code, parsed.message, parsed.status);
+		const { request } = parsed;
+		if (!supports(engine, "search", request.mode)) {
+			return apiError("unsupported-for-engine", `The ${request.mode} search is not available for this engine.`, 422);
+		}
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const imageBase = imageBaseOf(context.model);
+		if (imageBase === null) return apiError("invalid-model", "model.json has no imageBase", 500);
+
+		const progress = decompileProgress(context.model);
+		const epoch = this.#ghidraEpochs.get(context.id) ?? 0;
+		const key = cacheKey(context.id, epoch, request, progress.done);
+		let computation: SearchComputation | undefined = this.#searchCache.get(key);
+		if (!computation) {
+			const { op, payload } = sessionPayload(request);
+			const result = await this.#symbolsCall(context, op, payload, SEARCH_ERROR_STATUS);
+			if (result instanceof Response) return result;
+			const addresses = { model: context.model, mapBase: context.map.base, imageBase };
+			const results = convertHits(result.hits, request.mode, addresses);
+			// `text` : le C vient du service (fonctions déjà décompilées), avant commentaires, labels et listing.
+			if (request.mode === "text") results.push(...searchDecompiledC(context.model, context.map.base, request, 5001));
+			computation = finishComputation(results, result.truncated === true);
+			this.#searchCache.set(key, computation);
+		}
+		const page = pageOf(computation, request.offset, request.limit);
+		if (!page) return apiError("invalid-cursor", "The cursor is not valid.", 400);
+		const text = request.mode === "text";
+		return json({
+			mode: request.mode,
+			engine: "ghidra",
+			query: request.query,
+			results: page.results,
+			truncated: page.truncated,
+			partial: text && progress.done < progress.total,
+			...(text ? { decompiledDone: progress.done, decompiledTotal: progress.total } : {}),
+			...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+			total: page.total,
+		});
 	}
 
 	/** `GET /api/uv/search?q=<texte>&limit=200` */
