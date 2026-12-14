@@ -57,9 +57,21 @@ export interface CommandBarProps {
   /** Une commande est déjà en vol côté espace de travail (touches P/U/C/A). */
   busy?: boolean;
   /** Dernier résultat court (vert = OK, rouge = erreur), à droite du champ. */
-  result?: { text: string; error: boolean } | null;
+  result?: CommandStatus | null;
+  /**
+   * Suivi du run d'un script (G12), alimenté par le même suivi que le tiroir Scripts. Passe devant l'état
+   * propre de la barre et `result` tant qu'il est fourni.
+   */
+  scriptStatus?: CommandStatus | null;
   /** Actions de patch (PatchBar), rendues à **droite** de la même rangée. */
   actions?: ReactNode;
+}
+
+/** Ligne d'état courte à droite du champ. `neutral` : ni ✓ ni ✗ (en cours, arrêté). */
+export interface CommandStatus {
+  text: string;
+  error: boolean;
+  neutral?: boolean;
 }
 
 /** Dernière sortie (uv> ou rz>) montrée dans le popup. */
@@ -94,6 +106,7 @@ export function CommandBar({
   loadHelp,
   busy: parentBusy = false,
   result = null,
+  scriptStatus = null,
   actions = null,
 }: CommandBarProps) {
   const [input, setInput] = useState("");
@@ -105,7 +118,7 @@ export function CommandBar({
   const [drawer, setDrawer] = useState<"help" | "output" | null>(null);
   const [rzEntry, setRzEntry] = useState<OutputEntry | null>(null);
   /** Ligne d'état courte à droite du champ (« stdout », ou erreur en rouge). */
-  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const [status, setStatus] = useState<CommandStatus | null>(null);
   const [copied, setCopied] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const helpButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -263,7 +276,12 @@ export function CommandBar({
         // le reprend pas (règle C1 inchangée pour toutes les autres commandes)
         movedFocus = Boolean(reply.effects?.navigateAddress);
         const acted =
-          reply.effects?.navigate != null || reply.effects?.reload || reply.effects?.functionsChanged || reply.effects?.edit != null;
+          reply.effects?.navigate != null ||
+          reply.effects?.reload ||
+          reply.effects?.functionsChanged ||
+          reply.effects?.edit != null ||
+          // `script <nom>` : le suivi du run (statut à droite, tiroir) remplace le popup
+          reply.runId != null;
         const text = output.trim();
         if (text.length > 0 && (!acted || text.includes("\n"))) {
           setRzEntry({ prompt: "uv", line, output, error: false, truncated: false });
@@ -308,6 +326,8 @@ export function CommandBar({
       if (match) setInput(`${match} `);
       return;
     }
+    // `script <nom>` : le nom du script se complète par le popup du service, pas par une fonction
+    if (parts[0]?.toLowerCase() === "script" && parts.length === 2) return;
     const prefix = parts[parts.length - 1] ?? "";
     const match = searchFunctions(functions, prefix, 1)[0];
     if (match) setInput([...parts.slice(0, -1), match.name].join(" "));
@@ -472,8 +492,8 @@ export function CommandBar({
   useEffect(() => {
     if (result) setStatus(null);
   }, [result]);
-  const activeStatus = status;
-  const shownResult = status ?? result;
+  const activeStatus = scriptStatus ? null : status;
+  const shownResult = scriptStatus ?? status ?? result;
   const toggleMode = () => changeMode(mode === "rz" ? "uv" : "rz");
 
   return (
@@ -650,10 +670,10 @@ export function CommandBar({
                 onClick={() => setDrawer("output")}
                 className={[
                   "min-w-0 truncate text-[calc(11px*var(--uv-ui-scale))] enabled:hover:underline",
-                  shownResult.error ? "text-danger" : "text-success",
+                  shownResult.neutral ? "text-t2" : shownResult.error ? "text-danger" : "text-success",
                 ].join(" ")}
               >
-                <span aria-hidden="true">{shownResult.error ? "✗ " : "✓ "}</span>
+                {shownResult.neutral ? null : <span aria-hidden="true">{shownResult.error ? "✗ " : "✓ "}</span>}
                 <span data-command-notice="">{shownResult.text}</span>
               </button>
             ) : null}

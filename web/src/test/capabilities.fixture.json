@@ -48,7 +48,8 @@
       ],
       "symbols": [],
       "search": [],
-      "analysis": []
+      "analysis": [],
+      "scripts": []
     }
   },
   "ghidra": {
@@ -141,6 +142,13 @@
         "fid-populate",
         "debug-info",
         "log"
+      ],
+      "scripts": [
+        "list",
+        "read",
+        "write",
+        "run",
+        "stop"
       ]
     }
   }
