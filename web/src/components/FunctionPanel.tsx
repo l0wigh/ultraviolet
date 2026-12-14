@@ -18,6 +18,7 @@ import {
 } from "../api/ghidra-function";
 import type { CapabilityGate } from "../lib/capabilities";
 import { CANCEL_CLASS, CARD_BODY_CLASS, CARD_CLASS, CARD_HEAD_CLASS, CARD_TITLE_CLASS, KeyCap, SAVE_CLASS } from "./InlineEditor";
+import { MenuSelect } from "./MenuSelect";
 import { Segmented } from "./Segmented";
 
 export interface FunctionPanelProps {
@@ -313,25 +314,17 @@ export function FunctionPanel({
 
               <section aria-label="Attributes" className="flex flex-col gap-2">
                 {canCc ? (
-                  <label className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="text-[calc(12px*var(--uv-ui-scale))] text-t1">Calling convention</span>
-                    <select
-                      aria-label="Calling convention"
+                    <MenuSelect
+                      label="Calling convention"
                       value={info.callingConvention}
+                      options={conventions}
                       disabled={busy}
-                      onChange={(event) => {
-                        const next = event.target.value;
-                        if (next !== info.callingConvention) void setAttribute("set-cc", next);
-                      }}
-                      className={`${FIELD_CLASS} min-w-[160px]`}
-                    >
-                      {conventions.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      onChange={(next) => void setAttribute("set-cc", next)}
+                      className="min-w-[160px]"
+                    />
+                  </div>
                 ) : null}
                 {capabilities.can("function", "noreturn") || capabilities.can("function", "clear-noreturn")
                   ? flag(

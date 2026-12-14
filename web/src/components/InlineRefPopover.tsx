@@ -44,7 +44,7 @@ const BADGE_COLOR: Record<RefDisplayKind, string> = {
   function: "text-iris-soft",
 };
 
-const SECONDARY_CLASS =
+export const SECONDARY_CLASS =
   "h-[26px] rounded-md border border-border bg-elevated px-2.5 text-[calc(11.5px*var(--uv-ui-scale))] font-medium text-t2 hover:border-border-top hover:text-t1 disabled:opacity-50";
 
 const WIDTH = 356;

@@ -655,6 +655,14 @@ html[data-theme="light"] {
   background-color: color-mix(in oklab, var(--color-ultraviolet-core) 30%, transparent);
 }
 
+/* --- G8 : jetons du slice (API CSS Custom Highlight) ; 28 % en sombre, 18 % en clair (variable héritée) --- */
+::highlight(ultraviolet-slice) {
+  background-color: color-mix(in oklab, var(--color-ultraviolet-core) var(--uv-slice-strength, 28%), transparent);
+}
+html[data-theme="light"] {
+  --uv-slice-strength: 18%;
+}
+
 /* Mode contraste forcé : le dégradé du logo disparaît (les couleurs de l'auteur
    sont remplacées), on lui donne la couleur système du texte. Les densités
    ░▒▓ gardent leur opacité pour que le lettrage reste lisible. */

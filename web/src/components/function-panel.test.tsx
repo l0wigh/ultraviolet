@@ -40,11 +40,16 @@ describe("FunctionPanel — rendu", () => {
   it("lit attributs et frame de l'entrée de la fonction et affiche signature, drapeaux et tableau", async () => {
     const { calls } = boot();
     mount();
-    const select = (await ready()) as HTMLSelectElement;
+    const select = await ready();
     expect(calls.map((call) => `${call.method} ${call.url}`).sort()).toEqual([`GET /api/uv/functions/${ENTRY}/attributes`, `GET /api/uv/functions/${ENTRY}/frame`]);
     expect(screen.getByText("int main(int argc, char **argv)")).toBeTruthy();
-    expect(select.value).toBe("__cdecl");
-    expect([...select.options].map((option) => option.value)).toEqual(["unknown", "default", "__cdecl", "__stdcall", "__fastcall"]);
+    expect(select.textContent).toContain("__cdecl");
+    expect(select.tagName).toBe("BUTTON"); // menu de l'app, plus de <select> natif
+    await userEvent.setup().click(select);
+    const list = screen.getByRole("listbox", { name: "Calling convention" });
+    const options = within(list).getAllByRole("option");
+    expect(options.map((option) => option.textContent?.replace("✓", ""))).toEqual(["unknown", "default", "__cdecl", "__stdcall", "__fastcall"]);
+    expect(options.filter((option) => option.getAttribute("aria-selected") === "true").map((option) => option.textContent?.replace("✓", ""))).toEqual(["__cdecl"]);
     expect(flagButton("No return", "Off").getAttribute("aria-pressed")).toBe("true");
     expect(flagButton("Inline", "Off").getAttribute("aria-pressed")).toBe("true");
     expect(flagButton("Varargs", "Off").getAttribute("aria-pressed")).toBe("true");
@@ -101,10 +106,13 @@ describe("FunctionPanel — attributs", () => {
     window.addEventListener(FUNCTION_CHANGED_EVENT, listener);
     const { onChanged } = mount();
     await ready();
-    await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Calling convention" }), "__fastcall");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "Calling convention" }));
+    await user.click(within(screen.getByRole("listbox", { name: "Calling convention" })).getByRole("option", { name: /__fastcall/ }));
+    expect(screen.queryByRole("listbox")).toBeNull();
     await waitFor(() => expect(edits(calls)).toHaveLength(1));
     expect(edits(calls)[0]!.body).toEqual({ action: "set-cc", target: TARGET, value: "__fastcall" });
-    await waitFor(() => expect((screen.getByRole("combobox", { name: "Calling convention" }) as HTMLSelectElement).value).toBe("__fastcall"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Calling convention" }).textContent).toContain("__fastcall"));
     expect(listener).toHaveBeenCalledTimes(1);
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(calls.filter((call) => call.url.endsWith("/attributes"))).toHaveLength(2);
@@ -162,6 +170,27 @@ describe("FunctionPanel — attributs", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(listener).not.toHaveBeenCalled();
     window.removeEventListener(FUNCTION_CHANGED_EVENT, listener);
+  });
+
+  it("menu de convention : clavier (↓ Entrée), Échap ferme le menu seul, un clic ailleurs aussi", async () => {
+    const { calls } = boot();
+    const { onClose } = mount();
+    const combo = await ready();
+    const user = userEvent.setup();
+    combo.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(combo.getAttribute("aria-expanded")).toBe("true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled(); // le panneau reste ouvert
+    expect(document.activeElement).toBe(combo);
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}"); // __cdecl → __stdcall
+    await waitFor(() => expect(edits(calls)).toHaveLength(1));
+    expect(edits(calls)[0]!.body).toEqual({ action: "set-cc", target: TARGET, value: "__stdcall" });
+    await user.click(combo);
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    await user.click(document.body);
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("la table de capacités masque convention, drapeaux et signature", async () => {
@@ -310,6 +339,6 @@ it("relit ses données quand refreshKey change (undo / redo, menu)", async () =>
   await act(async () => {
     view.rerender(<FunctionPanel functionId={TARGET} functionName="main" capabilities={gate()} onClose={() => undefined} refreshKey={2} />);
   });
-  await waitFor(() => expect((screen.getByRole("combobox", { name: "Calling convention" }) as HTMLSelectElement).value).toBe("__stdcall"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Calling convention" }).textContent).toContain("__stdcall"));
   expect(calls.filter((call) => call.url.endsWith("/attributes"))).toHaveLength(2);
 });
