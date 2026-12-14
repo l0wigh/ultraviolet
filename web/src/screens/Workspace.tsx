@@ -45,6 +45,7 @@ import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
+import { addressTypeMap, useBookmarks } from "../lib/use-bookmarks";
 import { BookmarkQuickAdd } from "../components/BookmarkQuickAdd";
 import { useDecompileProgress } from "../lib/useDecompileProgress";
 
@@ -434,6 +435,9 @@ export function Workspace({
    */
   const capabilityStore = useMemo(() => new CapabilityStore(), [projectId]);
   const capabilityGate = useMemo(() => createCapabilityGate(capabilities, capabilityStore), [capabilities, capabilityStore]);
+  // signets (G9) : le type le plus grave par adresse alimente la gouttière de l'ASM (Listing et C/ASM)
+  const bookmarkFeed = useBookmarks(engine === "ghidra" && capabilityGate.can("symbols", "bookmarks"), `${projectId}:${status?.epoch ?? 0}:${reloadTick}`);
+  const bookmarkTypes = useMemo(() => addressTypeMap(bookmarkFeed.typeByAddress), [bookmarkFeed.typeByAddress]);
 
   /** `ensureSelectedStillExists`, défini plus bas : les éditions qui suppriment la fonction affichée l'appellent. */
   const ensureSelectedRef = useRef<() => Promise<void>>(async () => undefined);
@@ -1085,6 +1089,8 @@ export function Workspace({
   const renderListing = (sidePane: boolean, at: string) => (
     <LinearListing
       capabilities={capabilityGate}
+      engine={engine}
+      bookmarkTypes={bookmarkTypes}
       sidePane={sidePane}
                     emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
                     emuStop={emu.active && emu.state?.status === "paused" ? emu.stopId : null}
@@ -1494,6 +1500,7 @@ export function Workspace({
             ) : current && (tab === "c" || tab === "disassembly") ? (
               <RizinWorkspace
                 capabilities={capabilityGate}
+                bookmarkTypes={bookmarkTypes}
                 graph={graph}
                 onGraphChange={setGraph}
                 emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}

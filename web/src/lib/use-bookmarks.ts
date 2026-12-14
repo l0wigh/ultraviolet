@@ -162,3 +162,17 @@ export function useBookmarks(enabled: boolean, epochToken: string | number = 0):
 
   return { bookmarks, byAddress, typeByAddress, next, prev, refresh, loading, error };
 }
+
+/** Carte `type` par adresse interrogeable avec l'adresse brute d'une ligne (la clé est normalisée à la lecture). */
+export class AddressTypeMap extends Map<string, BookmarkType> {
+  override get(address: string): BookmarkType | undefined {
+    return super.get(normalizeAddress(address));
+  }
+  override has(address: string): boolean {
+    return super.has(normalizeAddress(address));
+  }
+}
+
+export function addressTypeMap(source: ReadonlyMap<string, BookmarkType>): ReadonlyMap<string, BookmarkType> {
+  return new AddressTypeMap(source);
+}
