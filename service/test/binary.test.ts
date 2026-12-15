@@ -193,7 +193,7 @@ interface Context {
  * La chaîne est à l'adresse de `HELLO_WORLD` dans cet ELF.
  */
 const MODEL = {
-	modelVersion: 11,
+	modelVersion: 12,
 	program: "elf64.bin",
 	imageBase: "0x400000",
 	format: "Executable and Linking Format (ELF)",

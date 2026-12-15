@@ -184,6 +184,8 @@ export function LinearListing({
     isFunction: boolean;
     confirmDelete: boolean;
     disasm: string;
+    /** `data` : la ligne est une donnée, le menu propose « Change type… » / « Apply type… ». */
+    kind: LinearLine["kind"];
   } | null>(null);
 
   const openFunctionMenu = useCallback(
@@ -199,6 +201,7 @@ export function LinearListing({
         isFunction: Boolean(line.function),
         confirmDelete: false,
         disasm: line.disasm,
+        kind: line.kind,
       });
     },
     [],
@@ -428,8 +431,8 @@ export function LinearListing({
   }, [busy, capabilities, lines, onCommand, selected]);
 
   /** `D` : éditeur de type, puis `d <addr> <type>`. */
-  const openTypeEditor = useCallback(async () => {
-    const line = lines.find((entry) => entry.address === selected);
+  const openTypeEditor = useCallback(async (address?: string) => {
+    const line = lines.find((entry) => entry.address === (address ?? selected));
     if (!line || busy) return;
     const value = loadType ? await loadType(line.address).catch(() => "") : "";
     setTypeEditor({ address: line.address, value, saving: false, error: null });
@@ -559,6 +562,17 @@ export function LinearListing({
             </div>
           );
         }
+        // ligne de **données** : le type de la donnée à cette adresse (mêmes éditeurs que `D` et `T`)
+        if (fm.kind === "data" && capabilities.can("address", "define-data")) edition.push(
+          <MenuItem key="data-type" shortcut="D" onClick={() => { setFunctionMenu(null); void openTypeEditor(fm.address); }}>
+            Change type…
+          </MenuItem>,
+        );
+        if (fm.kind === "data" && capabilities.can("type", "apply-type")) edition.push(
+          <MenuItem key="data-apply-type" shortcut="T" onClick={() => { setFunctionMenu(null); typeActions.openApply(fm.address); }}>
+            Apply type…
+          </MenuItem>,
+        );
         if (capabilities.can("address", "comment")) edition.push(
           <MenuItem key="g9-comment" shortcut=";" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "comment", address: fm.address }); }}>
             Edit comment…

@@ -123,7 +123,17 @@ public class ApplyEdit extends GhidraScript {
         // l'undo ne rendrait pas exactement l'original.
         if ("undefined".equals(text)) return DataType.DEFAULT;
         String baseName = aliasOf(text);
-        if (baseName == null) throw new Exception("type inconnu: " + text);
+        if (baseName == null) {
+            // Nom Ghidra qu'un **undo** doit pouvoir rejouer : `string`, `pointer`, `dword`, `byte`…
+            // (le type d'une donnée définie, tel que l'export le nomme). Programme d'abord, puis types intégrés.
+            java.util.List<DataType> found = new java.util.ArrayList<>();
+            dtm.findDataTypes(text, found);
+            if (found.isEmpty()) {
+                ghidra.program.model.data.BuiltInDataTypeManager.getDataTypeManager().findDataTypes(text, found);
+            }
+            if (!found.isEmpty()) return dtm.resolve(found.get(0), DataTypeConflictHandler.DEFAULT_HANDLER);
+            throw new Exception("type inconnu: " + text);
+        }
         DataType underlying = baseType(baseName, dtm);
         if (text.equals(baseName)) return underlying;
         TypedefDataType alias = new TypedefDataType(CategoryPath.ROOT, text, underlying, dtm);
@@ -387,6 +397,16 @@ public class ApplyEdit extends GhidraScript {
         return name == null ? "" : name.replace("\\", "");
     }
 
+    /** `,"stackOffset":N` pour une variable ou un paramètre à la pile (clé stable des opérandes asm). */
+    private static String stackOffsetJson(Variable v) {
+        try {
+            if (v != null && v.isStackVariable()) return ",\"stackOffset\":" + v.getStackOffset();
+        } catch (Exception ignored) {
+            // storage illisible : pas d'offset
+        }
+        return "";
+    }
+
     /**
      * Instantané de la fonction après édition : nom, paramètres, locales et
      * variables du décompilateur, avec le C. Le service en remplace les entrées
@@ -404,7 +424,8 @@ public class ApplyEdit extends GhidraScript {
             if (!first) b.append(",");
             first = false;
             b.append("{\"name\":\"").append(esc(safeName(parameter.getName()))).append("\"");
-            b.append(",\"type\":\"").append(esc(parameter.getDataType().getName())).append("\"}");
+            b.append(",\"type\":\"").append(esc(parameter.getDataType().getName())).append("\"");
+            b.append(stackOffsetJson(parameter)).append("}");
         }
         b.append("],\"locals\":[");
         first = true;
@@ -413,7 +434,8 @@ public class ApplyEdit extends GhidraScript {
             first = false;
             b.append("{\"name\":\"").append(esc(safeName(variable.getName()))).append("\"");
             b.append(",\"type\":\"").append(esc(variable.getDataType().getName())).append("\"");
-            b.append(",\"size\":").append(variable.getDataType().getLength()).append("}");
+            b.append(",\"size\":").append(variable.getDataType().getLength());
+            b.append(stackOffsetJson(variable)).append("}");
         }
         b.append("],\"highvars\":[");
         boolean firstHigh = true;
@@ -513,12 +535,50 @@ public class ApplyEdit extends GhidraScript {
         }
     }
 
+    /**
+     * Donnée **sans symbole** que le décompilateur nomme d'après son adresse (`DAT_00128410`,
+     * `PTR_FUN_00128f48`, `s_Usage_0011d536`) : ce n'est pas une `HighGlobal`, donc aucune adresse
+     * n'accompagne le jeton. Le nom par défaut de Ghidra **se termine** par l'adresse ; on la relit
+     * si elle tombe en mémoire, hors instruction (on ne retype jamais du code).
+     */
+    private static String defaultNamedDataAddress(ClangToken token) {
+        java.util.regex.Matcher m = DEFAULT_DATA_NAME.matcher(token.getText());
+        if (!m.matches()) return null;
+        try {
+            ghidra.app.decompiler.ClangFunction owner = token.getClangFunction();
+            ghidra.program.model.pcode.HighFunction high = owner == null ? null : owner.getHighFunction();
+            ghidra.program.model.listing.Program program =
+                high == null || high.getFunction() == null ? null : high.getFunction().getProgram();
+            if (program == null) return null;
+            Address address = program.getAddressFactory().getDefaultAddressSpace()
+                .getAddress(Long.parseUnsignedLong(m.group(1), 16));
+            if (address == null || !program.getMemory().contains(address)) return null;
+            if (program.getListing().getInstructionContaining(address) != null) return null;
+            return address.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static final java.util.regex.Pattern DEFAULT_DATA_NAME =
+        java.util.regex.Pattern.compile("^(?:[A-Za-z0-9]+_)+([0-9a-fA-F]{4,16})$");
+
+
     /** Vrai pour un jeton qui référence une **donnée globale** (`HighGlobal`). */
     private static String globalRefAddress(ClangToken token) {
         if (!(token instanceof ClangVariableToken)) return null;
         ghidra.program.model.pcode.HighVariable variable =
             ((ClangVariableToken) token).getHighVariable();
-        if (!(variable instanceof ghidra.program.model.pcode.HighGlobal)) return null;
+        if (!(variable instanceof ghidra.program.model.pcode.HighGlobal)) {
+            // une locale ou un paramètre `local_1010` finit aussi par des chiffres hexadécimaux :
+            // seule une variable **sans** stockage de pile ou de registre peut être une donnée
+            ghidra.program.model.pcode.HighSymbol own = variable == null ? null : variable.getSymbol();
+            if (own != null) {
+                ghidra.program.model.listing.VariableStorage ownStorage = own.getStorage();
+                if (own.isParameter() || (ownStorage != null && !ownStorage.isMemoryStorage())) return null;
+            }
+            return defaultNamedDataAddress(token);
+        }
         ghidra.program.model.pcode.HighSymbol symbol =
             ((ghidra.program.model.pcode.HighGlobal) variable).getSymbol();
         if (symbol == null) return null;

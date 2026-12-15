@@ -44,7 +44,7 @@ function fakeAnalyze(dir: string, failure: string | null = null): string {
 }
 
 const MODEL = {
-	modelVersion: 11,
+	modelVersion: 12,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [

@@ -71,6 +71,8 @@ import { useEditableTargetType } from "./types-target-actions";
 import {
   describeAutoStructError,
   functionAddressOfTarget,
+  declaredVariable,
+  friendlyTargetName,
   isApplyTypeTarget,
   isVariableTarget,
   targetLabel,
@@ -951,6 +953,11 @@ export function CodeWorkspace({
     confirmDelete: boolean;
     /** Ouvert sur une ligne du désassemblage : le groupe « Patch » s'applique. */
     asmRow?: boolean;
+    /**
+     * Ouvert sur un **opérande mémoire** de cette instruction (adresse de la ligne) : `target` est la variable
+     * de pile ou la donnée qu'il désigne, le menu y ajoute « Change type… » sans perdre le groupe « Patch ».
+     */
+    operandOf?: string;
   } | null>(null);
   /** G7 : type de base (éditable) de la cible du menu du C, pour « Edit type… ». */
   const editableType = useEditableTargetType(editMenu && !editMenu.asmRow ? editMenu.target : null, capabilities);
@@ -986,7 +993,7 @@ export function CodeWorkspace({
         document.querySelector<HTMLElement>(`[data-span-target="${target}"]`)?.textContent ??
         "";
       /** Nom affiché dans le badge de la card : le jeton cliqué, à défaut la cible. */
-      const shown = text || target.replace(/^\/[a-z-]+\//, "");
+      const shown = text || friendlyTargetName(target);
       // signature : le service la donne en canonique ; à défaut on reprend la
       // ligne de la signature affichée dans le C (span de la fonction)
       const signatureLine = (() => {
@@ -1096,10 +1103,60 @@ export function CodeWorkspace({
         comment: boolean;
         signature: boolean;
         asmRow?: boolean;
+        operandOf?: string;
       },
     ) => {
       setEditMenu({ ...base, confirmDelete: false });
     };
+
+    // Opérande mémoire de l'asm (`[esp + 0x20]`, `[0x428418]`) : la variable de pile ou la donnée qu'il désigne
+    // peut changer de type. Un registre nu ou un immédiat n'a pas de cible : ils gardent le menu de la ligne.
+    const operand = (event.target as HTMLElement).closest<HTMLElement>("[data-asm-target]");
+    const operandRow = operand?.closest<HTMLElement>("[data-row]")?.getAttribute("data-row");
+    if (operand && operandRow) {
+      const target = operand.getAttribute("data-asm-target") ?? "";
+      const allowed = editableActions(target, capabilities);
+      if (allowed.retype) {
+        event.preventDefault();
+        event.stopPropagation();
+        withFunctionInfo({
+          x: event.clientX,
+          y: event.clientY,
+          target,
+          text: "",
+          rename: false,
+          retype: true,
+          comment: capabilities.can("address", "comment"),
+          signature: false,
+          asmRow: true,
+          operandOf: operandRow,
+        });
+        return;
+      }
+    }
+
+    // Jeton de **type** d'une déclaration (`int` de `int iVar1;`, `char` de `char *param_3`) : même variable.
+    const declared = (event.target as HTMLElement).closest<HTMLElement>("[data-type-target]");
+    if (declared && !declared.closest("[data-span-target]")) {
+      const target = declared.getAttribute("data-type-target") ?? "";
+      const allowed = editableActions(target, capabilities);
+      if (allowed.retype) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSelectedSpan(target);
+        withFunctionInfo({
+          x: event.clientX,
+          y: event.clientY,
+          target,
+          text: declared.getAttribute("data-type-name") ?? "",
+          rename: false,
+          retype: true,
+          comment: false,
+          signature: false,
+        });
+        return;
+      }
+    }
 
     const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
     if (span) {
@@ -1769,6 +1826,7 @@ export function CodeWorkspace({
                   <span
                     key={`${position}-${token.text}`}
                     data-token={token.token || undefined}
+                    data-asm-target={token.target}
                     data-register={token.token === "asm.register" ? token.text : undefined}
                     onClick={
                       token.token === "asm.register" ? () => setRegisterHighlight(token.text) : undefined
@@ -1943,6 +2001,9 @@ export function CodeWorkspace({
         cursor = to;
         continue;
       }
+      // `int` de `int iVar1;` : le menu du jeton de type retype la variable qu'il déclare
+      const declares =
+        !span.target && token === "c.type" ? declaredVariable(spans, spans.indexOf(span), text) : null;
       const dropKey = `${line}:${from}`;
       const droppable = span.target !== undefined && isApplyTypeTarget(span.target) && capabilities.can("type", "apply-type");
       parts.push(
@@ -1984,7 +2045,15 @@ export function CodeWorkspace({
             </span>
           </button>
         ) : (
-          <span key={`s${position++}`} data-token={token} data-token-id={span.id} className={highlighted ? "rounded-sm bg-horizon-glow/20" : undefined}>
+          <span
+            key={`s${position++}`}
+            data-token={token}
+            data-token-id={span.id}
+            data-type-target={declares?.target}
+            data-type-name={declares?.name}
+            onContextMenu={declares ? openEditMenu : undefined}
+            className={highlighted ? "rounded-sm bg-horizon-glow/20" : undefined}
+          >
             {slice}
           </span>
         ),
@@ -2509,6 +2578,8 @@ export function CodeWorkspace({
       {editMenu ? (() => {
         const m = editMenu;
         const isAddress = m.target.startsWith("/address/");
+        // adresse de la ligne d'asm : la cible elle-même, ou la ligne qui porte l'opérande cliqué
+        const rowAddress = m.operandOf ?? (isAddress ? m.target.replace("/address/", "") : null);
         const close = () => setEditMenu(null);
         const navigation: React.ReactNode[] = [];
         const edition: React.ReactNode[] = [];
@@ -2516,7 +2587,7 @@ export function CodeWorkspace({
         const patch: React.ReactNode[] = [];
 
         if (m.asmRow && onCommand) {
-          const address = m.target.replace("/address/", "");
+          const address = m.operandOf ?? m.target.replace("/address/", "");
           const row = instructions.find((entry) => entry.address.toLowerCase() === address.toLowerCase());
           patch.push(
             ...patchMenuItems(
@@ -2536,11 +2607,11 @@ export function CodeWorkspace({
           );
         }
 
-        if (m.target.startsWith("/function/") || isAddress) {
+        if (m.operandOf || m.target.startsWith("/function/") || isAddress) {
           navigation.push(
-            <MenuItem key="refs" shortcut={isAddress ? "X" : undefined}
+            <MenuItem key="refs" shortcut={rowAddress ? "X" : undefined}
               onClick={() => {
-                const address = /0x[0-9a-f]+/i.exec(m.target)?.[0];
+                const address = rowAddress ?? /0x[0-9a-f]+/i.exec(m.target)?.[0];
                 close();
                 if (address) void showReferences(address);
               }}>
@@ -2548,7 +2619,7 @@ export function CodeWorkspace({
             </MenuItem>,
           );
         }
-        if (m.text.length > 0) {
+        if (m.text.length > 0 && !m.operandOf) {
           navigation.push(
             <MenuItem key="highlight" onClick={() => { close(); highlightOccurrences(m.target, m.text); }}>
               Highlight occurrences
@@ -2572,19 +2643,19 @@ export function CodeWorkspace({
         }
         if (m.comment) {
           edition.push(
-            <MenuItem key="comment" shortcut={isAddress ? ";" : undefined}
+            <MenuItem key="comment" shortcut={rowAddress ? ";" : undefined}
               onClick={() => {
                 close();
-                if (isAddress && ghidraSymbols) setAddressEditor({ type: "comment", address: m.target.replace("/address/", "") });
+                if (rowAddress && ghidraSymbols) setAddressEditor({ type: "comment", address: rowAddress });
                 else void openEditor("comment", m.target, m.text);
               }}>
-              {isAddress ? (ghidraSymbols ? "Edit comment…" : "Comment") : "Comment function…"}
+              {rowAddress ? (ghidraSymbols ? "Edit comment…" : "Comment") : "Comment function…"}
             </MenuItem>,
           );
         }
         // G9 (Ghidra) : label, référence manuelle, commentaire à 5 types sur une adresse
-        if (isAddress && ghidraSymbols) {
-          const address = m.target.replace("/address/", "");
+        if (rowAddress && ghidraSymbols) {
+          const address = rowAddress;
           const row = instructions.find((entry) => entry.address.toLowerCase() === address.toLowerCase());
           if (capabilities.can("address", "create-name")) {
             edition.push(
@@ -2615,7 +2686,9 @@ export function CodeWorkspace({
             </MenuItem>,
           );
         }
-        if (isApplyTypeTarget(m.target) && capabilities.can("type", "apply-type")) {
+        // une **instruction** n'est pas une donnée : Ghidra refuse (« address is inside an instruction »), donc pas
+        // d'entrée sur la ligne elle-même ; l'opérande qui désigne une variable ou une donnée, lui, la porte
+        if (isApplyTypeTarget(m.target) && !(isAddress && m.asmRow) && capabilities.can("type", "apply-type")) {
           edition.push(
             <MenuItem key="apply-type" shortcut="T"
               onClick={() => { close(); openQuickApply(m.target, m.text, { x: m.x, y: m.y }); }}>
@@ -2630,7 +2703,7 @@ export function CodeWorkspace({
             </MenuItem>,
           );
         }
-        if (isVariableTarget(m.target) && capabilities.can("type", "auto-struct")) {
+        if (!m.operandOf && isVariableTarget(m.target) && capabilities.can("type", "auto-struct")) {
           edition.push(
             <MenuItem key="auto-struct" onClick={() => { close(); void autoCreateStructure(m.target, m.text); }}>
               Auto create structure
@@ -2638,7 +2711,7 @@ export function CodeWorkspace({
           );
         }
         // G7 (Ghidra) : convention d'appel, noreturn, panneau Function ; « Create function here… » (C et ASM)
-        edition.push(
+        if (!m.operandOf) edition.push(
           ...ghidraFunctionMenuItems({
             target: m.target,
             state: ghidraMenu,
@@ -2651,7 +2724,7 @@ export function CodeWorkspace({
         );
 
         // G8 (Ghidra) : variable (split, merge, slice) et appel (override de signature)
-        edition.push(...decompilerAdvanced.menuItems(m, close));
+        if (!m.operandOf) edition.push(...decompilerAdvanced.menuItems(m, close));
 
         // « Delete function… » : l'adresse vient de la cible `/function/0x…` elle-même ou du menu Ghidra.
         const entryTarget = /^\/function\/(0x[0-9a-f]+)(?::[A-Za-z0-9_]+)?$/i.exec(m.target);

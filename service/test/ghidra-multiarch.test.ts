@@ -58,7 +58,7 @@ const ARM_REGISTERS = [
 ];
 
 const ARM_MODEL = {
-	modelVersion: 11,
+	modelVersion: 12,
 	program: "fw.bin",
 	format: "Raw Binary",
 	language: "ARM:LE:32:v8",
@@ -94,14 +94,14 @@ const ARM_MODEL = {
 const armModel = () => parseGhidraModel(JSON.stringify(ARM_MODEL))!;
 
 describe("modèle v11 : champs G5", () => {
-	test("language, compiler, addressSpace, registers, flow sont lus ; la version de format est 11", () => {
+	test("language, compiler, addressSpace, registers, flow sont lus ; la version de format est 12", () => {
 		const model = armModel();
 		expect(model).toMatchObject({ language: "ARM:LE:32:v8", compiler: "default", addressSpace: "ram", format: "Raw Binary" });
 		expect(model.registers!.map((entry) => entry.name)).toContain("lr");
 		expect(model.disasm[0]!.lines[3]!.flow).toBe("cjump");
 		// Le parseur ne juge pas la version : c'est le moteur qui re-exporte un modèle qui n'est pas la 11.
-		expect(MODEL_FORMAT_VERSION).toBe(11);
-		expect(model.modelVersion).toBe(11);
+		expect(MODEL_FORMAT_VERSION).toBe(12);
+		expect(model.modelVersion).toBe(12);
 	});
 });
 

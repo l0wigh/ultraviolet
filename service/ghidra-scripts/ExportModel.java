@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 11;
+    static final int MODEL_VERSION = 12;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -248,7 +248,7 @@ public class ExportModel extends GhidraScript {
                 if (i > 0) json.append(",");
                 json.append("{\"name\":\"").append(esc(params[i].getName())).append("\",\"type\":\"")
                     .append(esc(params[i].getDataType().getName())).append("\",\"size\":")
-                    .append(params[i].getDataType().getLength()).append("}");
+                    .append(params[i].getDataType().getLength()).append(stackOffsetJson(params[i])).append("}");
             }
             json.append("],\"locals\":[");
             boolean firstLocal = true;
@@ -257,7 +257,7 @@ public class ExportModel extends GhidraScript {
                 firstLocal = false;
                 json.append("{\"name\":\"").append(esc(v.getName())).append("\",\"type\":\"")
                     .append(esc(v.getDataType().getName())).append("\",\"size\":")
-                    .append(v.getDataType().getLength()).append("}");
+                    .append(v.getDataType().getLength()).append(stackOffsetJson(v)).append("}");
             }
             json.append("]}");
         }
@@ -273,6 +273,7 @@ public class ExportModel extends GhidraScript {
             json.append("{\"entry\":\"").append(f.getEntryPoint()).append("\",\"lines\":[");
             boolean firstLine = true;
             InstructionIterator ins = currentProgram.getListing().getInstructions(f.getBody(), true);
+            ghidra.app.cmd.function.CallDepthChangeInfo[] depthHolder = new ghidra.app.cmd.function.CallDepthChangeInfo[1];
             int n = 0;
             while (ins.hasNext() && n < 4000) {
                 Instruction i = ins.next();
@@ -290,7 +291,8 @@ public class ExportModel extends GhidraScript {
                     .append("\",\"operands\":\"").append(esc(operands)).append("\",\"bytes\":\"")
                     .append(hex.toString()).append("\",\"length\":").append(raw.length)
                     .append(",\"isCall\":").append(i.getFlowType().isCall())
-                    .append(",\"flow\":\"").append(flowLabel(i.getFlowType())).append("\"}");
+                    .append(",\"flow\":\"").append(flowLabel(i.getFlowType())).append("\"")
+                    .append(operandRefsJson(i, currentProgram, f, depthHolder)).append("}");
             }
             json.append("]}");
         }
@@ -459,6 +461,35 @@ public class ExportModel extends GhidraScript {
      * type de syntaxe ne distingue pas (champ, étiquette, opérateur, ponctuation).
      */
     /**
+     * Donnée **sans symbole** que le décompilateur nomme d'après son adresse (`DAT_00128410`,
+     * `PTR_FUN_00128f48`, `s_Usage_0011d536`) : ce n'est pas une `HighGlobal`, donc aucune adresse
+     * n'accompagne le jeton. Le nom par défaut de Ghidra **se termine** par l'adresse ; on la relit
+     * si elle tombe en mémoire, hors instruction (on ne retype jamais du code).
+     */
+    private static String defaultNamedDataAddress(ClangToken token) {
+        java.util.regex.Matcher m = DEFAULT_DATA_NAME.matcher(token.getText());
+        if (!m.matches()) return null;
+        try {
+            ghidra.app.decompiler.ClangFunction owner = token.getClangFunction();
+            ghidra.program.model.pcode.HighFunction high = owner == null ? null : owner.getHighFunction();
+            ghidra.program.model.listing.Program program =
+                high == null || high.getFunction() == null ? null : high.getFunction().getProgram();
+            if (program == null) return null;
+            Address address = program.getAddressFactory().getDefaultAddressSpace()
+                .getAddress(Long.parseUnsignedLong(m.group(1), 16));
+            if (address == null || !program.getMemory().contains(address)) return null;
+            if (program.getListing().getInstructionContaining(address) != null) return null;
+            return address.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static final java.util.regex.Pattern DEFAULT_DATA_NAME =
+        java.util.regex.Pattern.compile("^(?:[A-Za-z0-9]+_)+([0-9a-fA-F]{4,16})$");
+
+
+    /**
      * Le jeton désigne-t-il une **donnée globale** ? Vrai quand sa variable de
      * haut niveau est une `HighGlobal` (symbole en mémoire, pas de pile).
      */
@@ -466,7 +497,16 @@ public class ExportModel extends GhidraScript {
         if (!(t instanceof ClangVariableToken)) return null;
         ghidra.program.model.pcode.HighVariable variable =
             ((ClangVariableToken) t).getHighVariable();
-        if (!(variable instanceof ghidra.program.model.pcode.HighGlobal)) return null;
+        if (!(variable instanceof ghidra.program.model.pcode.HighGlobal)) {
+            // une locale ou un paramètre `local_1010` finit aussi par des chiffres hexadécimaux :
+            // seule une variable **sans** stockage de pile ou de registre peut être une donnée
+            ghidra.program.model.pcode.HighSymbol own = variable == null ? null : variable.getSymbol();
+            if (own != null) {
+                ghidra.program.model.listing.VariableStorage ownStorage = own.getStorage();
+                if (own.isParameter() || (ownStorage != null && !ownStorage.isMemoryStorage())) return null;
+            }
+            return defaultNamedDataAddress(t);
+        }
         ghidra.program.model.pcode.HighSymbol symbol =
             ((ghidra.program.model.pcode.HighGlobal) variable).getSymbol();
         if (symbol == null) return null;
@@ -537,6 +577,93 @@ public class ExportModel extends GhidraScript {
     }
 
     /** Variables du décompilateur d'une fonction (`getLocalSymbolMap`). */
+    /**
+     * `,"stackOffset":N` pour une variable ou un paramètre **à la pile** (vide sinon). C'est la
+     * clé stable qui relie un opérande `[esp + 0x20]` à la variable : le nom, lui, change au
+     * renommage.
+     */
+    static String stackOffsetJson(Variable v) {
+        try {
+            if (v != null && v.isStackVariable()) return ",\"stackOffset\":" + v.getStackOffset();
+        } catch (Exception ignored) {
+            // variable sans storage lisible : pas d'offset
+        }
+        return "";
+    }
+
+    /**
+     * `,"operandRefs":[...]` : pour chaque opérande **mémoire** (`[esp + 0x20]`, `[rip + 0x2ee4]`) d'une
+     * instruction, la **variable de pile** (`{"op":1,"stack":4}`, décalage dans le cadre de la
+     * fonction : l'adresse de retour est à 0, le premier paramètre à 4) ou la **donnée**
+     * (`{"op":0,"data":"00428418"}`) qu'il désigne. Ce sont les seules cibles de type que
+     * l'assembleur propose : pas de registre nu, pas d'immédiat, pas de flux (appel, saut), pas
+     * d'adresse dans une instruction ni au début d'une fonction.
+     *
+     * Le décalage d'un opérande relatif à `sp` est calculé ici (profondeur de pile à l'instruction,
+     * `CallDepthChangeInfo`, plus le déplacement) quand Ghidra n'a posé aucune référence de pile ;
+     * un `ebp` ou un `sp` à la profondeur inconnue ne produit rien plutôt qu'un décalage faux.
+     */
+    static String operandRefsJson(Instruction ins, Program program, Function owner,
+                                  ghidra.app.cmd.function.CallDepthChangeInfo[] depthHolder) {
+        StringBuilder out = new StringBuilder();
+        ghidra.program.model.lang.Register sp = program.getCompilerSpec().getStackPointer();
+        for (int op = 0; op < ins.getNumOperands(); op++) {
+            String shown = ins.getDefaultOperandRepresentation(op);
+            if (shown == null || shown.indexOf('[') < 0) continue;
+            String item = null;
+            // 1. référence que Ghidra a déjà posée sur cet opérande
+            for (Reference ref : ins.getOperandReferences(op)) {
+                if (ref.isStackReference()) {
+                    item = "{\"op\":" + op + ",\"stack\":" + ((StackReference) ref).getStackOffset() + "}";
+                    break;
+                }
+            }
+            if (item == null) {
+                for (Reference ref : ins.getOperandReferences(op)) {
+                    Address to = ref.getToAddress();
+                    if (!to.isMemoryAddress() || !ref.getReferenceType().isData() || ref.getReferenceType().isFlow()) continue;
+                    if (program.getListing().getInstructionContaining(to) != null) continue;
+                    if (program.getFunctionManager().getFunctionAt(to) != null) continue;
+                    item = "{\"op\":" + op + ",\"data\":\"" + to + "\"}";
+                    break;
+                }
+            }
+            // 2. `[sp + d]` sans référence : décalage = profondeur de pile + d
+            if (item == null && sp != null && owner != null) {
+                Object[] objects = ins.getOpObjects(op);
+                boolean usesSp = false;
+                boolean other = false;
+                long disp = 0;
+                for (Object object : objects) {
+                    if (object instanceof ghidra.program.model.lang.Register) {
+                        if (object.equals(sp)) usesSp = true; else other = true;
+                    } else if (object instanceof ghidra.program.model.scalar.Scalar) {
+                        disp += ((ghidra.program.model.scalar.Scalar) object).getSignedValue();
+                    }
+                }
+                if (usesSp && !other) {
+                    try {
+                        if (depthHolder[0] == null) {
+                            depthHolder[0] = new ghidra.app.cmd.function.CallDepthChangeInfo(
+                                owner, ghidra.util.task.TaskMonitor.DUMMY);
+                        }
+                        int depth = depthHolder[0].getDepth(ins.getAddress());
+                        if (depth != Function.INVALID_STACK_DEPTH_CHANGE
+                            && depth != Function.UNKNOWN_STACK_DEPTH_CHANGE) {
+                            item = "{\"op\":" + op + ",\"stack\":" + (depth + disp) + "}";
+                        }
+                    } catch (Exception ignored) {
+                        // profondeur illisible : pas de cible
+                    }
+                }
+            }
+            if (item == null) continue;
+            if (out.length() > 0) out.append(",");
+            out.append(item);
+        }
+        return out.length() == 0 ? "" : ",\"operandRefs\":[" + out + "]";
+    }
+
     private static void writeHighVars(HighFunction highFunction, StringBuilder json) {
         if (highFunction == null) return;
         java.util.Iterator<HighSymbol> it = highFunction.getLocalSymbolMap().getSymbols();

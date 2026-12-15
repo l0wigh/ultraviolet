@@ -677,8 +677,11 @@ export interface CodeInstruction {
   target?: string;
   /** Fonction visée, si `target` est le début d'une fonction connue. */
   targetFunction?: string;
-  /** Jetons colorés fournis par le service (`asm.*`), texte brut sinon. */
-  tokens?: { text: string; token: string }[];
+  /**
+   * Jetons colorés fournis par le service (`asm.*`), texte brut sinon. `target` : cible d'édition de **type**
+   * de l'opérande mémoire (variable de pile `/function/0x…/param/N` | `/local/<nom>`, donnée `/global/0x…`).
+   */
+  tokens?: { text: string; token: string; target?: string }[];
   /** Commentaire utilisateur. */
   comment?: string;
   /** G9 : les cinq commentaires distincts de la ligne (absent si aucun). */
