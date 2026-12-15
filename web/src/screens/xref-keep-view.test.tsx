@@ -82,6 +82,9 @@ describe("L1 : une xref garde la vue courante", () => {
     expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy();
     expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy();
     expect(window.localStorage.getItem(SPLIT_KEY)).toBe("1");
+    // la vue active reste « Split » : pas de bascule sur l'onglet ASM
+    expect(screen.getByRole("button", { name: "Split" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "ASM" }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("en ASM : la vue ASM reste et l'instruction est sélectionnée", async () => {
