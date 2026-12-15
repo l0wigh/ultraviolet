@@ -14,7 +14,7 @@ import type { AddressRef } from "../read-index";
 import type { TypeEntry } from "../model-types";
 import type { Edit } from "../edits";
 import { decodeRefText, looksAddressLike, refOfOperands, stringRefResolver, type InlineRef, type RefResolver } from "./inline-refs";
-import { tokenizeInstruction, type RzNameContext, type RzToken } from "./rizin-format";
+import { tokenizeInstruction, type AsmNameContext, type AsmToken } from "./instruction-tokens";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
 import type { EngineFunction } from "./engine";
@@ -1333,7 +1333,7 @@ export interface GhidraDisasm {
 		mnemonic: string;
 		operands: string;
 		/** Jetons colorés (`asm.mnemonic`, `asm.register`, `asm.label`…). */
-		tokens?: RzToken[];
+		tokens?: AsmToken[];
 		kind?: "call" | "jump" | "cjump" | "ret" | "other";
 		target?: string;
 		targetFunction?: string;
@@ -1853,7 +1853,7 @@ function inlineRefResolver(model: GhidraModel, map: AddressMap): RefResolver {
 }
 
 /** Contexte de noms pour `tokenizeInstruction`, construit depuis le modèle. */
-function asmContext(model: GhidraModel, map: AddressMap): RzNameContext {
+function asmContext(model: GhidraModel, map: AddressMap): AsmNameContext {
 	const names = new Map<number, string>();
 	const starts = new Set<number>();
 	for (const candidate of model.functions) {
