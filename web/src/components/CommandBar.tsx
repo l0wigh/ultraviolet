@@ -536,7 +536,7 @@ export function CommandBar({
                 setDrawer("help");
               }
             }}
-            className="shrink-0 rounded-full border border-glass-white-10 px-2 font-mono text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
+            className="shrink-0 rounded-md border border-glass-white-10 px-2 font-mono text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
           >
             ?
           </button>
@@ -583,7 +583,7 @@ export function CommandBar({
                     setInput(chip === "help" ? "help" : `${chip} `);
                     inputRef.current?.focus();
                   }}
-                  className="shrink-0 rounded-full border border-glass-white-10 px-2 font-mono text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz max-[1099px]:hidden"
+                  className="shrink-0 rounded-md border border-glass-white-10 px-2 font-mono text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac transition hover:text-soft-quartz max-[1099px]:hidden"
                 >
                   {chip}
                 </button>
