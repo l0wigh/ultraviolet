@@ -127,7 +127,7 @@ const RZ_COVERED = new Set([
 	"/api/uv/patches/export",
 ]);
 
-const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open|debug-info))?$/;
+const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open|debug-info|export|import-sarif))?$/;
 
 const MIME: Record<string, string> = {
 	".html": "text/html; charset=utf-8",
@@ -643,6 +643,15 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				if (action === "debug-info") {
 					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
 					return service.debugInfo(id, request);
+				}
+				// Interop Ghidra (G13, `docs/CONTRACT-interop.md`) : téléchargement `gzf` / SARIF / C, import d'annotations.
+				if (action === "export") {
+					if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+					return service.exportProject(id, url.searchParams);
+				}
+				if (action === "import-sarif") {
+					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+					return service.importSarif(id, request);
 				}
 				if (action === "open") {
 					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);

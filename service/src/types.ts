@@ -38,6 +38,8 @@ export interface Project {
 	loader?: "auto" | "raw";
 	/** Adresse de chargement d'un import `raw`, `0x` + hexadécimal minuscule. */
 	baseAddress?: string;
+	/** G13 : le projet vient d'une archive Ghidra (`.gzf`), importée telle quelle, sans analyse. Absent pour les autres. */
+	source?: "gzf";
 	/** Date ISO 8601. */
 	createdAt: string;
 	startedAt?: string;
