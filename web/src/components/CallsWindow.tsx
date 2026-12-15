@@ -3,7 +3,7 @@ import type { NavSource } from "../api/nav";
 import type { IndexSource } from "../api/indexSource";
 import type { CalleeEntry, CallNode } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
-import { useRovingTabindex } from "../lib/use-roving-tabindex";
+import { Segmented } from "./Segmented";
 
 interface Props {
   /** Fonction courante : racine des appels sortants et des appelants. */
@@ -238,95 +238,105 @@ export function CallsWindow({
     return () => window.removeEventListener("keydown", onKey);
   }, [activate, active, onClose, rows.length, toggle]);
 
-  const roving = useRovingTabindex(tab === "callers" ? 0 : 1, 2);
+  const subject = functionName || functionId;
+  const mode = tree ? "tree" : tab;
+  const emptyTitle = tab === "callers" ? "No caller found" : "No callee found";
+  const emptyHint =
+    tab === "callers"
+      ? "Nothing in this binary calls this function directly."
+      : "This function does not call anything it could resolve.";
+
   return (
     <aside
       ref={panel}
       aria-label="Calls"
-      className="flex w-[340px] shrink-0 flex-col border-l border-glass-white-10"
+      data-calls-window=""
+      className="flex w-full min-w-0 flex-col"
     >
-      <div
-        ref={roving.ref}
-        onKeyDown={roving.onKeyDown}
-        role="group"
-        aria-label="Calls direction"
-        className="flex items-center gap-1 border-b border-glass-white-10 px-2 py-1"
-      >
-        {(["callers", "callees"] as const).map((entry, index) => (
-          <button
-            key={entry}
-            type="button"
-            {...roving.itemProps(index)}
-            onClick={() => {
-              setTab(entry);
-              setCursor(0);
-            }}
-            aria-pressed={tab === entry}
-            className={[
-              "rounded-md px-2 py-[2px] text-[calc(11px*var(--uv-ui-scale))] capitalize",
-              tab === entry ? "bg-elevated text-t1" : "text-ash-lilac hover:text-soft-quartz",
-            ].join(" ")}
-          >
-            {entry}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => {
-            if (tree) setTree(null);
-            else loadTree();
-            setCursor(0);
-          }}
-          aria-pressed={Boolean(tree)}
-          className="ml-1 rounded-md border border-glass-white-10 px-2 py-[1px] text-[calc(11px*var(--uv-ui-scale))] text-ash-lilac hover:text-soft-quartz"
-        >
-          Tree
-        </button>
-        {tree ? (
-          <span className="flex items-center gap-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-            {[1, 2, 3].map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setDepth(value)}
-                aria-pressed={depth === value}
-                aria-label={`Tree depth ${value}`}
-                className={[
-                  "rounded-sm px-1",
-                  depth === value ? "bg-glass-white-04 text-soft-quartz" : "hover:text-soft-quartz",
-                ].join(" ")}
-              >
-                {value}
-              </button>
-            ))}
+      <div className="uv-island-head gap-3" data-island-head="">
+        <span className="flex min-w-0 items-baseline gap-2 text-t1">
+          <span>Calls</span>
+          <span className="truncate font-mono text-[calc(11px*var(--uv-ui-scale))] text-t3" title={subject}>
+            {subject}
           </span>
-        ) : null}
-        <button
-          type="button"
-          aria-label="Close calls"
-          title="Close (Esc)"
-          onClick={onClose}
-          className="ml-auto rounded-sm px-1 text-[calc(13px*var(--uv-ui-scale))] leading-none text-ash-lilac transition hover:bg-glass-white-04 hover:text-soft-quartz"
-        >
-          ×
-        </button>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          <Segmented
+            label="Calls view"
+            size="sm"
+            segments={[
+              {
+                id: "callers",
+                label: "Callers",
+                pressed: mode === "callers",
+                onClick: () => {
+                  setTree(null);
+                  setTab("callers");
+                  setCursor(0);
+                },
+              },
+              {
+                id: "callees",
+                label: "Callees",
+                pressed: mode === "callees",
+                onClick: () => {
+                  setTree(null);
+                  setTab("callees");
+                  setCursor(0);
+                },
+              },
+              {
+                id: "tree",
+                label: "Tree",
+                title: `Call tree (${tab})`,
+                pressed: mode === "tree",
+                onClick: () => {
+                  if (!tree) loadTree();
+                  setCursor(0);
+                },
+              },
+            ]}
+          />
+          {tree ? (
+            <Segmented
+              label="Tree depth"
+              size="sm"
+              segments={[1, 2, 3].map((value) => ({
+                id: String(value),
+                label: String(value),
+                ariaLabel: `Tree depth ${value}`,
+                title: `Depth ${value}`,
+                pressed: depth === value,
+                onClick: () => setDepth(value),
+              }))}
+            />
+          ) : null}
+          <button
+            type="button"
+            aria-label="Close calls"
+            title="Close (Esc)"
+            onClick={onClose}
+            className="rounded-sm px-1.5 text-[calc(14px*var(--uv-ui-scale))] leading-none text-t2 transition hover:bg-elevated hover:text-t1"
+          >
+            ×
+          </button>
+        </span>
       </div>
 
-      <p className="truncate px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">
-        {tree ? `Call tree — ${functionName ?? functionId}` : `${tab} of ${functionName ?? functionId}`}
-      </p>
-
       {error ? (
-        <p role="alert" className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-danger">
+        <p role="alert" className="px-3.5 py-1.5 text-[calc(11px*var(--uv-ui-scale))] text-danger">
           {error}
         </p>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto" role="listbox" aria-label="Calls list">
+      <div className="max-h-[260px] min-h-[84px] overflow-y-auto py-1" role="listbox" aria-label="Calls list">
         {rows.length === 0 ? (
-          <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
-            {tab === "callers" ? "No caller found." : "No callee found."}
-          </p>
+          <div className="flex flex-col items-center justify-center gap-0.5 px-3.5 py-5 text-center">
+            <p className="text-[calc(12px*var(--uv-ui-scale))] text-t2">
+              {callees === null && callers === null ? "Loading…" : emptyTitle}
+            </p>
+            <p className="text-[calc(11px*var(--uv-ui-scale))] text-t3">{emptyHint}</p>
+          </div>
         ) : (
           rows.map((row, index) => (
             <div
@@ -340,11 +350,11 @@ export function CallsWindow({
               }}
               onDoubleClick={() => activate(row)}
               className={[
-                "flex w-full items-center gap-1 px-2 py-[2px] text-left font-mono text-[calc(12px*var(--uv-ui-scale))]",
-                index === cursor ? "bg-glass-white-04 text-soft-quartz" : "text-ash-lilac hover:bg-glass-white-02",
+                "flex h-7 w-full cursor-pointer items-center gap-1.5 px-3.5 text-left font-mono text-[calc(12px*var(--uv-ui-scale))]",
+                index === cursor ? "bg-elevated text-t1" : "text-t2 hover:bg-island-head hover:text-t1",
               ].join(" ")}
             >
-              <span style={{ width: row.depth * 12 }} aria-hidden="true" />
+              <span style={{ width: row.depth * 14 }} aria-hidden="true" />
               {row.expandable ? (
                 <button
                   type="button"
@@ -354,7 +364,7 @@ export function CallsWindow({
                     setCursor(index);
                     toggle(row);
                   }}
-                  className="w-3 shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog"
+                  className="w-3 shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-t3 hover:text-t1"
                 >
                   {row.expanded ? "▾" : "▸"}
                 </button>
@@ -362,14 +372,19 @@ export function CallsWindow({
                 <span className="w-3 shrink-0" aria-hidden="true" />
               )}
               <span className={row.cycle ? "truncate text-lilac-beam" : "truncate"}>{row.label}</span>
-              {row.detail ? <span className="ml-auto shrink-0 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">{row.detail}</span> : null}
+              {row.detail ? (
+                <span className="ml-auto shrink-0 pl-3 text-[calc(11px*var(--uv-ui-scale))] text-t3">{row.detail}</span>
+              ) : null}
             </div>
           ))
         )}
       </div>
 
-      <p className="border-t border-glass-white-10 px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
-        ↑↓ move · ←/→ collapse · Enter open · Esc close
+      <p className="flex shrink-0 items-center gap-3 border-t border-border bg-island-head px-3.5 py-1 text-[calc(11px*var(--uv-ui-scale))] text-t3">
+        <span>↑↓ move</span>
+        <span>←/→ fold</span>
+        <span>Enter open</span>
+        <span>Esc close</span>
       </p>
     </aside>
   );
