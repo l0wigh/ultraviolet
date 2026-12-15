@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import type { AsmLine } from "../lib/branch";
@@ -40,6 +41,8 @@ export interface AsmGraphProps {
 const ZOOM_MIN = 0.4;
 const ZOOM_MAX = 1.5;
 const ZOOM_STEP = 0.1;
+/** Déplacement (px) à partir duquel un appui sur le fond devient un glissé. */
+const PAN_THRESHOLD = 3;
 const PAD = 8;
 
 const EDGE_CLASS: Record<string, string> = {
@@ -170,6 +173,46 @@ export function AsmGraph({
     };
   }, []);
 
+  // glisser le fond : déplace la vue (comme la main d'un éditeur de graphe). Seul le fond
+  // démarre un glissé : un clic sur une ligne, une sélection de texte dans un bloc ou le suivi
+  // restent intacts. Seuil de 3 px pour ne pas voler un simple clic.
+  const drag = useRef<{ x: number; y: number; left: number; top: number; id: number; moved: boolean } | null>(null);
+  const [panning, setPanning] = useState(false);
+  const onPanStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const element = scroller.current;
+    if (!element || event.button !== 0 || event.target instanceof Element && event.target.closest("[data-graph-block]")) return;
+    drag.current = {
+      x: event.clientX,
+      y: event.clientY,
+      left: element.scrollLeft,
+      top: element.scrollTop,
+      id: event.pointerId,
+      moved: false,
+    };
+  };
+  const onPanMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const element = scroller.current;
+    const state = drag.current;
+    if (!element || !state || state.id !== event.pointerId) return;
+    const dx = event.clientX - state.x;
+    const dy = event.clientY - state.y;
+    if (!state.moved) {
+      if (Math.abs(dx) < PAN_THRESHOLD && Math.abs(dy) < PAN_THRESHOLD) return;
+      state.moved = true;
+      setPanning(true);
+      element.setPointerCapture?.(event.pointerId);
+    }
+    element.scrollLeft = state.left - dx;
+    element.scrollTop = state.top - dy;
+  };
+  const onPanEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = drag.current;
+    if (!state || state.id !== event.pointerId) return;
+    drag.current = null;
+    setPanning(false);
+    if (state.moved) scroller.current?.releasePointerCapture?.(event.pointerId);
+  };
+
   // suivi : recentre le bloc du `pc` (ou de la sélection) s'il sort de la vue
   const focusBlock = focusAddress ? cfg.blockOf.get(focusAddress.toLowerCase()) ?? null : null;
 
@@ -269,7 +312,12 @@ export function AsmGraph({
       // pas de `ptml` ici : `.ptml { white-space: pre }` casserait la mise en
       // page en couches (blocs de largeur nulle). Les couleurs passent par
       // `.ptml-tokens` posé sur chaque bloc.
-      className="relative h-full overflow-auto bg-night-violet"
+      data-panning={panning ? "true" : undefined}
+      onPointerDown={onPanStart}
+      onPointerMove={onPanMove}
+      onPointerUp={onPanEnd}
+      onPointerCancel={onPanEnd}
+      className={`relative h-full overflow-auto bg-night-violet ${panning ? "cursor-grabbing select-none" : "cursor-grab"}`}
     >
       <span
         ref={sample}
@@ -371,7 +419,7 @@ export function AsmGraph({
                 width: block.width,
                 minHeight: block.height,
               }}
-              className="ptml-tokens uv-code rounded-sm border border-glass-white-10 bg-void-plum pr-1 text-[calc(11px*var(--uv-ui-scale))] leading-[var(--uv-code-row)]"
+              className="ptml-tokens uv-code cursor-default rounded-sm border border-glass-white-10 bg-void-plum pr-1 text-[calc(11px*var(--uv-ui-scale))] leading-[var(--uv-code-row)]"
             >
               {block.start === entry ? (
                 <div className="px-1 opacity-0" data-graph-label-placeholder aria-hidden="true">
