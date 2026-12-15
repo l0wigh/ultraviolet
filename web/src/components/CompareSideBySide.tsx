@@ -87,7 +87,13 @@ interface PaneProps {
   marked: ReadonlySet<number>;
 }
 
-const MARK_CLASS = { source: "bg-danger-tint/15", destination: "bg-mint/15" } as const;
+/* En clair, `danger-tint` est déjà un rose pâle : à 15 % il disparaît sur le fond
+   lavande (ratio ~1,03:1). On le pose plein dans ce thème seulement, comme la
+   teinte `mint/15` de la destination ; le sombre garde exactement sa valeur. */
+const MARK_CLASS = {
+  source: "bg-danger-tint/15 [html[data-theme=light]_&]:bg-danger-tint",
+  destination: "bg-mint/15",
+} as const;
 
 function Pane({ side, project, state, absentText, marked }: PaneProps) {
   const lines = useMemo(() => (state.kind === "ready" ? state.c.split("\n") : []), [state]);
