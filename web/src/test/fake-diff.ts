@@ -16,6 +16,10 @@ export interface FakeDiffOptions {
   applyError?: { status: number; code: string; message: string };
   /** `applied` rendu par le transfert (défaut : nombre de correspondances envoyées). */
   applied?: number;
+  /** `counts.names` rendu par le transfert (défaut : déduit des noms du résultat). */
+  appliedNames?: number;
+  /** `skipped` rendu par le transfert (défaut : aucun). */
+  skipped?: { address: string; reason: string }[];
   /** C par `<projet>:<adresse>` ; à défaut, un C fabriqué à partir de l'adresse. */
   functions?: Record<string, { name: string; c: string }>;
 }
@@ -40,7 +44,12 @@ export class FakeDiff {
 
   constructor(
     options: FakeDiffOptions,
-    private readonly host: { json(body: unknown, status?: number): Response; error(code: string, message: string, status: number): Response },
+    private readonly host: {
+      json(body: unknown, status?: number): Response;
+      error(code: string, message: string, status: number): Response;
+      projectName(id: string): string;
+      journal(runId: string, label: string): void;
+    },
   ) {
     this.options = options;
   }
@@ -71,7 +80,20 @@ export class FakeDiff {
       if (error) return this.host.error(error.code, error.message, error.status);
       this.applyBodies.push(body);
       const matches = (body.matches as unknown[]) ?? [];
-      return this.host.json({ applied: this.options.applied ?? matches.length, counts: { names: matches.length, signatures: 0, comments: 0, types: 0 }, skipped: [] });
+      // `counts.names` : les paires dont le nom source diffère du nom destination (hors adresses signalées), comme le service
+      const skipped = this.options.skipped ?? [];
+      const names = this.options.result
+        ? matches.filter((entry) => {
+            const sent = entry as { sourceAddress: string; destinationAddress: string };
+            const found = this.options.result!.matches.find((match) => match.sourceAddress === sent.sourceAddress && match.destinationAddress === sent.destinationAddress);
+            return found !== undefined && found.sourceFunction !== found.destinationFunction && !skipped.some((item) => item.address === sent.destinationAddress);
+          }).length
+        : matches.length;
+      const applied = this.options.applied ?? matches.length;
+      const what = ["names", "signatures", "comments", "types"].filter((entry) => ((body.what as string[]) ?? []).includes(entry));
+      const list = what.length <= 1 ? what.join("") : `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}`;
+      if (applied > 0) this.host.journal(`r${this.applyBodies.length}`, `Applied ${list} from ${this.host.projectName(String(body.source))}`);
+      return this.host.json({ applied, counts: { names: this.options.appliedNames ?? names, signatures: 0, comments: 0, types: 0 }, skipped });
     }
     const cancel = /^\/api\/uv\/diff\/([^/]+)\/cancel$/.exec(pathname);
     if (cancel && method === "POST") {

@@ -320,10 +320,30 @@ export class FakeService {
     error: (code, message, status) => this.error(code, message, status),
   });
   /** Diff de versions (G14) : comparaison scriptable (`/api/uv/diff*`), configurée par `diffOptions`. */
-  diff: FakeDiff = new FakeDiff({}, { json: (body, status) => this.json(body, status), error: (code, message, status) => this.error(code, message, status) });
+  diff: FakeDiff = new FakeDiff({}, this.diffHost());
+  /** Libellés du journal d'annulation du projet actif (tests). */
+  engineEditLabels(): string[] {
+    return (this.activeEngine()?.undo ?? []).map((edit) => edit.label);
+  }
+
+  private diffHost(): ConstructorParameters<typeof FakeDiff>[1] {
+    return {
+      json: (body, status) => this.json(body, status),
+      error: (code, message, status) => this.error(code, message, status),
+      projectName: (id) => this.projects.find((project) => project.id === id)?.name ?? id,
+      // comme le service : un transfert qui écrit quelque chose est une entrée de journal du projet actif
+      journal: (runId, label) => {
+        const engine = this.activeEngine() ?? this.engineFor("__none__");
+        engine.undo.push({ id: `e${this.nextEditId++}`, action: "script-run", target: `/script/${runId}`, label, before: `script:${runId}`, after: `script:${runId}` } as Edit);
+        engine.redo = [];
+        engine.epoch += 1;
+      },
+    };
+  }
+
   /** Remplace le scénario du diff (résultat, échec, durée…). */
   configureDiff(options: FakeDiffOptions): FakeDiff {
-    this.diff = new FakeDiff(options, { json: (body, status) => this.json(body, status), error: (code, message, status) => this.error(code, message, status) });
+    this.diff = new FakeDiff(options, this.diffHost());
     return this.diff;
   }
   private nextEditId = 1;

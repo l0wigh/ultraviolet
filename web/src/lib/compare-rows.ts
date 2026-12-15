@@ -69,3 +69,44 @@ export function rowMatchesQuery(row: CompareRow, needle: string): boolean {
 
 /** Seules les paires (pas les `unmatched`) peuvent être transférées. */
 export const isTransferable = (row: CompareRow): boolean => row.status !== "unmatched";
+
+/** Raisons de `skipped` (`docs/CONTRACT-diff.md` §5-6) après lesquelles le nom de la fonction destination n'a pas été écrit. */
+const NAME_SKIP_REASONS = new Set(["No function at this address.", "Source function not found.", "Name already used.", "Name is not valid."]);
+/** Nom par défaut de Ghidra : `diff.read` ne le transmet pas, il n'est donc jamais écrit dans la destination. */
+const DEFAULT_NAME = /^FUN_[0-9a-f]+$/i;
+
+const sameAddress = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+
+/**
+ * Les noms que `POST /diff/apply` (`what` ∋ names) a écrits dans la destination : adresse destination → nom.
+ * La réponse ne les liste pas ; on les déduit des paires envoyées (le nom source remplace celui de la destination)
+ * moins les adresses signalées dans `skipped` pour une raison de nom, puis on **vérifie** le compte contre `counts.names`.
+ * `null` : la déduction ne tombe pas juste (ou la réponse n'a pas de `counts`) — l'appelant ne touche pas au tableau.
+ */
+export function appliedNameChanges(
+  sent: readonly CompareRow[],
+  response: { counts?: { names?: number }; skipped?: readonly { address: string; reason: string }[] },
+): Map<string, string> | null {
+  if (typeof response.counts?.names !== "number") return null;
+  const blocked = (address: string) => (response.skipped ?? []).some((entry) => NAME_SKIP_REASONS.has(entry.reason) && sameAddress(entry.address, address));
+  const changes = new Map<string, string>();
+  for (const row of sent) {
+    const { sourceName, destinationName, destinationAddress } = row;
+    if (!isTransferable(row) || !sourceName || !destinationAddress || DEFAULT_NAME.test(sourceName)) continue;
+    if (sourceName === destinationName || blocked(destinationAddress)) continue;
+    changes.set(destinationAddress, sourceName);
+  }
+  return changes.size === response.counts.names ? changes : null;
+}
+
+/** Le résultat avec les noms destination de `changes` (adresse destination → nom) ; les compteurs et les adresses ne bougent pas. */
+export function withDestinationNames(result: DiffResult, changes: ReadonlyMap<string, string>): DiffResult {
+  if (changes.size === 0) return result;
+  return {
+    ...result,
+    matches: result.matches.map((match) => {
+      const name = changes.get(match.destinationAddress);
+      return name === undefined ? match : { ...match, destinationFunction: name };
+    }),
+  };
+}
