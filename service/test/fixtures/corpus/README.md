@@ -54,9 +54,18 @@ d59a029ef1d8be105f021be7e2c1af780cc52c5a1deeadc2a59aff2809c2b483  raw-arm.bin
 ## Piège : `raw-arm.bin` n'est pas interchangeable
 
 L'IT `ghidra-multiarch` attend une fonction **`Reset_Handler`** dans `raw-arm.bin`.
-Elle est créée par `CreateMainFromEntry.java` (`createCortexMResetHandler`), qui
-lit le mot 1 de la table de vecteurs, **et seulement si le programme n'a aucune
-fonction** (`getFunctionCount() > 0` → on ne fait rien). Un binaire compilé avec une
-autre toolchain ou d'autres options (autre disposition, autres cibles de vecteurs)
-peut laisser Ghidra créer ses propres `FUN_0800…` avant ce script : l'IT échoue alors
-avec `fonctions = FUN_08000074, …`. Ne remplacer `raw-arm.bin` qu'avec `build-corpus.sh`.
+Elle est créée par `CreateMainFromEntry.java` (`createCortexMResetHandler`), qui lit
+le mot 1 de la table de vecteurs, **seulement si le programme n'a encore aucune
+fonction** (`getFunctionCount() > 0` → il ne fait rien, ligne 224).
+
+Cause de l'échec observé : le binaire n'était pas
+celui d'origine. Recompilé avec `zig cc` (436 octets, `Reset_Handler` en `0x08000040`,
+gestionnaires en `0x08000074`), il fait créer à Ghidra 6 fonctions avant le script
+(`fonctions = FUN_08000074, FUN_0800007c, FUN_08000090, FUN_080000fc, FUN_08000102,
+FUN_0800014c`), donc la garde sort sans nommer `Reset_Handler`. Le binaire de
+`build-corpus.sh` (176 octets, vecteur 1 = `0x0800007b`) n'en fait créer aucune : `Reset_Handler`
+`/function/0x800007a:ram` (48 octets), IT vert. Le test et le script sont corrects pour ce
+binaire ; seul le fixture manquait, le code du service n'est pas en cause.
+
+Limite connue (non traitée ici) : sur un vrai firmware dont Ghidra crée des fonctions à
+l'import, `Reset_Handler` n'est pas nommé. Ne remplacer `raw-arm.bin` qu'avec `build-corpus.sh`.
