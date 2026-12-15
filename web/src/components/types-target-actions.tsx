@@ -111,6 +111,8 @@ export interface ListingTypeActions {
   rowClass(line: LinearLine): string;
   /** Popover d'application et message d'état, à poser dans le rendu du Listing. */
   overlay: ReactNode;
+  /** Ouvre le popover « Apply type… » sur la ligne de **données** à cette adresse (menu clic droit). */
+  openApply(address: string): void;
 }
 
 export function useListingTypeActions({ capabilities, lines, selected, sidePane, refresh }: ListingTypeActionsOptions): ListingTypeActions {
@@ -205,5 +207,10 @@ export function useListingTypeActions({ capabilities, lines, selected, sidePane,
     rowProps,
     rowClass: (line) => (dropOver === line.address ? ` ${LISTING_DROP_CLASS}` : ""),
     overlay,
+    openApply: (address) => {
+      if (!canApply || !isDataLine(lines.find((entry) => entry.address === address))) return;
+      setNotice(null);
+      setQuickApply({ target: `/address/${address}`, name: address });
+    },
   };
 }

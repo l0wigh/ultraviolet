@@ -24,6 +24,40 @@ export interface AsmNameContext {
 export interface AsmToken {
 	text: string;
 	token: string;
+	/**
+	 * Cible d'édition de **type** de l'opérande mémoire que le jeton compose : `/function/0x…/param/N`,
+	 * `/function/0x…/local/<nom>` (variable de pile) ou `/global/0x…` (donnée). Absent pour tout le reste.
+	 */
+	target?: string;
+}
+
+/**
+ * Index d'opérande des jetons d'un opérande **mémoire** (`[esp + 0x20]`), `null` ailleurs (mnémonique,
+ * séparateurs, registres nus, immédiats). Un opérande est séparé des autres par une virgule hors crochets.
+ */
+export function memoryOperandIndexes(tokens: readonly AsmToken[]): (number | null)[] {
+	const result: (number | null)[] = [];
+	let operand = 0;
+	let depth = 0;
+	let started = false;
+	for (const token of tokens) {
+		if (token.token === "") {
+			for (const character of token.text) {
+				if (character === "[") depth += 1;
+				else if (character === "]") depth = Math.max(0, depth - 1);
+				else if (character === "," && depth === 0 && started) operand += 1;
+			}
+			result.push(null); // séparateur : il ne porte jamais de cible
+			continue;
+		}
+		if (token.token.startsWith("asm.mnemonic")) {
+			result.push(null);
+			continue;
+		}
+		started = true;
+		result.push(token.token === "asm.memory-operand" || depth > 0 ? operand : null);
+	}
+	return result;
 }
 
 /** Préfixes de mnémonique : le mot suivant est le vrai mnémonique. */

@@ -57,7 +57,7 @@ afterEach(async () => {
 
 /** Fonction décompilée (C présent) et fonction encore à décompiler (`pending`). Adresse du service `0x406e80` = Ghidra `0x106e80`. */
 const model = (pending: boolean) => ({
-	modelVersion: 11,
+	modelVersion: 12,
 	program: "ls",
 	imageBase: "0x100000",
 	decompileOnDemand: true,

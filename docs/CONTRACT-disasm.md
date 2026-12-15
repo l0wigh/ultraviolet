@@ -132,6 +132,34 @@ désassemblage : `ref` reste absent, ce qui est le comportement prévu par le co
 fonction nommée seulement par son adresse ne produit pas de `ref` de type `function` (le
 texte répéterait `address`).
 
+## Cibles de type des opérandes mémoire (`tokens[].target`, modèle v12)
+
+Champ **facultatif** et **additif** sur un jeton de `GET /api/uv/code/disasm` (`CodeInstruction.tokens[]`) :
+la cible d'édition de **type** de l'opérande **mémoire** que le jeton compose. Absent = pas de type à changer ;
+il ne vaut **jamais** `null`.
+
+| Opérande | `target` | Édition |
+|---|---|---|
+| variable de pile (`[esp + 0x20]`, `[ebp + -0x8]`) | `/function/0x…/param/N` ou `/function/0x…/local/<nom>` | `retype` : le C de la fonction suit |
+| donnée (`[0x428418]`, `[rip + 0x2ee4]`, `lea esi,[ebx + …]`) | `/global/0x…` | `retype` : type de la donnée à cette adresse (`define-data`) |
+
+Règles :
+- **opérandes mémoire seulement** (`[…]`) : un registre nu, un immédiat, un appel ou un saut n'en portent jamais ;
+  les immédiats gardent le menu de format numérique ;
+- tous les jetons non neutres de l'opérande portent la même cible (`[esp + 0x20]` d'un seul tenant, ou `ebx`,
+  `0xffffe01f` d'un `[ebx + 0xffffe01f]` éclaté) ; les séparateurs (`token === ""`) n'en portent pas ;
+- Ghidra pose la référence de pile ; à défaut, `ExportModel` calcule `profondeur de pile à l'instruction + déplacement`
+  (`CallDepthChangeInfo`) pour un opérande relatif à `sp`. Une profondeur inconnue ne produit **aucune** cible ;
+- la cible se résout **à la lecture** sur `params[].stackOffset` / `locals[].stackOffset` de la fonction : un
+  renommage ne laisse jamais un nom périmé dans le listing. Un décalage hors de toute variable n'a pas de cible ;
+- une adresse dans une instruction ou au début d'une fonction n'est jamais une cible de donnée ;
+- modèle antérieur à la v12 (`operandRefs` absent) : aucune cible, la migration ré-exporte le modèle à l'ouverture.
+
+Côté C (`GET /api/uv/code/decompile`) : un paramètre du décompilateur que la base ne connaît pas encore (`param_1`
+d'une fonction jamais typée) porte `/function/0x…/local/param_1` ; le retyper (ou le renommer) le **commite** comme
+Ghidra (`HighFunctionDBUtil`), puis il passe par `/param/N`. Une donnée sans symbole nommée par son adresse
+(`DAT_00128410`) porte `/global/0x…`.
+
 ## Listing linéaire (B3)
 
 `GET /api/uv/disasm/linear?address=0x<hex>&before=<n>&after=<n>`

@@ -64,7 +64,7 @@ const SOURCE_BASE = 0x100000;
 const DESTINATION_BASE = 0x200000;
 
 const model = (base: number, entries: string[]) => ({
-	modelVersion: 11,
+	modelVersion: 12,
 	program: "ls",
 	imageBase: `0x${base.toString(16)}`,
 	decompileOnDemand: true,

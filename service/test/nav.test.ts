@@ -162,7 +162,7 @@ afterEach(async () => {
 /** Modèle Ghidra réduit : `main` appelle `helper`, une chaîne, un import. */
 const MODEL = {
 	program: "fixture",
-	modelVersion: 11,
+	modelVersion: 12,
 	imageBase: "0x100000",
 	functions: [
 		{ entry: "00104d10", name: "main", size: 0x400, signature: "int main(void)", c: "int main(void){\n  helper();\n}", tokens: [], params: [], locals: [], highvars: [] },

@@ -72,7 +72,7 @@ afterEach(async () => {
 
 /** Deux fonctions ; adresse du service `0x406e80` = Ghidra `0x106e80`. */
 const model = () => ({
-	modelVersion: 11,
+	modelVersion: 12,
 	program: "ls",
 	imageBase: "0x100000",
 	decompileOnDemand: true,

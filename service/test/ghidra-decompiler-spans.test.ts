@@ -23,7 +23,7 @@ const TOKENS = [
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 11,
+	modelVersion: 12,
 	imageBase: "0x100000",
 	functions: [
 		{

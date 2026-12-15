@@ -13,7 +13,7 @@ import type { AddressRef } from "../read-index";
 import type { TypeEntry } from "../model-types";
 import type { Edit } from "../edits";
 import { decodeRefText, looksAddressLike, refOfOperands, stringRefResolver, type InlineRef, type RefResolver } from "./inline-refs";
-import { tokenizeInstruction, type AsmNameContext, type AsmToken } from "./instruction-tokens";
+import { memoryOperandIndexes, tokenizeInstruction, type AsmNameContext, type AsmToken } from "./instruction-tokens";
 import type { CalleeEntry, CallNode, DataRefEntry } from "../nav";
 import type { SearchHit, XrefEntry } from "../read-index";
 import type { EngineFunction } from "./engine";
@@ -46,8 +46,8 @@ export interface GhidraFunction {
 	 * redemander indéfiniment une fonction que le décompilateur ne sait pas rendre.
 	 */
 	attempted?: boolean;
-	params: { name: string; type: string }[];
-	locals: { name: string; type: string; size: number }[];
+	params: { name: string; type: string; size?: number; stackOffset?: number }[];
+	locals: { name: string; type: string; size: number; stackOffset?: number }[];
 	/**
 	 * Variables du **décompilateur** (registres, temporaires) : elles n'existent
 	 * pas dans la base de la fonction, d'où une liste à part. `param` reprend les
@@ -70,6 +70,8 @@ export interface GhidraFunction {
  * C différent pour certaines fonctions.
  * v3 : chaque jeton porte sa **nature Ghidra** (`syntax`), et tous les jetons
  * sont exportés — y compris ceux sans adresse (signature, déclarations).
+ * v12 : les opérandes **mémoire** du `disasm` portent `operandRefs` (variable de pile ou donnée visée) et
+ * les paramètres et locales leur `stackOffset` : cibles de type de l'asm (clic droit, « Change type… »).
  * v11 (G5, multi-architecture) : `addressSpace` (espace d'adresses de code, suffixe des
  * identifiants de fonction), `registers` (registres du langage), `compiler`, et `flow` par
  * instruction du `disasm` (`call`/`jump`/`cjump`/`ret`/`other`).
@@ -88,7 +90,7 @@ export interface GhidraFunction {
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 11;
+export const MODEL_FORMAT_VERSION = 12;
 
 /** Registre du langage : nom imprimé par Ghidra (`RAX`, `r0`, `x29`) et largeur en bits. */
 export interface GhidraRegister {
@@ -311,6 +313,11 @@ export interface GhidraInstruction {
 	isCall: boolean;
 	/** Flux de l'instruction d'après `getFlowType()` (modèle v11) : remplace la déduction par mnémonique. */
 	flow?: GhidraFlow;
+	/**
+	 * Variable de pile (`stack` : décalage dans le cadre) ou donnée (`data` : adresse) que désigne chaque
+	 * opérande mémoire (`op`). Absent d'un modèle antérieur : l'asm n'offre alors aucun type.
+	 */
+	operandRefs?: { op: number; stack?: number; data?: string }[];
 }
 
 /** Nature du flux d'une instruction, telle que le script Java la calcule (`getFlowType`). */
@@ -1024,8 +1031,8 @@ export function ghidraStringAt(
 export interface GhidraFunctionSnapshot {
 	name: string;
 	signature?: string;
-	params: { name: string; type: string }[];
-	locals: { name: string; type: string; size: number }[];
+	params: { name: string; type: string; size?: number; stackOffset?: number }[];
+	locals: { name: string; type: string; size: number; stackOffset?: number }[];
 	highvars: { name: string; type: string; size: number; param?: boolean }[];
 	returnType?: string;
 	comment?: string;
@@ -1738,8 +1745,12 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 	// Variables du **décompilateur** (`cVar1`, `puVar2`, `pcVar6`…) : même schéma
 	// `/local/<nom>`, que l'interface accepte déjà (rename + retype). Les
 	// paramètres de cette liste gardent leur cible par **index**, plus précise.
+	// Un paramètre du décompilateur que la base ne connaît pas encore (`param_1` d'une fonction jamais
+	// typée : `getParameters()` est vide) reçoit la même cible : retyper ou renommer le **commite** (comme
+	// Ghidra, `HighFunctionDBUtil`) ; ensuite la base le connaît et il passe par son index.
 	for (const high of fn.highvars) {
-		if (!high.name || high.param) continue;
+		if (!high.name) continue;
+		if (high.param && paramTarget.has(high.name)) continue; // plus précis : par index
 		if (localTarget.has(high.name)) continue; // la base fait foi
 		localTarget.set(high.name, `${functionId}/local/${high.name}`);
 	}
@@ -1857,6 +1868,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 	const context = asmContext(model, map);
 	const dialect = asmDialect(model);
 	const refAt = inlineRefResolver(model, map);
+	const typeTargets = operandTypeTargets(model, map, fn, address);
 	const instructions = (block?.lines ?? []).map((line) => {
 		const raw = parseHex(line.address);
 		const instruction = raw === null ? null : toServiceAddress(model, map, raw);
@@ -1889,7 +1901,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 			// `instruction-tokens` (référence partagée), pas d'une copie.
 			// Jetons recalculés sur les opérandes **rebasés** : l'invariant
 			// `tokens.join("") === mnemonic + " " + operands` reste vrai.
-			tokens: tokenizeInstruction(mnemonic, operands, context),
+			tokens: withTypeTargets(tokenizeInstruction(mnemonic, operands, context), line, typeTargets),
 			...(kind ? { kind } : {}),
 			...(to === null ? {} : { target: `0x${to.toString(16)}` }),
 			...(to === null || !starts.has(to) ? {} : { targetFunction: serviceFunctionId(model, to) }),
@@ -1897,6 +1909,59 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 		};
 	});
 	return { function: serviceFunctionId(model, address), name: fn.name, instructions };
+}
+
+/**
+ * Cibles de **type** des opérandes mémoire : une variable de pile (`[esp + 0x20]` → `n`) ou une donnée
+ * (`[0x428418]`). Résolues **à la lecture** sur les paramètres et locales courants de la fonction : un
+ * renommage ne laisse donc jamais un nom périmé dans le listing.
+ */
+function operandTypeTargets(
+	model: GhidraModel,
+	map: AddressMap,
+	fn: GhidraFunction,
+	address: number,
+): (ref: { stack?: number; data?: string }) => string | undefined {
+	const functionId = `/function/0x${address.toString(16)}`;
+	const members: { start: number; size: number; target: string }[] = [];
+	fn.params.forEach((param, index) => {
+		if (typeof param.stackOffset === "number") {
+			members.push({ start: param.stackOffset, size: Math.max(1, param.size ?? 1), target: `${functionId}/param/${index}` });
+		}
+	});
+	for (const local of fn.locals) {
+		if (typeof local.stackOffset === "number" && local.name) {
+			members.push({ start: local.stackOffset, size: Math.max(1, local.size ?? 1), target: `${functionId}/local/${local.name}` });
+		}
+	}
+	return (ref) => {
+		if (typeof ref.stack === "number") {
+			return members.find((member) => ref.stack! >= member.start && ref.stack! < member.start + member.size)?.target;
+		}
+		const raw = ref.data === undefined ? null : parseHex(ref.data);
+		return raw === null ? undefined : `/global/0x${toServiceAddress(model, map, raw).toString(16)}`;
+	};
+}
+
+/** Pose la cible de type sur les jetons de l'opérande mémoire que `operandRefs` résout. */
+function withTypeTargets(
+	tokens: AsmToken[],
+	line: GhidraInstruction,
+	resolve: (ref: { stack?: number; data?: string }) => string | undefined,
+): AsmToken[] {
+	if (!line.operandRefs || line.operandRefs.length === 0) return tokens;
+	const targets = new Map<number, string>();
+	for (const ref of line.operandRefs) {
+		const target = resolve(ref);
+		if (target !== undefined && !targets.has(ref.op)) targets.set(ref.op, target);
+	}
+	if (targets.size === 0) return tokens;
+	const indexes = memoryOperandIndexes(tokens);
+	return tokens.map((token, position) => {
+		const operand = indexes[position];
+		const target = operand === null || operand === undefined || token.token === "" ? undefined : targets.get(operand);
+		return target === undefined ? token : { ...token, target };
+	});
 }
 
 /**
