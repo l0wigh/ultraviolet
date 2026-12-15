@@ -317,6 +317,9 @@ describe("ghidra-interop.ts : validation et nommage", () => {
 			"/data/p/prog.gzf",
 			"-noanalysis",
 			"-postScript",
+			"ExtractOriginalFile.java",
+			"/data/p/original.bin",
+			"-postScript",
 			"ExportModel.java",
 			"/data/p/ghidra/model.json",
 			args.at(-1)!,
@@ -564,7 +567,7 @@ describe("import-sarif", () => {
 });
 
 /** Faux `analyzeHeadless` : note ses arguments ; avec `model`, écrit le modèle à l'endroit demandé après `ExportModel.java`. */
-function fakeHeadless(dir: string, options: { log?: string; model?: boolean } = {}): string {
+function fakeHeadless(dir: string, options: { log?: string; model?: boolean; original?: string } = {}): string {
 	const path = join(dir, "analyzeHeadless-fake");
 	const modelFile = join(dir, "model-fixture.json");
 	writeFileSync(modelFile, JSON.stringify(model()));
@@ -573,6 +576,9 @@ function fakeHeadless(dir: string, options: { log?: string; model?: boolean } = 
 		`printf "%s\\n" "$@" > "$1/args.txt"`,
 		options.model
 			? `args=("$@"); for i in "\${!args[@]}"; do if [ "\${args[$i]}" = "ExportModel.java" ]; then cp ${JSON.stringify(modelFile)} "\${args[$((i+1))]}"; fi; done`
+			: "",
+		options.original !== undefined
+			? `args=("$@"); for i in "\${!args[@]}"; do if [ "\${args[$i]}" = "ExtractOriginalFile.java" ]; then printf %s ${JSON.stringify(options.original)} > "\${args[$((i+1))]}"; fi; done`
 			: "",
 		`cat <<'EOF'\n${options.log ?? ""}\nEOF`,
 		"exit 0",
@@ -625,13 +631,37 @@ describe("import gzf", () => {
 		const at = args.indexOf("-import");
 		expect(args.slice(at, at + 3)).toEqual(["-import", join(h.projectsDir, created.id, "prog.gzf"), "-noanalysis"]);
 		expect(args[at + 3]).toBe("-postScript");
-		expect(args[at + 4]).toBe("ExportModel.java");
-		expect(args.filter((arg) => arg === "-postScript")).toHaveLength(1);
+		expect(args[at + 4]).toBe("ExtractOriginalFile.java");
+		expect(args[at + 5]).toBe(join(h.projectsDir, created.id, "original.bin"));
+		expect(args[at + 6]).toBe("-postScript");
+		expect(args[at + 7]).toBe("ExportModel.java");
+		expect(args.filter((arg) => arg === "-postScript")).toHaveLength(2);
 		const joined = args.join(" ");
 		for (const forbidden of ["SetFullAnalysisOptions", "CreateMainFromEntry", "-preScript", "-processor", "-loader", "analyzers"]) {
 			expect(joined, forbidden).not.toContain(forbidden);
 		}
 		expect(args.includes("uv")).toBe(true);
+	});
+
+	test("octets d'origine extraits : ils prennent la place de l'archive (carte d'adresses, listing), l'archive est rangée à côté", async () => {
+		const h = harness();
+		process.env.UV_GHIDRA_ANALYZE = fakeHeadless(h.dir, { model: true, original: "ELF-ORIGINAL" });
+		const created = (await (await h.service.create(gzfForm({ engine: "ghidra" }))).json()) as Json;
+		await waitFor(async () => (await projectJson(h.service, created.id)).status === "ready");
+		const dir = join(h.projectsDir, created.id);
+		expect(readFileSync(join(dir, "prog.gzf"), "utf8")).toBe("ELF-ORIGINAL");
+		expect(new Uint8Array(readFileSync(join(dir, "archive.gzf")))).toEqual(GZF_BYTES);
+		expect(existsSync(join(dir, "original.bin"))).toBe(false);
+	});
+
+	test("pas d'octets d'origine dans l'archive : elle reste en place", async () => {
+		const h = harness();
+		process.env.UV_GHIDRA_ANALYZE = fakeHeadless(h.dir, { model: true });
+		const created = (await (await h.service.create(gzfForm({ engine: "ghidra" }))).json()) as Json;
+		await waitFor(async () => (await projectJson(h.service, created.id)).status === "ready");
+		const dir = join(h.projectsDir, created.id);
+		expect(new Uint8Array(readFileSync(join(dir, "prog.gzf")))).toEqual(GZF_BYTES);
+		expect(existsSync(join(dir, "archive.gzf"))).toBe(false);
 	});
 
 	test("nom en majuscules (.GZF) reconnu ; analysis, analyzers, language, compiler, loader, baseAddress ignorés sans erreur", async () => {

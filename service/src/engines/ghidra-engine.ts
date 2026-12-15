@@ -49,6 +49,12 @@ export const FULL_ANALYSIS_SCRIPT = "SetFullAnalysisOptions.java";
 
 /** Surcharges d'analyseurs de l'import (G11, `docs/CONTRACT-analysis.md` §1) : argument = chemin d'un JSON `{nom: bool}`. */
 export const ANALYZER_OPTIONS_SCRIPT = "SetAnalyzerOptions.java";
+/** G13 : écrit les octets d'origine d'un programme restauré depuis une archive `.gzf` (`ExtractOriginalFile.java`). */
+export const ORIGINAL_FILE_SCRIPT = "ExtractOriginalFile.java";
+/** G13 : nom du fichier d'origine extrait, à côté de l'archive, dans le dossier du projet. */
+export const ORIGINAL_FILE = "original.bin";
+/** G13 : nom sous lequel l'archive reçue est rangée quand le fichier d'origine la remplace. */
+export const ARCHIVE_FILE = "archive.gzf";
 
 /** Ops de la session servies pendant une analyse (miroir de `READ_ONLY_OPS` de `UvServer.java`), et les lectures / le contrôle d'`analysis.*`. */
 const READ_ONLY_SESSION_OPS = new Set([
@@ -937,6 +943,10 @@ export class GhidraEngine implements Engine {
 				"-import",
 				binaryPath,
 				"-noanalysis",
+				// Les octets d'origine du programme (s'ils y sont) : le service lit le fichier pour la carte d'adresses et le listing.
+				"-postScript",
+				ORIGINAL_FILE_SCRIPT,
+				join(dirname(binaryPath), ORIGINAL_FILE),
 				"-postScript",
 				"ExportModel.java",
 				modelPath,

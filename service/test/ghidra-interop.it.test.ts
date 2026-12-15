@@ -43,6 +43,7 @@ describe.skipIf(!IT)("G13 — interop sur un vrai Ghidra (hello-a64)", () => {
 	const names = async () => (await functions()).map((f) => f.name).sort();
 	const lineAt = async (address: string): Promise<Json> => {
 		const out = await json(`/api/uv/disasm/linear?address=${address}&before=0&after=4`);
+		if (out.status !== 200) console.log(`[it] disasm/linear ${address} -> ${out.status} ${JSON.stringify(out.body)}`);
 		expect(out.status).toBe(200);
 		const line = (out.body.lines as Json[]).find((l) => l.address === address);
 		expect(line).toBeDefined();

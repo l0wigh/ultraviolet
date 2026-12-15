@@ -42,7 +42,7 @@ import {
 	type TranslationContext,
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
-import { GhidraEngine } from "./engines/ghidra-engine";
+import { ARCHIVE_FILE, GhidraEngine, ORIGINAL_FILE } from "./engines/ghidra-engine";
 import { SessionError } from "./engines/ghidra-session";
 import {
 	SYMBOLS_ERROR_STATUS,
@@ -895,6 +895,22 @@ export class UltravioletService {
 		return file;
 	}
 
+	/**
+	 * G13 : une archive `.gzf` ne contient pas l'exécutable, mais Ghidra en garde les octets d'origine ; `ExtractOriginalFile.java` les
+	 * a écrits à côté. Le service lit `<dossier>/<nom>` (carte d'adresses, listing, hexdump) : on y met le fichier d'origine et on range
+	 * l'archive à côté (`archive.gzf`). Pas d'octets d'origine : l'archive reste en place.
+	 */
+	#adoptOriginalFile(path: string): void {
+		const original = join(dirname(path), ORIGINAL_FILE);
+		try {
+			if (!existsSync(original) || statSync(original).size === 0) return;
+			renameSync(path, join(dirname(path), ARCHIVE_FILE));
+			renameSync(original, path);
+		} catch (error) {
+			console.error(`[ghidra] fichier d'origine non adopté : ${(error as Error).message}`);
+		}
+	}
+
 	#startGhidraAnalysis(project: Project): AnalysisHandle {
 		const engine = this.#ghidraEngine();
 		const path = `${this.#projectsDir}/${project.id}/${project.name}`;
@@ -921,6 +937,7 @@ export class UltravioletService {
 					await engine.stop(project.id);
 					return { status: "failed", error: "Ghidra analysis failed: model.json was not produced in time." };
 				}
+				if (project.source === "gzf") this.#adoptOriginalFile(path);
 				return { status: "ready" };
 			} catch (error) {
 				return { status: "failed", error: `Ghidra analysis failed: ${(error as Error).message}` };
