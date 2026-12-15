@@ -47,6 +47,8 @@ import type { IndexSource } from "../api/indexSource";
 import type { EditAction, SearchHit } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
 import { ExportMenu } from "../components/ExportMenu";
+import { ToolbarMore, type ToolbarMoreEntry } from "../components/ToolbarMore";
+import { useCompactToolbar } from "../lib/use-compact-toolbar";
 import { SECONDARY_CLASS } from "../components/InlineRefPopover";
 import { CompareScreen } from "./CompareScreen";
 import { ScriptsDrawer } from "../components/ScriptsDrawer";
@@ -463,6 +465,18 @@ export function Workspace({
     !demo && ["export-gzf", "export-sarif", "export-c", "import-sarif"].some((action) => capabilityGate.can("interop", action));
   /** Bouton `Compare` (G14) : Ghidra et `diff.compare` accordé. */
   const compareEnabled = !demo && capabilityGate.can("diff", "compare");
+  /** Fenêtre étroite (< 1280 px) : Analysis, Scripts et Compare passent dans le menu « More ». */
+  const compactToolbar = useCompactToolbar();
+  const analysisEnabled = capabilityGate.can("analysis", "options");
+  const moreEntries: ToolbarMoreEntry[] = [
+    ...(analysisEnabled
+      ? [{ id: "analysis", label: "Analysis", title: "Analyzers, function ID, debug info and analysis log", checked: analysisOpen, onSelect: () => setAnalysisOpen((open) => !open) }]
+      : []),
+    ...(scriptsEnabled
+      ? [{ id: "scripts", label: "Scripts", title: "Run and edit Ghidra scripts (Ctrl+J)", shortcut: "Ctrl+J", checked: scriptsOpen, onSelect: () => setScriptsOpen((open) => !open) }]
+      : []),
+    ...(compareEnabled ? [{ id: "compare", label: "Compare", title: "Compare two versions of a binary", onSelect: () => setCompareOpen(true) }] : []),
+  ];
   /** Statut court de la barre de commandes, alimenté par le suivi du run (tiroir ou `script <nom>`). */
   const scriptStatus = useMemo<CommandStatus | null>(() => {
     const run = scriptRunner.run;
@@ -1189,7 +1203,7 @@ export function Workspace({
       <header
         data-epoch={status?.epoch ?? ""}
         data-topbar=""
-        className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-(--uv-gutter) min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,24vw)_minmax(0,1fr)]"
+        className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-(--uv-gutter) min-[1000px]:h-9 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(120px,24vw)_auto]"
       >
         {/* Bloc 1 : tuile « U », bascule du navigateur, précédent / suivant, fil d'Ariane */}
         <div data-topbar-block="identity" className="uv-cluster order-1 min-[1000px]:order-none min-w-0 justify-self-start max-w-full overflow-hidden">
@@ -1298,7 +1312,7 @@ export function Workspace({
           </kbd>
         </button>
 
-        <div className="contents min-[1000px]:flex min-[1000px]:min-w-0 min-[1000px]:items-center min-[1000px]:justify-end min-[1000px]:gap-[6px]">
+        <div className="contents min-[1000px]:flex min-[1000px]:items-center min-[1000px]:justify-end min-[1000px]:gap-[6px]">
           {/* Bloc 3 : sélecteur de vue autonome */}
           <div data-topbar-block="views" className="uv-cluster order-4 justify-self-end min-[1000px]:order-none">
             <Segmented
@@ -1383,7 +1397,7 @@ export function Workspace({
           </div>
 
           {/* Bloc 4 : annuler / rétablir, fond animé, réglages (thème et compteur y vivent) */}
-          <div data-topbar-block="actions" className="uv-cluster order-2 min-w-0 justify-self-end max-w-full max-[1099px]:gap-[2px] max-[1099px]:px-[5px] min-[1000px]:order-none">
+          <div data-topbar-block="actions" className="uv-cluster order-2 justify-self-end max-[1099px]:gap-[2px] max-[1099px]:px-[5px] min-[1000px]:order-none">
           <span className="font-mono text-[calc(11px*var(--uv-ui-scale))] text-dim-fog">
             {editBusy ? "Saving…" : ""}
           </span>
@@ -1392,7 +1406,7 @@ export function Workspace({
               {historyNotice}
             </span>
           ) : null}
-            {capabilityGate.can("analysis", "options") ? (
+            {analysisEnabled && !compactToolbar ? (
               <button
                 type="button"
                 onClick={() => setAnalysisOpen((open) => !open)}
@@ -1403,7 +1417,7 @@ export function Workspace({
                 Analysis
               </button>
             ) : null}
-            {scriptsEnabled ? (
+            {scriptsEnabled && !compactToolbar ? (
               <button
                 type="button"
                 onClick={() => setScriptsOpen((open) => !open)}
@@ -1415,7 +1429,8 @@ export function Workspace({
               </button>
             ) : null}
             {interopEnabled ? <ExportMenu projectId={projectId} capabilities={capabilityGate} /> : null}
-            {compareEnabled ? (
+            {compactToolbar ? <ToolbarMore entries={moreEntries} /> : null}
+            {compareEnabled && !compactToolbar ? (
               <button type="button" onClick={() => setCompareOpen(true)} title="Compare two versions of a binary" className={SECONDARY_CLASS}>
                 Compare
               </button>
