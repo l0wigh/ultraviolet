@@ -1,20 +1,12 @@
 /**
- * `POST /api/uv/command` — langage `uv` (tous moteurs), refus du mode `rizin`
- * et du préfixe `rz` sur un projet non-rizin.
- *
- * Le moteur est un **faux rizin avec état** : les fonctions créées, renommées
- * et supprimées par les commandes se voient ensuite dans `afij`/`aflj`, comme
- * avec un vrai moteur. Les assertions portent donc sur l'effet observable
- * (la navigation qui suit), pas seulement sur le code HTTP.
- *
- * Le mode `rizin` **exécuté** (200, sortie, journal, undo) est prouvé sur le
- * conteneur (7779).
+ * `POST /api/uv/command` — langage `uv` sur un projet ghidra (modèle semé sur disque, aucun Ghidra lancé), et refus
+ * de tout `mode` autre que `uv`. Les commandes d'édition structurelle (`p`, `delfunc`, undo) sont prouvées contre la
+ * session simulée dans `structure-ghidra.test.ts` et `ghidra-session-service.test.ts`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
 
 interface Context {
 	app: ReturnType<typeof import("../src/app").createApp>;
@@ -25,40 +17,8 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** Fonction que le faux moteur connaît : `strlen_2`, à l'adresse de `/bin/ls`. */
-const STRLEN = { offset: 0x404870, name: "strlen_2", size: 0x1d0 };
-
+/** Projet **ghidra** semé sur disque, ouvert. Aucun Ghidra n'est lancé : le modèle suffit. */
 async function setup(): Promise<Context> {
-	// Faux rizin **avec état**, dans un service monté pour ce fichier.
-	const harness = makeHarness({ fake: "succeeding" });
-	await harness.service.shutdown();
-	const { UltravioletService } = await import("../src/service");
-	const service = new UltravioletService({
-		rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-command-state-")), [STRLEN]),
-		analysisTimeoutMs: 5_000,
-		projectsDir: harness.projectsDir,
-		cacheDir: harness.cacheDir,
-		stateFile: harness.stateFile,
-	});
-	const { createApp } = await import("../src/app");
-	const app = createApp(service, `${harness.dir}/web`);
-	const response = await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "cmd", "rizin"));
-	const { id } = (await response.json()) as { id: string };
-	await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-	await service.open(id);
-
-	cleanups.push(async () => {
-		await service.shutdown();
-		rmSync(harness.dir, { recursive: true, force: true });
-	});
-	return { app };
-}
-
-/**
- * Projet **ghidra** semé sur disque (seul moteur non-rizin qui reste), pour les
- * refus « pas rizin ». Aucun Ghidra n'est lancé : le modèle suffit.
- */
-async function setupGhidra(): Promise<Context> {
 	const dir = mkdtempSync(join(tmpdir(), "uv-command-ghidra-"));
 	const projectsDir = join(dir, "projects");
 	mkdirSync(join(projectsDir, "p1", "ghidra"), { recursive: true });
@@ -69,7 +29,9 @@ async function setupGhidra(): Promise<Context> {
 			modelVersion: 11,
 			program: "ls",
 			imageBase: "0x100000",
-			functions: [],
+			functions: [
+				{ entry: "00104870", name: "strlen_2", size: 0x1d0, c: "", signature: "void strlen_2(void)", returnType: "void", comment: "", params: [], locals: [], highvars: [], tokens: [], warnings: [] },
+			],
 			imports: [],
 			exports: [],
 			segments: [{ name: ".text", start: "00101000", end: "00110000", size: 0xf000, r: true, w: false, x: true }],
@@ -120,7 +82,7 @@ interface CommandBody {
 	error?: { code: string; message: string };
 }
 
-const run = async (context: Context, line: string, mode?: "uv" | "rizin"): Promise<{ status: number; body: CommandBody }> => {
+const run = async (context: Context, line: string, mode?: string): Promise<{ status: number; body: CommandBody }> => {
 	const response = await context.app.fetch(
 		new Request("http://127.0.0.1:7777/api/uv/command", {
 			method: "POST",
@@ -137,7 +99,7 @@ describe("langage uv", () => {
 		const { status, body } = await run(context, "g 0x404870");
 		expect(status).toBe(200);
 		expect(body.command).toBe("goto");
-		expect(body.effects?.navigate).toBe("/function/0x404870:Code_x86_64");
+		expect(body.effects?.navigate).toBe("/function/0x404870:ram");
 		expect(body.effects?.reload).toBe(false);
 	});
 
@@ -147,7 +109,7 @@ describe("langage uv", () => {
 	test("g 0x404870 donne l'adresse visée dans navigateAddress", async () => {
 		const context = await setup();
 		const { body } = await run(context, "g 0x404870");
-		expect(body.effects?.navigate).toBe("/function/0x404870:Code_x86_64");
+		expect(body.effects?.navigate).toBe("/function/0x404870:ram");
 		expect(body.effects?.navigateAddress).toBe("0x404870");
 	});
 
@@ -155,7 +117,7 @@ describe("langage uv", () => {
 		const context = await setup();
 		const { status, body } = await run(context, "g strlen_2");
 		expect(status).toBe(200);
-		expect(body.effects?.navigate).toBe("/function/0x404870:Code_x86_64");
+		expect(body.effects?.navigate).toBe("/function/0x404870:ram");
 		expect(body.effects?.navigateAddress).toBe("0x404870");
 		// Une adresse écrite en majuscules et sans `0x` est normalisée.
 		const upper = await run(context, "g 404870");
@@ -177,41 +139,6 @@ describe("langage uv", () => {
 		const { status, body } = await run(context, "g 0x1000");
 		expect(status).toBe(200);
 		expect(body.effects?.navigate).toBe("/address/0x1000");
-	});
-
-	// Les trois tests qui suivent modifient l'analyse : l'effet est vérifié par la
-	// commande suivante (`g`), qui interroge le moteur — pas par un état interne.
-	test("p crée une fonction et se positionne dessus", async () => {
-		const context = await setup();
-		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/address/0x401000");
-		const { status, body } = await run(context, "p 0x401000 free_fn");
-		expect(status).toBe(200);
-		expect(body.command).toBe("create-function");
-		expect(body.effects?.functionsChanged).toBe(true);
-		expect(body.effects?.reload).toBe(true);
-		// La fonction existe désormais : `g` la trouve.
-		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/function/0x401000:Code_x86_64");
-	});
-
-	test("delfunc retire la fonction", async () => {
-		const context = await setup();
-		await run(context, "p 0x401000");
-		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/function/0x401000:Code_x86_64");
-		const { status, body } = await run(context, "delfunc 0x401000");
-		expect(status).toBe(200);
-		expect(body.command).toBe("delete-function");
-		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/address/0x401000");
-	});
-
-	test("undo défait la création faite par la barre", async () => {
-		const context = await setup();
-		await run(context, "p 0x401000");
-		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/function/0x401000:Code_x86_64");
-		const { status, body } = await run(context, "undo");
-		expect(status).toBe(200);
-		expect(body.command).toBe("undo");
-		expect(body.effects?.reload).toBe(true);
-		expect((await run(context, "g 0x401000")).body.effects?.navigate).toBe("/address/0x401000");
 	});
 
 	test("help liste les commandes, help p donne son usage", async () => {
@@ -239,20 +166,26 @@ describe("langage uv", () => {
 	});
 });
 
-describe("mode rizin sur un projet non-rizin", () => {
-	// Depuis le retrait du moteur, le seul moteur non-rizin est ghidra.
-	test("répond 422 unsupported-for-engine", async () => {
-		const context = await setupGhidra();
-		const { status, body } = await run(context, "pdg @ 0x404870", "rizin");
-		expect(status).toBe(422);
-		expect(body.error?.code).toBe("unsupported-for-engine");
+describe("mode de la barre", () => {
+	test("tout mode autre que uv est refusé (400 invalid-request)", async () => {
+		const context = await setup();
+		for (const mode of ["native", "ghidra"]) {
+			const { status, body } = await run(context, "pdg @ 0x404870", mode);
+			expect(status).toBe(400);
+			expect(body.error?.code).toBe("invalid-request");
+		}
 	});
 
-	test("le préfixe rz suit la même règle", async () => {
-		const context = await setupGhidra();
-		const { status, body } = await run(context, "rz af @ 0x401000");
-		expect(status).toBe(422);
-		expect(body.error?.code).toBe("unsupported-for-engine");
+	test("mode uv explicite : accepté", async () => {
+		const context = await setup();
+		expect((await run(context, "help", "uv")).status).toBe(200);
+	});
+
+	test("un préfixe inconnu n'est plus une commande native : 400 invalid-command", async () => {
+		const context = await setup();
+		const { status, body } = await run(context, "xx af @ 0x401000");
+		expect(status).toBe(400);
+		expect(body.error?.code).toBe("invalid-command");
 	});
 });
 
@@ -264,7 +197,8 @@ describe("aide machine", () => {
 		const body = (await response.json()) as { commands: Array<{ name: string; aliases: string[]; usage: string; engines: string[] }> };
 		const goto = body.commands.find((entry) => entry.name === "goto");
 		expect(goto?.aliases).toEqual(["g"]);
-		const rz = body.commands.find((entry) => entry.name === "rz");
-		expect(rz?.engines).toEqual(["rizin"]);
+		expect(goto?.engines).toEqual(["ghidra"]);
+		expect(body.commands.every((entry) => entry.engines.length === 1 && entry.engines[0] === "ghidra")).toBe(true);
+		expect(body.commands.some((entry) => entry.name === "script")).toBe(true);
 	});
 });

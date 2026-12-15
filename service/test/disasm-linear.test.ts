@@ -1,8 +1,7 @@
-import { fakeRizinWiring } from "./helpers";
 /**
  * Listing linéaire — contrat `docs/CONTRACT-disasm.md` § « Listing linéaire ».
  *
- * Le désassembleur est **injecté** : ces tests ne lancent aucun rizin. Ce qu'on
+ * Le désassembleur est **injecté** : ces tests ne lancent aucun Ghidra. Ce qu'on
  * vérifie ici est ce que le service ajoute au listing brut — la fonction
  * propriétaire, la superposition des noms de l'index, le respect des bornes et
  * le refus d'une adresse hors segment.
@@ -130,7 +129,6 @@ function harness(
 	};
 	const engines: string[] = [];
 	const service = new UltravioletService({
-		...fakeRizinWiring(),
 		projectsDir,
 		cacheDir: join(dir, "cache"),
 		stateFile: join(dir, "state.json"),
@@ -201,21 +199,19 @@ describe("listing linéaire", () => {
 
 	// Le défaut trouvé par le superviseur : `function` n'était renseigné que sur
 	// la **première** instruction (taille absente/nulle dans l'index). Ici les
-	// plages sont fournies comme le font les moteurs (dernière adresse incluse)
+	// plages sont fournies comme le fait le moteur (dernière adresse incluse)
 	// et l'adresse interrogée est au **milieu** de la fonction.
-	test("instruction au milieu d'une fonction : les trois moteurs la rattachent", async () => {
+	test("instruction au milieu d'une fonction : elle est rattachée à sa fonction", async () => {
 		const ranges = [{ id: "/function/0x406e80:ram", ranges: [[0x406e80, 0x406ebf] as [number, number]] }];
-		for (const engine of ["ghidra", "rizin"]) {
-			const { service, engines } = harness({ ranges });
-			await service.open("p1");
-			const response = await service.disasmLinear(params({ address: "0x406e90", after: "1" }));
-			expect(response.status).toBe(200);
-			const body = (await response.json()) as { lines: Array<{ address: string; function: string | null }> };
-			const middle = body.lines.find((line) => line.address === "0x406e90");
-			expect(middle?.function).toBe("/function/0x406e80:ram");
-			// L'injection a bien été interrogée pour ce moteur-là.
-			expect(engines.length).toBeGreaterThan(0);
-		}
+		const { service, engines } = harness({ ranges });
+		await service.open("p1");
+		const response = await service.disasmLinear(params({ address: "0x406e90", after: "1" }));
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as { lines: Array<{ address: string; function: string | null }> };
+		const middle = body.lines.find((line) => line.address === "0x406e90");
+		expect(middle?.function).toBe("/function/0x406e80:ram");
+		// L'injection a bien été interrogée.
+		expect(engines.length).toBeGreaterThan(0);
 	});
 
 	test("une adresse non hexadécimale répond 400 invalid-address", async () => {

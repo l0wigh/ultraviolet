@@ -1,14 +1,13 @@
 /**
- * Socle du moteur Rizin (docs/CONTRACT-rizin.md) : adaptateur d'adresses,
- * abstraction `Engine`, champ `engine` par projet, et `501` sur les routes non
- * couvertes.
+ * Socle du moteur : adaptateur d'adresses, abstraction `Engine` et champ `engine`
+ * par projet (Ghidra, seul moteur).
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { buildAddressMap, isPieElf, parseLoadSegments } from "../src/engines/address-map";
-import { functionAddress, functionLocation } from "../src/engines/engine";
+import { functionAddress } from "../src/engines/engine";
 import { createApp } from "../src/app";
-import { makeHarness, uploadRequest, waitFor, fakeRizinStarter, fakeRizinWiring } from "./helpers";
+import { makeHarness, uploadRequest } from "./helpers";
 
 /** ELF64 PIE minimal : deux PT_LOAD, le premier à vaddr 0, `.text` à l'offset 0x200. */
 function pie(count = 2, firstVaddr = 0): Uint8Array {
@@ -47,10 +46,10 @@ describe("import : le moteur est un choix fermé", () => {
 		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid-engine");
 	});
 
-	test("sans champ engine, l'import part sur rizin", async () => {
+	test("sans champ engine, l'import part sur ghidra", async () => {
 		const h = makeHarness();
 		const response = await h.service.create(uploadRequest(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), "bin"));
-		expect(((await response.json()) as { engine: string }).engine).toBe("rizin");
+		expect(((await response.json()) as { engine: string }).engine).toBe("ghidra");
 	});
 });
 
@@ -97,7 +96,6 @@ describe("adaptateur d'adresses", () => {
 	});
 
 	test("locations : aller-retour", () => {
-		expect(functionLocation(0x404d10)).toBe("/function/0x404d10:Code_x86_64");
 		expect(functionAddress("/function/0x404d10:Code_x86_64")).toBe(0x404d10);
 		expect(functionAddress("/dynamic-function/getenv")).toBeNull();
 	});
@@ -111,15 +109,8 @@ afterEach(async () => {
 });
 
 async function setup() {
-	const harness = makeHarness({ fake: "succeeding" });
-	const { UltravioletService } = await import("../src/service");
-	const service = new UltravioletService({
-		...fakeRizinWiring(),
-		analysisTimeoutMs: 5_000,
-		projectsDir: harness.projectsDir,
-		cacheDir: harness.cacheDir,
-		stateFile: harness.stateFile,
-	});
+	const harness = makeHarness({ fake: "succeeding", analysisTimeoutMs: 5_000 });
+	const service = harness.service;
 	const app = createApp(service, `${harness.dir}/web`);
 	cleanups.push(async () => {
 		await service.shutdown();
@@ -135,12 +126,12 @@ const bytes = (): Uint8Array => {
 };
 
 describe("champ engine", () => {
-	test("sans champ engine, le projet part sur rizin", async () => {
+	test("sans champ engine, le projet part sur ghidra", async () => {
 		const { service, app } = await setup();
 		const created = await service.create(uploadRequest(bytes(), "a.bin"));
 		expect(created.status).toBe(201);
 		const project = (await created.json()) as { engine?: string; status: string };
-		expect(project.engine).toBe("rizin");
+		expect(project.engine).toBe("ghidra");
 		expect(project.status).toBe("queued");
 
 		// `GET /api/uv/projects` renvoie un tableau.
@@ -148,41 +139,7 @@ describe("champ engine", () => {
 			engine?: string;
 		}>;
 		expect(Array.isArray(list)).toBe(true);
-		expect(list[0]?.engine).toBe("rizin");
-	});
-
-	test("engine=rizin est accepté et passe par la file de préchargement", async () => {
-		const { service } = await setup();
-		const created = await service.create(uploadRequest(bytes(), "b.bin", "rizin"));
-		const project = (await created.json()) as { engine?: string; status: string };
-		expect(project.engine).toBe("rizin");
-		// Avenant 1 : même cycle de vie que ghidra — `queued` au 201, puis
-		// `analyzing` (préchargement en arrière-plan), puis `ready`/`failed`.
-		expect(["queued", "analyzing"]).toContain(project.status);
-	});
-
-	test("routes de navigation → 501 pour un projet rizin", async () => {
-		const { service, app } = await setup();
-		const created = await service.create(uploadRequest(bytes(), "nav.bin", "rizin"));
-		const { id } = (await created.json()) as { id: string };
-		// Pas de processus rizin dans ce test : `open` échouerait, on force donc
-		// l'état « projet actif rizin » en ouvrant puis en tolérant un 503.
-		await service.open(id);
-		for (const path of [
-			"/api/uv/xrefs/from?function=0x1",
-			"/api/uv/callgraph?function=0x1",
-			"/api/uv/index/names",
-			"/api/uv/index/exports",
-			"/api/uv/index/segments",
-		]) {
-			const response = await app.fetch(new Request(`http://127.0.0.1:7777${path}`));
-			expect([501, 409]).toContain(response.status);
-			if (response.status === 501) {
-				expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
-					"not-implemented-for-engine",
-				);
-			}
-		}
+		expect(list[0]?.engine).toBe("ghidra");
 	});
 
 	test("engine inconnu → 400 invalid-engine", async () => {
@@ -192,7 +149,7 @@ describe("champ engine", () => {
 		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid-engine");
 	});
 
-	test("engine ghidra → accepté à l'import (socle)", async () => {
+	test("engine ghidra → accepté à l'import", async () => {
 		const { service } = await setup();
 		const response = await service.create(uploadRequest(bytes(), "d.bin", "ghidra"));
 		expect(response.status).toBe(201);

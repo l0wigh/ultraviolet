@@ -3,7 +3,7 @@
  * références d'une page de désassemblage, et routes du service.
  *
  * Les sources de références assertées ici sont celles du format PTML que le
- * service sert pour rizin et ghidra.
+ * service sert pour ghidra.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,13 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDisassembly } from "../src/read-index";
 import { createApp } from "../src/app";
-import { fakeRizinRichBin, makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness } from "./helpers";
 
 const FN = "0x1000:Code_x86_64";
 
 /**
- * `disasm/lines` et `display` sont servis pour **ghidra** (le relais du moteur
- * retiré les servait pour lui). Projet ghidra semé sur le disque, sans lancer
+ * `disasm/lines` et `display` sont servis pour **ghidra** . Projet ghidra semé sur le disque, sans lancer
  * Ghidra : le modèle suffit, comme dans `patch-ghidra.test.ts`.
  */
 const GHIDRA_MODEL = {
@@ -157,56 +156,14 @@ describe("lecture d'une page de désassemblage", () => {
 	});
 });
 
-interface Context {
-	harness: Harness;
-	app: ReturnType<typeof createApp>;
-	projectId: string;
-}
-
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function setup(): Promise<Context> {
-	// Projet **rizin** : les routes du désassembleur lisent le moteur et son
-	// cache de lecture, sans index différé.
-	const harness = makeRichHarness({ fake: "succeeding" });
-	const service = new (await import("../src/service")).UltravioletService({
-		...fakeRizinRichBin(),
-		analysisTimeoutMs: 5_000,
-		projectsDir: harness.projectsDir,
-		cacheDir: harness.cacheDir,
-		stateFile: harness.stateFile,
-	});
-	const context: Context = {
-		harness: { ...harness, service },
-		app: createApp(service, `${harness.dir}/web`),
-		projectId: "",
-	};
-	const bytes = new Uint8Array(4096);
-	bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0], 0);
-	const response = await service.create(uploadRequest(bytes, "fixture.bin", "rizin"));
-	const { id } = (await response.json()) as { id: string };
-	await waitFor(async () => {
-		const body = await (await service.get(id)).text();
-		return (JSON.parse(body) as { status: string }).status === "ready";
-	});
-	context.projectId = id;
-	await service.open(id);
-	cleanups.push(async () => {
-		await service.shutdown();
-		rmSync(harness.dir, { recursive: true, force: true });
-	});
-	return context;
-}
-
-const call = (context: Context, path: string, init?: RequestInit) =>
-	context.app.fetch(new Request(`http://127.0.0.1:7777${path}`, init));
-
 describe("routes du désassembleur", () => {
 	test("aucun projet actif : 409 sur les cinq routes", async () => {
-		const harness = makeRichHarness({ fake: "succeeding" });
+		const harness = makeHarness();
 		const service = harness.service;
 		const app = createApp(service, `${harness.dir}/web`);
 		cleanups.push(async () => {
@@ -234,35 +191,6 @@ describe("routes du désassembleur", () => {
 		expect(unknown.status).toBe(404);
 		expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe("unknown-function");
 		expect((await app.fetch(new Request("http://127.0.0.1:7777/api/uv/disasm/lines"))).status).toBe(400);
-	});
-
-	test("resolve : adresse, nom et inconnu", async () => {
-		const context = await setup();
-		const address = await call(context, "/api/uv/resolve?q=0x1000");
-		expect(address.status).toBe(200);
-		const body = (await address.json()) as { kind: string; address: string };
-		expect(["function", "instruction", "data", "none"]).toContain(body.kind);
-
-		const name = await call(context, "/api/uv/resolve?q=strlen_2");
-		expect(name.status).toBe(200);
-		const named = (await name.json()) as { kind: string; function?: string };
-		if (named.kind === "function") expect(named.function).toContain("/function/");
-
-		const nothing = (await (await call(context, "/api/uv/resolve?q=nexistepas")).json()) as { kind: string };
-		expect(nothing.kind).toBe("none");
-		expect((await call(context, "/api/uv/resolve")).status).toBe(400);
-	});
-
-	test("xrefs/address : adresse invalide → 400, adresse valide → 200 ou 202", async () => {
-		const context = await setup();
-		expect((await call(context, "/api/uv/xrefs/address?address=zzz")).status).toBe(400);
-		expect((await call(context, "/api/uv/xrefs/address")).status).toBe(400);
-		const valid = await call(context, "/api/uv/xrefs/address?address=0x400400");
-		expect([200, 202]).toContain(valid.status);
-		if (valid.status === 200) {
-			const body = (await valid.json()) as { refs: unknown[] };
-			expect(Array.isArray(body.refs)).toBe(true);
-		}
 	});
 
 	test("display (ghidra) : PUT puis GET, format null retire la clé", async () => {

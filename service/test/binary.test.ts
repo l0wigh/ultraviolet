@@ -7,7 +7,7 @@
  * écrit explicitement.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	detectFormat,
@@ -20,7 +20,7 @@ import {
 } from "../src/binary";
 import { createApp } from "../src/app";
 import { extractBlockRanges, extractInstructionAddresses } from "../src/read-index";
-import { fakeRizinRichBin, makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 /** Écrit des valeurs dans un tampon, sans dépendre de l'endianness de l'hôte. */
 function writer(bytes: Uint8Array) {
@@ -188,38 +188,62 @@ interface Context {
 }
 
 /**
- * Sections et segments **tels que rizin les décrit** (`iSj`, `iSSj`) pour
- * l'ELF fabriqué ci-dessus : ce sont eux que la route sert désormais, les
- * en-têtes du fichier ne servant plus qu'au format. La chaîne vient de `izj`,
- * à l'adresse de `HELLO_WORLD` dans cet ELF.
+ * Modèle Ghidra (`model.json`) de l'ELF fabriqué ci-dessus : ce sont ses blocs mémoire que la route sert, les
+ * en-têtes du fichier ne servant plus qu'au format. `imageBase` égale celle du `PT_LOAD` : pas de décalage.
+ * La chaîne est à l'adresse de `HELLO_WORLD` dans cet ELF.
  */
-const I_SJ = JSON.stringify([
-	{ name: ".text", vaddr: 0x400200, paddr: 0x200, size: 0x40, vsize: 0x40, perm: "r-x" },
-	{ name: ".bss", vaddr: 0x402000, paddr: 0x402000, size: 0, vsize: 0x100, perm: "rw-" },
-	{ name: ".shstrtab", vaddr: 0xffffffffffffffff, paddr: 0x300, size: 0x1a, vsize: 0x1a, perm: "---" },
-]);
-const I_SSJ = JSON.stringify([
-	{ name: "LOAD0", vaddr: 0x400000, paddr: 0, size: 4096, vsize: 4096, perm: "r-x" },
-]);
-const IZJ = JSON.stringify([
-	{ vaddr: 0x400400, string: "HELLO_WORLD", size: 11, section: ".rodata", type: "ascii" },
-]);
+const MODEL = {
+	modelVersion: 11,
+	program: "elf64.bin",
+	imageBase: "0x400000",
+	format: "Executable and Linking Format (ELF)",
+	language: "x86:LE:64:default",
+	functions: [],
+	imports: [],
+	exports: [],
+	segments: [
+		{ name: ".text", start: "0x400200", end: "0x40023f", size: 0x40, r: true, w: false, x: true, initialized: true, perms: "r-x" },
+		{ name: ".bss", start: "0x402000", end: "0x4020ff", size: 0x100, r: true, w: true, x: false, initialized: false, perms: "rw-" },
+	],
+	strings: [
+		{ address: "0x400400", value: "HELLO_WORLD", length: 11, type: "TerminatedCString", block: ".rodata", blockOffset: 0 },
+	],
+	names: [],
+	literals: [],
+	calls: [],
+	xrefs: [],
+	disasm: [],
+};
+
+/** Faux `analyzeHeadless` : recopie le modèle ci-dessus à l'emplacement que le service attend (dernier `ExportModel.java`). */
+function fakeAnalyze(dir: string): string {
+	const model = join(dir, "model-fixture.json");
+	writeFileSync(model, JSON.stringify(MODEL));
+	const path = join(dir, "fake-analyze.sh");
+	writeFileSync(
+		path,
+		[
+			"#!/bin/sh",
+			'for arg in "$@"; do if [ "$p" = ExportModel.java ]; then out="$arg"; fi; p="$arg"; done',
+			`mkdir -p "$(dirname "$out")" && cp ${JSON.stringify(model)} "$out"`,
+			"exit 0",
+			"",
+		].join("\n"),
+	);
+	chmodSync(path, 0o755);
+	return path;
+}
 
 async function setupBinary(): Promise<Context> {
-	const harness = makeRichHarness({ fake: "succeeding" });
-	const service = new (await import("../src/service")).UltravioletService({
-		...fakeRizinRichBin({ iSj: I_SJ, iSSj: I_SSJ, izj: IZJ }),
-		analysisTimeoutMs: 5_000,
-		projectsDir: harness.projectsDir,
-		cacheDir: harness.cacheDir,
-		stateFile: harness.stateFile,
-	});
+	const harness = makeHarness({ analysisTimeoutMs: 5_000 });
+	process.env.UV_GHIDRA_ANALYZE = fakeAnalyze(harness.dir);
+	const service = harness.service;
 	const context: Context = {
-		harness: { ...harness, service },
+		harness,
 		projectId: "",
 		app: createApp(service, `${harness.dir}/web`),
 	};
-	const response = await service.create(uploadRequest(elf64Fixture(), "elf64.bin", "rizin"));
+	const response = await service.create(uploadRequest(elf64Fixture(), "elf64.bin"));
 	const { id } = (await response.json()) as { id: string };
 	await waitFor(async () => {
 		const body = await (await service.get(id)).text();
@@ -324,23 +348,21 @@ describe("routes du hex viewer", () => {
 		};
 		expect(body.name).toBe("elf64.bin");
 		expect(body.size).toBe(ELF64_SIZE);
-		expect(body.format).toBe("ELF64");
+		expect(body.format).toBe("Executable and Linking Format (ELF)"); // format du modèle Ghidra
 		expect(body.sha256).toMatch(/^[0-9a-f]{64}$/);
-		// Sections **de rizin** (`iSj`) : tri par adresse, d'où la section sans
-		// adresse (`.shstrtab`, `vaddr` UT64_MAX) en tête, et permissions `perms`.
-		expect(body.sections.map((section) => section.name)).toEqual([".shstrtab", ".text", ".bss"]);
+		// Blocs mémoire **de Ghidra** : triés par adresse, avec leurs permissions `perms` ; la table des noms de
+		// sections, non chargée, n'en fait pas partie.
+		expect(body.sections.map((section) => section.name)).toEqual([".text", ".bss"]);
 		const text = body.sections.find((section) => section.name === ".text")!;
 		expect(text).toEqual({ name: ".text", fileOffset: 0x200, fileSize: 0x40, address: "0x400200", perms: "r-x" });
 		const bss = body.sections.find((section) => section.name === ".bss")!;
 		expect(bss.fileSize).toBe(0); // SHT_NOBITS : rien dans le fichier
 		expect(bss.address).toBe("0x402000");
 		expect(bss.perms).toBe("rw-");
-		const names = body.sections.find((section) => section.name === ".shstrtab")!;
-		expect(names.address).toBeUndefined(); // non chargée
-		expect(names.perms).toBe("---");
-		// Le `PT_LOAD` chargé (`iSSj`), nommé d'après sa section principale.
+		// Les segments reprennent les mêmes blocs.
 		expect(body.segments).toEqual([
-			{ address: "0x400000", memorySize: 4096, fileOffset: 0, fileSize: 4096, flags: "r-x" },
+			{ address: "0x400200", memorySize: 0x40, fileOffset: 0x200, fileSize: 0x40, flags: "r-x" },
+			{ address: "0x402000", memorySize: 0x100, fileOffset: 0, fileSize: 0, flags: "rw-" },
 		]);
 	});
 

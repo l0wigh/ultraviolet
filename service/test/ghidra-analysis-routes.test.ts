@@ -16,7 +16,7 @@
  * | POST /projects/:id/debug-info                      | debuginfo.dwarf                      | « debug-info »            |
  * | GET /analysis/log                                  | analysis.log, symbols.bookmarks      | « journal »               |
  * | POST /projects (analyzers), analysisArgs           | —                                    | « import »                |
- * | capacités, rizin                                   | —                                    | « capacités, rizin »      |
+ * | capacités                                          | —                                    | « capacités »             |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -38,7 +38,7 @@ import {
 } from "../src/engines/ghidra-analysis";
 import { ANALYZER_OPTIONS_SCRIPT, FULL_ANALYSIS_SCRIPT, GhidraEngine } from "../src/engines/ghidra-engine";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
+import { makeHarness, waitFor } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -210,7 +210,7 @@ async function ghidra(options: { open?: boolean } = {}) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(sessionFile)} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -797,7 +797,7 @@ describe("import", () => {
 		}
 	});
 	const create = async (engine: string, fields: Record<string, string>) => {
-		const harness = makeHarness({ fake: "sleeping", analysisTimeoutMs: 60_000 });
+		const harness = makeHarness({ fake: "sleeping", analysisTimeoutMs: 1_000 });
 		harnesses.push(harness);
 		const form = new FormData();
 		form.set("file", new File([new Uint8Array([1, 2, 3])], "ls"));
@@ -827,22 +827,13 @@ describe("import", () => {
 		}
 	});
 
-	test("analyzers invalide → 400 invalid-analyzers, quel que soit le moteur (aucun projet créé)", async () => {
+	test("analyzers invalide → 400 invalid-analyzers (aucun projet créé)", async () => {
 		const tooMany = JSON.stringify(Object.fromEntries(Array.from({ length: 401 }, (_, index) => [`A${index}`, true])));
-		for (const engine of ["ghidra", "rizin"]) {
-			for (const analyzers of ["not json", "[true]", '"Stack"', '{"Stack":"yes"}', '{"Stack":1}', "null", tooMany]) {
-				const { response, body } = await create(engine, { analyzers });
-				expect([engine, analyzers.slice(0, 20), response.status, body.error.code]).toEqual([engine, analyzers.slice(0, 20), 400, "invalid-analyzers"]);
-			}
+		for (const analyzers of ["not json", "[true]", '"Stack"', '{"Stack":"yes"}', '{"Stack":1}', "null", tooMany]) {
+			const { response, body } = await create("ghidra", { analyzers });
+			expect([analyzers.slice(0, 20), response.status, body.error.code]).toEqual([analyzers.slice(0, 20), 400, "invalid-analyzers"]);
 		}
 		expect(parseAnalyzersField("{}")).toEqual({ ok: true, analyzers: {} });
-	});
-
-	test("rizin : analyzers valide ignoré (projet sans analyzers, pas de fichier)", async () => {
-		const { harness, response, body } = await create("rizin", { analyzers: '{"Stack":false}' });
-		expect(response.status).toBe(201);
-		expect(body.analyzers).toEqual({});
-		expect(existsSync(join(harness.projectsDir, body.id, "analyzers.json"))).toBe(false);
 	});
 
 	test("analysisArgs : -preScript SetAnalyzerOptions.java <fichier> après le préréglage full, avant -import ; absent sans surcharges ; jamais à la réouverture", () => {
@@ -863,53 +854,12 @@ describe("import", () => {
 	});
 });
 
-describe("capacités, rizin", () => {
-	test("CAPABILITIES : famille analysis (8 actions) pour ghidra, vide pour rizin ; la route la publie", async () => {
+describe("capacités", () => {
+	test("CAPABILITIES : famille analysis (8 actions) pour ghidra ; la route la publie", async () => {
 		const actions = ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"];
 		expect(CAPABILITIES.ghidra.analysis).toEqual(actions);
-		expect(CAPABILITIES.rizin.analysis).toEqual([]);
 		const h = await ghidra();
 		expect((await h.get("/api/uv/capabilities")).body.actions.analysis).toEqual(actions);
-	});
-
-	test("projet rizin : toutes les routes → 422 unsupported-for-engine", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		await harness.service.shutdown();
-		const service = new UltravioletService({
-			rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-analysis-rizin-")), [{ offset: 0x404870, name: "strlen_2", size: 0x1d0 }]),
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-		});
-		closers.push(async () => {
-			await service.shutdown();
-			rmSync(harness.dir, { recursive: true, force: true });
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		const { id } = (await (await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "an", "rizin"))).json()) as { id: string };
-		await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-		await service.open(id);
-		const call = async (method: string, path: string, body?: unknown) => {
-			const response = await app.fetch(new Request(`http://127.0.0.1:7777${path}`, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
-			return { status: response.status, body: (await response.json()) as Json };
-		};
-		for (const [method, path, body] of [
-			["GET", "/api/uv/analysis/options"],
-			["GET", "/api/uv/analysis/options?scope=catalog"],
-			["PUT", "/api/uv/analysis/options", { analyzers: {} }],
-			["POST", "/api/uv/analysis/run", {}],
-			["POST", "/api/uv/analysis/cancel", {}],
-			["POST", "/api/uv/analysis/fid", {}],
-			["POST", "/api/uv/analysis/fid/populate", { name: "x" }],
-			["GET", "/api/uv/analysis/log"],
-		] as Array<[string, string, unknown?]>) {
-			expect(errorOf(await call(method, path, body)), `${method} ${path}`).toEqual([422, "unsupported-for-engine"]);
-		}
-		const form = new FormData();
-		form.set("file", new File([DWARF], "x.debug"));
-		const debug = await app.fetch(new Request(`http://127.0.0.1:7777/api/uv/projects/${id}/debug-info`, { method: "POST", body: form }));
-		expect([debug.status, ((await debug.json()) as Json).error.code]).toEqual([422, "unsupported-for-engine"]);
 	});
 });
 

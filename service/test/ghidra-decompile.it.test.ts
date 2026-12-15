@@ -117,7 +117,7 @@ describe.skipIf(!IT)("décompilation à la demande (Ghidra réel, UV_GHIDRA_IT=1
 			const idOf = (index: number) => functions[index]!.id;
 			const getC = async (index: number): Promise<{ code: string; ms: number }> => {
 				const started = performance.now();
-				const response = await call(`/api/uv/rz/decompile?function=${encodeURIComponent(idOf(index))}`);
+				const response = await call(`/api/uv/code/decompile?function=${encodeURIComponent(idOf(index))}`);
 				const ms = performance.now() - started;
 				expect(response.status).toBe(200);
 				return { code: ((await response.json()) as { code: string }).code, ms };
@@ -184,7 +184,7 @@ describe.skipIf(!IT)("décompilation à la demande (Ghidra réel, UV_GHIDRA_IT=1
 			const restarted = (await (await callB("/api/uv/index/status")).json()) as { decompiled: { done: number; total: number } };
 			expect(restarted.decompiled).toEqual({ done: REFERENCE.functions.length, total: REFERENCE.functions.length });
 			const started = performance.now();
-			const again = await callB(`/api/uv/rz/decompile?function=${encodeURIComponent(idOf(five[0]!))}`);
+			const again = await callB(`/api/uv/code/decompile?function=${encodeURIComponent(idOf(five[0]!))}`);
 			const againMs = performance.now() - started;
 			expect(((await again.json()) as { code: string }).code).toBe(REFERENCE.functions[five[0]!]!.c);
 			expect(againMs).toBeLessThan(MAX_OPEN_MS);
@@ -211,7 +211,7 @@ describe.skipIf(!IT)("décompilation à la demande (Ghidra réel, UV_GHIDRA_IT=1
 				body: JSON.stringify({ action: "rename", target: target.id, value: "g2_it_renamed" }),
 			});
 			expect(rename.status).toBe(200);
-			const response = await call(`/api/uv/rz/decompile?function=${encodeURIComponent(target.id)}`);
+			const response = await call(`/api/uv/code/decompile?function=${encodeURIComponent(target.id)}`);
 			const body = (await response.json()) as { code: string; name: string };
 			expect(body.name).toBe("g2_it_renamed");
 			expect(body.code).toContain("g2_it_renamed");

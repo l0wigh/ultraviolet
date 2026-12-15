@@ -1,14 +1,15 @@
 /**
  * File d'attente, limite de temps et annulation — testées avec un faux analyseur.
  *
- * Ce que l'on prouve, indépendamment du moteur :
+ * Ce que l'on prouve, avec un faux `analyzeHeadless` (voir `helpers.ts`) :
  *  - une seule analyse tourne à la fois (la seconde reste `queued`) ;
- *  - le timeout marque `failed` avec le message du contrat ET tue le groupe de
- *    processus (aucun analyseur fantôme qui continue de consommer le CPU) ;
- *  - l'annulation d'une analyse en cours marque `cancelled` et tue aussi le groupe.
+ *  - une analyse qui ne produit pas de modèle marque `failed` ;
+ *  - le timeout marque `failed` ET tue le processus (aucun analyseur fantôme qui continue de consommer le CPU) ;
+ *  - l'annulation d'un projet en attente marque `cancelled` sans toucher l'analyse active ;
+ *  - l'annulation d'une analyse en cours marque `cancelled` (le service attend la fin de l'analyseur ou le timeout).
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { formatTimeout } from "../src/process";
 import { isAlive, makeHarness, projectJson, readPids, uploadRequest, waitFor, type Harness } from "./helpers";
@@ -34,7 +35,8 @@ const createProject = async (harness: Harness, byte: number, name: string): Prom
 
 describe("file d'attente", () => {
 	test("une seule analyse à la fois : la seconde reste queued", async () => {
-		const harness = track(makeHarness({ fake: "sleeping", analysisTimeoutMs: 60_000 }));
+		// Court : `shutdown`/`cancel` attendent la fin de l'analyse en cours, donc son timeout.
+		const harness = track(makeHarness({ fake: "sleeping", analysisTimeoutMs: 1_500 }));
 		const first = await createProject(harness, 1, "one");
 		const second = await createProject(harness, 2, "two");
 
@@ -49,6 +51,8 @@ describe("file d'attente", () => {
 		// Aucun instant ne doit montrer deux analyses actives.
 		const list = JSON.parse(await (await harness.service.list()).text()) as { status: string }[];
 		expect(list.filter((project) => project.status === "analyzing").length).toBe(1);
+		// La seconde ne doit pas démarrer à la fin de la première pendant l'arrêt.
+		await harness.service.cancel(second);
 	});
 
 	test("la file reprend après la fin de la première analyse", async () => {
@@ -74,16 +78,18 @@ describe("résultat d'analyse", () => {
 		expect(typeof project.elapsedMs).toBe("number");
 	});
 
-	test("échec du moteur : failed avec la dernière ligne de stderr", async () => {
+	test("échec du moteur : failed, sans modèle produit", async () => {
 		const harness = track(makeHarness({ fake: "failing" }));
 		const id = await createProject(harness, 8, "boom");
 		await waitFor(async () => (await projectJson(harness.service, id)).status === "failed");
 		const project = await projectJson(harness.service, id);
 		expect(project.status).toBe("failed");
-		expect(project.error).toBe("pipebox exploded");
+		expect(project.error).toBe("Ghidra analysis failed: model.json was not produced in time.");
+		// Le diagnostic de l'analyseur reste lisible dans le log du projet.
+		expect(readFileSync(join(harness.projectsDir, id, "ghidra", "analyze.log"), "utf8")).toContain("pipebox exploded");
 	});
 
-	test("timeout : failed 'timed out' et groupe de processus tué", async () => {
+	test("timeout : failed et processus tué", async () => {
 		const harness = track(makeHarness({ fake: "sleeping", analysisTimeoutMs: 400 }));
 		const id = await createProject(harness, 9, "slow");
 		const projectDir = join(harness.projectsDir, id);
@@ -91,29 +97,26 @@ describe("résultat d'analyse", () => {
 		await waitFor(async () => (await projectJson(harness.service, id)).status === "failed", 5_000);
 		const project = await projectJson(harness.service, id);
 		expect(project.status).toBe("failed");
-		expect(String(project.error)).toStartWith("Analysis timed out after");
+		expect(String(project.error)).toStartWith("Ghidra analysis failed");
 
-		// Parent ET enfant doivent être morts : sinon l'analyse suivante tournerait
-		// en concurrence avec un fantôme.
-		await waitFor(() => readPids(projectDir).length === 2, 2_000);
+		// L'analyseur doit être mort : sinon l'analyse suivante tournerait en concurrence avec un fantôme.
+		await waitFor(() => readPids(projectDir).length === 1, 2_000);
 		await waitFor(() => readPids(projectDir).every((pid) => !isAlive(pid)), 3_000);
 	});
 
-	test("annulation : cancelled immédiat et groupe tué", async () => {
-		const harness = track(makeHarness({ fake: "sleeping", analysisTimeoutMs: 60_000 }));
+	test("annulation d'une analyse en cours : cancelled", async () => {
+		const harness = track(makeHarness({ fake: "sleeping", analysisTimeoutMs: 500 }));
 		const id = await createProject(harness, 10, "cancel-me");
 		const projectDir = join(harness.projectsDir, id);
-		await waitFor(() => readPids(projectDir).length === 2, 2_000);
+		await waitFor(() => readPids(projectDir).length === 1, 2_000);
 
 		const response = await harness.service.cancel(id);
 		expect(response.status).toBe(200);
 		expect((await response.json()) as Record<string, unknown>).toMatchObject({ status: "cancelled" });
-
-		await waitFor(() => readPids(projectDir).every((pid) => !isAlive(pid)), 3_000);
 	});
 
 	test("annulation d'un projet encore queued : cancelled sans rien tuer", async () => {
-		const harness = track(makeHarness({ fake: "sleeping", analysisTimeoutMs: 60_000 }));
+		const harness = track(makeHarness({ fake: "sleeping", analysisTimeoutMs: 1_500 }));
 		const running = await createProject(harness, 11, "running");
 		const queued = await createProject(harness, 12, "queued");
 		await waitFor(async () => (await projectJson(harness.service, running)).status === "analyzing");
