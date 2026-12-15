@@ -23,13 +23,13 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin") => ({
+const project = () => ({
   id: "p1",
   name: "revchall",
   size: 4096,
   sha256: "f".repeat(64),
   status: "ready" as const,
-  engine,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -46,8 +46,8 @@ const patch: Patch = {
   at: "2026-01-01T10:00:00.000Z",
 };
 
-async function open(engine: "ghidra" | "rizin", patches: Patch[] = []) {
-  fake = new FakeService({ projects: [project(engine)], functionCount: 2, patches }).install();
+async function open(patches: Patch[] = []) {
+  fake = new FakeService({ projects: [project()], functionCount: 2, patches }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
   const user = userEvent.setup();
@@ -57,7 +57,7 @@ async function open(engine: "ghidra" | "rizin", patches: Patch[] = []) {
 
 describe("barre du haut : quatre blocs opaques", () => {
   it("expose identité, lanceur, vues et actions, dans des blocs séparés", async () => {
-    const { view } = await open("ghidra");
+    const { view } = await open();
     const blocks = [...view.container.querySelectorAll("[data-topbar] [data-topbar-block]")].map((element) =>
       element.getAttribute("data-topbar-block"),
     );
@@ -76,7 +76,7 @@ describe("barre du haut : quatre blocs opaques", () => {
   });
 
   it("le lanceur Ctrl P ouvre la palette existante", async () => {
-    const { view } = await open("ghidra");
+    const { view } = await open();
     const launcher = view.container.querySelector('[data-topbar-block="launcher"]') as HTMLElement;
     expect(launcher.textContent).toContain("Ctrl P");
     fireEvent.click(launcher);
@@ -84,7 +84,7 @@ describe("barre du haut : quatre blocs opaques", () => {
   });
 
   it("monte le fond génératif et son bouton de pause sur l'espace de travail", async () => {
-    const { view } = await open("rizin");
+    const { view } = await open();
     expect(document.querySelector("[data-generative-backdrop]")).toBeTruthy();
     const pause = view.container.querySelector('[aria-label="Animated background"]') as HTMLElement;
     expect(pause.getAttribute("aria-pressed")).toBe("true");
@@ -95,7 +95,7 @@ describe("barre du haut : quatre blocs opaques", () => {
 
 describe("îlots", () => {
   it("Split = deux îlots opaques, C puis ASM", async () => {
-    const { view, user } = await open("ghidra");
+    const { view, user } = await open();
     await user.click(screen.getByRole("button", { name: "Split" }));
     await waitFor(() => expect(view.container.querySelectorAll("[data-split-pane]").length).toBe(2));
     const panes = [...view.container.querySelectorAll("[data-split-pane]")];
@@ -107,7 +107,7 @@ describe("îlots", () => {
   });
 
   it("le navigateur est un îlot de 244 px qui garde ses sept onglets", async () => {
-    const { view } = await open("rizin");
+    const { view } = await open();
     const sidebar = view.container.querySelector("[data-sidebar]") as HTMLElement;
     expect(sidebar.className).toContain("uv-island");
     expect(sidebar.style.width).toBe("244px");
@@ -115,21 +115,13 @@ describe("îlots", () => {
 });
 
 describe("Fork & regen dans l'en-tête de l'îlot C", () => {
-  
   it("Ghidra : rappel neutre dans l'en-tête C, sans bouton Fork", async () => {
-    const { view, user } = await open("ghidra", [patch]);
+    const { view, user } = await open([patch]);
     await user.click(screen.getByRole("button", { name: "Split" }));
     await waitFor(() => expect(view.container.querySelector("[data-patch-banner='ghidra']")).toBeTruthy());
     const banner = view.container.querySelector("[data-patch-banner='ghidra']")!;
     expect(banner.closest("[data-split-pane='c'] [data-island-head]")).toBeTruthy();
     expect(banner.textContent).not.toContain("Fork & regen");
-  });
-
-  it("Rizin : aucun bandeau", async () => {
-    const { view, user } = await open("rizin", [patch]);
-    await user.click(screen.getByRole("button", { name: "C" }));
-    await waitFor(() => expect(view.container.querySelector("[data-island-head]")).toBeTruthy());
-    expect(view.container.querySelector("[data-patch-banner]")).toBeNull();
   });
 });
 

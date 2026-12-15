@@ -17,7 +17,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-async function openProject(engine: "ghidra" | "rizin", capabilities?: Capabilities) {
+async function openProject(engine: "ghidra", capabilities?: Capabilities) {
   fake = new FakeService({
     projects: [
       { id: "p1", name: "sample", size: 1000, sha256: "a".repeat(64), status: "ready", engine, createdAt: "2026-01-01T10:00:00.000Z", timeoutMs: 1800000, elapsedMs: 10 },
@@ -69,10 +69,5 @@ describe("Workspace — menu Export", () => {
     await user.click(await screen.findByRole("button", { name: "Export" }));
     const menu = await screen.findByRole("menu", { name: "Export" });
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Annotations (SARIF)"]);
-  });
-
-  it("Rizin : pas de bouton Export", async () => {
-    await openProject("rizin");
-    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
   });
 });

@@ -23,12 +23,11 @@ function install(options: ConstructorParameters<typeof FakeService>[0] = {}): Fa
 
 const file = (name = "firmware.bin") => new File(["\u0000\u0001"], name, { type: "application/octet-stream" });
 
-/** Home ouvert sur Ghidra, « Advanced » déplié. */
+/** Home ouvert, « Advanced » déplié. */
 async function openAdvanced() {
   const user = userEvent.setup();
   const view = render(<Home onOpen={() => {}} />);
   await screen.findByText(/No projects yet/i);
-  await user.click(within(screen.getByRole("group", { name: "Analysis engine" })).getByRole("button", { name: "Ghidra" }));
   await user.click(screen.getByRole("button", { name: /Advanced/ }));
   return { user, view };
 }
@@ -44,16 +43,12 @@ const pressed = (group: HTMLElement) =>
     .filter((button) => button.getAttribute("aria-pressed") === "true")
     .map((button) => button.textContent);
 
-describe("Import — sélecteur de moteur", () => {
-  it("reste `Rizin + rz-ghidra | Ghidra`, sans option Auto, et « Advanced » n'existe que pour Ghidra", async () => {
+describe("Import — moteur unique", () => {
+  it("pas de sélecteur de moteur ; « Advanced » existe d'emblée, replié", async () => {
     install();
-    const user = userEvent.setup();
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
-    const engines = screen.getByRole("group", { name: "Analysis engine" });
-    expect(within(engines).getAllByRole("button").map((button) => button.textContent)).toEqual(["Rizin + rz-ghidra", "Ghidra"]);
-    expect(screen.queryByRole("button", { name: /Advanced/ })).toBeNull();
-    await user.click(within(engines).getByRole("button", { name: "Ghidra" }));
+    expect(screen.queryByRole("group", { name: "Analysis engine" })).toBeNull();
     expect(screen.getByRole("button", { name: /Advanced/ }).getAttribute("aria-expanded")).toBe("false");
   });
 });
@@ -64,7 +59,6 @@ describe("Import — Advanced", () => {
     const user = userEvent.setup();
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
-    await user.click(within(screen.getByRole("group", { name: "Analysis engine" })).getByRole("button", { name: "Ghidra" }));
     expect(screen.queryByRole("group", { name: "Architecture" })).toBeNull();
     // la liste des langages n'est pas demandée tant que la section est repliée
     expect(service.calls.some((call) => call.url === "/api/uv/languages")).toBe(false);
@@ -147,17 +141,6 @@ describe("Import — Advanced", () => {
     await user.upload(screen.getByLabelText("Binary file"), file());
     await waitFor(() => expect(service.uploadFields).toHaveLength(1));
     expect(service.uploadFields[0]).toMatchObject({ language: "ARM:LE:32:v8", loader: "raw", baseAddress: "0x08000000" });
-  });
-
-  it("n'envoie rien de tout cela pour Rizin, même après avoir réglé Advanced", async () => {
-    const service = install();
-    const { user } = await openAdvanced();
-    await user.click(within(arch()).getByRole("button", { name: "ARM" }));
-    await user.click(within(screen.getByRole("group", { name: "Analysis engine" })).getByRole("button", { name: "Rizin + rz-ghidra" }));
-    expect(screen.queryByRole("group", { name: "Architecture" })).toBeNull();
-    await user.upload(screen.getByLabelText("Binary file"), file());
-    await waitFor(() => expect(service.uploadFields).toHaveLength(1));
-    expect(service.uploadFields[0]).toEqual({ engine: "rizin" });
   });
 });
 
@@ -254,7 +237,6 @@ describe("Import — repli sur Raw binary (unknown-format)", () => {
     const user = userEvent.setup();
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
-    await user.click(within(screen.getByRole("group", { name: "Analysis engine" })).getByRole("button", { name: "Ghidra" }));
     service.nextUploadError = { status: 422, code: "unknown-format", message: "unknown format" };
 
     await user.upload(screen.getByLabelText("Binary file"), file());

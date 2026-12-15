@@ -1,12 +1,11 @@
 /**
  * Design v3, lot 3 : le dock du bas (barre de commande à gauche, patch à droite),
- * le mode uv> / rz> et le tiroir flottant.
+ * l'invite uv> et le tiroir flottant.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../App";
-import { commandModeKey } from "../components/CommandBar";
 import { FakeService } from "../test/fake-service";
 
 let fake: FakeService | null = null;
@@ -19,20 +18,20 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin") => ({
+const project = () => ({
   id: "p1",
   name: "revchall",
   size: 4096,
   sha256: "f".repeat(64),
   status: "ready" as const,
-  engine,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
 });
 
-async function open(engine: "ghidra" | "rizin") {
-  fake = new FakeService({ projects: [project(engine)], functionCount: 2 }).install();
+async function open() {
+  fake = new FakeService({ projects: [project()], functionCount: 2 }).install();
   window.location.hash = "#/project/p1";
   const view = render(<App />);
   const user = userEvent.setup();
@@ -42,11 +41,10 @@ async function open(engine: "ghidra" | "rizin") {
 }
 
 const input = () => screen.getByLabelText("Command line") as HTMLInputElement;
-const modeButton = () => screen.getByLabelText(/^Command mode/);
 
 describe("dock inversé", () => {
   it("commande à gauche, actions de patch à droite, dans la même rangée", async () => {
-    const { view } = await open("rizin");
+    const { view } = await open();
     const dock = view.container.querySelector("[data-dock]") as HTMLElement;
     expect(dock.className).toContain("uv-island");
     const row = dock.querySelector("[data-dock-command]")!.parentElement as HTMLElement;
@@ -58,46 +56,20 @@ describe("dock inversé", () => {
   });
 });
 
-describe("bascule uv> / rz>", () => {
-  it("n'existe pas hors Rizin (Ghidra reste en uv>)", async () => {
-    for (const engine of [ "ghidra"] as const) {
-      const { view } = await open(engine);
-      expect(screen.queryByLabelText(/^Command mode/)).toBeNull();
-      expect(screen.getByText("uv>")).toBeTruthy();
-      fireEvent.keyDown(window, { key: ".", ctrlKey: true });
-      expect(screen.getByText("uv>")).toBeTruthy();
-      expect(screen.queryByText("rz>")).toBeNull();
-      view.unmount();
-      fake?.uninstall();
-      window.localStorage.clear();
-    }
-  });
-
-  it("Ctrl+. bascule sur Rizin et le mode est mémorisé par projet", async () => {
-    await open("rizin");
+describe("invite uv>", () => {
+  it("pas de bascule de mode : l'invite reste uv>, Ctrl+. est sans effet", async () => {
+    await open();
+    expect(screen.queryByLabelText(/^Command mode/)).toBeNull();
     expect(screen.getByText("uv>")).toBeTruthy();
     fireEvent.keyDown(window, { key: ".", ctrlKey: true });
-    await waitFor(() => expect(screen.getByText("rz>")).toBeTruthy());
-    expect(window.localStorage.getItem(commandModeKey("p1"))).toBe("rz");
-    fireEvent.keyDown(window, { key: ".", ctrlKey: true });
-    await waitFor(() => expect(screen.getByText("uv>")).toBeTruthy());
-    expect(window.localStorage.getItem(commandModeKey("p1"))).toBe("uv");
-  });
-
-  it("un clic sur l'invite bascule ; le mode mémorisé est repris à l'ouverture", async () => {
-    const first = await open("rizin");
-    fireEvent.click(modeButton());
-    await waitFor(() => expect(screen.getByText("rz>")).toBeTruthy());
-    first.view.unmount();
-    fake?.uninstall();
-    await open("rizin");
-    expect(screen.getByText("rz>")).toBeTruthy();
+    expect(screen.getByText("uv>")).toBeTruthy();
+    expect(window.localStorage.getItem("uv.commandMode.p1")).toBeNull();
   });
 });
 
 describe("tiroir d'aide", () => {
   it("« ? » liste les commandes uv> ; un clic préremplit sans exécuter", async () => {
-    const { service, user } = await open("rizin");
+    const { service, user } = await open();
     await user.click(screen.getByLabelText("Help: uv commands"));
     const drawer = await screen.findByRole("dialog", { name: "uv> commands" });
     expect(drawer.className).toContain("bg-island");
@@ -111,7 +83,7 @@ describe("tiroir d'aide", () => {
   });
 
   it("le focus entre dans le tiroir ; Échap le ferme et rend le focus au champ", async () => {
-    const { user } = await open("rizin");
+    const { user } = await open();
     await user.click(screen.getByLabelText("Help: uv commands"));
     const drawer = await screen.findByRole("dialog", { name: "uv> commands" });
     await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
@@ -121,42 +93,34 @@ describe("tiroir d'aide", () => {
   });
 
   it("un clic hors du tiroir le ferme", async () => {
-    const { user } = await open("rizin");
+    const { user } = await open();
     await user.click(screen.getByLabelText("Help: uv commands"));
     await screen.findByRole("dialog", { name: "uv> commands" });
     fireEvent.mouseDown(document.body);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "uv> commands" })).toBeNull());
   });
-
-  it("en rz>, l'aide montre la liste blanche", async () => {
-    const { user } = await open("rizin");
-    fireEvent.click(modeButton());
-    await user.click(screen.getByLabelText("Help: rz commands"));
-    const drawer = await screen.findByRole("dialog", { name: "rz> commands" });
-    await user.click(within(drawer).getByLabelText("Prefill px"));
-    await waitFor(() => expect(input().value).toBe("px "));
-  });
 });
 
-describe("sortie rz>", () => {
+describe("sortie uv>", () => {
   it("affiche la sortie dans le tiroir, avec Copy", async () => {
-    const { service, user } = await open("rizin");
+    const { service, user } = await open();
     const written: string[] = [];
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: async (text: string) => void written.push(text) },
     });
-    fireEvent.click(modeButton());
-    await user.type(input(), "afl{Enter}");
+    service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: null };
+    service.nextCommandOutput = "0x00401000  first line\n0x00401010  second line";
+    await user.type(input(), "xrefs main{Enter}");
     const call = await waitFor(() => {
       const found = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/command");
       expect(found).toBeTruthy();
       return found!;
     });
-    expect(JSON.parse(String(call.body))).toEqual({ line: "afl", mode: "rz" });
+    expect(JSON.parse(String(call.body))).toEqual({ line: "xrefs main" });
     const drawer = await screen.findByRole("region", { name: "Command output" });
     expect(drawer.className).toContain("bg-island");
-    const pre = drawer.querySelector("[data-rz-output]") as HTMLElement;
+    const pre = drawer.querySelector("[data-command-output]") as HTMLElement;
     expect(pre.textContent).toContain("0x00401010  second line");
     expect(pre.className).toContain("font-mono");
     await user.click(within(drawer).getByRole("button", { name: "Copy" }));
@@ -164,9 +128,10 @@ describe("sortie rz>", () => {
   });
 
   it("Échap ferme le tiroir de sortie et le focus reste dans le champ", async () => {
-    const { user } = await open("rizin");
-    fireEvent.click(modeButton());
-    await user.type(input(), "afl{Enter}");
+    const { service, user } = await open();
+    service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: null };
+    service.nextCommandOutput = "0x401000 main";
+    await user.type(input(), "xrefs main{Enter}");
     await screen.findByRole("region", { name: "Command output" });
     fireEvent.keyDown(input(), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("region", { name: "Command output" })).toBeNull());
@@ -174,22 +139,22 @@ describe("sortie rz>", () => {
   });
 
   it("un refus s'affiche en rouge dans le résultat du dock et dans le tiroir", async () => {
-    const { user } = await open("rizin");
-    fireEvent.click(modeButton());
-    await user.type(input(), "w 90 @ 0x401000{Enter}");
+    const { service, user } = await open();
+    service.nextCommandError = { status: 422, code: "unknown-command", message: "unknown command: nosuch" };
+    await user.type(input(), "nosuch 1{Enter}");
     await waitFor(() => {
       const result = document.querySelector("[data-command-result='error']") as HTMLElement;
-      expect(result.textContent).toContain("not allowed");
+      expect(result.textContent).toContain("unknown command");
       expect(result.className).toContain("text-danger");
     });
-    const output = document.querySelector("[data-rz-output]") as HTMLElement;
+    const output = document.querySelector("[data-command-output]") as HTMLElement;
     expect(output.className).toContain("text-danger");
   });
 });
 
 describe("patch en Split", () => {
   it("le DisasmView du Split reçoit onCommand : Shift+A / Shift+N envoient la commande", async () => {
-    const { view, user, service } = await open("rizin");
+    const { view, user, service } = await open();
     await user.click(screen.getByRole("button", { name: "Split" }));
     await waitFor(() => expect(view.container.querySelectorAll("[data-split-pane]").length).toBe(2));
     const pane = view.container.querySelector("[data-split-pane='asm']") as HTMLElement;
@@ -211,9 +176,9 @@ describe("patch en Split", () => {
   });
 });
 
-describe("popup de sortie unique (uv> et rz>)", () => {
+describe("popup de sortie unique", () => {
   it("une commande uv> à sortie ouvre le popup, sans zone ni Clear dans le dock", async () => {
-    const { service, user } = await open("rizin");
+    const { service, user } = await open();
     service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: null };
     service.nextCommandOutput = "0x401000 main\n0x401020 helper";
     await user.type(input(), "xrefs main{Enter}");
@@ -224,12 +189,14 @@ describe("popup de sortie unique (uv> et rz>)", () => {
     expect(within(popup).getByRole("button", { name: "Copy" })).toBeTruthy();
     expect(within(popup).getByRole("button", { name: "Close output" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Clear output" })).toBeNull();
-    expect(document.querySelector("[data-command-output]")).toBeNull();
+    // la sortie vit dans le popup, jamais dans le dock
+    expect(document.querySelector("[data-dock] [data-command-output]")).toBeNull();
+    expect(popup.querySelector("[data-command-output]")).toBeTruthy();
     expect(document.querySelector("[data-command-result='ok']")?.textContent).toContain("stdout");
   });
 
   it("une commande sans sortie (navigation) n'ouvre pas de popup", async () => {
-    const { service, user } = await open("rizin");
+    const { service, user } = await open();
     service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: "/function/0x1000:Code_x86_64" };
     await user.type(input(), "g main{Enter}");
     await waitFor(() => expect(document.querySelector("[data-command-result='ok']")).toBeTruthy());
@@ -237,9 +204,13 @@ describe("popup de sortie unique (uv> et rz>)", () => {
   });
 
   it("Échap ferme, le clic sur l'état rouvre, une nouvelle commande remplace le contenu", async () => {
-    const { user } = await open("rizin");
-    fireEvent.click(modeButton());
-    await user.type(input(), "afl{Enter}");
+    const { service, user } = await open();
+    const reply = (output: string) => {
+      service.nextCommandEffects = { reload: false, functionsChanged: false, navigate: null };
+      service.nextCommandOutput = output;
+    };
+    reply("0x401000 main");
+    await user.type(input(), "xrefs main{Enter}");
     await screen.findByRole("region", { name: "Command output" });
     fireEvent.keyDown(input(), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("region", { name: "Command output" })).toBeNull());
@@ -247,10 +218,11 @@ describe("popup de sortie unique (uv> et rz>)", () => {
 
     await user.click(document.querySelector("[data-command-result]") as HTMLElement);
     const reopened = await screen.findByRole("region", { name: "Command output" });
-    expect(reopened.textContent).toContain("rz> afl");
+    expect(reopened.textContent).toContain("uv> xrefs main");
 
-    await user.type(input(), "px 16{Enter}");
-    await waitFor(() => expect(document.querySelector("[data-rz-output]")?.textContent).toContain("px 16"));
+    reply("0x401020 helper");
+    await user.type(input(), "xrefs helper{Enter}");
+    await waitFor(() => expect(document.querySelector("[data-command-output]")?.textContent).toContain("helper"));
     expect(document.querySelectorAll("[data-command-popup]")).toHaveLength(1);
 
     fireEvent.mouseDown(document.body);

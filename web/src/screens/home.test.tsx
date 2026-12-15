@@ -63,24 +63,12 @@ describe("Home — liste des projets", () => {
     expect(row.textContent).toMatch(/running for \d+s/);
   });
 
-  it("le moteur par défaut est Rizin", async () => {
+  it("aucun sélecteur de moteur ni texte d'aide de moteur : Ghidra est le seul moteur", async () => {
     install();
     const { container } = render(<Home onOpen={() => {}} />);
-    const help = () => container.querySelector("[data-engine-help]")!.textContent ?? "";
-    expect(help()).toMatch(/Rizin/);
-    const engines = screen.getByRole("group", { name: "Analysis engine" });
-    expect(within(engines).getByRole("button", { name: "Rizin + rz-ghidra" }).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("ne propose que deux moteurs : Rizin et Ghidra", async () => {
-    install();
-    render(<Home onOpen={() => {}} />);
-    const engines = screen.getByRole("group", { name: "Analysis engine" });
-    const labels = within(engines)
-      .getAllByRole("button")
-      .map((button) => button.textContent);
-    expect(labels).toEqual(["Rizin + rz-ghidra", "Ghidra"]);
-    expect(within(engines).queryByText(/rev\.ng/i)).toBeNull();
+    await screen.findByText(/No projects yet/i);
+    expect(screen.queryByRole("group", { name: "Analysis engine" })).toBeNull();
+    expect(container.querySelector("[data-engine-help]")).toBeNull();
   });
 
   it("un projet dont le moteur a été retiré affiche le message du service", async () => {
@@ -97,20 +85,6 @@ describe("Home — liste des projets", () => {
     expect(
       screen.getByText("Engine removed. Delete this project and import the binary again."),
     ).toBeTruthy();
-  });
-
-  it("le texte d'aide suit le moteur choisi", async () => {
-    install();
-    const user = userEvent.setup();
-    const { container } = render(<Home onOpen={() => {}} />);
-    const help = () => container.querySelector("[data-engine-help]")!.textContent ?? "";
-    expect(help()).toMatch(/Rizin/);
-    const engines = screen.getByRole("group", { name: "Analysis engine" });
-    await user.click(within(engines).getByRole("button", { name: "Rizin + rz-ghidra" }));
-    expect(help()).toMatch(/Rizin/);
-    expect(help()).not.toMatch(/not available/);
-    await user.click(within(engines).getByRole("button", { name: "Ghidra" }));
-    expect(help()).toMatch(/Ghidra analysis at import/);
   });
 
   it("la carte d'import précède la liste des projets, et la carte NFO a disparu", async () => {
@@ -203,15 +177,15 @@ describe("Home — import", () => {
     expect(screen.queryByText(/Imported dropme/i)).toBeNull();
   });
 
-  it("« Import a binary… » est le premier bouton de la carte, avant le choix du moteur", async () => {
+  it("« Import a binary… » est le premier bouton de la carte, avant « Advanced »", async () => {
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
 
     const card = screen.getByLabelText("Import a binary");
     const buttons = within(card).getAllByRole("button");
     expect(buttons[0].textContent).toBe("Import a binary…");
-    const engine = within(card).getByRole("button", { name: /Rizin/ });
-    expect(buttons[0].compareDocumentPosition(engine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const advanced = within(card).getByRole("button", { name: /Advanced/ });
+    expect(buttons[0].compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("au clavier, l'input fichier caché est sauté : Import a binary… est le seul point d'entrée", async () => {
@@ -222,7 +196,7 @@ describe("Home — import", () => {
     const button = within(card).getByRole("button", { name: "Import a binary…" });
     const user = userEvent.setup();
 
-    within(card).getByRole("button", { name: "Rizin + rz-ghidra" }).focus();
+    within(card).getByRole("checkbox", { name: "Full analysis" }).focus();
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(button);
 
@@ -380,13 +354,10 @@ describe("Home — filtre, recherche rapide, Ghidra", () => {
     expect(screen.getByText(/No project matches/)).toBeTruthy();
   });
 
-  it("affiche l'hôte réel dans la marque et « Full analysis » seulement pour Ghidra", async () => {
+  it("affiche l'hôte réel dans la marque et « Full analysis » d'emblée", async () => {
     install();
-    const user = userEvent.setup();
     const { container } = render(<Home onOpen={() => {}} />);
     expect(container.querySelector("[data-host-tag]")!.textContent).toBe(window.location.host);
-    expect(screen.queryByLabelText("Full analysis")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Ghidra" }));
     expect(screen.getByLabelText("Full analysis")).toBeTruthy();
   });
 });

@@ -33,7 +33,7 @@ function readyProject(id = "p1", name = "ls") {
     size: 1000,
     sha256: "a".repeat(64),
     status: "ready" as const,
-    engine: "rizin" as const,
+    engine: "ghidra" as const,
     createdAt: "2026-01-01T10:00:00.000Z",
     timeoutMs: 30 * 60 * 1000,
     elapsedMs: 10,
@@ -134,57 +134,6 @@ describe("palette Ctrl+P", () => {
     fireEvent.pointerDown(document.body);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Go to function" })).toBeNull());
     expect(view.container).toBeTruthy();
-  });
-});
-
-describe("recherche dans le code Ctrl+Shift+F", () => {
-  it("affiche l'état d'indexation pendant un 202", async () => {
-    // attente longue : l'état « Indexing… » reste affiché, donc testable
-    setIndexPollMsForTests(60_000);
-    await openWorkspace({ index: { searchPendingPolls: 5 } });
-    const user = userEvent.setup();
-
-    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
-    const dialog = await screen.findByRole("dialog", { name: "Search in code" });
-    await user.type(within(dialog).getByLabelText("Search in code"), "demo");
-
-    const indexing = await screen.findByText(/Indexing…/);
-    expect(indexing.textContent).toMatch(/Indexing… \d+ \/ \d+ functions/);
-  });
-
-  it("affiche la troncature puis ouvre le résultat à la ligne", async () => {
-    setIndexPollMsForTests(20);
-    const { view } = await openWorkspace({ index: { searchPendingPolls: 1, truncated: true } });
-    const user = userEvent.setup();
-
-    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
-    const dialog = await screen.findByRole("dialog", { name: "Search in code" });
-    await user.type(within(dialog).getByLabelText("Search in code"), "demo");
-
-    expect(await screen.findByText(/Showing first \d+ results/)).toBeTruthy();
-    const hits = [...dialog.querySelectorAll("button")].filter((button) => button.textContent?.includes("demo_"));
-    expect(hits.length).toBeGreaterThan(0);
-    // le terme est surligné dans l'extrait
-    expect(hits[0].querySelector("mark")?.textContent).toBe("demo");
-
-    await user.click(hits[0]);
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search in code" })).toBeNull());
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Search in code" })).toBeNull();
-      expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy();
-      expect(window.location.hash).toContain("0x1000");
-    });
-  });
-
-  it("exige deux caractères", async () => {
-    await openWorkspace();
-    const user = userEvent.setup();
-
-    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
-    const dialog = await screen.findByRole("dialog", { name: "Search in code" });
-    await user.type(within(dialog).getByLabelText("Search in code"), "d");
-
-    expect(await screen.findByText("Type at least 2 characters.")).toBeTruthy();
   });
 });
 

@@ -2,7 +2,7 @@
  * Corrections relevées après P4 :
  *  1. `g <adresse>` vers une instruction **au milieu** d'une fonction doit ouvrir
  *     le désassemblage de cette fonction, défiler jusqu'à l'instruction et la
- *     sélectionner (Ghidra et Rizin) ; le début de fonction ouvre toujours le C.
+ *     sélectionner (Ghidra) ; le début de fonction ouvre toujours le C.
  *  2. La ligne patchée est marquée dans le désassemblage de la fonction.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -21,24 +21,23 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin") => ({
+const project = () => ({
   id: "p1",
   name: "revchall",
   size: 4096,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
 });
 
 async function openProject(
-  engine: "ghidra" | "rizin" = "ghidra",
   patches: Patch[] = [],
   resolveTo: Record<string, { function?: string; address?: string; kind?: "function" | "instruction" | "data" | "none" }> = {},
 ) {
-  const service = new FakeService({ projects: [project(engine)], functionCount: 2, patches, resolveTo }).install();
+  const service = new FakeService({ projects: [project()], functionCount: 2, patches, resolveTo }).install();
   fake = service;
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -62,14 +61,14 @@ async function goto(user: ReturnType<typeof userEvent.setup>, address: string) {
 
 
 it("ghidra : g sur une instruction au milieu de la fonction ouvre le désassemblage", async () => {
-  const { view, user } = await openProject("ghidra");
+  const { view, user } = await openProject();
   await goto(user, "0x1004");
   await waitFor(() => expect(view.container.querySelector('[data-pane="asm"]')).toBeTruthy());
   await waitFor(() => expect(view.container.querySelector('[data-row="0x1004"][data-selected="true"]')).toBeTruthy());
 });
 
 it("g sur le début de la fonction ouvre toujours le C", async () => {
-  const { view, user } = await openProject("ghidra");
+  const { view, user } = await openProject();
   await goto(user, "0x1000");
   await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy());
   expect(screen.getByRole("button", { name: "C" }).getAttribute("aria-pressed")).toBe("true");
@@ -88,7 +87,7 @@ async function barGoto(user: ReturnType<typeof userEvent.setup>, line: string) {
 
 it("barre de commandes : navigateAddress sélectionne l'instruction dans le désassemblage", async () => {
   const service = new FakeService({
-    projects: [project("ghidra")],
+    projects: [project()],
     functionCount: 2,
     // l'instruction existe réellement dans le désassemblage simulé
     disasmExtra: [{ address: "0x1001846", mnemonic: "jne" }],
@@ -116,7 +115,7 @@ it("barre de commandes : navigateAddress sélectionne l'instruction dans le dés
 });
 
 it("barre de commandes : sans navigateAddress, le comportement d'avant est conservé", async () => {
-  const { service, view, user } = await openProject("ghidra");
+  const { service, view, user } = await openProject();
   // service plus ancien : `effects` sans navigateAddress
   service.nextCommandEffects = {
     reload: false,
@@ -132,7 +131,7 @@ it("barre de commandes : sans navigateAddress, le comportement d'avant est conse
 
 it("ghidra : g vers une instruction d'une autre fonction l'ouvre et la sélectionne", async () => {
   const service = new FakeService({
-    projects: [project("ghidra")],
+    projects: [project()],
     functionCount: 2,
     disasmExtra: [{ address: "0x1001846", mnemonic: "jne" }],
   }).install();
@@ -151,7 +150,7 @@ it("ghidra : g vers une instruction d'une autre fonction l'ouvre et la sélectio
 /* --- Focus après un `g`/`goto` qui sélectionne une instruction ------------ */
 
 it("goto vers le Listing : le focus passe à la vue, la ligne est sélectionnée", async () => {
-  const service = new FakeService({ projects: [project("ghidra")], functionCount: 2 }).install();
+  const service = new FakeService({ projects: [project()], functionCount: 2 }).install();
   // listing asynchrone : la vue se remplit après le retour du goto
   service.linearDelayMs = 150;
   fake = service;
@@ -182,7 +181,7 @@ it("goto vers le Listing : le focus passe à la vue, la ligne est sélectionnée
 });
 
 it("une commande sans navigateAddress laisse le focus dans la barre", async () => {
-  const service = new FakeService({ projects: [project("rizin")], functionCount: 2 }).install();
+  const service = new FakeService({ projects: [project()], functionCount: 2 }).install();
   fake = service;
   window.location.hash = "#/project/p1";
   render(<App />);
@@ -191,7 +190,7 @@ it("une commande sans navigateAddress laisse le focus dans la barre", async () =
 
   fireEvent.keyDown(window, { key: ":" });
   const input = (await screen.findByLabelText("Command line")) as HTMLInputElement;
-  // `afn` : mutation rizin, aucun navigateAddress dans la réponse
+  // `afn` : mutation, aucun navigateAddress dans la réponse
   await user.type(input, "afn foo @ 0x1000{Enter}");
 
   await waitFor(() =>
@@ -201,7 +200,7 @@ it("une commande sans navigateAddress laisse le focus dans la barre", async () =
 });
 
 it("goto vers le Listing sans navigateAddress : la vue garde le focus après le retour de la commande", async () => {
-  const service = new FakeService({ projects: [project("rizin")], functionCount: 2 }).install();
+  const service = new FakeService({ projects: [project()], functionCount: 2 }).install();
   // le service réel d'avant : `goto` vers une adresse, sans champ navigateAddress
   service.nextCommandEffects = {
     reload: false,
