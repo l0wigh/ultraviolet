@@ -13,7 +13,7 @@ import { API_BASE } from "../api/service";
 
 /**
  * Familles de capacités publiées par le service (`service/src/capabilities.ts`) ; `symbols` : arbre, signets,
- * références (G9) ; `search` : modes de recherche du panneau Search (G10, Ghidra : bytes, instruction, scalar, text, strings) ; `analysis` : analyseurs, relance, FunctionID, infos de debug, journal (G11) ; `scripts` : bibliothèque, éditeur, exécution et arrêt des scripts Java Ghidra (G12).
+ * références (G9) ; `search` : modes de recherche du panneau Search (G10, Ghidra : bytes, instruction, scalar, text, strings) ; `analysis` : analyseurs, relance, FunctionID, infos de debug, journal (G11) ; `scripts` : bibliothèque, éditeur, exécution et arrêt des scripts Java Ghidra (G12) ; `interop` : import `.gzf`, export archive / annotations / source C, import d'annotations (G13).
  */
 export type CapabilityFamily =
   | "function"
@@ -28,7 +28,7 @@ export type CapabilityFamily =
   | "search"
   | "analysis"
   | "scripts"
-  | "scripts";
+  | "interop";
 
 /** Corps de `GET /api/uv/capabilities` : `{ engine, actions: { <famille>: [<action>…] } }`. */
 export interface Capabilities {

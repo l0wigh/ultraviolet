@@ -46,6 +46,7 @@ import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
+import { ExportMenu } from "../components/ExportMenu";
 import { ScriptsDrawer } from "../components/ScriptsDrawer";
 import { scriptNameOf, useScriptRun } from "../lib/use-script-run";
 import type { CommandStatus } from "../components/CommandBar";
@@ -458,6 +459,9 @@ export function Workspace({
   const capabilityGate = useMemo(() => createCapabilityGate(capabilities, capabilityStore), [capabilities, capabilityStore]);
   const scriptsEnabled = engine === "ghidra" && !demo && capabilityGate.can("scripts", "list");
   scriptsAvailable.current = scriptsEnabled;
+  /** Menu Export (Ghidra, G13) : au moins une action d'interop accordée. */
+  const interopEnabled =
+    engine === "ghidra" && !demo && ["export-gzf", "export-sarif", "export-c", "import-sarif"].some((action) => capabilityGate.can("interop", action));
   /** Statut court de la barre de commandes, alimenté par le suivi du run (tiroir ou `script <nom>`). */
   const scriptStatus = useMemo<CommandStatus | null>(() => {
     const run = scriptRunner.run;
@@ -1414,6 +1418,7 @@ export function Workspace({
                 Scripts
               </button>
             ) : null}
+            {interopEnabled ? <ExportMenu projectId={projectId} capabilities={capabilityGate} /> : null}
             <button
               type="button"
               onClick={() => void stepHistory("undo")}
