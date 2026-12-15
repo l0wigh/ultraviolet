@@ -471,9 +471,8 @@ export function Home({ onOpen, capabilities = null }: Props) {
                     ref={input}
                     type="file"
                     aria-label="Binary file"
-                    // tout fichier (binaire sans extension compris) et l'archive Ghidra : `.gzf` ne doit pas restreindre le choix
-                    // (le jeton vide final est ignoré par les navigateurs ; il laisse passer les fichiers sans type MIME)
-                    accept="*/*,application/octet-stream,.gzf,"
+                    // pas d'attribut `accept` : la boîte native s'ouvre sur « Tous les fichiers » (un `.gzf` explicite y
+                    // créait un filtre « GZF » que Chrome/Windows sélectionnait par défaut) ; les .gzf restent sélectionnables
                     tabIndex={-1}
                     className="sr-only"
                     onChange={onPick}
