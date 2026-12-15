@@ -64,6 +64,13 @@ function isActive(project: Project): boolean {
   return project.status === "queued" || project.status === "analyzing";
 }
 
+/** Archive Ghidra (G13) : reconnue à son nom, comme le service (insensible à la casse). */
+export const isGzf = (file: File): boolean => file.name.toLowerCase().endsWith(".gzf");
+
+/** Texte d'aide d'une archive choisie, et refus quand le moteur n'est pas Ghidra (`docs/CONTRACT-interop.md` § 5). */
+export const GZF_HELP = "Ghidra archive: names, comments and types are restored without a new analysis.";
+export const GZF_NEEDS_GHIDRA = "Ghidra archives need the Ghidra engine.";
+
 /** Adresse de base : hexadécimal, préfixe `0x` obligatoire dans le formulaire (SPEC G5 § 2). */
 export const BASE_ADDRESS_PATTERN = /^0x[0-9a-fA-F]+$/;
 
@@ -101,7 +108,9 @@ export function Home({ onOpen }: Props) {
    * paramètres trouvés) — coché par défaut. G11 : la case pilote les 3 analyseurs du préréglage dans la
    * liste du catalogue, chargée à la première ouverture d'« Advanced ».
    */
-  const analyzers = useImportAnalyzers(engine === "ghidra" && advancedOpen);
+  /** Archive `.gzf` choisie, avant l'envoi (G13) : moteur forcé à Ghidra, ni analyse ni options d'import. */
+  const [archive, setArchive] = useState<File | null>(null);
+  const analyzers = useImportAnalyzers(engine === "ghidra" && advancedOpen && !archive);
   const { fullAnalysis, setFullAnalysis } = analyzers;
   const [arch, setArch] = useState<Arch>("auto");
   const [language, setLanguage] = useState<string | null>(null);
@@ -208,7 +217,9 @@ export function Home({ onOpen }: Props) {
       : null;
   const languageError =
     engine === "ghidra" && loader === "raw" && language === null ? "Language is required for raw binary imports." : null;
-  const importBlocked = engine === "ghidra" && (languageError !== null || baseAddressError !== null);
+  const importBlocked = engine === "ghidra" && !archive && (languageError !== null || baseAddressError !== null);
+  /** Une archive ne s'ouvre qu'avec Ghidra : le moteur a été remis sur Rizin après le choix du fichier. */
+  const archiveBlocked = archive !== null && engine !== "ghidra";
 
   // repli guidé : « Advanced » s'ouvre sur `Raw binary`, le focus va à l'architecture
   useEffect(() => {
@@ -262,10 +273,39 @@ export function Home({ onOpen }: Props) {
     [engine, fullAnalysis, analyzers.overrides, language, compiler, loader, baseAddress, refresh],
   );
 
+  /** Envoi d'une archive : seul le fichier part, le service restaure le programme tel quel. */
+  const uploadArchive = useCallback(
+    async (file: File) => {
+      if (engine !== "ghidra") return;
+      setUploading(true);
+      setError(null);
+      try {
+        const project = await service.upload(file, { engine: "ghidra" });
+        setArchive(null);
+        watched.current.add(project.id);
+        await refresh();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setUploading(false);
+      }
+    },
+    [engine, refresh],
+  );
+
   const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (file) void upload(file);
+    if (!file) return;
+    if (isGzf(file)) {
+      // une archive Ghidra : le moteur passe sur Ghidra, l'envoi attend le bouton « Import archive »
+      setError(null);
+      setArchive(file);
+      setEngine("ghidra");
+      return;
+    }
+    setArchive(null);
+    void upload(file);
   };
 
   const act = async (project: Project, action: "cancel" | "delete" | "open") => {
@@ -401,6 +441,22 @@ export function Home({ onOpen }: Props) {
                       {uploading ? "Uploading…" : "Import a binary…"}
                     </button>
                   </div>
+                  {archive ? (
+                    <div data-archive="" className="flex flex-wrap items-center gap-2">
+                      <span className={`min-w-0 truncate font-mono ${small} text-t1`}>{archive.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => void uploadArchive(archive)}
+                        disabled={uploading || archiveBlocked}
+                        className="h-[26px] rounded-md border border-iris-bright bg-uv-solid px-3 text-[calc(12px*var(--uv-ui-scale))] font-medium text-white transition hover:bg-uv-solid-hover disabled:opacity-50"
+                      >
+                        {uploading ? "Uploading…" : "Import archive"}
+                      </button>
+                      <button type="button" onClick={() => setArchive(null)} disabled={uploading} className={CANCEL_CLASS}>
+                        Remove
+                      </button>
+                    </div>
+                  ) : null}
                   <p className="m-0 font-mono text-[calc(11px*var(--uv-ui-scale))] text-t2">
                     Original file stays read-only; patches saved to patches.json
                   </p>
@@ -419,6 +475,9 @@ export function Home({ onOpen }: Props) {
                     ref={input}
                     type="file"
                     aria-label="Binary file"
+                    // tout fichier (binaire sans extension compris) et l'archive Ghidra : `.gzf` ne doit pas restreindre le choix
+                    // (le jeton vide final est ignoré par les navigateurs ; il laisse passer les fichiers sans type MIME)
+                    accept="*/*,application/octet-stream,.gzf,"
                     tabIndex={-1}
                     className="sr-only"
                     onChange={onPick}
@@ -439,10 +498,15 @@ export function Home({ onOpen }: Props) {
                         onClick: () => setEngine(entry.id),
                       }))}
                     />
-                    <p data-engine-help="" className={`m-0 min-h-[36px] ${small} leading-[1.5] text-t2`}>
-                      {ENGINE_HELP[engine]}
+                    <p data-engine-help="" data-archive-help={archive ? "" : undefined} className={`m-0 min-h-[36px] ${small} leading-[1.5] text-t2`}>
+                      {archive ? GZF_HELP : ENGINE_HELP[engine]}
                     </p>
-                    {engine === "ghidra" ? (
+                    {archiveBlocked ? (
+                      <p role="alert" data-archive-blocked="" className={`m-0 ${small} leading-[1.5] text-danger`}>
+                        {GZF_NEEDS_GHIDRA}
+                      </p>
+                    ) : null}
+                    {engine === "ghidra" && !archive ? (
                       <label className={`flex cursor-pointer items-start gap-[9px] rounded-md border border-border bg-well px-[10px] py-2 ${small} text-t2`}>
                         <input
                           type="checkbox"
@@ -458,7 +522,7 @@ export function Home({ onOpen }: Props) {
                         </span>
                       </label>
                     ) : null}
-                    {engine === "ghidra" ? (
+                    {engine === "ghidra" && !archive ? (
                       <div className="flex flex-col gap-2 border-t border-border pt-2.5" data-advanced="">
                         <button
                           type="button"

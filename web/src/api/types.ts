@@ -114,6 +114,8 @@ export interface Project {
   language?: string;
   /** Compilateur Ghidra du projet (`default`, `gcc`…). */
   compiler?: string;
+  /** `gzf` : projet créé depuis une archive Ghidra (G13) ; absent pour un binaire importé. */
+  source?: "gzf";
 }
 
 /** Code porté par un projet (ou une réponse d'import) dont le loader `auto` a échoué. */
