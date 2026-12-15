@@ -338,7 +338,7 @@ export function CompareScreen({ onClose, initialSource, capabilities = PERMISSIV
     >
       <div className="flex h-full min-h-0 flex-col gap-(--uv-gutter) p-3">
         {/* 1. Îlot de contrôle */}
-        <section aria-label="Compare controls" className="uv-island shrink-0 overflow-visible">
+        <section aria-label="Compare controls" className="uv-island shrink-0">
           <div className="uv-island-head">
             <h2 className="m-0 text-[calc(12px*var(--uv-ui-scale))] font-semibold text-t1">Compare</h2>
             <button type="button" onClick={onClose} className={CANCEL_CLASS}>
