@@ -73,7 +73,6 @@ export interface FakeServiceOptions {
    * TRANSITOIRE (G15) : ancien nom de `codeInstructions`, encore utilisé par `disasm.test.tsx` et
    * `nav.test.tsx`. À supprimer une fois ces deux fichiers adaptés.
    */
-  rzInstructions?: FakeServiceOptions["codeInstructions"];
   /** Erreur à renvoyer pour `code/comment` ou `code/rename` (code HTTP + message). */
   codeError?: { status: number; code: string; message: string };
   /** Latence des artefacts par objet (`/function/…`), pour des réponses désordonnées. */
@@ -376,7 +375,7 @@ export class FakeService {
     this.engineFails = options.engineFails ?? false;
     this.artifactDelayMs = options.artifactDelayMs ?? 0;
     this.codeDisasmDelayMs = options.codeDisasmDelayMs ?? 0;
-    this.codeInstructions = options.codeInstructions ?? options.rzInstructions;
+    this.codeInstructions = options.codeInstructions;
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;

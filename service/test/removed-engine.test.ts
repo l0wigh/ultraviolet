@@ -12,8 +12,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { makeHarness } from "./helpers";
 
-/** Écrit un projet à l'ancienne (sans `engine`) et rend le service qui le lit. */
-function seedOld(): { service: ReturnType<typeof makeHarness>["service"]; id: string } {
+const MESSAGE = "Rizin projects are no longer supported, delete and re-import";
+
+/** Écrit un projet à l'ancienne (`engine` donné, ou absent) et rend le service qui le lit. */
+function seedOld(engine?: string): { service: ReturnType<typeof makeHarness>["service"]; id: string } {
 	const harness = makeHarness();
 	const id = "old0000001";
 	mkdirSync(`${harness.projectsDir}/${id}`, { recursive: true });
@@ -31,6 +33,7 @@ function seedOld(): { service: ReturnType<typeof makeHarness>["service"]; id: st
 					status: "ready",
 					createdAt: new Date().toISOString(),
 					timeoutMs: 1000,
+					...(engine ? { engine } : {}),
 				},
 			],
 		}),
@@ -40,20 +43,33 @@ function seedOld(): { service: ReturnType<typeof makeHarness>["service"]; id: st
 }
 
 describe("projet d'un moteur retiré", () => {
+	test("projet `engine: \"rizin\"` du volume : failed, 409 engine-removed, supprimable", async () => {
+		const { service, id } = seedOld("rizin");
+		const [listed] = (await (await service.list()).json()) as Array<{ status: string; error?: string }>;
+		expect(listed!.status).toBe("failed");
+		expect(listed!.error).toBe(MESSAGE);
+		const opened = await service.open(id);
+		expect(opened.status).toBe(409);
+		const body = (await opened.json()) as { error: { code: string; message: string } };
+		expect(body.error.code).toBe("engine-removed");
+		expect(body.error.message).toBe(MESSAGE);
+		expect((await service.remove(id)).status).toBe(204);
+	});
+
 	test("il est listé failed, avec le message du contrat", async () => {
 		const { service } = seedOld();
 		// `GET /api/uv/projects` rend un **tableau** (forme actuelle, inchangée).
 		const body = (await (await service.list()).json()) as Array<{ status: string; error?: string }>;
 		const project = body[0]!;
 		expect(project.status).toBe("failed");
-		expect(project.error).toMatch(/ projects are no longer supported, delete and re-import$/);
+		expect(project.error).toBe(MESSAGE);
 	});
 
 	test("GET /api/uv/projects/:id donne la même vue", async () => {
 		const { service, id } = seedOld();
 		const body = (await (await service.get(id)).json()) as { status: string; error?: string };
 		expect(body.status).toBe("failed");
-		expect(body.error).toMatch(/ projects are no longer supported, delete and re-import$/);
+		expect(body.error).toBe(MESSAGE);
 	});
 
 	test("l'ouvrir répond 409 engine-removed", async () => {
@@ -62,7 +78,7 @@ describe("projet d'un moteur retiré", () => {
 		expect(response.status).toBe(409);
 		const body = (await response.json()) as { error: { code: string; message: string } };
 		expect(body.error.code).toBe("engine-removed");
-		expect(body.error.message).toMatch(/ projects are no longer supported, delete and re-import$/);
+		expect(body.error.message).toBe(MESSAGE);
 	});
 
 	test("il se supprime normalement", async () => {
