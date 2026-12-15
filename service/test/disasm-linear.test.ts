@@ -24,7 +24,7 @@ afterEach(() => {
  * superposé pour l'import `printf` à `0x41a10`.
  */
 const MODEL = {
-	modelVersion: 12,
+	modelVersion: 13,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [

@@ -41,7 +41,7 @@ const ORIGINAL_HEX = Buffer.from(BINARY.slice(OFFSET, OFFSET + 2)).toString("hex
  */
 const MODEL = {
 	program: "sample",
-	modelVersion: 12,
+	modelVersion: 13,
 	imageBase: "0x400000",
 	functions: [
 		{

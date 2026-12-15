@@ -69,7 +69,7 @@ afterEach(async () => {
 });
 
 const model = () => ({
-	modelVersion: 12,
+	modelVersion: 13,
 	program: "ls",
 	imageBase: "0x100000",
 	decompileOnDemand: true,

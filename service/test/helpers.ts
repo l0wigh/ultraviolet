@@ -26,7 +26,7 @@ const script = (dir: string, name: string, body: string): string => {
 
 /** Modèle minimal que le faux analyseur « réussi » écrit (`modelVersion` en première clé, comme `ExportModel`). */
 const FAKE_MODEL = JSON.stringify({
-	modelVersion: 12,
+	modelVersion: 13,
 	program: "fake",
 	imageBase: "0x100000",
 	functions: [],

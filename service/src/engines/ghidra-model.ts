@@ -87,10 +87,24 @@ export interface GhidraFunction {
  * commentaire puisse être annulé (il faut connaître la valeur d'avant).
  * v5 : le **type de retour** de chaque fonction est exporté (`returnType`), cible
  * d'édition `/function/0x…/return`.
+ * v13 : chaque import porte `address` (position externe), `thunks` (PLT, `jmp [IAT]`) et `slots` (cases
+ * IAT/GOT) : sans eux, aucun appel ne se rattache à un import (`ghidraImportRefs`).
  * v4 : les **variables du décompilateur** (`highvars` : `cVar1`, `pcVar6`…) sont
  * exportées, donc éditables comme des locales.
  */
-export const MODEL_FORMAT_VERSION = 12;
+export const MODEL_FORMAT_VERSION = 13;
+
+/** Import (v13) : `address`, `thunks` et `slots` relient les appels du binaire à son nom. */
+export interface GhidraImport {
+	name: string;
+	library?: string;
+	/** Position externe (`EXTERNAL:0000000a`). */
+	address?: string;
+	/** Fonctions-relais qui y mènent (`printf@plt`, `jmp [IAT]`). */
+	thunks?: string[];
+	/** Cases IAT/GOT : donnée qui porte la référence vers l'externe. */
+	slots?: string[];
+}
 
 /** Registre du langage : nom imprimé par Ghidra (`RAX`, `r0`, `x29`) et largeur en bits. */
 export interface GhidraRegister {
@@ -119,7 +133,7 @@ export interface GhidraModel {
 	addressSpace?: string;
 	/** Registres du langage tels que Ghidra les imprime (sans contexte ni cachés), pour la tokenisation. */
 	registers?: GhidraRegister[];
-	imports: { name: string; library?: string }[];
+	imports: GhidraImport[];
 	exports: { name: string; address: string }[];
 	segments: GhidraSegment[];
 	strings: GhidraString[];
@@ -665,11 +679,8 @@ export function ghidraRefCounts(model: GhidraModel, map: AddressMap): Map<number
  * saut (`UNCONDITIONAL_JUMP`, `CONDITIONAL_JUMP`, `COMPUTED_JUMP`, `FLOW`…) →
  * `jump`, tout le reste (données, paramètres, lectures/écritures) → `data`.
  */
-/** `AddressRef` + origine de la référence (G9) : `source`, `operandIndex` ; `comment` (repeatable) est ajouté par le service. */
-export type GhidraAddressRef = AddressRef & { source: "auto" | "manual"; operandIndex?: number; comment?: string };
-
-export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: number): GhidraAddressRef[] {
-	const ranges = functionRanges(model, map);
+/** Texte réel de chaque instruction, par adresse de service (vide s'il est introuvable : jamais inventé). */
+function instructionTexts(model: GhidraModel, map: AddressMap): Map<number, string> {
 	const text = new Map<number, string>();
 	for (const fn of model.disasm) {
 		for (const line of fn.lines) {
@@ -679,6 +690,21 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 			}
 		}
 	}
+	return text;
+}
+
+/** `isCall` est écrit par le script ; le nom du type sert de repli (`UNCONDITIONAL_CALL` sans `isCall` reste un appel). */
+function addressRefKind(xref: { isCall?: boolean; type?: string }): "call" | "jump" | "data" {
+	if (xref.isCall === true || /CALL/i.test(xref.type ?? "")) return "call";
+	return /JUMP|FLOW/i.test(xref.type ?? "") ? "jump" : "data";
+}
+
+/** `AddressRef` + origine de la référence (G9) : `source`, `operandIndex` ; `comment` (repeatable) est ajouté par le service. */
+export type GhidraAddressRef = AddressRef & { source: "auto" | "manual"; operandIndex?: number; comment?: string };
+
+export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: number): GhidraAddressRef[] {
+	const ranges = functionRanges(model, map);
+	const text = instructionTexts(model, map);
 	const refs: GhidraAddressRef[] = [];
 	for (const xref of model.xrefs) {
 		const from = parseHex(xref.from);
@@ -690,12 +716,7 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 		refs.push({
 			// `isCall` est écrit par le script ; le nom du type sert de repli
 			// (`UNCONDITIONAL_CALL` sans champ `isCall` reste un appel).
-			kind:
-				xref.isCall === true || /CALL/i.test(xref.type ?? "")
-					? "call"
-					: /JUMP|FLOW/i.test(xref.type ?? "")
-						? "jump"
-						: "data",
+			kind: addressRefKind(xref),
 			target: `0x${address.toString(16)}`,
 			function: owner?.id ?? "",
 			address: `0x${site.toString(16)}`,
@@ -706,6 +727,85 @@ export function ghidraAddressRefs(model: GhidraModel, map: AddressMap, address: 
 		});
 	}
 	return refs.sort((a, b) => a.address.localeCompare(b.address));
+}
+
+/** Clé de comparaison d'une adresse du modèle (`0x401040`, `00011040`, `EXTERNAL:0000000a`). */
+function linkKey(value: string): string {
+	return value.toLowerCase().replace(/^0x/, "").padStart(8, "0");
+}
+
+export interface ImportRefs {
+	/** L'import existe dans le modèle (faux : nom inconnu). */
+	found: boolean;
+	library?: string;
+	/** Un site par instruction qui appelle ou référence l'import, via l'externe, un thunk ou une case IAT/GOT. */
+	refs: GhidraAddressRef[];
+	/** Les mêmes sites, regroupés par fonction appelante. */
+	callers: XrefEntry[];
+}
+
+/**
+ * Sites d'un **import** (`/dynamic-function/<nom>`). Un import n'a pas d'adresse dans le binaire : les
+ * appels visent son relais (`printf@plt`, `jmp [IAT]`), sa case IAT/GOT (`call [rip+…]`) ou la position
+ * externe. Ces trois points sont exportés avec l'import (v13) ; ici on réunit les références qui les
+ * visent. Un site qui porte à la fois une lecture de la case et un appel ressort une fois, en `call`.
+ * Les instructions des relais eux-mêmes (le `jmp [GOT]`) sont de la plomberie : elles ne comptent pas.
+ */
+export function ghidraImportRefs(model: GhidraModel, map: AddressMap, name: string): ImportRefs {
+	const entry = model.imports.find((candidate) => candidate.name === name);
+	if (!entry) return { found: false, refs: [], callers: [] };
+	const targets = new Set<string>();
+	for (const value of [entry.address, ...(entry.thunks ?? []), ...(entry.slots ?? [])]) {
+		if (typeof value === "string" && value !== "") targets.add(linkKey(value));
+	}
+	const thunkKeys = new Set((entry.thunks ?? []).map(linkKey));
+	const ranges = functionRanges(model, map);
+	const relays = new Set(ranges.filter((range) => thunkKeys.has(linkKey(range.entry))).map((range) => range.id));
+	const text = instructionTexts(model, map);
+	// `size` ne couvre que le bloc d'entrée : un appel dans un bloc détaché d'une fonction (`main` de hello.exe,
+	// après un saut) tombe hors de toute plage. Les instructions exportées par fonction disent à qui il appartient.
+	const ownerBySite = new Map<number, FunctionRange>();
+	for (const fn of model.disasm) {
+		const entryRaw = parseHex(fn.entry);
+		const entryRange = entryRaw === null ? null : rangeStartingAt(ranges, toServiceAddress(model, map, entryRaw));
+		if (!entryRange) continue;
+		for (const line of fn.lines) {
+			const raw = parseHex(line.address);
+			if (raw !== null) ownerBySite.set(toServiceAddress(model, map, raw), entryRange);
+		}
+	}
+	const bySite = new Map<number, GhidraAddressRef>();
+	for (const xref of model.xrefs) {
+		if (!targets.has(linkKey(xref.to))) continue;
+		const from = parseHex(xref.from);
+		if (from === null) continue;
+		const site = toServiceAddress(model, map, from);
+		const owner = rangeAt(ranges, site) ?? ownerBySite.get(site) ?? null;
+		if (owner && relays.has(owner.id)) continue;
+		const kind = addressRefKind(xref);
+		const existing = bySite.get(site);
+		if (existing && (existing.kind === "call" || kind !== "call")) continue;
+		bySite.set(site, {
+			kind,
+			target: `/dynamic-function/${name}`,
+			function: owner?.id ?? "",
+			address: `0x${site.toString(16)}`,
+			text: text.get(site) ?? "",
+			source: xref.source === "manual" ? "manual" : "auto",
+			...(typeof xref.operandIndex === "number" ? { operandIndex: xref.operandIndex } : {}),
+		});
+	}
+	const refs = [...bySite.values()].sort((a, b) => a.address.localeCompare(b.address, "en", { numeric: true }));
+	const byFunction = new Map<string, XrefEntry>();
+	for (const ref of refs) {
+		const owner = ranges.find((range) => range.id === ref.function);
+		if (!owner) continue;
+		const existing = byFunction.get(owner.id);
+		if (existing) existing.count += 1;
+		else byFunction.set(owner.id, { function: owner.id, name: owner.name, count: 1 });
+	}
+	const callers = [...byFunction.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+	return { found: true, ...(entry.library ? { library: entry.library } : {}), refs, callers };
 }
 
 /**
@@ -796,6 +896,26 @@ export function ghidraCallNode(
 	depth: number,
 ): CallNode {
 	const ranges = functionRanges(model, map);
+	// Un import n'est pas une fonction du binaire : sa racine est le nom, ses appelants sont les fonctions
+	// qui l'appellent (directement, par son relais ou par sa case IAT/GOT).
+	if (functionParam.startsWith("/dynamic-function/")) {
+		const name = functionParam.slice("/dynamic-function/".length);
+		const root: CallNode = { target: functionParam, name, kind: "import" };
+		if (direction === "callers" && depth > 0) {
+			const children: CallNode[] = [];
+			for (const caller of ghidraImportRefs(model, map, name).callers) {
+				const range = ranges.find((candidate) => candidate.id === caller.function);
+				const child: CallNode = { target: caller.function, name: caller.name, kind: "function" };
+				if (range && depth > 1) {
+					const expanded = ghidraCallNode(model, map, range.id, "callers", depth - 1);
+					if (expanded.children) child.children = expanded.children;
+				}
+				children.push(child);
+			}
+			if (children.length > 0) root.children = children;
+		}
+		return root;
+	}
 	const wanted = functionAddress(functionParam);
 	const root = wanted === null ? null : rangeStartingAt(ranges, wanted);
 	if (!root) {
@@ -1714,6 +1834,16 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		const raw = parseHex(candidate.entry);
 		if (raw !== null) nameByAddress.set(toServiceAddress(model, map, raw), candidate.name);
 	}
+	// Appel direct d'un import (`call [IAT]`, référence vers la position externe) : l'instruction n'a pas de
+	// fonction cible dans le binaire, le jeton garde le nom de l'import (`/dynamic-function/<nom>`).
+	const importAt = new Map<string, string>();
+	for (const entry of model.imports) if (entry.address) importAt.set(linkKey(entry.address), entry.name);
+	const importCall = new Map<number, string>();
+	for (const xref of model.xrefs) {
+		const name = xref.isCall ? importAt.get(linkKey(xref.to)) : undefined;
+		const fromRaw = name === undefined ? null : parseHex(xref.from);
+		if (name !== undefined && fromRaw !== null) importCall.set(toServiceAddress(model, map, fromRaw), name);
+	}
 	const code = fn.c;
 	const codeLines = code.split("\n");
 	const byLine = new Map<number, string[]>();
@@ -1793,7 +1923,9 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		// `c.function` : les autres jetons de la ligne gardent leur nature (sinon
 		// `pcVar6` ou `=` héritaient de la cible du `CALL`).
 		const isCalleeName = callee !== undefined && nameByAddress.get(callee) === token.text;
-		const type = isCalleeName
+		const importName = instruction === null ? undefined : importCall.get(instruction);
+		const isImportName = !isCalleeName && importName !== undefined && importName === token.text;
+		const type = isCalleeName || isImportName
 			? "c.function"
 			: (tokenSyntaxClass(token) ??
 				classifyToken(token.text, instruction, starts, {
@@ -1820,6 +1952,8 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 				? `/global/0x${globalAddress.toString(16)}`
 				: isCalleeName
 				? serviceFunctionId(model, callee!)
+				: isImportName
+				? `/dynamic-function/${importName}`
 				: paramTarget.get(token.text) ?? localTarget.get(token.text) ??
 					functionTarget.get(token.text) ?? (isFunctionName ? serviceFunctionId(model, address) : undefined);
 		previousText = token.text;

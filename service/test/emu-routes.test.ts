@@ -35,7 +35,7 @@ const symbols = (): EmuSymbol[] =>
 
 /** Modèle minimal : le segment de code de `/bin/ls` (imageBase Ghidra 0x100000, adresses du service +0x300000). */
 const MODEL = {
-	modelVersion: 12,
+	modelVersion: 13,
 	program: "ls",
 	imageBase: "0x100000",
 	functions: [],

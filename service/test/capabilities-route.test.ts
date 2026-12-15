@@ -25,7 +25,7 @@ async function ghidraApp(): Promise<App> {
 	writeFileSync(
 		join(projectsDir, "p1", "ghidra", "model.json"),
 		JSON.stringify({
-			modelVersion: 12,
+			modelVersion: 13,
 			program: "ls",
 			imageBase: "0x100000",
 			functions: [],

@@ -123,7 +123,7 @@ describe("helpers", () => {
 /** Modèle Ghidra minimal : une chaîne, un symbole, deux instructions. */
 const GHIDRA_MODEL = {
 	program: "revchall",
-	modelVersion: 12,
+	modelVersion: 13,
 	imageBase: "0x1000000",
 	functions: [
 		{
