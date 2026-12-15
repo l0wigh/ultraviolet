@@ -208,6 +208,9 @@ import {
 	ghidraTypeEntries,
 	mergeFunctionSnapshot,
 	syncFunctionNameCopies,
+	FUNCTION_TARGET,
+	functionCallerEntries,
+	markFunctionsStale,
 	type GhidraFunctionSnapshot,
 } from "./engines/ghidra-model";
 import { parseHex, toServiceAddress } from "./engines/ghidra-model";
@@ -1097,6 +1100,12 @@ export class UltravioletService {
 		const entry = hex.toLowerCase().padStart(8, "0");
 		const fn = functions.find((candidate) => String(candidate.entry).toLowerCase() === entry);
 		if (!fn) return;
+		// Le nom d'une fonction figure dans le C de ses appelants (jeton + lien, résolus par ce nom) : ceux déjà
+		// fusionnés dans `model.json` sont à redécompiler (les autres le sont déjà : modèle allégé).
+		const staleCallers = (): number => {
+			const changes = (action === "rename" || action === "signature") && FUNCTION_TARGET.test(ghidraEntry);
+			return changes ? markFunctionsStale(model, functionCallerEntries(model, entry)) : 0;
+		};
 		if (snapshot) {
 			// `ApplyEdit` a ré-exporté la fonction : son instantané est la **seule**
 			// source juste après une édition, parce que Ghidra renumérote les noms
@@ -1106,6 +1115,7 @@ export class UltravioletService {
 			if (mergeFunctionSnapshot(functions, entry, snapshot)) {
 				// UV-001 : `names[]` et `calls[].callees[]` copient le nom de la fonction
 				syncFunctionNameCopies(model, entry, snapshot.name);
+				staleCallers();
 				writeFileSync(modelPath, JSON.stringify(model));
 			}
 			return;
@@ -1147,6 +1157,7 @@ export class UltravioletService {
 			}
 		}
 		if (code) fn.c = code;
+		staleCallers();
 		// Écriture directe : le cache est invalidé juste après, et un modèle de
 		// 191 Mo ne se réécrit qu'à l'édition, jamais à la lecture.
 		writeFileSync(modelPath, JSON.stringify(model));

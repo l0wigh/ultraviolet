@@ -30,6 +30,8 @@ import {
 	MODEL_FORMAT_VERSION,
 	applyDecompileSnapshot,
 	decompileProgress,
+	FUNCTION_TARGET,
+	functionCallerEntries,
 	ghidraFunctions,
 	needsDecompile,
 	parseGhidraModel,
@@ -274,7 +276,7 @@ export class GhidraEngine implements Engine {
 		// désactivée, absente ou défaillante, on retombe sur le processus par édition.
 		// Le C décompilé de la fonction touchée est périmé dès maintenant (une décompilation déjà
 		// demandée à la session rendrait l'ancien état) et le restera après : invalidation des deux côtés.
-		this.#invalidateEdited(projectId, binaryPath, intent.target);
+		this.#invalidateEdited(projectId, binaryPath, intent.target, GhidraEngine.changesCallerCode(intent));
 		this.#userBusy += 1;
 		let sessionLog: string | null;
 		try {
@@ -282,7 +284,7 @@ export class GhidraEngine implements Engine {
 		} finally {
 			this.#userBusy -= 1;
 		}
-		this.#invalidateEdited(projectId, binaryPath, intent.target);
+		this.#invalidateEdited(projectId, binaryPath, intent.target, GhidraEngine.changesCallerCode(intent));
 		let exitCode = 0;
 		let log = sessionLog ?? "";
 		if (sessionLog === null) {
@@ -557,6 +559,17 @@ export class GhidraEngine implements Engine {
 		return join(this.#workDir(projectId, binaryPath), "decomp");
 	}
 
+	/**
+	 * Le nom ou la signature d'une fonction sont écrits dans le C de tous ses appelants : jeton + lien
+	 * (`c.function`, cible `/function/…`), résolus par ce nom. Les membres (`/param/`, `/local/`, `/return`) et
+	 * les commentaires restent dans la fonction éditée. Les globales, étiquettes et segments passent déjà par
+	 * un ré-export complet du modèle (`#wipeDecompCache`).
+	 */
+	static changesCallerCode(intent: { action: string; target: string }): boolean {
+		if (intent.action === "signature") return FUNCTION_TARGET.test(intent.target);
+		return intent.action === "rename" && FUNCTION_TARGET.test(intent.target);
+	}
+
 	/** Entrée de fonction normalisée comme dans le modèle : minuscules, 8 chiffres au moins. */
 	static normalizeEntry(entry: string): string {
 		return entry.replace(/^0[xX]/, "").toLowerCase().padStart(8, "0");
@@ -608,12 +621,18 @@ export class GhidraEngine implements Engine {
 	 * décompilation encore en vol aussi. La cible est en adresses Ghidra ; une adresse à
 	 * l'intérieur d'une fonction (commentaire d'instruction…) invalide la fonction qui la contient.
 	 */
-	#invalidateEdited(projectId: string, binaryPath: string, target: string): void {
+	#invalidateEdited(projectId: string, binaryPath: string, target: string, callers = false): void {
 		const match = /0x([0-9a-fA-F]+)/.exec(target);
 		if (!match) return;
 		const address = Number.parseInt(match[1]!, 16);
 		const modelPath = this.modelPath(projectId, binaryPath);
 		const entries = new Set<string>([GhidraEngine.normalizeEntry(match[1]!)]);
+		// Le nom (ou la signature) d'une fonction est écrit dans le C de ses **appelants** : on les invalide
+		// aussi, d'après les références du modèle — jamais tout le cache.
+		if (callers) {
+			const indexed = this.#cachedModel(modelPath);
+			if (indexed) for (const caller of functionCallerEntries(indexed, match[1]!)) entries.add(caller);
+		}
 		const model = this.#cache.get(modelPath)?.model;
 		if (model) {
 			for (const fn of model.functions) {

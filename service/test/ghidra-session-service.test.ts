@@ -314,4 +314,27 @@ describe("décompilation à la demande — service", () => {
 			delete process.env.UV_GHIDRA_PREWARM;
 		}
 	});
+
+	test("renommer une fonction vide le C déjà fusionné de ses appelants dans model.json (pas celui des autres)", async () => {
+		const fn = (entry: string, name: string, c: string) => ({ ...MODEL.functions[0]!, entry, name, size: 0x40, c, decompiled: c !== "", tokens: [] });
+		const model = {
+			...MODEL,
+			decompileOnDemand: true,
+			functions: [fn("00106e80", "FUN_00106e80", ""), fn("00106f00", "caller", "void caller(void){ FUN_00106e80(); }"), fn("00107000", "other", "void other(void){}")],
+			xrefs: [{ from: "00106f10", to: "00106e80", type: "UNCONDITIONAL_CALL", isCall: true, targetFunction: "00106e80" }],
+		};
+		process.env.UV_GHIDRA_PREWARM = "0";
+		try {
+			const h = harness(["p1"], model);
+			await h.service.open("p1");
+			expect((await h.service.applyEdit(rename("renamed_a"))).status).toBe(200);
+			const written = JSON.parse(readFileSync(join(h.dir, "projects", "p1", "ghidra", "model.json"), "utf8")) as { functions: Array<{ entry: string; c: string; decompiled: boolean }> };
+			const byEntry = Object.fromEntries(written.functions.map((f) => [f.entry, f]));
+			expect(byEntry["00106f00"]).toMatchObject({ c: "", decompiled: false });
+			expect(byEntry["00107000"]).toMatchObject({ c: "void other(void){}", decompiled: true });
+			await h.service.shutdown();
+		} finally {
+			delete process.env.UV_GHIDRA_PREWARM;
+		}
+	});
 });
