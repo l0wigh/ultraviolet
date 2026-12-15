@@ -121,11 +121,10 @@ describe("menu d'une fonction Ghidra (C)", () => {
     expect(within(menu).queryByRole("menuitem", { name: /noreturn/i })).toBeNull();
   });
 
-  it("Delete function… reste proposé sur la cible /function/0x…, repli sans rizin/function", async () => {
+  it("Delete function… reste proposé sur la cible /function/0x…", async () => {
     const { view } = await openC(withG7());
     const menu = await menuOn(view);
     expect(await within(menu).findByRole("menuitem", { name: /Delete function/ })).toBeTruthy();
-    expect(fake!.calls.some((call) => call.url.startsWith("/api/uv/rizin/function"))).toBe(false);
   });
 });
 
@@ -189,7 +188,7 @@ describe("ASM Ghidra : Create function here…", () => {
     return screen.findByRole("menu", { name: "Edit" });
   };
 
-  it("une adresse qui n'est pas une entrée de fonction l'offre, sans rizin/function", async () => {
+  it("une adresse qui n'est pas une entrée de fonction l'offre", async () => {
     const { view, user } = await openAsm();
     const rows = [...view.container.querySelectorAll("[data-row]")] as HTMLElement[];
     const inside = rows.find((row) => BigInt(row.getAttribute("data-row")!) !== 0x1000n);
@@ -200,7 +199,6 @@ describe("ASM Ghidra : Create function here…", () => {
     const field = (await screen.findByLabelText("Function name")) as HTMLInputElement;
     expect(field.value).toMatch(/^fcn\./);
     expect(field.getAttribute("autocomplete")).toBe("off");
-    expect(fake!.calls.some((call) => call.url.startsWith("/api/uv/rizin/function"))).toBe(false);
   });
 
   it("l'entrée d'une fonction propose les attributs, pas Create function here…", async () => {

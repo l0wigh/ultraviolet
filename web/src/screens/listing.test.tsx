@@ -80,7 +80,7 @@ it("P sur la première ligne du listing envoie « p 0x… »", async () => {
   await waitFor(() => {
     const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/command");
     expect(call).toBeTruthy();
-    expect(JSON.parse(String(call!.body))).toEqual({ line: "p 0x10017c0", mode: "uv" });
+    expect(JSON.parse(String(call!.body))).toEqual({ line: "p 0x10017c0" });
   });
 });
 
@@ -281,6 +281,6 @@ it("la barre de la vue n'affiche jamais un identifiant interne (/function/…)",
   const leaks = [...toolbar.querySelectorAll<HTMLElement>("*")]
     .filter((element) => element.children.length === 0)
     .map((element) => (element.textContent ?? "").trim())
-    .filter((text) => /^\/(function|address|type|rz-var)\//.test(text));
+    .filter((text) => /^\/(function|address|type)\//.test(text));
   expect(leaks).toEqual([]);
 });

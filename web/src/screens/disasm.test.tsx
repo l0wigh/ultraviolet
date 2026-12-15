@@ -11,7 +11,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import App from "../App";
-import { RZ_DISASM_FIXTURE } from "../test/rz-fixture";
+import { CODE_DISASM_FIXTURE } from "../test/code-fixture";
 import { FakeService, type FakeServiceOptions } from "../test/fake-service";
 
 let fake: FakeService | null = null;
@@ -41,7 +41,7 @@ async function openDisasm(options: FakeServiceOptions = {}) {
     projects: [project],
     functionCount: 3,
     artifactDelayMs: 0,
-    rzInstructions: RZ_DISASM_FIXTURE,
+    codeInstructions: CODE_DISASM_FIXTURE,
     ...options,
   }).install();
   window.location.hash = "#/project/p1";

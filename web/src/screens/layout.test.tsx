@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../App";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import rizinWorkspaceSrc from "../components/RizinWorkspace.tsx?raw";
+import codeWorkspaceSrc from "../components/CodeWorkspace.tsx?raw";
 import { FakeService } from "../test/fake-service";
 import { ResizeHandle } from "../components/ResizeHandle";
 import {
@@ -33,7 +33,7 @@ const project = {
   size: 4096,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine: "rizin" as const,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -57,6 +57,8 @@ async function openWorkspace(options: { split?: boolean } = {}) {
     projects: [project],
     functionCount: 3,
     disasmExtra: [
+      // première instruction : le début de fonction (un saut vers une autre ligne affiche l'ASM)
+      { address: "0xffc", mnemonic: "nop" },
       { address: "0x1001846", mnemonic: "nop" },
       // un saut vers 0x1001846 : c'est ce qui crée le label de bloc
       { address: "0x1008", mnemonic: "jne", kind: "cjump" as const, target: "0x1001846" },
@@ -124,7 +126,7 @@ describe("gouttière du split (UV-004)", () => {
     const rule = /\.split-view > \[data-split-pane\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(rule).toContain("flex: 1 1 0%");
     expect(rule).toContain("min-width: 0");
-    const src = rizinWorkspaceSrc;
+    const src = codeWorkspaceSrc;
     expect(src).toContain("basis={`${splitRatio} ${splitRatio} 0%`}");
     expect(src).toContain("basis={`${1 - splitRatio} ${1 - splitRatio} 0%`}");
     expect(src).not.toMatch(/gap-\[11px\]/);

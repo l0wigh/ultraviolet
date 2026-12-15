@@ -30,7 +30,7 @@ const REFS = [
 
 async function openStrings(
   strings: StringEntry[],
-  options: { engine?: "rizin"; refs?: AddressRef[]; fail?: boolean } = {},
+  options: { refs?: AddressRef[]; fail?: boolean } = {},
 ) {
   fake = new FakeService({
     projects: [
@@ -40,7 +40,7 @@ async function openStrings(
         size: 1000,
         sha256: "a".repeat(64),
         status: "ready" as const,
-        engine: options.engine ?? "rizin",
+        engine: "ghidra" as const,
         createdAt: "2026-01-01T10:00:00.000Z",
         timeoutMs: 30 * 60 * 1000,
         elapsedMs: 10,
@@ -119,7 +119,7 @@ describe("Strings : bouton N refs", () => {
 
 describe("Strings : saut vers l'ASM", () => {
   it("un clic sur une ref ouvre la fonction appelante sur /at/0x… sans basculer en Split", async () => {
-    const { user } = await openStrings([{ ...total, refs: 2 }], { engine: "rizin" });
+    const { user } = await openStrings([{ ...total, refs: 2 }], {});
     const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "2 refs" }));
     const drawer = await screen.findByRole("region", { name: "String references" });
@@ -133,7 +133,7 @@ describe("Strings : saut vers l'ASM", () => {
 
   it("le réglage Split de l'utilisateur n'est jamais modifié par un clic de ref", async () => {
     window.localStorage.setItem(SPLIT_KEY, "0");
-    const { user } = await openStrings([{ ...total, refs: 2 }], { engine: "rizin" });
+    const { user } = await openStrings([{ ...total, refs: 2 }], {});
     const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "2 refs" }));
     const drawer = await screen.findByRole("region", { name: "String references" });
@@ -223,11 +223,11 @@ describe("Strings : suivi (relecture)", () => {
   });
 });
 
-describe("Strings : clic sur une ref en Rizin, le mode de vue est conservé", () => {
+describe("Strings : clic sur une ref, le mode de vue est conservé", () => {
   const ONE = [{ kind: "data" as const, function: "/function/0x1000:Code_x86_64", address: "0x1008", text: "lea rdi, [0x4120a8]" }];
 
   async function clickRef(refs = ONE, beforeOpen?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
-    const { user, view } = await openStrings([{ ...total, refs: 1 }], { engine: "rizin", refs });
+    const { user, view } = await openStrings([{ ...total, refs: 1 }], { refs });
     if (beforeOpen) await beforeOpen(user);
     const row = (await screen.findByText("total %d")).closest('[role="option"]') as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "1 ref" }));
@@ -242,7 +242,7 @@ describe("Strings : clic sur une ref en Rizin, le mode de vue est conservé", ()
       await user.click(screen.getByRole("button", { name: "C" }));
     });
     await waitFor(() => {
-      const line = view.container.querySelector('[data-pane="c"] [data-c-line="3"]') as HTMLElement | null;
+      const line = view.container.querySelector('[data-pane="c"] [data-c-line="4"]') as HTMLElement | null;
       expect(line?.getAttribute("data-ref-mark")).toBe("true");
       expect(line?.className).toContain("bg-horizon-glow/20");
     });
@@ -269,16 +269,16 @@ describe("Strings : clic sur une ref en Rizin, le mode de vue est conservé", ()
     const { view } = await clickRef();
     await waitFor(() => expect(document.querySelector(".split-view")).toBeTruthy());
     await waitFor(() => {
-      expect(view.container.querySelector('[data-pane="c"] [data-c-line="3"]')?.getAttribute("data-ref-mark")).toBe("true");
+      expect(view.container.querySelector('[data-pane="c"] [data-c-line="4"]')?.getAttribute("data-ref-mark")).toBe("true");
       expect(view.container.querySelector('[data-pane="asm"] [data-row="0x1008"]')?.getAttribute("data-ref-mark")).toBe("true");
     });
     expect(window.localStorage.getItem(SPLIT_KEY)).toBe("1");
   });
 
   it("une instruction sans ligne C propre surligne la ligne mappée précédente", async () => {
-    const { view } = await clickRef([{ kind: "data", function: "/function/0x1000:Code_x86_64", address: "0x100c", text: "ret" }]);
+    const { view } = await clickRef([{ kind: "data", function: "/function/0x1000:Code_x86_64", address: "0x100a", text: "mov eax, 0" }]);
     await waitFor(() => {
-      const line = view.container.querySelector('[data-pane="c"] [data-c-line="3"]') as HTMLElement | null;
+      const line = view.container.querySelector('[data-pane="c"] [data-c-line="4"]') as HTMLElement | null;
       expect(line?.getAttribute("data-ref-mark")).toBe("true");
     });
   });

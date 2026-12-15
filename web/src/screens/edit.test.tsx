@@ -28,7 +28,7 @@ function readyProject() {
     size: 1000,
     sha256: "a".repeat(64),
     status: "ready" as const,
-    engine: "rizin" as const,
+    engine: "ghidra" as const,
     createdAt: "2026-01-01T10:00:00.000Z",
     timeoutMs: 30 * 60 * 1000,
     elapsedMs: 10,
@@ -45,16 +45,16 @@ async function openWorkspace(options: FakeServiceOptions = {}) {
 
   await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')).toBeTruthy(), { timeout: 5000 });
   // le contenu doit être stabilisé : le menu se ferme à tout rechargement
-  // (la vue rizin-ghidra affiche le nom sans le préfixe d'index `demo_`)
-  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')?.textContent).toContain("entry"), {
+  // (la vue C affiche le nom sans le préfixe d'index `demo_`)
+  await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')?.textContent).toContain("main"), {
     timeout: 5000,
   });
   return view;
 }
 
 function target(view: ReturnType<typeof render>): HTMLElement {
-  // chemin Rizin : la fonction est rendue comme jeton C (`data-token`) ; le
-  // chemin PTML portait `data-action-context-location`.
+  // la fonction est rendue comme jeton C (`data-token`) ; la vue PTML portait
+  // `data-action-context-location`.
   const element =
     view.container.querySelector(`[data-action-context-location="${TARGET}"]`) ??
     view.container.querySelector('[data-token="c.function"]');
@@ -86,15 +86,15 @@ describe("renommer", () => {
 
     fireEvent.contextMenu(target(view), { clientX: 30, clientY: 50 });
     const menu = await screen.findByRole("menu");
-    // menu du chemin rizin-ghidra : signature, commentaire, renommage
+    // menu du chemin C : signature, commentaire, renommage
     expect(within(menu).getByRole("menuitem", { name: /^Edit signature/ })).toBeTruthy();
     expect(within(menu).getByRole("menuitem", { name: /^Comment function/ })).toBeTruthy();
 
     await user.click(within(menu).getByRole("menuitem", { name: /^Rename/ }));
 
     const input = (await screen.findByLabelText("New name")) as HTMLInputElement;
-    // prérempli avec le nom courant affiché par la vue rizin (`entry`, sans préfixe d'index)
-    expect(input.value).toBe("entry");
+    // prérempli avec le nom courant affiché par la vue C (`main`, sans préfixe d'index)
+    expect(input.value).toBe("main");
 
     await user.clear(input);
     await user.type(input, "my_entry{Enter}");
@@ -211,10 +211,9 @@ describe("undo / redo", () => {
     await user.clear(input);
     await user.type(input, `${name}{Enter}`);
     await waitFor(() => expect(screen.queryByLabelText("New name")).toBeNull());
-    // le PTML rechargé porte le nouveau nom : c'est la preuve que le panneau est stable
-    await waitFor(() => expect(view.container.querySelector('[data-pane="c"]')?.textContent).toContain(name), {
-      timeout: 5000,
-    });
+    // la liste porte le nouveau nom et le C est rechargé : preuve que le panneau est stable
+    await waitFor(() => expect(listNames()).toContain(name), { timeout: 5000 });
+    await waitPanel(view);
   }
 
   it("boutons désactivés sans historique, puis Undo/Redo avec info-bulle", async () => {
@@ -338,7 +337,7 @@ describe("historique persistant", () => {
   it("une édition vide le cache d'artefacts et recharge la fonction affichée", async () => {
     const view = await openWorkspace();
     const service = fake!;
-    const artifactsBefore = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length;
+    const artifactsBefore = service.calls.filter((call) => call.url.startsWith("/api/uv/code/decompile")).length;
     const indexBefore = service.calls.filter((call) => call.url === "/api/uv/index/functions").length;
 
     await act(async () => {
@@ -352,7 +351,7 @@ describe("historique persistant", () => {
 
     // le cache est vidé : l'artefact affiché est redemandé, et la liste relue
     await waitFor(() =>
-      expect(service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length).toBeGreaterThan(
+      expect(service.calls.filter((call) => call.url.startsWith("/api/uv/code/decompile")).length).toBeGreaterThan(
         artifactsBefore,
       ),
     );

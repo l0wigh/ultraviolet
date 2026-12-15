@@ -23,7 +23,7 @@ const project = {
   size: 4096,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine: "rizin" as const,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -42,9 +42,9 @@ const GLOBAL_ROW = {
   ref: { kind: "data" as const, address: "0x1004010", text: "g_retry_limit" },
 };
 
-async function openAsm(options: { engine?: "rizin" | "ghidra"; stringTarget?: string } = {}) {
+async function openAsm(options: { stringTarget?: string } = {}) {
   const service = new FakeService({
-    projects: [{ ...project, engine: options.engine ?? "rizin" }],
+    projects: [project],
     functionCount: 2,
     disasmExtra: [options.stringTarget ? { ...STRING_ROW, target: options.stringTarget } : STRING_ROW, GLOBAL_ROW],
     names: [{ name: "g_retry_limit", address: "0x1004010", kind: "global", target: "/global/0x1004010", renamed: false }],
@@ -91,7 +91,7 @@ it("un clic sur une chaîne ouvre le popover avec ses données, sans changer de 
 });
 
 it("une globale : genre global (index des noms), type C (Ghidra), section", async () => {
-  const { ref } = await openAsm({ engine: "ghidra" });
+  const { ref } = await openAsm();
   fireEvent.click(await waitFor(() => ref("data") ?? Promise.reject(new Error("pas de ref"))));
   const dialog = await popover();
   await waitFor(() => expect(dialog.getAttribute("data-inline-ref-popover")).toBe("global"));
@@ -99,15 +99,6 @@ it("une globale : genre global (index des noms), type C (Ghidra), section", asyn
   expect(dialog.querySelector("[data-ref-section]")?.textContent).toBe(".data");
   // aucune xref indexée pour cette adresse
   await waitFor(() => expect(dialog.querySelector("[data-ref-xrefs-empty]")).toBeTruthy());
-});
-
-it("Rizin : pas de type pour une globale (le service répond 422), le reste s'affiche", async () => {
-  const { service, ref } = await openAsm({ engine: "rizin" });
-  fireEvent.click(await waitFor(() => ref("data") ?? Promise.reject(new Error("pas de ref"))));
-  const dialog = await popover();
-  await waitFor(() => expect(dialog.getAttribute("data-inline-ref-popover")).toBe("global"));
-  expect(dialog.querySelector("[data-ref-type]")).toBeNull();
-  expect(service.calls.some((call) => call.url.startsWith("/api/uv/edits/current"))).toBe(false);
 });
 
 it("Échap ferme le popover sans quitter la vue ; un clic extérieur aussi", async () => {

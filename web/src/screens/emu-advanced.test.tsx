@@ -20,7 +20,7 @@ const project = {
   size: 4096,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine: "rizin" as const,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 async function openWorkspace(
-  options: { name?: string; switchFunction?: boolean; listing?: boolean; engine?: "rizin" | "ghidra" } = {},
+  options: { name?: string; switchFunction?: boolean; listing?: boolean; engine?: "ghidra" } = {},
 ) {
   fake = new FakeService({
     projects: [{ ...project, name: options.name ?? project.name, engine: options.engine ?? project.engine }],

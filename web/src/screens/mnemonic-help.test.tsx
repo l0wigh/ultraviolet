@@ -25,7 +25,7 @@ const project = {
   size: 4096,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine: "rizin" as const,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -104,8 +104,8 @@ it("ordre des commentaires : utilisateur, référence, explication", async () =>
   // commentaire utilisateur sur la ligne qui porte déjà une référence
   await user.click(view.container.querySelector('[data-row="0x1001846"]') as HTMLElement);
   fireEvent.keyDown(window, { key: ";" });
-  const input = await screen.findByLabelText("Line comment");
-  await user.type(input, "mine{Enter}");
+  const input = await screen.findByRole("textbox", { name: "Comment" });
+  await user.type(input, "mine{Control>}{Enter}{/Control}");
 
   const comment = await waitFor(() => {
     // le commentaire de la ligne éditée, pas celui de la première ligne
