@@ -87,7 +87,9 @@ Détails qui comptent pour le frontend :
 - **`format`** accepte `tar` ou `json` seulement (`xml` → 400). `json` renvoie un
   objet `{clé: texte}`, pratique pour un petit nombre d'objets ; `tar` pour tout.
 - **Contenu du tar** : une entrée par objet, chemin
-  `function/0x404870:Code_x86_64` (aucune extension, **le nom contient un `:`**).
+  `function/0x404870:Code_x86_64` (aucune extension, **le nom contient un `:`**). Dans ce dépôt, les
+  échantillons de `samples/extracted/*/function/` sont stockés avec `_` à la place
+  du `:` (NTFS refuse `:`) : `0x404870_Code_x86_64`.
   - `emit-c` et `disassemble` → **PTML** (HTML) : `<div data-scope="c.function">`,
     `<span data-token="c.type">`, `data-action-context-location`,
     `data-allowed-actions="rename,editType"`, `data-location-references`.
