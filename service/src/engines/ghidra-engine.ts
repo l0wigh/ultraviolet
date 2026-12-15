@@ -23,6 +23,7 @@ import { readWholeFile } from "../binary";
 import { buildGhidraAddressMap } from "./address-map";
 import { IMPORT_LOG_MARKER } from "./ghidra-analysis";
 import { detectUnknownFormat, importArgs, type ImportOptions } from "./ghidra-import";
+import { detectInvalidArchive } from "./ghidra-interop";
 import type { Engine, EngineFunction } from "./engine";
 import { GhidraSession, SessionError } from "./ghidra-session";
 import {
@@ -58,6 +59,8 @@ const READ_ONLY_SESSION_OPS = new Set([
 	"analysis.options", "analysis.status", "analysis.cancel", "analysis.log",
 	// `scripts.*` (G12) : seuls le suivi (`output`) et l'arrêt d'un run passent ; `run` / `undo` / `redo` sont des écritures.
 	"scripts.output", "scripts.stop",
+	// `interop.export*` (G13) : lisent l'état courant ; le service refuse lui-même l'export pendant un run (`importSarif` écrit).
+	"interop.exportGzf", "interop.exportSarif", "interop.exportC",
 ]);
 export const isReadOnlySessionOp = (op: string): boolean => READ_ONLY_SESSION_OPS.has(op);
 
@@ -471,7 +474,7 @@ export class GhidraEngine implements Engine {
 			// `function.*` (G7) : même règle (`function-not-found`, `invalid-value`, `variable-exists`…).
 			// `decompiler.*` (G8) : même règle (`token-not-found`, `invalid-signature`, `cannot-split`…).
 			// `symbols.*` (G9) : même règle (`label-not-found`, `address-not-mapped`, `not-manual`…).
-			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.") || op.startsWith("analysis.") || op.startsWith("scripts.") || op.startsWith("fid.") || op.startsWith("debuginfo.")) && error instanceof SessionError) throw error;
+			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.") || op.startsWith("analysis.") || op.startsWith("scripts.") || op.startsWith("interop.") || op.startsWith("fid.") || op.startsWith("debuginfo.")) && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
@@ -921,7 +924,25 @@ export class GhidraEngine implements Engine {
 		analysis: AnalysisMode = "default",
 		importOptions?: ImportOptions,
 		analyzersFile?: string,
+		archive = false,
 	): string[] {
+		// G13 : une archive `.gzf` est restaurée telle quelle (noms, commentaires, types, signatures) : ni analyse, ni analyseurs,
+		// ni `main` créé depuis l'entrée, ni préréglage `full` (docs/CONTRACT-interop.md §1).
+		if (archive) {
+			return [
+				this.gprDir("", binaryPath),
+				PROJECT_NAME,
+				"-scriptPath",
+				this.#scripts,
+				"-import",
+				binaryPath,
+				"-noanalysis",
+				"-postScript",
+				"ExportModel.java",
+				modelPath,
+				EXPORT_SKIP_DECOMPILE,
+			];
+		}
 		// `-scriptPath` doit précéder les options de script, et `-preScript`
 		// s'exécute **après l'import, avant l'analyse** : c'est là qu'on active
 		// les analyseurs désactivés par défaut (`full` seulement).
@@ -978,6 +999,7 @@ export class GhidraEngine implements Engine {
 		analysis: AnalysisMode = "default",
 		importOptions?: ImportOptions,
 		analyzersFile?: string,
+		archive = false,
 	): Promise<void> {
 		if (this.healthSync(projectId, binaryPath)) return;
 		const running = this.#jobs.get(projectId);
@@ -1003,7 +1025,7 @@ export class GhidraEngine implements Engine {
 		if (this.needsMigration(projectId, binaryPath)) this.#clearScriptCache();
 		const args = reopening
 			? this.reopenArgs(binaryPath, modelPath)
-			: this.analysisArgs(binaryPath, modelPath, analysis, importOptions, analyzersFile);
+			: this.analysisArgs(binaryPath, modelPath, analysis, importOptions, analyzersFile, archive);
 		this.#log(reopening ? `réouverture de ${binaryPath} (sans analyse)` : `analyse de ${binaryPath} (${this.#analyze})`);
 		// Les sorties de Ghidra vont dans le log du projet : utiles au diagnostic
 		// et lisibles par l'opérateur (`docker exec … cat …/ghidra/analyze.log`).
@@ -1068,6 +1090,17 @@ export class GhidraEngine implements Engine {
 		if (!job) return false;
 		try {
 			return detectUnknownFormat(readFileSync(job.logPath, "utf8"));
+		} catch {
+			return false;
+		}
+	}
+
+	/** G13 : le log de la dernière passe dit-il que le fichier n'est pas une archive (`detectInvalidArchive`) ? */
+	invalidArchive(projectId: string): boolean {
+		const job = this.#jobs.get(projectId);
+		if (!job) return false;
+		try {
+			return detectInvalidArchive(readFileSync(job.logPath, "utf8"));
 		} catch {
 			return false;
 		}

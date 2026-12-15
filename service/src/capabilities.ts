@@ -17,7 +17,7 @@
 import type { EngineName } from "./engines/engine";
 
 /** Famille de cible, telle que l'interface la manipule (voir le contrat pour la correspondance avec les cibles PTML). */
-export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search" | "analysis" | "scripts";
+export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search" | "analysis" | "scripts" | "interop";
 
 export type EngineCapabilities = Record<CapabilityFamily, readonly string[]>;
 
@@ -43,6 +43,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		analysis: [],
 		// G12 (`docs/CONTRACT-scripts.md`) : scripts Ghidra, propres à Ghidra.
 		scripts: [],
+		// G13 (`docs/CONTRACT-interop.md`) : archives `.gzf`, export `gzf` / SARIF / C, import SARIF — propres à Ghidra.
+		interop: [],
 	},
 	ghidra: {
 		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
@@ -84,6 +86,9 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		analysis: ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"],
 		// G12 (`docs/CONTRACT-scripts.md`) : bibliothèque (list, read, write), exécution (run) et arrêt (stop).
 		scripts: ["list", "read", "write", "run", "stop"],
+		// G13 (`docs/CONTRACT-interop.md`) : `import-gzf` (`POST /projects` d'un `.gzf`), `export-gzf` / `export-sarif` / `export-c`
+		// (`GET /projects/:id/export?format=`), `import-sarif` (`POST /projects/:id/import-sarif`).
+		interop: ["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"],
 	},
 };
 
