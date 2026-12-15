@@ -3,7 +3,7 @@
  *
  * Pas de moteur d'édition : une gouttière de numéros de ligne, un calque `<pre class="ptml-tokens">`
  * coloré par `tokenizeJava` (mêmes règles `[data-token="c.*"]` que le C décompilé, aucun nouveau token de
- * couleur) et un `<textarea>` transparent par-dessus, qui garde la saisie, la sélection et le caret.
+ * couleur) et un champ de saisie (textarea) transparent par-dessus, qui garde la saisie, la sélection et le caret.
  * Calque et textarea partagent police, taille et hauteur de ligne (20 px constants) pour rester alignés.
  * Le conteneur défile ; la gouttière et le code défilent ensemble.
  */
@@ -69,6 +69,7 @@ export function ScriptEditor({ value, readOnly = false, onChange, onSave, ariaLa
           value={value}
           readOnly={readOnly}
           spellCheck={false}
+          autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
           wrap="off"
