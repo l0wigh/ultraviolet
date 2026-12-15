@@ -33,7 +33,7 @@ import java.util.*;
 public class ExportModel extends GhidraScript {
 
     /** Version du format de `model.json` (voir le service : `MODEL_FORMAT_VERSION`). */
-    static final int MODEL_VERSION = 12;
+    static final int MODEL_VERSION = 13;
 
     private static String esc(String s) {
         if (s == null) return "";
@@ -355,7 +355,7 @@ public class ExportModel extends GhidraScript {
             first = false;
             json.append("{\"name\":\"").append(esc(s.getName())).append("\",\"library\":\"")
                 .append(esc(s.getParentNamespace() == null ? "" : s.getParentNamespace().getName()))
-                .append("\"}");
+                .append("\"").append(importLinksJson(s)).append("}");
         }
         json.append("],");
 
@@ -574,6 +574,41 @@ public class ExportModel extends GhidraScript {
         if (t instanceof ClangVariableToken) return "variable";
         if (t instanceof ClangSyntaxToken) return "punctuation";
         return "default";
+    }
+
+    /**
+     * Liens d'un import (v13) : adresse de la position externe (`EXTERNAL:…`), thunks (PLT, `jmp [IAT]`)
+     * qui y mènent, et cases IAT/GOT (donnée qui porte la référence vers l'externe). Les appels du binaire
+     * visent l'un de ces trois points, jamais l'adresse « affichée » de l'import, qui n'en a pas.
+     */
+    private String importLinksJson(Symbol s) {
+        StringBuilder out = new StringBuilder();
+        Address ext = s.getAddress();
+        out.append(",\"address\":\"").append(ext).append("\",\"thunks\":[");
+        Object object = s.getObject();
+        if (object instanceof Function) {
+            Address[] thunks = ((Function) object).getFunctionThunkAddresses(true);
+            if (thunks != null) {
+                for (int i = 0; i < thunks.length; i++) {
+                    if (i > 0) out.append(",");
+                    out.append("\"").append(thunks[i]).append("\"");
+                }
+            }
+        }
+        out.append("],\"slots\":[");
+        Set<String> slots = new java.util.LinkedHashSet<>();
+        for (Reference ref : currentProgram.getReferenceManager().getReferencesTo(ext)) {
+            Address from = ref.getFromAddress();
+            if (from.isMemoryAddress() && currentProgram.getListing().getInstructionAt(from) == null) slots.add(from.toString());
+        }
+        boolean firstSlot = true;
+        for (String slot : slots) {
+            if (!firstSlot) out.append(",");
+            firstSlot = false;
+            out.append("\"").append(slot).append("\"");
+        }
+        out.append("]");
+        return out.toString();
     }
 
     /** Variables du décompilateur d'une fonction (`getLocalSymbolMap`). */

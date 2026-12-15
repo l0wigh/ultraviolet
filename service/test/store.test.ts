@@ -104,7 +104,7 @@ describe("redémarrage du service", () => {
 		const scratch = mkdtempSync(join(tmpdir(), "uv-store-"));
 		dirs.push(scratch);
 		const fake = join(scratch, "analyze.sh");
-		writeFileSync(join(scratch, "model.json"), JSON.stringify({ program: "ok", modelVersion: 12, imageBase: "0x100000", functions: [], imports: [], exports: [], segments: [], strings: [], names: [], literals: [], calls: [], xrefs: [], disasm: [] }));
+		writeFileSync(join(scratch, "model.json"), JSON.stringify({ program: "ok", modelVersion: 13, imageBase: "0x100000", functions: [], imports: [], exports: [], segments: [], strings: [], names: [], literals: [], calls: [], xrefs: [], disasm: [] }));
 		writeFileSync(
 			fake,
 			`#!/bin/sh\nfor a; do case "$p" in ExportModel.java) last=$a;; esac; p=$a; done\nmkdir -p "$(dirname "$last")"\ncat "${join(scratch, "model.json")}" > "$last"\n`,

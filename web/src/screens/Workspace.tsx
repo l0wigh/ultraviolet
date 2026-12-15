@@ -34,6 +34,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import type { ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
 import { CodeWorkspace } from "../components/CodeWorkspace";
+import { ImportView } from "../components/ImportView";
 import { onTypesChanged } from "../api/ghidra-types";
 import { onFunctionChanged } from "../api/ghidra-function-events";
 import { notifyFunctionChanged } from "../api/ghidra-function";
@@ -1591,6 +1592,13 @@ export function Workspace({
               <WorkIsland title="Listing" meta={listingAddress} aside={codeTools}>
               {renderListing(false, listingAddress)}
 </WorkIsland>
+            ) : !current && selectedId?.startsWith("/dynamic-function/") && (tab === "c" || tab === "disassembly") ? (
+              <ImportView
+                target={selectedId}
+                index={index}
+                epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
+                onOpenFunction={(id) => onSelect(id)}
+              />
             ) : current && (tab === "c" || tab === "disassembly") ? (
               <CodeWorkspace
                 capabilities={capabilityGate}

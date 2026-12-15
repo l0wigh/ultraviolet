@@ -67,7 +67,7 @@ const modelWith = (params: unknown[], locals: unknown[], lines: unknown[]) =>
 	parseGhidraModel(
 		JSON.stringify({
 			program: "sample",
-			modelVersion: 12,
+			modelVersion: 13,
 			imageBase: "0x100000",
 			functions: [
 				{ entry: "00100000", name: "fn_a", size: 64, signature: "int fn_a(int)", c: "", tokens: [], params, locals, highvars: [] },
@@ -152,7 +152,7 @@ describe("ghidraDecompile : paramètre du décompilateur inconnu de la base", ()
 		parseGhidraModel(
 			JSON.stringify({
 				program: "sample",
-				modelVersion: 12,
+				modelVersion: 13,
 				imageBase: "0x100000",
 				functions: [
 					{

@@ -230,6 +230,7 @@ import {
 	functionAddress,
 	ghidraCallees,
 	ghidraCallers,
+	ghidraImportRefs,
 	ghidraCallNode,
 	ghidraExports,
 	ghidraImports,
@@ -4449,8 +4450,10 @@ export class UltravioletService {
 				});
 			}
 			if (target.startsWith("/dynamic-function/")) {
-				// Les imports n'ont pas de site d'appel modèle chez Ghidra.
-				return json({ epoch: 0, engine: "ghidra", target, callers: [] });
+				// Un import n'a pas d'adresse : ses appelants passent par son relais, sa case IAT/GOT ou la position
+				// externe (modèle v13). Un nom inconnu reste une liste vide, comme avant.
+				const name = target.slice("/dynamic-function/".length);
+				return json({ epoch: 0, engine: "ghidra", target, callers: ghidraImportRefs(context.model, context.map, name).callers });
 			}
 			const address = functionAddress(target);
 			if (address === null) {

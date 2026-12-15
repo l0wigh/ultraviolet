@@ -49,7 +49,7 @@ const line = (address: string, mnemonic: string, operands: string, isCall = fals
 
 const MODEL = {
 	program: "sample",
-	modelVersion: 12,
+	modelVersion: 13,
 	imageBase: "0x400000",
 	functions: [fn("00401000", "FUN_00401000", 0x40), fn("00401040", "MyRenamedFunc", 0x20)],
 	imports: [],
