@@ -22,6 +22,9 @@ interface Props {
   onExplain: (value: boolean) => void;
   showBytes: boolean;
   onBytes: (value: boolean) => void;
+  /** Mnémonique et registres en majuscules (L3). Absent : pas d'option. */
+  upperCase?: boolean;
+  onUpperCase?: (value: boolean) => void;
 }
 
 const PILL =
@@ -39,6 +42,8 @@ export function DisasmTools({
   onExplain,
   showBytes,
   onBytes,
+  upperCase,
+  onUpperCase,
 }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -135,6 +140,17 @@ export function DisasmTools({
                 />
                 Show opcode bytes
               </label>
+              {onUpperCase ? (
+                <label className="flex items-center gap-2" title="Mnemonics and registers only; names and comments keep their case">
+                  <input
+                    type="checkbox"
+                    aria-label="Uppercase mnemonics and registers"
+                    checked={Boolean(upperCase)}
+                    onChange={(event) => onUpperCase(event.target.checked)}
+                  />
+                  Uppercase
+                </label>
+              ) : null}
             </div>
           ) : null}
         </>
