@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DiffResult } from "../api/ghidra-diff";
 import type { Project } from "../api/types";
 import { CompareMatchesTable } from "../components/CompareMatchesTable";
-import { buildRows, countRows } from "../lib/compare-rows";
+import { appliedNameChanges, buildRows, countRows, withDestinationNames } from "../lib/compare-rows";
 import { CAPABILITIES_FIXTURE, FakeService } from "../test/fake-service";
 import type { FakeDiffOptions } from "../test/fake-diff";
 import { CompareScreen, RUNNING_TEXT, whatLabel } from "./CompareScreen";
@@ -92,6 +92,28 @@ describe("lib/compare-rows", () => {
     expect(rows[4].side).toBe("destination");
     expect(countRows(rows)).toEqual({ all: 5, changed: 2, identical: 1, unmatched: 2 });
     expect(buildRows(null)).toEqual([]);
+  });
+
+  it("appliedNameChanges : noms source non par défaut, hors skipped de nom ; null si le compte ne tombe pas juste", () => {
+    const rows = buildRows(RESULT);
+    const changes = appliedNameChanges(rows.slice(0, 3), { counts: { names: 1 }, skipped: [] });
+    expect([...changes!]).toEqual([["0x401320", "parse"]]);
+    expect(appliedNameChanges(rows.slice(0, 3), { counts: { names: 0 }, skipped: [{ address: "0x401320", reason: "Name already used." }] })!.size).toBe(0);
+    // une raison sans rapport avec le nom ne bloque pas le nom
+    expect(appliedNameChanges(rows.slice(0, 3), { counts: { names: 1 }, skipped: [{ address: "0x401320", reason: "Signature could not be applied." }] })!.size).toBe(1);
+    expect(appliedNameChanges(rows.slice(0, 3), { counts: { names: 2 }, skipped: [] })).toBeNull();
+    expect(appliedNameChanges(rows.slice(0, 3), { skipped: [] })).toBeNull();
+    const fun = buildRows({ matches: [{ ...RESULT.matches[2], sourceFunction: "FUN_00401300" }], unmatched: [] });
+    expect(appliedNameChanges(fun, { counts: { names: 0 } })!.size).toBe(0);
+  });
+
+  it("withDestinationNames : change les noms destination, rétablit l'ancien avec l'inverse (undo), ne touche ni adresses ni comptes", () => {
+    const renamed = withDestinationNames(RESULT, new Map([["0x401320", "parse"]]));
+    expect(renamed.matches.map((match) => match.destinationFunction)).toEqual(["compute", "helper", "parse"]);
+    expect(renamed.matches.map((match) => match.destinationAddress)).toEqual(RESULT.matches.map((match) => match.destinationAddress));
+    expect(countRows(buildRows(renamed))).toEqual(countRows(buildRows(RESULT)));
+    expect(withDestinationNames(renamed, new Map([["0x401320", "parse_v2"]]))).toEqual(RESULT);
+    expect(withDestinationNames(RESULT, new Map())).toBe(RESULT);
   });
 
   it("whatLabel", () => {
@@ -324,8 +346,10 @@ describe("Compare — C côte à côte", () => {
 });
 
 describe("Compare — transfert", () => {
-  async function ready(options: FakeDiffOptions = {}) {
+  async function ready(options: FakeDiffOptions = {}, active: string | null = "p2") {
     setup(options);
+    // le journal d'annulation est celui du projet actif : ici la destination (comme depuis son workspace)
+    if (active) await fetch(`/api/uv/projects/${active}/open`, { method: "POST" });
     const view = await renderScreen();
     await compare();
     return view.user;
@@ -357,6 +381,91 @@ describe("Compare — transfert", () => {
         what: ["names"],
       },
     ]);
+  });
+
+  const diffPosts = () => fake!.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/diff").length;
+
+  it("Apply names : le tableau montre le nom appliqué dès la réponse, sans nouveau POST /diff ; compteurs, filtre, coches et sélection inchangés", async () => {
+    const user = await ready();
+    expect(rowTexts()[2]).toContain("parse_v2");
+    await user.click(screen.getByRole("button", { name: /^Changed/ }));
+    await user.click(bodyRows()[1]); // paire parse, sélectionnée
+    const before = { all: segment("All").textContent, changed: segment("Changed").textContent, identical: segment("Identical").textContent, unmatched: segment("Unmatched").textContent };
+    await user.click(screen.getByRole("button", { name: "Apply names" }));
+    await screen.findByText("Applied names for 2 match(es) to app-v2.");
+    await waitFor(() => expect(rowTexts()[1]).not.toContain("parse_v2"));
+    expect(rowTexts()[1]).toContain("parse");
+    expect(diffPosts()).toBe(1);
+    expect(fake!.diff.runs).toHaveLength(1);
+    expect({ all: segment("All").textContent, changed: segment("Changed").textContent, identical: segment("Identical").textContent, unmatched: segment("Unmatched").textContent }).toEqual(before);
+    expect(screen.getByLabelText("Decompiled C island").textContent).toContain("parse <-> parse");
+    expect(bodyRows()[1].getAttribute("data-selected")).toBe("true");
+    expect((within(bodyRows()[0]).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    // le filtre texte suit le nouveau nom
+    await user.type(screen.getByLabelText("Filter functions"), "parse_v2");
+    expect(screen.getByText("No functions match the current filter.")).toBeTruthy();
+  });
+
+  it("Undo transfer : le tableau reprend l'ancien nom destination, Redo transfer le nouveau, sans nouveau POST /diff ; le projet suit", async () => {
+    const onApplied = vi.fn();
+    setup();
+    await fetch("/api/uv/projects/p2/open", { method: "POST" });
+    const view = await renderScreen({ onApplied });
+    await compare();
+    const user = view.user;
+    expect(screen.queryByRole("button", { name: /transfer$/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Apply names" }));
+    await waitFor(() => expect(rowTexts()[2]).not.toContain("parse_v2"));
+    await user.click(await screen.findByRole("button", { name: "Undo transfer" }));
+    await waitFor(() => expect(rowTexts()[2]).toContain("parse_v2"));
+    expect(fake!.engineEditLabels()).toEqual([]);
+    expect(screen.getByRole("status").textContent).toContain("Undid the transfer to app-v2.");
+    await user.click(await screen.findByRole("button", { name: "Redo transfer" }));
+    await waitFor(() => expect(rowTexts()[2]).not.toContain("parse_v2"));
+    expect(fake!.engineEditLabels()).toEqual(["Applied names from app-v1"]);
+    expect(diffPosts()).toBe(1);
+    expect(onApplied).toHaveBeenCalledTimes(3);
+    expect(onApplied).toHaveBeenLastCalledWith("p2");
+  });
+
+  it("Undo transfer : pas de bouton quand la destination n'est pas le projet actif (le journal n'est pas le sien) ; le tableau reste mis à jour", async () => {
+    const user = await ready({}, null);
+    await user.click(screen.getByRole("button", { name: "Apply names" }));
+    await waitFor(() => expect(rowTexts()[2]).not.toContain("parse_v2"));
+    expect(screen.queryByRole("button", { name: /transfer$/ })).toBeNull();
+  });
+
+  it("Undo transfer : un nouveau Compare retire le bouton", async () => {
+    const user = await ready();
+    await user.click(screen.getByRole("button", { name: "Apply names" }));
+    await screen.findByRole("button", { name: "Undo transfer" });
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo transfer" })).toBeNull());
+  });
+
+  it("Apply names : une adresse signalée « Name already used. » garde son nom ; pas d'avertissement", async () => {
+    const user = await ready({ skipped: [{ address: "0x401320", reason: "Name already used." }] });
+    await user.click(screen.getByRole("button", { name: "Apply names" }));
+    await screen.findByText(/^Applied names for/);
+    expect(rowTexts()[2]).toContain("parse_v2");
+    expect(screen.getByRole("status").textContent).not.toContain("compare again");
+    expect(diffPosts()).toBe(1);
+  });
+
+  it("Apply names : un compte de noms incohérent laisse le tableau tel quel et le dit", async () => {
+    const user = await ready({ appliedNames: 5 });
+    await user.click(screen.getByRole("button", { name: "Apply names" }));
+    expect((await screen.findByText(/compare again to refresh it\.$/)).textContent).toContain("The table may still show the previous names");
+    expect(rowTexts()[2]).toContain("parse_v2");
+  });
+
+  it("Apply sans names (commentaires seuls) : les noms du tableau ne changent pas", async () => {
+    const user = await ready();
+    await user.click(screen.getByRole("checkbox", { name: "Names" }));
+    await user.click(screen.getByRole("checkbox", { name: "Comments" }));
+    await user.click(screen.getByRole("button", { name: "Apply selected" }));
+    await screen.findByText("Applied comments for 2 match(es) to app-v2.");
+    expect(rowTexts()[2]).toContain("parse_v2");
   });
 
   it("autres éléments cochés : bouton « Apply selected », what dans l'ordre Names, Signatures, Comments, Types", async () => {

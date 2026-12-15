@@ -11,7 +11,8 @@ import { DiffApiError, ghidraDiff, type DiffResult, type DiffWhat, type GhidraDi
 import { service } from "../api/service";
 import type { Project } from "../api/types";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
-import { buildRows, countRows, isTransferable, rowMatchesQuery, type CompareFilter } from "../lib/compare-rows";
+import { undoLabel } from "../lib/edit-state";
+import { appliedNameChanges, buildRows, countRows, isTransferable, withDestinationNames, rowMatchesQuery, type CompareFilter, type CompareRow } from "../lib/compare-rows";
 import { COMPARE_CHECKBOX_CLASS, CompareMatchesTable } from "../components/CompareMatchesTable";
 import { CompareSideBySide } from "../components/CompareSideBySide";
 import { CANCEL_CLASS, SAVE_CLASS } from "../components/InlineEditor";
@@ -44,6 +45,14 @@ export function whatLabel(what: readonly DiffWhat[]): string {
 }
 
 const message = (cause: unknown, fallback: string): string => (cause instanceof Error && cause.message ? cause.message : fallback);
+
+/** Dernier transfert annulable depuis l'écran : noms destination avant / après (adresse destination → nom). */
+interface TransferHistory {
+  ran: Ran;
+  before: ReadonlyMap<string, string>;
+  after: ReadonlyMap<string, string>;
+  state: "applied" | "undone";
+}
 
 interface Ran {
   source: { id: string; name: string };
@@ -85,6 +94,7 @@ export function CompareScreen({ onClose, initialSource, capabilities = PERMISSIV
   const [what, setWhat] = useState<Record<DiffWhat, boolean>>({ names: true, signatures: false, comments: false, types: false });
   const [applying, setApplying] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [transfer, setTransfer] = useState<TransferHistory | null>(null);
 
   const shell = useRef<HTMLDivElement | null>(null);
   const filterInput = useRef<HTMLInputElement | null>(null);
@@ -263,6 +273,49 @@ export function CompareScreen({ onClose, initialSource, capabilities = PERMISSIV
     });
   }, []);
 
+  /**
+   * Annuler / rétablir le transfert depuis l'écran : le journal du service est celui du projet **actif** ; le bouton
+   * n'est donc proposé que si la tête de l'historique est bien « Applied … from <source> » (`GET /api/uv/edits`).
+   */
+  const armHistory = async (target: Ran, wrote: boolean, changes: ReadonlyMap<string, string> | null, sent: readonly CompareRow[]) => {
+    setTransfer(null);
+    if (!wrote) return;
+    try {
+      const head = undoLabel(await service.getEdits());
+      if (!alive.current || !head || !head.startsWith("Applied ") || !head.endsWith(` from ${target.source.name}`)) return;
+      const before = new Map<string, string>();
+      for (const row of sent) {
+        const next = row.destinationAddress ? changes?.get(row.destinationAddress) : undefined;
+        if (next !== undefined && row.destinationAddress && row.destinationName) before.set(row.destinationAddress, row.destinationName);
+      }
+      setTransfer({ ran: target, after: changes ?? new Map(), before, state: "applied" });
+    } catch {
+      // historique illisible : pas de bouton, le transfert reste annulable depuis le workspace
+    }
+  };
+
+  /** Undo / Redo du transfert ; le tableau reprend l'ancien (ou le nouveau) nom sans relancer la comparaison. */
+  const stepTransfer = async (direction: "undo" | "redo") => {
+    if (!transfer || transfer.ran !== ran || applying) return;
+    setApplying(true);
+    setError(null);
+    try {
+      if (direction === "undo") await service.undoEdit();
+      else await service.redoEdit();
+      if (!alive.current) return;
+      const names = direction === "undo" ? transfer.before : transfer.after;
+      setResult((previous) => (previous ? withDestinationNames(previous, names) : previous));
+      setTransfer({ ...transfer, state: direction === "undo" ? "undone" : "applied" });
+      setNotice(direction === "undo" ? `Undid the transfer to ${transfer.ran.destination.name}.` : `Redid the transfer to ${transfer.ran.destination.name}.`);
+      setRefreshKey((key) => key + 1);
+      onApplied?.(transfer.ran.destination.id);
+    } catch (cause) {
+      if (alive.current) setError(message(cause, direction === "undo" ? "Could not undo the transfer." : "Could not redo the transfer."));
+    } finally {
+      if (alive.current) setApplying(false);
+    }
+  };
+
   const apply = async () => {
     if (!ran || applying || transferable.length === 0 || selectedWhat.length === 0) return;
     setApplying(true);
@@ -276,9 +329,19 @@ export function CompareScreen({ onClose, initialSource, capabilities = PERMISSIV
         what: selectedWhat,
       });
       if (!alive.current) return;
-      setNotice(`Applied ${whatLabel(selectedWhat)} for ${response.applied} match(es) to ${ran.destination.name}.`);
+      let changes: Map<string, string> | null = null;
+      let text = `Applied ${whatLabel(selectedWhat)} for ${response.applied} match(es) to ${ran.destination.name}.`;
+      if (selectedWhat.includes("names")) {
+        // le tableau montre les noms destination appliqués, sans relancer la comparaison
+        changes = appliedNameChanges(transferable, response);
+        const applied = changes;
+        if (applied) setResult((previous) => (previous ? withDestinationNames(previous, applied) : previous));
+        else text += " The table may still show the previous names; compare again to refresh it.";
+      }
+      setNotice(text);
       setRefreshKey((key) => key + 1);
       onApplied?.(ran.destination.id);
+      void armHistory(ran, response.applied > 0, changes, transferable);
     } catch (cause) {
       if (alive.current) setError(message(cause, "Could not apply the changes."));
     } finally {
@@ -442,9 +505,16 @@ export function CompareScreen({ onClose, initialSource, capabilities = PERMISSIV
             </p>
           ) : null}
           {notice ? (
-            <p role="status" className={`m-0 border-t border-border px-3.5 py-2 ${SMALL} text-mint`}>
-              {notice}
-            </p>
+            <div className="flex items-center gap-3 border-t border-border px-3.5 py-2">
+              <p role="status" className={`m-0 ${SMALL} text-mint`}>
+                {notice}
+              </p>
+              {transfer && transfer.ran === ran ? (
+                <button type="button" disabled={applying} onClick={() => void stepTransfer(transfer.state === "applied" ? "undo" : "redo")} className={CANCEL_CLASS}>
+                  {transfer.state === "applied" ? "Undo transfer" : "Redo transfer"}
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </section>
 

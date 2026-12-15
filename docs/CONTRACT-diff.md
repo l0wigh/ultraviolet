@@ -123,3 +123,8 @@ Arguments : `<result.json>`. Programmes : `source` et `destination` (noms issus 
 5. `Compare` s'ouvre depuis le bouton de l'accueil (barre du haut de `Home.tsx`) et depuis la barre du haut du workspace s'il y en a une ; texte du bouton `Compare`, visible seulement avec la capacité `diff.compare` ; sans capacité le bouton n'est pas rendu.
 6. Les entrées du tableau sont triées par adresse source ; les `unmatched` suivent (source puis destination).
 4. `Space`, `↑`/`↓`, `Enter`, `Esc` : comme la SPEC §4.
+7. Après un transfert, le tableau reflète les **noms** appliqués sans relancer la comparaison : la réponse d'`apply` ne liste pas les noms écrits (seulement `counts.names`, `skipped`),
+   le web les déduit des paires envoyées (nom source → nom destination, hors noms par défaut `FUN_…` et hors adresses `skipped` pour une raison de nom) et ne les applique que si leur nombre
+   égale `counts.names` ; sinon le tableau reste tel quel et l'écran le dit. Aucune route ni champ de service ajouté. « Undo transfer » / « Redo transfer » (écran Compare) appellent
+   `POST /api/uv/edits/undo|redo` et restaurent / réappliquent ces noms ; ils ne sont proposés que si la tête du journal du projet actif (`GET /api/uv/edits`) est
+   `Applied … from <source>` (le journal est celui du projet actif : destination ≠ projet actif → pas de bouton ; annuler depuis le workspace ne met pas le tableau à jour).
