@@ -16,7 +16,7 @@
 3. **Surlignage** (`web/src/lib/highlight.ts` + règle `::highlight()` dans
    `web/src/index.css`) : `CSS.highlights.set("ultraviolet-sync-line",
    new Highlight(range))`, teinte `color-mix(in oklab, var(--color-ultraviolet-core)
-   30%, transparent)`, la même que le surlignage Rizin. **Choix justifié** :
+   30%, transparent)`, la même que le surlignage de l'espace de travail. **Choix justifié** :
    l'API ne modifie ni le DOM ni les styles du PTML, et le surlignage reste ancré
    sur le texte — il suit donc le défilement et le redimensionnement sans
    recalcul. Un calque `div` absolu aurait exigé de repositionner une boîte à
@@ -26,7 +26,7 @@
 4. **Marqueurs retirés** : plus aucun `data-sync-line` / `data-sync-line-line`.
    L'effet de `Workspace.tsx` qui cherchait ce marqueur est supprimé : c'est
    `PtmlView` qui suit, sur son propre conteneur.
-5. **Rizin inchangé** (`RizinWorkspace`, `followIntoView`) ; le sens inverse
+5. **Espace de travail inchangé** (`CodeWorkspace`, `followIntoView`) ; le sens inverse
    (ligne C → instruction) passe toujours par `followIntoView` sur `[data-row]`.
 
 ## Tests (`bun run test` : 232 pass, 6 skip, 32 fichiers)

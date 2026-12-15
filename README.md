@@ -24,7 +24,7 @@
                      ░                                                  uv!
 ▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄▀▄
 
-      ░▒▓█▓▒░  PUBLIC RELEASE  ░▒▓█▓▒░  Rizin / Ghidra  ░▒▓█▓▒░
+      ░▒▓█▓▒░  PUBLIC RELEASE  ░▒▓█▓▒░  Ghidra  ░▒▓█▓▒░
         local decompiler · disassembler · hex viewer · 127.0.0.1:7777
 
                           ▄▄▄▓▒░ RELEASE iNFO ░▒▓▄▄▄
@@ -37,7 +37,7 @@
    SiZE......: 1 image
    FORMAT....: Docker
    ARCH......: x86 / x86-64 (patching)
-   ENGINES...: Rizin + rz-ghidra (default) | Ghidra
+   ENGINE....: Ghidra
    SUPPLIER..: the UV crew
    CRACKER...: nobody. there is nothing to crack (no DRM, no key)
    PROTECTION: none -- your binary never leaves the box
@@ -50,15 +50,15 @@
                          ▄▄▄▓▒░ RELEASE NOTES ░▒▓▄▄▄
                          ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-   ▸ two engines, one per project, chosen at import, kept for life
+   ▸ one engine: Ghidra, no choice to make at import
    ▸ full Ghidra analysis at import (analyzeHeadless, one pass)
    ▸ rename, retype, comment, P/U/C/A, undo / redo
-   ▸ patch bytes on both engines; the original file is never touched
-   ▸ command bar: uv mode and a whitelisted rizin mode, with completion
+   ▸ patch bytes; the original file is never touched
+   ▸ command bar with completion
    ▸ IDA-style ASM: follow jumps, labels, xrefs, hover preview
    ▸ x64dbg-style mnemonic explanations (Shift+E)
    ▸ theme: system / light / dark
-   ▸ emulation: step, breakpoints, registers, memory, on both engines
+   ▸ emulation: step, breakpoints, registers, memory
    ▸ layout: sidebar toggle, resizable split, code and UI fonts, remembered
 
                             ▄▄▄▓▒░ FEATURES ░▒▓▄▄▄
@@ -86,7 +86,7 @@
    2. From the repository root:      ./ultraviolet start
       (first run builds the image: a few minutes, go make coffee)
    3. Open http://127.0.0.1:7777 and import a binary.
-   4. Pick the engine at import. Rizin is the default. Done.
+   4. Done.
 
                             ▄▄▄▓▒░ KEYBOARD ░▒▓▄▄▄
                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -107,7 +107,7 @@
             E        explain mnemonics (Shift+E)
             p u c a  function / undefine / code / string
             D        type editor (linear listing)
-            n / y    rename / retype (rizin ASM view)
+            n / y    rename / retype
             Shift+J  invert Jcc    Shift+N  nop    Shift+R  revert
             Shift+A  assemble (opens the editor)
    HEX      E        overwrite the selected byte(s), Esc cancels
@@ -125,13 +125,11 @@
                              ▄▄▄▓▒░ GREETZ ░▒▓▄▄▄
                              ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
-   Rizin · rz-ghidra · Ghidra · PARADOX · RAZOR 1911 · FAIRLIGHT ·
+   Ghidra · PARADOX · RAZOR 1911 · FAIRLIGHT ·
      CORE · every crew that ever shipped a release with a proper header ·
                      everyone who reads a NFO to the end
 
    CREDITS & LICENSES
-   Rizin............. the engine host (LGPLv3)
-   rz-ghidra......... Ghidra decompiler integration for Rizin (LGPLv3)
    Ghidra............ the decompiler and headless analysis (Apache 2.0)
    React, Vite, Tailwind, DOMPurify, YAML.... the plumbing (MIT)
 
@@ -167,9 +165,13 @@ Docker is the only requirement. From the repository root:
 ./ultraviolet update               # rebuild the image, keep your projects
 ```
 
-Then open http://127.0.0.1:7777, import a binary and choose its engine:
-Rizin (default, Ghidra decompiler via rz-ghidra) or Ghidra (full analysis
-at import). A project keeps its engine for life.
+Then open http://127.0.0.1:7777, import a binary. Ghidra is the engine: it runs a full
+analysis at import.
+
+**Migration.** Projects created with the former engine can no longer be
+opened. Opening one answers `409 engine-removed` with the message
+`Rizin projects are no longer supported, delete and re-import`. The home
+page lists them as failed: delete them there, then import the binary again.
 
 ### Windows
 
@@ -228,7 +230,7 @@ Windows: Docker Desktop, started ("Engine running"), then `ultraviolet.ps1` belo
 | `E` (Shift+E) | ASM, listing | explain mnemonics, x64dbg style |
 | `p` `u` `c` `a` | ASM, listing | function / undefine / code / string |
 | `D` | linear listing | type editor for the data at the line |
-| `n` / `y` | ASM, Rizin | rename / retype |
+| `n` / `y` | ASM | rename / retype |
 | `Shift+J` | ASM, listing | invert a conditional jump |
 | `Shift+N` | ASM, listing | nop the instruction |
 | `Shift+A` | ASM, listing | assemble: opens the editor |
@@ -261,9 +263,8 @@ Windows: Docker Desktop, started ("Engine running"), then `ultraviolet.ps1` belo
 ## Emulation
 
 Ultraviolet embeds an emulator: Qiling 1.4.6 on Unicorn 2.1.4, in its own
-virtualenv (`/opt/uv-emu`), never the Python of the service. The same
-emulator serves both engines (Rizin, Ghidra). It runs x86 and
-x86-64 code, ELF and PE.
+virtualenv (`/opt/uv-emu`), never the Python of the service. It runs x86
+and x86-64 code, ELF and PE.
 
 ### Starting a session
 
@@ -375,9 +376,7 @@ emu set <reg> <value> emu x <addr> [n]
 
 ## Command bar
 
-`:` opens the bar. Its prompt shows the mode: `uv>` (the common language of
-both engines) or `rz>` (a raw rizin command, under a whitelist, rizin
-projects only). `Ctrl+.` switches between them. `Tab` completes the first
+`:` opens the bar. Its prompt shows the mode: `uv>`. `Tab` completes the first
 word, `↑` `↓` pick a suggestion or the history, `Esc` closes.
 
 | Command | Alias | Effect |
@@ -398,9 +397,8 @@ word, `↑` `↓` pick a suggestion or the history, `Esc` closes.
 | `patches` | | list the patches |
 | `export [dif]` | | download the patched binary, or the IDA `.dif` |
 | `undo`, `redo`, `reload`, `help` | | history, reload, help |
-| `rz <command>` | | raw rizin command (`rz>` prompt, whitelist) |
 
-`x` is the hexdump, as in rizin. `xrefs` has no alias.
+`xrefs` has no alias.
 
 ## Patching
 
@@ -408,26 +406,21 @@ Patches change the bytes the analysis sees and are stored per project, in
 `patches.json`. The original binary is never modified: `export` produces a
 separate `<name>.patched` file, or an IDA-compatible `.dif`.
 
-| Engine | Listing and hex | C and ASM after a patch |
-|---|---|---|
-| Rizin | yes | the C follows the patch, rebuild is fast |
-| Ghidra | yes | the C follows data patches, not flow changes |
+The listing and the hex view show the patch. The C follows data patches, not
+flow changes.
 
 Keys: `Shift+J` invert a conditional jump, `Shift+N` nop, `Shift+A` assemble
 an instruction in the editor (it previews the overwritten instructions),
 `Shift+R` revert. In the hex view, `E` overwrites bytes. `nop` and `invert`
 are x86 and x86-64 only.
 
-## Engines
+## Engine
 
-| | Rizin | Ghidra |
-|---|---|---|
-| Engine | rizin + rz-ghidra | Ghidra `analyzeHeadless` |
-| Analysis | at import | full analysis, one pass at import |
+Ghidra (`analyzeHeadless`) is the only engine: full analysis, one pass at
+import.
 
-On Rizin, a function prototype
-or return type cannot be retyped (the edit is refused), and only stack
-variables can be renamed or retyped.
+The read and edit routes of the service are `/api/uv/code/disasm`,
+`/api/uv/code/decompile`, `/api/uv/code/rename` and `/api/uv/code/comment`.
 
 ## Configuration
 
@@ -483,5 +476,5 @@ cd service && bun test       # no engine required, fake daemons
 
 ## Licenses
 
-See the GREETZ section of the NFO above: Rizin (LGPLv3),
-rz-ghidra (LGPLv3), Ghidra (Apache 2.0), and MIT for the rest.
+See the GREETZ section of the NFO above: Ghidra (Apache 2.0), and MIT for
+the rest.

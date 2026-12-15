@@ -1,8 +1,7 @@
 # Contrat — symboles, commentaires, bookmarks, références, Ghidra (bloc G9)
 
 **Fait foi** pour les 4 sous-agents (A Java, B service, C panneau Functions + Bookmarks + `Ctrl+D`, D commentaires, labels,
-références, `source` des xrefs). Moteur : **ghidra uniquement** (Rizin inchangé : `422 unsupported-for-engine` sur les
-routes nouvelles). Textes d'erreur en anglais. Adresses : le service parle en adresses du service (`0x401234`), la session
+références, `source` des xrefs). Moteur : **ghidra**. Textes d'erreur en anglais. Adresses : le service parle en adresses du service (`0x401234`), la session
 Java en adresses **Ghidra** (`0x101234`) ; conversion `serviceToGhidra` / `ghidraToService` (cf. `CONTRACT-types.md`).
 Design : `design/ultraviolet/symbols-bookmarks/SPEC.md`. Même schéma que G8 (`CONTRACT-decompiler-advanced.md`) : une
 requête de session = une transaction = une sauvegarde ; **`before` / `after` = texte opaque pour le service** (JSON défini par
@@ -96,7 +95,7 @@ Statuts : `invalid-request` `invalid-address` `invalid-name` `invalid-kind` `inv
 |---|---|---|---|
 | `create-name` | `/address/0x401234` | nom | `symbols.labelCreate` |
 | `rename-flag` | `/address/0x401234` | nom | `symbols.labelRename` |
-| `rename-global` | `/address/0x401234` (idem Rizin) | nom | `symbols.labelRename` (même effet pour Ghidra : une globale = un label) |
+| `rename-global` | `/address/0x401234` | nom | `symbols.labelRename` (même effet pour Ghidra : une globale = un label) |
 | `delete-name` (**nouveau**) | `/address/0x401234` | `""` | `symbols.labelDelete` |
 
 `value` valide : identifiant `[A-Za-z_.$][\w.$@?]*` (≤ 256), sinon `400 invalid-name`. Après l'écriture : **ré-export du
@@ -108,7 +107,7 @@ des fonctions du projet. Journal : libellés `Create label foo`, `Rename label a
 
 `kind` ∈ `eol | pre | post | plate | repeatable`, **`eol` par défaut** (comportement actuel). `target` = `/address/0x401234`
 (les commentaires de fonction `/function/0x…` ignorent `kind` et restent `Function.setComment`). Autre `kind` → `400
-invalid-kind`. Rizin : `kind` autre que `eol` → `422 unsupported-for-engine`. Pour Ghidra, **tous** les commentaires d'adresse
+invalid-kind`. **Tous** les commentaires d'adresse
 passent par `symbols.comment` (y compris `eol`) : `before` = vrai commentaire d'avant (l'ancien code journalisait `""`).
 Journal : cible `/address/0x401234` pour `eol`, `/address/0x401234/comment/<kind>` sinon ; `before` / `after` = textes ;
 libellé `Comment (pre) at 0x401234`. Après l'écriture : le C de la fonction qui contient l'adresse est invalidé (le décompileur
@@ -142,9 +141,9 @@ imprime les commentaires pre/post/eol/plate dans le C) ; **pas de ré-export** (
 ### 2.5 Lecture : arbre, commentaires, xrefs
 
 - `GET /api/uv/symbols/tree` → `200 { epoch, engine:"ghidra", root: TreeNode (adresses du service), truncated }` ; mis en cache par
-  `epoch`. Rizin → `422 unsupported-for-engine`.
-- **Commentaires dans le flux ASM** : `GET /api/uv/rz/disasm?function=`, `GET /api/uv/disasm/lines?function=` et
-  `GET /api/uv/disasm/linear` ajoutent à **chaque ligne** (`RzInstruction`, `DisasmLine`, ligne linéaire) :
+  `epoch`.
+- **Commentaires dans le flux ASM** : `GET /api/uv/code/disasm?function=`, `GET /api/uv/disasm/lines?function=` et
+  `GET /api/uv/disasm/linear` ajoutent à **chaque ligne** (`CodeInstruction`, `DisasmLine`, ligne linéaire) :
   `comments?: { eol?, pre?, post?, plate?, repeatable? }` (champs distincts, jamais fusionnés ; absent si aucun) et
   `repeatedFrom?: Array<{ address: string, text: string }>` (commentaires **repeatable** des adresses que l'instruction
   référence : « propagé dans les xrefs »). `comment` (existant) = `comments.eol`. Lu en direct par `symbols.comments`
@@ -154,12 +153,12 @@ imprime les commentaires pre/post/eol/plate dans le C) ; **pas de ré-export** (
   `comment?: string` (commentaire **repeatable** de l'adresse demandée, répété sur chaque ligne). Le modèle exporté
   (`xrefs[]`) gagne `source` (`"manual"` si `Reference.getSource() == USER_DEFINED`) et `operandIndex`. Le panneau de
   références du C (`xrefs/from`) n'est pas modifié.
-- **Labels dans l'ASM** : `RzInstruction.label` reflète les labels utilisateur (via le ré-export).
+- **Labels dans l'ASM** : `CodeInstruction.label` reflète les labels utilisateur (via le ré-export).
 
 ### 2.6 Capacités (`CAPABILITIES.ghidra`, règle §6 : `capabilities.ts`, `docs/CONTRACT-capabilities.md`, `web/src/test/capabilities.fixture.json`)
 
 - `address: + create-name, delete-name, rename-flag` ; `global: + rename-global, rename-flag` ; `function`: inchangé.
-- Nouvelle famille **`symbols`** : ghidra `["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"]`, rizin `[]`.
+- Nouvelle famille **`symbols`** : ghidra `["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"]`.
 - `CapabilityFamily` gagne `"symbols"` (service et web).
 
 ## 3. Web

@@ -1,7 +1,7 @@
 > **Note d'implémentation (design v2, lots A à C).** Ce document est la source de design fournie, reprise telle quelle sauf trois points tranchés à l'implémentation :
-> - le mode de commande bi-mode `uv>` / `rz>` (§ 4.D, § 5.3 et § 5.4) est **écarté** : la barre de commande reste mono-mode (`uv>`), avec puces `g`, `x`, `help` et résultat inline en `aria-live="polite"` ;
+> - le mode de commande bi-mode (§ 4.D, § 5.3 et § 5.4) est **écarté** : la barre de commande reste mono-mode (`uv>`), avec puces `g`, `x`, `help` et résultat inline en `aria-live="polite"` ;
 > - la **barre de patch** est conservée **en plus** du menu contextuel (clic droit), qui garde les mêmes actions et les mêmes règles ;
-> - le « bandeau moteur » est implémenté comme `PatchBanner` (Ghidra en rappel neutre, Rizin sans bandeau) et remplace l'ancienne alerte générique.
+> - le « bandeau moteur » est implémenté comme `PatchBanner` (Ghidra en rappel neutre) et remplace l'ancienne alerte générique.
 
 # Ultraviolet - Design System & Modernisation UI
 
@@ -62,7 +62,7 @@ Il remplace l'ancien fichier `docs/DESIGN.md` du dépôt (issu d'une référence
 Le Deck a été pensé comme une maquette fonctionnelle de `Workspace.tsx`, organisée en quatre zones fixes pour éviter les empilements de barres et les sauts de mise en page.
 
 ### A. Barre d'outils unique (`.deck-toolbar`)
-- **À gauche** : sélecteur segmenté d'architecture/moteur (`Rizin + rz-ghidra`, `Ghidra`).
+- **À gauche** : indicateur d'architecture/moteur (`Ghidra`).
 - **À droite** : accès directs par raccourci affiché (`Palette Ctrl+P`, `Shift+E · Explain`) + sélecteur de vue (`Split C / ASM`, `Hex & Patch`, `Debug / Emu`).
 - **Pourquoi** : regroupe le contexte moteur, les aides de lecture et le changement de mode sur une seule ligne de `48px` environ, sans menu secondaire inutile.
 
@@ -81,12 +81,11 @@ Le Deck a été pensé comme une maquette fonctionnelle de `Workspace.tsx`, orga
 4. **Explications `Shift+E` inline** : désactivées par défaut pour garder la colonne ASM compacte ; lorsqu'elles sont actives, elles s'ajoutent après le commentaire (`; ref · explication`) en `--color-token-type` sans créer de colonne supplémentaire.
 5. **Gouttière Debug fixe (`3.5ch`)** : réserve l'espace pour le point d'arrêt (`●` / `○`) et le pointeur `▶` pour que le texte ASM ne décale jamais d'un pixel pendant le pas-à-pas (`F8` / `Shift+F7`).
 6. **Bandeau moteur contextuel (`.engine-notice`)** : affiché en haut du panneau C uniquement après un patch, avec le comportement exact du moteur :
-   - **Rizin** : rafraîchissement direct du C sans bannière bloquante.
    - **Ghidra** : rappel que le C suit les patchs de données tandis que le patch d'instruction reste visible en ASM et Hex.
 
 ### D. Pied du Deck : barre de patch + barre de commande bi-mode
 - **`.patch-bar`** : affiche la branche ciblée (`0x40119a jnz`) et les trois actions clavier (`Shift+J`, `Shift+N`, `Shift+R`) à portée immédiate.
-- **`.command-strip`** : ~~bascule explicite `uv>` / `rz>`~~ *(écarté, voir la note en tête)* ; puces de commandes fréquentes à droite, et retour d'état inline (vert/sarcelle si exécuté, rouge `--color-danger` si rejeté par la liste blanche Rizin comme `!ls` ou `|`).
+- **`.command-strip`** : ~~bascule explicite entre deux modes~~ *(écarté, voir la note en tête)* ; puces de commandes fréquentes à droite, et retour d'état inline (vert/sarcelle si exécuté, rouge `--color-danger` si rejeté).
 
 ---
 
@@ -95,7 +94,7 @@ Le Deck a été pensé comme une maquette fonctionnelle de `Workspace.tsx`, orga
 En comparant ce Deck au code actuel dans `web/src/`, voici les chantiers à prioriser :
 
 1. **Unifier l'en-tête de `Workspace.tsx`** : condenser les contrôles dispersés dans une barre unique segmentée (onglets de vue + `Shift+E` + `Ctrl+P`) sur le modèle de `.deck-toolbar`, et réserver le badge moteur aux seuls états non nominaux (arrêté, démarrage).
-2. **Ancrer le bandeau contextuel `.engine-notice` dans le panneau C** : remplacer les alertes génériques par ce bandeau inline qui reflète la mécanique réelle de chaque moteur (live `Rizin`, data-only `Ghidra`).
+2. **Ancrer le bandeau contextuel `.engine-notice` dans le panneau C** : remplacer les alertes génériques par ce bandeau inline qui reflète la mécanique réelle du moteur (data-only `Ghidra`).
 3. **Docker la barre de patch et la `CommandBar` en pied de workspace** : réunir les raccourcis de patch sur l'instruction sélectionnée dans deux rails bas compacts (le menu contextuel est conservé).
 4. **Alimenter la `CommandBar` avec le statut inline** : afficher le résultat court (ou le blocage liste blanche) directement sur la droite de la barre de commande, annoncé via `aria-live="polite"`.
 5. **Mettre à jour les contrastes thème clair et la navigation clavier dans `web/src/index.css`** :

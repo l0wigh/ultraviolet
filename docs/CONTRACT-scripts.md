@@ -1,9 +1,8 @@
 # Contrat — Scripts Ghidra (`scripts`, G12)
 
 **Fait foi** pour les sous-agents A (Java), B (service), C (web). Référence visuelle : `design/ultraviolet/scripts/SPEC.md` (validée ; en cas d'écart,
-ce contrat **applique** les corrections listées en § 8 et la PR les signale). Moteur : **ghidra**, Java seulement (Python hors périmètre). Rizin :
-`422 unsupported-for-engine` sur toutes les routes sauf mention. Textes d'erreur et d'interface en anglais simple. Famille `CAPABILITIES` :
-**`scripts`** = `["list", "read", "write", "run", "stop"]` (Ghidra), `[]` (Rizin).
+ce contrat **applique** les corrections listées en § 8 et la PR les signale). Moteur : **ghidra**, Java seulement (Python hors périmètre). Textes d'erreur et d'interface en anglais simple. Famille `CAPABILITIES` :
+**`scripts`** = `["list", "read", "write", "run", "stop"]` (Ghidra).
 
 ## 1. Bibliothèque
 
@@ -22,7 +21,7 @@ interface ScriptInfo { id: string; name: string; path: string; category: string;
   `//` de texte libre si `@description` manque). Pas de `@category` : `User` (origine user) ou `Uncategorized` (builtin). `description` ≤ 400 caractères, une ligne.
 - Tri : par `category`, puis `name` insensible à la casse. Les fichiers non lisibles sont ignorés. Un dossier user absent = bibliothèque user vide (il est créé à la première écriture).
 
-**`GET /api/uv/scripts`** → `200 {scripts: ScriptInfo[]}`. Moteur actif Rizin : `422`. Sans projet ouvert : servi.
+**`GET /api/uv/scripts`** → `200 {scripts: ScriptInfo[]}`. Sans projet ouvert : servi.
 **`GET /api/uv/scripts/source?path=<path>`** → `200 {path, source, readOnly}` (UTF-8, ≤ 512 Ko). `400 invalid-path`, `404 script-not-found`.
 **`PUT /api/uv/scripts`**, corps `{path, source}` : écrit un script **utilisateur** (création si absent). `200 ScriptInfo` (+ `source` non renvoyé).
 - `path` = `scripts/<Nom>.java`, `Nom` ∈ `[A-Za-z][A-Za-z0-9_]{0,63}` ; sinon `400 invalid-path`. `403 read-only-script` pour une racine `builtin` (`ghidra_scripts/…`).
@@ -81,7 +80,7 @@ Un run qui modifie le programme crée **une** entrée de journal (`edits.json`),
   (user d'abord, puis builtin ; ambiguïté entre deux builtins → `invalid-command` listant les chemins). Usage dans l'aide `uv>` : `script <name> [args]` — `Run a Ghidra or user script in the active session`.
 - `POST /api/uv/command {line:"script RenameMain main"}` lance le run comme `POST /scripts/run` et répond
   `{ok:true, command:"script", output:"Started RenameMain.java", runId, effects:{reload:false, functionsChanged:false, navigate:null, navigateAddress:null}}` ;
-  les erreurs de `POST /scripts/run` gardent leur code (409, 404…) ; moteur Rizin : `422 unsupported-for-engine`.
+  les erreurs de `POST /scripts/run` gardent leur code (409, 404…).
 - `GET /api/uv/command/complete?line=script%20Re` : propose les noms de scripts (`RenameMain.java`, sans doublons, 20 max) pour le premier argument.
 - Le client suit la fin du run avec `GET …/output` ; le même flux alimente le tiroir et la barre.
 

@@ -372,7 +372,7 @@ emu stop
 
 ## `pcSymbol` de repli (E5)
 
-Quand **aucune** fonction de l'index ne contient `pc` (cas de rizin sans `main`), le service renvoie
+Quand **aucune** fonction de l'index ne contient `pc` (cas d'un binaire sans `main`), le service renvoie
 le symbole connu **le plus proche en dessous**, sous la forme `entry0+0x146`, **seulement s'il est à
 moins de 4 Kio** (`pc - start <= 0x1000`) ; sinon `null`. Le champ reste `null` si l'index est vide.
 

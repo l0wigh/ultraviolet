@@ -49,7 +49,7 @@ Pour les routes qui lisent le C ou les variables d'une fonction, le moteur appel
 
 | Route | Quand |
 |---|---|
-| `GET /api/uv/rz/decompile?function=` | toujours (Ghidra) ; `503 engine-down` si ni session ni repli ne répondent |
+| `GET /api/uv/code/decompile?function=` | toujours (Ghidra) ; `503 engine-down` si ni session ni repli ne répondent |
 | `POST /api/uv/edits` | cible `/local/…` ou `/param/…` : les variables du décompilateur n'existent qu'après la décompilation |
 
 Une fonction « demande » sa décompilation si `decompileOnDemand && decompiled === false` et qu'aucune tentative n'a eu lieu. Deux demandes simultanées pour la même fonction n'envoient qu'une requête.
@@ -85,7 +85,7 @@ Le service fusionne l'instantané de l'édition dans `model.json` comme avant, e
 { "epoch": 0, "state": "ready", "done": 389, "total": 389, "decompiled": { "done": 312, "total": 389 } }
 ```
 
-`decompiled.total` = nombre de fonctions ; `decompiled.done` = fonctions dont le C est là (ou dont la décompilation a été tentée). Un export complet répond `done === total`. Les noms `decompiled`, `done`, `total` sont figés (la SPEC G10 et la ligne « Decompiling N/M » de l'interface en dépendent). Absent pour Rizin.
+`decompiled.total` = nombre de fonctions ; `decompiled.done` = fonctions dont le C est là (ou dont la décompilation a été tentée). Un export complet répond `done === total`. Les noms `decompiled`, `done`, `total` sont figés (la SPEC G10 et la ligne « Decompiling N/M » de l'interface en dépendent).
 
 ### `GET /api/uv/search?q=` (Ghidra)
 

@@ -82,7 +82,7 @@ Statut des codes : `invalid-request` `invalid-format` `invalid-name` `invalid-op
 (`decompiler-options.json` du dossier projet, rejoué à l'ouverture de la session), **invalide le cache du C** de tout le projet
 (`decomp/` + `decompiled:false` dans le modèle en mémoire, comme `reexport` sans refaire le modèle), préchauffage relancé,
 `bumpEpoch`. Réponse = même forme que `GET`. Les options **ne sont pas dans le journal** (réglage, pas édition). La route
-`rizin/options` reste propre à Rizin. Fonction courante re-décompilée au `GET /api/uv/rz/decompile` suivant.
+Fonction courante re-décompilée au `GET /api/uv/code/decompile` suivant.
 
 ### 2.2 Éditions — `POST /api/uv/edits`
 
@@ -102,7 +102,7 @@ Valeur identique → `200` sans journal.
 La fonction englobante est celle qui contient l'adresse (modèle). Libellés de journal : `Convert 0x10 to hex`, `Set equate
 FLAG_X`, `Split FUN…:local_8`, `Merge a into b`, `Override call at 0x401234`.
 Capacités (`CAPABILITIES.ghidra`) : `address: + convert, equate, call-override` ; `local-variable: + split-var, merge-vars` ;
-`decompiler: ["options", "slice"]`. Rizin inchangé.
+`decompiler: ["options", "slice"]`.
 
 ### 2.3 Slice — `GET /api/uv/decompile/slice?function=<id>&token=t12&direction=forward|backward`
 
@@ -112,7 +112,7 @@ absent / `direction` inconnue), `404` fonction ou jeton inconnu, `422 not-a-vari
 
 ### 2.4 Décompilation
 
-`spans[].id: string` (`"t12"`) ajouté à `GET /api/uv/rz/decompile` pour Ghidra.
+`spans[].id: string` (`"t12"`) ajouté à `GET /api/uv/code/decompile`.
 
 ## 3. Web
 

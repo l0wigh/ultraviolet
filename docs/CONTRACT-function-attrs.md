@@ -1,7 +1,7 @@
 # Contrat — attributs de fonction et frame de pile, Ghidra (bloc G7)
 
 **Fait foi** pour les 4 sous-agents (A Java, B service, C panneau Function + menu, D reliquats G6). Moteur : **ghidra
-uniquement** (rizin garde `set-cc` / `noreturn` / `clear-noreturn` via `rizin/function`, inchangé). Messages d'erreur en
+uniquement**. Messages d'erreur en
 anglais. Adresses : le service parle en adresses du service (`0x406920`), la session Java en adresses **Ghidra**
 (`0x106920`) — conversion par `toGhidraTarget` / `ghidraToService` (cf. `CONTRACT-types.md`).
 
@@ -81,7 +81,7 @@ modèle (le C des appelants change), `epoch` augmente, corps = résultat + champ
 
 Réponse 200 : `{action, target, before, after, engine:"ghidra", code:null, …EditState}`. Valeur identique à l'actuelle :
 200 **sans** entrée de journal (comme `rename`). Erreurs : `400 invalid-value` (convention inconnue ou booléen mal
-formé), `404 function-not-found`, `409 already-noreturn` / `not-noreturn` (comme Rizin), `422 unsupported-target`.
+formé), `404 function-not-found`, `409 already-noreturn` / `not-noreturn` `422 unsupported-target`.
 Undo = `function.set` avec `before` ; redo = avec `after`. Le C de l'**appelant** doit être ré-exporté (c'est tout
 l'intérêt de `noreturn`).
 
@@ -103,9 +103,8 @@ puis les codes de session ci-dessus.
 
 ### 2.4 `CAPABILITIES.ghidra`
 - `function` : `["rename","comment","signature","create-function","delete-function","set-cc","noreturn","clear-noreturn","inline","varargs","attributes","frame","edit-frame"]`
-  (**pas** `info` : c'est la lecture Rizin `rizin/function`, que l'UI Ghidra n'appelle pas).
+  (**pas** `info`).
 - `type` : ajouter `"target-type"`.
-- Rizin : inchangé (`inline`, `varargs`, `attributes`, `frame`, `edit-frame`, `target-type` absents).
 - La fixture web de capacités et `CONTRACT-capabilities.md` suivent.
 
 ## 3. Web (C et D) — client partagé `web/src/api/ghidra-function.ts` (déjà écrit, ne pas le réécrire)
@@ -114,14 +113,14 @@ puis les codes de session ci-dessus.
 `POST /edits`), `ghidraTypes.targetType(target)` (dans `ghidra-types.ts`), évènement `uv:function-changed`
 (`notifyFunctionChanged()`) émis après toute écriture ; `Workspace.tsx` y recharge le C comme pour `uv:types-changed`.
 
-- **C** : `FunctionPanel.tsx` (+ tests), touche `F` (libre : `RizinWorkspace` gère `h r ; g espace x E y n t Tab`),
+- **C** : `FunctionPanel.tsx` (+ tests), touche `F` (libre : `CodeWorkspace` gère `h r ; g espace x E y n t Tab`),
   menu contextuel Ghidra : « Calling convention » (sous-menu), « Mark as noreturn » / « Clear noreturn », « Create
   function here… » dans le C **et** l'ASM Ghidra, reprise du repli sur la cible `/function/0x…` du PR #98 pour
   Delete. Textes UI en anglais.
 - **D** : « Edit type… » depuis le C (cible → `ghidraTypes.targetType` → `StructEditorDialog`/éditeur du type ; masqué si
   `editable` est faux), `T` et glisser-déposer d'un type sur une ligne de données du Listing ASM (`/address/0x…`,
   `types.apply` accepte déjà `/address/0x…`).
-- C et D modifient tous deux `RizinWorkspace.tsx` : **hunks minimaux**, le code neuf va dans de nouveaux fichiers ;
+- C et D modifient tous deux `CodeWorkspace.tsx` : **hunks minimaux**, le code neuf va dans de nouveaux fichiers ;
   Orion résout les conflits.
 
 
@@ -143,7 +142,7 @@ Code : `service/src/engines/ghidra-function.ts` (logique pure), câblage dans `s
 
 Choix là où le contrat est muet ou ambigu :
 - **`noreturn` / `clear-noreturn` sur une valeur identique** : le contrat dit à la fois « valeur identique → 200 sans journal » et
-  « `409 already-noreturn` / `not-noreturn` (comme Rizin) ». Retenu : ces deux actions répondent `409` (comme Rizin) ; `set-cc`, `inline`,
+  « `409 already-noreturn` / `not-noreturn` ». Retenu : ces deux actions répondent `409` ; `set-cc`, `inline`,
   `varargs` et les `frameEdit` sans changement répondent `200` sans entrée de journal ni ré-export.
 - **Erreurs de la session** : `function.*` suit la règle de `types.*` dans `ghidra-engine.ts` (une erreur métier de la session ne la
   tue pas et n'ouvre pas de repli) ; le code HTTP vient de `FUNCTION_ERROR_STATUS`, puis `TYPE_ERROR_STATUS` pour `types.targetType`.
