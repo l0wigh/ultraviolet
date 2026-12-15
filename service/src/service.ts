@@ -370,6 +370,20 @@ import { buildAddressMap, buildGhidraAddressMap } from "./engines/address-map";
 import { LanguageCatalog } from "./engines/ghidra-languages";
 import { UNKNOWN_FORMAT_MESSAGE, validateImportOptions, type ImportOptions } from "./engines/ghidra-import";
 import {
+	DIFF_RUNNING_MESSAGE,
+	DiffRunError,
+	DiffRuns,
+	DiffTask,
+	NEEDS_GHIDRA_MESSAGE as DIFF_NEEDS_GHIDRA_MESSAGE,
+	cleanDiffDir,
+	parseApplyBody,
+	parseDiffBody,
+	runApply,
+	sessionFailure as diffSessionFailure,
+	type AddressConverters,
+} from "./engines/ghidra-diff";
+import {
+	EXPORT_TIMEOUT_MS as DIFF_EXPORT_TIMEOUT_MS,
 	GZF_NEEDS_GHIDRA_MESSAGE,
 	IMPORT_SARIF_TIMEOUT_MS,
 	INTEROP_DIR,
@@ -477,6 +491,8 @@ const isRemovedEngine = (project: { engine?: string }): boolean =>
 export interface ServiceOptions {
 	/** Racine des sessions d'émulation (`/data/emu`). */
 	emuDir?: string;
+	/** Dossiers de travail des comparaisons de versions (`/data/diff`), vidés au démarrage. */
+	diffDir?: string;
 	/** Réglages du démon d'émulation (tests : `bun` + faux démon). */
 	emu?: {
 		python?: string;
@@ -576,6 +592,7 @@ export class UltravioletService {
 
 	#emu: EmuManager | null = null;
 	readonly #emuDir: string;
+	readonly #diffDir: string;
 	readonly #emuOptions: ServiceOptions["emu"];
 	readonly #emuSymbolsOverride: ServiceOptions["emuSymbols"];
 
@@ -584,6 +601,9 @@ export class UltravioletService {
 		// Les sessions d'émulation vivent à côté des projets (…/emu), donc un
 		// `projectsDir` surchargé les déplace aussi (tests, autre volume).
 		this.#emuDir = options.emuDir ?? (options.projectsDir ? join(dirname(options.projectsDir), "emu") : "/data/emu");
+		this.#diffDir = options.diffDir ?? (options.projectsDir ? join(dirname(options.projectsDir), "diff") : "/data/diff");
+		// Reliquats d'un service arrêté pendant une comparaison (dossiers `<diffId>`).
+		cleanDiffDir(this.#diffDir);
 		this.#emuOptions = options.emu;
 		this.#emuSymbolsOverride = options.emuSymbols;
 		this.#projectsDir = projectsDir;
@@ -2111,6 +2131,224 @@ export class UltravioletService {
 		this.#scriptRuns.add(task);
 		const { startedAt } = task.begin();
 		return { runId, startedAt };
+	}
+
+	// ---------------------------------------------------------------- diff de versions (G14, `docs/CONTRACT-diff.md`)
+
+	/** Les 10 dernières comparaisons (en mémoire) ; une seule tourne à la fois. */
+	#diffRuns = new DiffRuns();
+
+	/** Le projet existe, est ghidra et prêt ; sinon 404 / 422 / 409. */
+	#diffProject(id: string, action: "compare" | "apply"): { id: string; project: Project; path: string } | Response {
+		const project = this.#store.get(id);
+		if (!project) return apiError("project-not-found", "Project not found", 404);
+		if (!supports(this.#engineOf(id), "diff", action)) return apiError("unsupported-for-engine", DIFF_NEEDS_GHIDRA_MESSAGE, 422);
+		return { id, project, path: `${this.#projectsDir}/${id}/${project.name}` };
+	}
+
+	/** Les deux projets d'une route de diff : tous les 404 puis tous les 422, puis le statut. */
+	#diffPair(source: string, destination: string, action: "compare" | "apply") {
+		for (const id of [source, destination]) if (!this.#store.get(id)) return apiError("project-not-found", "Project not found", 404);
+		const first = this.#diffProject(source, action);
+		if (first instanceof Response) return first;
+		const second = this.#diffProject(destination, action);
+		if (second instanceof Response) return second;
+		for (const found of [first, second]) {
+			if (found.project.status !== "ready") return apiError("project-not-ready", "Both projects must be ready before they can be compared.", 409);
+		}
+		return { source: first, destination: second };
+	}
+
+	/** Conversions d'adresses d'**un** projet : son `imageBase` et sa carte. `null` : modèle indisponible. */
+	async #diffAddresses(found: { id: string; path: string }): Promise<{ toService: (a: string) => string; toGhidra: (a: string) => string | null } | null> {
+		const model = await this.#ghidraEngine().model(found.id, found.path);
+		const imageBase = model ? imageBaseOf(model) : null;
+		if (!model || imageBase === null) return null;
+		const map = buildGhidraAddressMap(readWholeFile(found.path), model);
+		return {
+			toService: (address) => ghidraToService(address, imageBase, map.base),
+			toGhidra: (address) => serviceToGhidra(address, imageBase, map.base),
+		};
+	}
+
+	/** Un projet qui analyse ou exécute un script : `409` du code du verrou. */
+	#diffBusy(...ids: string[]): Response | null {
+		for (const id of ids) {
+			const busy = this.#interopBusy(id);
+			if (busy) return busy;
+		}
+		return null;
+	}
+
+	/** `POST /api/uv/diff` — lance une comparaison ; `202 {diffId, status, startedAt}`. */
+	async diffStart(request: Request): Promise<Response> {
+		const raw = await this.#analysisBody(request, true);
+		if (raw instanceof Response) return raw;
+		const body = parseDiffBody(raw);
+		if (!body.ok) return apiError(body.code, body.message, body.status);
+		const pair = this.#diffPair(body.source, body.destination, "compare");
+		if (pair instanceof Response) return pair;
+		if (this.#diffRuns.running()) return apiError("diff-running", DIFF_RUNNING_MESSAGE, 409);
+		const busy = this.#diffBusy(body.source, body.destination);
+		if (busy) return busy;
+		const engine = this.#ghidraEngine();
+		// Les sessions doivent répondre avant d'accepter : les exports, eux, se font pendant le run.
+		for (const found of [pair.source, pair.destination]) {
+			try {
+				if (!(await engine.sessionOp(found.id, found.path, "ping", {}))) {
+					return apiError("session-unavailable", "The ghidra session is not available.", 503);
+				}
+			} catch (error) {
+				if (!(error instanceof SessionError)) throw error;
+				return apiError("session-unavailable", "The ghidra session is not available.", 503);
+			}
+		}
+		if (this.#diffRuns.running()) return apiError("diff-running", DIFF_RUNNING_MESSAGE, 409);
+		const diffId = newRunId();
+		const task = new DiffTask({
+			diffId,
+			source: { id: pair.source.id, name: pair.source.project.name },
+			destination: { id: pair.destination.id, name: pair.destination.project.name },
+		});
+		this.#diffRuns.add(task);
+		const sides = { source: pair.source, destination: pair.destination };
+		void task.run({
+			dir: join(this.#diffDir, diffId),
+			analyze: engine.analyzePath,
+			scripts: engine.scriptsPath,
+			exportProject: async (side, file) => {
+				const found = sides[side];
+				try {
+					try {
+						await engine.sessionOp(found.id, found.path, "save", {}, undefined, true);
+					} catch (error) {
+						if (!(error instanceof SessionError)) throw error;
+					}
+					const result = await engine.sessionOp(found.id, found.path, "interop.exportGzf", { path: file }, DIFF_EXPORT_TIMEOUT_MS);
+					if (!result || !existsSync(file)) throw new DiffRunError("export-failed", `Comparison failed: the ${side} project could not be exported.`);
+				} catch (error) {
+					if (error instanceof DiffRunError) throw error;
+					throw new DiffRunError("export-failed", `Comparison failed: the ${side} project could not be exported.`);
+				}
+			},
+			converters: async (): Promise<AddressConverters | null> => {
+				const [source, destination] = await Promise.all([this.#diffAddresses(pair.source), this.#diffAddresses(pair.destination)]);
+				return source && destination ? { source: source.toService, destination: destination.toService } : null;
+			},
+		});
+		return json({ diffId, status: "running", startedAt: task.startedAt }, 202);
+	}
+
+	/** `GET /api/uv/diff/<diffId>` — suivi et résultat. */
+	diffGet(diffId: string): Response {
+		const task = this.#diffRuns.get(diffId);
+		if (!task) return apiError("diff-not-found", "This comparison is not known.", 404);
+		return json(task.body());
+	}
+
+	/** `POST /api/uv/diff/<diffId>/cancel` — `{cancelled}` ; `false` si la comparaison est déjà finie. */
+	async diffCancel(diffId: string): Promise<Response> {
+		const task = this.#diffRuns.get(diffId);
+		if (!task) return apiError("diff-not-found", "This comparison is not known.", 404);
+		const cancelled = task.cancel();
+		// Le processus est tué : on laisse le dossier partir avant de répondre (borné, un export de session ne s'interrompt pas).
+		if (cancelled) await Promise.race([task.settled, new Promise((resolve) => setTimeout(resolve, 3000))]);
+		return json({ cancelled });
+	}
+
+	/** `GET /api/uv/diff/function?project=<id>&address=<0x…>` — le C décompilé d'une fonction, en texte brut. */
+	async diffFunction(params: URLSearchParams): Promise<Response> {
+		const id = params.get("project");
+		const address = params.get("address");
+		if (!id) return apiError("invalid-request", "project is required.", 400);
+		const found = this.#diffProject(id, "compare");
+		if (found instanceof Response) return found;
+		if (!address || parseAddress(address) === null) return apiError("invalid-request", "address must be an address such as 0x401136.", 400);
+		if (found.project.status !== "ready") return apiError("project-not-ready", "The project must be ready before a function can be read.", 409);
+		const engine = this.#ghidraEngine();
+		const addresses = await this.#diffAddresses(found);
+		if (!addresses) return apiError("session-unavailable", "The ghidra model is not available for this project.", 503);
+		const ghidra = addresses.toGhidra(address);
+		const entry = ghidra === null ? null : GhidraEngine.normalizeEntry(ghidra);
+		const lookup = async () => (await engine.model(found.id, found.path))?.functions.find((fn) => GhidraEngine.normalizeEntry(fn.entry) === entry);
+		if (!entry || !(await lookup())) return apiError("function-not-found", "No function at this address.", 404);
+		try {
+			if (!(await engine.ensureDecompiled(found.id, found.path, entry))) {
+				return apiError("session-unavailable", "The ghidra session is not available.", 503);
+			}
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			return apiError("session-unavailable", "The ghidra session is not available.", 503);
+		}
+		const fn = await lookup();
+		if (!fn) return apiError("function-not-found", "No function at this address.", 404);
+		return json({ project: found.id, name: fn.name, address: addresses.toService(entry), c: fn.c });
+	}
+
+	/** `POST /api/uv/diff/apply` — transfère noms, signatures, commentaires, types de la source vers la destination. */
+	async diffApply(request: Request): Promise<Response> {
+		const raw = await this.#analysisBody(request, true);
+		if (raw instanceof Response) return raw;
+		const body = parseApplyBody(raw);
+		if (!body.ok) return apiError(body.code, body.message, body.status);
+		const pair = this.#diffPair(body.source, body.destination, "apply");
+		if (pair instanceof Response) return pair;
+		if (this.#diffRuns.running()) return apiError("diff-running", DIFF_RUNNING_MESSAGE, 409);
+		const busy = this.#diffBusy(body.destination);
+		if (busy) return busy;
+		const [source, destination] = await Promise.all([this.#diffAddresses(pair.source), this.#diffAddresses(pair.destination)]);
+		if (!source || !destination) return apiError("session-unavailable", "The ghidra model is not available for this project.", 503);
+		const engine = this.#ghidraEngine();
+		const id = pair.destination.id;
+		const path = pair.destination.path;
+		let outcome;
+		try {
+			outcome = await runApply(
+				{
+					sourceName: pair.source.project.name,
+					sourceToGhidra: source.toGhidra,
+					destinationToGhidra: destination.toGhidra,
+					destinationToService: destination.toService,
+					newRunId,
+					read: (payload) => engine.sessionOp(pair.source.id, pair.source.path, "diff.read", payload),
+					snapshot: (runId) => engine.snapshotScriptState(id, path, runId),
+					lock: () => engine.lockWrites(id, "script-running"),
+					unlock: () => engine.unlockWrites(id, "script-running"),
+					apply: (payload) => engine.sessionOp(id, path, "diff.apply", payload, undefined, true),
+					exportModel: async () => {
+						try {
+							await engine.sessionOp(id, path, "save", {}, undefined, true);
+						} catch (error) {
+							if (!(error instanceof SessionError)) throw error;
+						}
+						await engine.reexport(id, path);
+					},
+					journal: (entry) =>
+						this.#history.save(
+							id,
+							pushEdit(
+								this.#history.load(id),
+								journalEntry({
+									action: "script-run",
+									target: `/script/${entry.runId}`,
+									label: entry.label,
+									before: `script:${entry.runId}`,
+									after: `script:${entry.runId}`,
+									at: entry.at,
+								}),
+							),
+						),
+					bump: () => this.#bumpEpoch(id),
+					discard: (runId) => engine.discardScriptSnapshot(id, path, runId),
+				},
+				body,
+			);
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			outcome = diffSessionFailure(error);
+		}
+		if (!outcome.ok) return apiError(outcome.code, outcome.message, outcome.status, outcome.extra);
+		return json(outcome.body);
 	}
 
 	/** `GET /api/uv/scripts/run/<runId>/output?after=<seq>` — suite de la sortie et état. */
@@ -7832,6 +8070,7 @@ export class UltravioletService {
 		await this.#rizin?.stopAll();
 		for (const task of this.#analysisTasks.values()) task.stop();
 		this.#scriptRuns.abandon();
+		this.#diffRuns.abandon();
 		await this.#ghidra?.closeSession();
 		if (this.#current) {
 			this.#current.handle.cancel();

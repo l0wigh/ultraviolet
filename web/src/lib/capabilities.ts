@@ -28,7 +28,8 @@ export type CapabilityFamily =
   | "search"
   | "analysis"
   | "scripts"
-  | "interop";
+  | "interop"
+  | "diff";
 
 /** Corps de `GET /api/uv/capabilities` : `{ engine, actions: { <famille>: [<action>…] } }`. */
 export interface Capabilities {

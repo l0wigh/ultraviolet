@@ -49,13 +49,15 @@ public class UvServer extends GhidraScript {
     private final UvScripts scripts = new UvScripts(this);
     // G13 (docs/CONTRACT-interop.md §4) : archive .gzf, annotations SARIF, source C.
     private final UvInterop interop = new UvInterop(this);
+    // G14 (docs/CONTRACT-diff.md §6) : lecture et transfert d'annotations entre deux versions.
+    private final UvDiff diff = new UvDiff(this);
     /** Le vrai stdout, gardé avant tout run : le protocole (`UVRPC`) n'écrit que sur lui, même quand `System.out` est redirigé. */
     private final PrintStream protocolOut = System.out;
     /** Ops de lecture, servies pendant qu'une analyse tourne (toute autre op répond `analysis-running`). */
     private static final java.util.Set<String> READ_ONLY_OPS = java.util.Set.of(
         "ping", "decompile", "listing", "mapped", "assemble", "read-bytes", "types.list", "types.get", "function.info",
         "function.frame", "symbols.tree", "symbols.comments", "symbols.bookmarks", "decompiler.slice",
-        "search.bytes", "search.instruction", "search.scalar", "search.strings", "search.text", "scripts.output", "scripts.stop", "quit");
+        "search.bytes", "search.instruction", "search.scalar", "search.strings", "search.text", "scripts.output", "scripts.stop", "diff.read", "quit");
     /** Ops `analysis.*` de lecture ou d'annulation, servies pendant un script (`analysis.run` / `setOptions` répondent `script-running`). */
     private static final java.util.Set<String> ANALYSIS_SAFE_OPS = java.util.Set.of(
         "analysis.options", "analysis.status", "analysis.cancel", "analysis.log");
@@ -125,6 +127,7 @@ public class UvServer extends GhidraScript {
                     case "fid.apply": case "fid.populate": reply(id, true, fid.run(op, req)); break;
                     case "interop.exportGzf": case "interop.exportSarif": case "interop.importSarif": case "interop.exportC":
                         reply(id, true, interop.run(op, req)); break;
+                    case "diff.read": case "diff.apply": reply(id, true, diff.run(op, req)); break;
                     case "debuginfo.dwarf": reply(id, true, debugInfo.run(op, req)); break;
                     case "quit": scripts.shutdown(); /* G12 : annule, attend et sauvegarde un script en cours */ analysis.shutdown(); /* G11 : annule et attend un run en cours, sauvegarde */ closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));

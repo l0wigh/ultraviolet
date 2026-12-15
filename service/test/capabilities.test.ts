@@ -24,6 +24,7 @@ const RIZIN = {
 	analysis: [],
 	scripts: [],
 	interop: [],
+	diff: [],
 };
 
 const GHIDRA = {
@@ -40,6 +41,7 @@ const GHIDRA = {
 	analysis: ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"],
 	scripts: ["list", "read", "write", "run", "stop"],
 	interop: ["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"],
+	diff: ["compare", "apply"],
 };
 
 describe("CAPABILITIES", () => {

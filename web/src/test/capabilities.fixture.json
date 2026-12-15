@@ -50,7 +50,8 @@
       "search": [],
       "analysis": [],
       "scripts": [],
-      "interop": []
+      "interop": [],
+      "diff": []
     }
   },
   "ghidra": {
@@ -157,6 +158,10 @@
         "export-sarif",
         "import-sarif",
         "export-c"
+      ],
+      "diff": [
+        "compare",
+        "apply"
       ]
     }
   }

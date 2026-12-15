@@ -331,6 +331,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/analysis/") &&
 				// Scripts Ghidra (G12) : routes propres à ghidra (422 pour rizin), servies sans projet.
 				!path.startsWith("/api/uv/scripts") &&
+				// Diff de versions (G14) : routes propres à ghidra (422 pour rizin), servies sans projet actif.
+				!path.startsWith("/api/uv/diff") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -366,6 +368,8 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				!path.startsWith("/api/uv/analysis/") &&
 				// Scripts Ghidra (G12) : routes propres à ghidra (422 pour rizin), servies sans projet.
 				!path.startsWith("/api/uv/scripts") &&
+				// Diff de versions (G14) : routes propres à ghidra (422 pour rizin), servies sans projet actif.
+				!path.startsWith("/api/uv/diff") &&
 				// Émulation : agnostique du moteur (démon Qiling).
 				!path.startsWith("/api/uv/emu")
 			) {
@@ -566,6 +570,29 @@ export function createApp(service: UltravioletService, webRoot: string) {
 				}
 				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
 				return service.scriptsStop(runId);
+			}
+			// --- diff de versions (G14, `docs/CONTRACT-diff.md`)
+			if (path === "/api/uv/diff") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.diffStart(request);
+			}
+			if (path === "/api/uv/diff/function") {
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.diffFunction(url.searchParams);
+			}
+			if (path === "/api/uv/diff/apply") {
+				if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.diffApply(request);
+			}
+			const diffRun = /^\/api\/uv\/diff\/([^/]+?)(\/cancel)?$/.exec(path);
+			if (diffRun) {
+				const diffId = decodeURIComponent(diffRun[1]!);
+				if (diffRun[2]) {
+					if (method !== "POST") return apiError("method-not-allowed", "Method not allowed", 405);
+					return service.diffCancel(diffId);
+				}
+				if (method !== "GET") return apiError("method-not-allowed", "Method not allowed", 405);
+				return service.diffGet(diffId);
 			}
 			// --- contrôle de l'analyse (G11, `docs/CONTRACT-analysis.md`)
 			if (path === "/api/uv/analysis/options") {

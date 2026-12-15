@@ -67,6 +67,8 @@ const READ_ONLY_SESSION_OPS = new Set([
 	"scripts.output", "scripts.stop",
 	// `interop.export*` (G13) : lisent l'état courant ; le service refuse lui-même l'export pendant un run (`importSarif` écrit).
 	"interop.exportGzf", "interop.exportSarif", "interop.exportC",
+	// `diff.read` (G14) : lit les annotations des fonctions source ; `diff.apply` écrit (garde d'écriture).
+	"diff.read",
 ]);
 export const isReadOnlySessionOp = (op: string): boolean => READ_ONLY_SESSION_OPS.has(op);
 
@@ -120,6 +122,13 @@ export class GhidraEngine implements Engine {
 	readonly #scripts: string;
 	readonly #log: (message: string) => void;
 	readonly #jobs = new Map<string, Job>();
+	/** `analyzeHeadless` et dossier des scripts : le diff de versions (G14) lance son propre processus. */
+	get analyzePath(): string {
+		return this.#analyze;
+	}
+	get scriptsPath(): string {
+		return this.#scripts;
+	}
 	/**
 	 * Cache du modèle **parsé**, clé = chemin de `model.json`. Invalidé quand le
 	 * fichier change (`mtimeMs` + `size`), ce qui couvre ré-analyse comme
@@ -480,7 +489,7 @@ export class GhidraEngine implements Engine {
 			// `function.*` (G7) : même règle (`function-not-found`, `invalid-value`, `variable-exists`…).
 			// `decompiler.*` (G8) : même règle (`token-not-found`, `invalid-signature`, `cannot-split`…).
 			// `symbols.*` (G9) : même règle (`label-not-found`, `address-not-mapped`, `not-manual`…).
-			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.") || op.startsWith("analysis.") || op.startsWith("scripts.") || op.startsWith("interop.") || op.startsWith("fid.") || op.startsWith("debuginfo.")) && error instanceof SessionError) throw error;
+			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.") || op.startsWith("analysis.") || op.startsWith("scripts.") || op.startsWith("interop.") || op.startsWith("fid.") || op.startsWith("debuginfo.") || op.startsWith("diff.")) && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
