@@ -125,3 +125,10 @@ Le test d'intégration `service/test/ghidra-scripts.it.test.ts` (`UV_GHIDRA_IT=1
 3. Cases à cocher / contrôles de l'app (`h-3 w-3 accent-[var(--color-uv-solid)]` si une case est nécessaire) ; pas de titre en capitales espacées ; pas de champ fichier natif.
 4. Ajouts nécessaires : `GET /scripts/source`, `PUT /scripts`, `POST /scripts/run/<id>/stop` (la SPEC § 6 les demande) ; `stopped` / `exitCode 130` ; `undoable`.
 5. `Ctrl+J` est vérifié libre dans `command-keys.ts` ; `Ctrl+Enter` (Run) et `Ctrl+S` (Save) valent seulement quand le focus est dans le tiroir.
+
+## Addendum (intégration) — annulation par copie du projet
+
+`Program.save()` vide la pile d'annulation de Ghidra et le ré-export ferme la session : une étape `uv-script:<runId>` ne survit pas à la fin du run.
+Le service prend donc, avant `scripts.run`, une copie du dossier `.gpr` (`<projet>/ghidra/script-snapshots/<runId>`, 5 copies conservées au plus) ; la copie est jetée si le run ne modifie rien.
+`POST /edits/undo|redo` sur une entrée `script-run` **échange** le projet et la copie, puis ré-exporte (epoch +1). Copie absente → `409 history-conflict`.
+Les ops Java `scripts.undo` / `scripts.redo` restent disponibles (preuves du sous-agent A) mais ne sont plus appelées par le service.
