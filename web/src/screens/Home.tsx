@@ -712,7 +712,7 @@ export function Home({ onOpen, capabilities = null }: Props) {
                                 type="button"
                                 onClick={() => void act(project, "open")}
                                 disabled={busyRow}
-                                className={`${rowButton} !border-border-top !bg-elevated !text-t1`}
+                                className={`${rowButton} !border-border-top !bg-elevated !text-t1 [html[data-theme=light]_&]:!border-iris-bright [html[data-theme=light]_&]:!bg-uv-solid [html[data-theme=light]_&]:!text-white [html[data-theme=light]_&]:hover:!bg-uv-solid-hover`}
                               >
                                 Open
                               </button>
