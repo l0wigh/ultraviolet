@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writ
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PYTHON, runC, runPython, sandboxCheck, type CodeRun, type SandboxRun } from "./runner.ts";
+import { PYTHON, runC, runPython, sandboxCheck, type CodeRun, type SandboxRun } from "./runner";
 
 export interface SuiteContext {
   bin?: string;
@@ -640,7 +640,7 @@ print("sha256=" + hashlib.sha256(b"uv").hexdigest()[:16])
     check: (r) => {
       const o = out(r);
       const m = /z3_x=([0-9a-f]{8}) z3_y=([0-9a-f]{8})/.exec(o);
-      if (!m) return `z3 n'a rien produit : ${(r.run?.stderr ?? "").slice(0, 300)}`;
+      if (!m || m[1] === undefined || m[2] === undefined) return `z3 n'a rien produit : ${(r.run?.stderr ?? "").slice(0, 300)}`;
       const x = parseInt(m[1], 16) >>> 0;
       const y = parseInt(m[2], 16) >>> 0;
       if (((x + y) >>> 0) !== 0x12e02430 || ((x ^ y) >>> 0) !== 0x129f9bae || !(x > y) || (x & 0xff) !== 0x41) return "solution z3 incorrecte";
@@ -663,7 +663,7 @@ int main(void) {
     ro: (e) => [e.ctx.projectBinary],
     check: (r, e) => {
       const m = /bytes=(\d+) serial=([0-9a-f]{8})/.exec(out(r));
-      if (!m) return `pas de serial : ${out(r)} ${r.run?.stderr ?? ""}`;
+      if (!m || m[1] === undefined || m[2] === undefined) return `pas de serial : ${out(r)} ${r.run?.stderr ?? ""}`;
       const bytes = readHead(e.ctx.projectBinary, 256);
       let h = 2166136261;
       for (const v of bytes) h = Math.imul(h ^ v, 16777619) >>> 0;
