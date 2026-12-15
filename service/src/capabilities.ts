@@ -17,7 +17,7 @@
 import type { EngineName } from "./engines/engine";
 
 /** Famille de cible, telle que l'interface la manipule (voir le contrat pour la correspondance avec les cibles PTML). */
-export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search" | "analysis" | "scripts" | "interop";
+export type CapabilityFamily = "function" | "local-variable" | "global" | "segment" | "address" | "type" | "decompiler" | "command" | "symbols" | "search" | "analysis" | "scripts" | "interop" | "diff";
 
 export type EngineCapabilities = Record<CapabilityFamily, readonly string[]>;
 
@@ -45,6 +45,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		scripts: [],
 		// G13 (`docs/CONTRACT-interop.md`) : archives `.gzf`, export `gzf` / SARIF / C, import SARIF — propres à Ghidra.
 		interop: [],
+		// G14 (`docs/CONTRACT-diff.md`) : diff de versions (Version Tracking), propre à Ghidra.
+		diff: [],
 	},
 	ghidra: {
 		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
@@ -89,6 +91,8 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		// G13 (`docs/CONTRACT-interop.md`) : `import-gzf` (`POST /projects` d'un `.gzf`), `export-gzf` / `export-sarif` / `export-c`
 		// (`GET /projects/:id/export?format=`), `import-sarif` (`POST /projects/:id/import-sarif`).
 		interop: ["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"],
+		// G14 (`docs/CONTRACT-diff.md`) : `compare` = `POST /api/uv/diff` (+ suivi, annulation, C d'une fonction) ; `apply` = `POST /api/uv/diff/apply`.
+		diff: ["compare", "apply"],
 	},
 };
 
