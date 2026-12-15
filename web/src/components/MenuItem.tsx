@@ -5,22 +5,29 @@ export function MenuItem({
   children,
   shortcut,
   danger = false,
+  checked,
+  title,
   onClick,
 }: {
   children: ReactNode;
   shortcut?: string;
   danger?: boolean;
+  /** Défini : l'entrée est une case (`menuitemcheckbox`), cochée quand `true`. */
+  checked?: boolean;
+  title?: string;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      role="menuitem"
+      role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+      aria-checked={checked}
+      title={title}
       onClick={onClick}
       data-shortcut={shortcut}
       aria-keyshortcuts={shortcut}
       className={`flex w-full items-center justify-between gap-6 rounded-md px-2 py-1 text-left after:font-mono after:text-[calc(10px*var(--uv-ui-scale))] after:text-dim-fog after:content-[attr(data-shortcut)] hover:bg-glass-white-04 ${
-        danger ? "text-danger-soft" : "text-soft-quartz"
+        danger ? "text-danger-soft" : checked ? "text-iris-soft" : "text-soft-quartz"
       }`}
     >
       {children}
