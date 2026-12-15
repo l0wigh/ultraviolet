@@ -12,7 +12,6 @@ import {
 } from "./capabilities";
 
 const ghidra = fixture.ghidra as Capabilities;
-const rizin = fixture.rizin as Capabilities;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -20,33 +19,23 @@ describe("canDo", () => {
   it("lit la table : accordé ou non", () => {
     expect(canDo(ghidra, "function", "rename")).toBe(true);
     expect(canDo(ghidra, "function", "noreturn")).toBe(true); // G7 : attributs de fonction
-    expect(canDo(ghidra, "function", "info")).toBe(false); // `rizin/function` reste propre à Rizin
-    expect(canDo(rizin, "function", "inline")).toBe(false);
+    expect(canDo(ghidra, "function", "info")).toBe(false);
     expect(canDo(ghidra, "type", "create-type")).toBe(true); // G6 : Data Type Manager
-    expect(canDo(ghidra, "type", "info")).toBe(false); // `rizin/type` reste propre à Rizin
-    expect(canDo(rizin, "type", "create-type")).toBe(true);
-    expect(canDo(rizin, "address", "disassemble")).toBe(false);
+    expect(canDo(ghidra, "type", "info")).toBe(false);
     expect(canDo(ghidra, "address", "disassemble")).toBe(true);
   });
 
-  it("G13 : l'interop (import .gzf, exports, import d'annotations) n'est accordée qu'à Ghidra", () => {
+  it("G13 : l'interop (import .gzf, exports, import d'annotations) est accordée à Ghidra", () => {
     for (const action of ["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]) {
       expect(canDo(ghidra, "interop", action), action).toBe(true);
-      expect(canDo(rizin, "interop", action), action).toBe(false);
     }
     expect(ghidra.actions.interop).toEqual(["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]);
-    expect(rizin.actions.interop).toEqual([]);
   });
 
-  it("G8 : le décompileur avancé n'est accordé qu'à Ghidra", () => {
+  it("G8 : le décompileur avancé est accordé à Ghidra", () => {
     for (const action of ["options", "slice"]) expect(canDo(ghidra, "decompiler", action), action).toBe(true);
     for (const action of ["convert", "equate", "call-override"]) expect(canDo(ghidra, "address", action), action).toBe(true);
     for (const action of ["split-var", "merge-vars"]) expect(canDo(ghidra, "local-variable", action), action).toBe(true);
-    // Rizin : ses options (`rizin/options`) restent, rien d'autre
-    expect(canDo(rizin, "decompiler", "options")).toBe(true);
-    expect(canDo(rizin, "decompiler", "slice")).toBe(false);
-    for (const action of ["convert", "equate", "call-override"]) expect(canDo(rizin, "address", action), action).toBe(false);
-    for (const action of ["split-var", "merge-vars"]) expect(canDo(rizin, "local-variable", action), action).toBe(false);
   });
 
   it("famille ou action inconnue : refusé, sans exception", () => {
@@ -74,7 +63,6 @@ describe("actionFamily", () => {
     ["rename", "/function/0x1/local/var_4", "local-variable"],
     ["retype", "/function/0x1/param/2", "local-variable"],
     ["retype", "/function/0x1/return", "local-variable"],
-    ["rename", "/rz-var/0x1/x", "local-variable"],
     ["rename", "/global/0x1", "global"],
     ["retype", "/global/0x1", "global"],
     ["rename-global", "/address/0x1", "global"],
@@ -188,19 +176,18 @@ describe("capabilityForKey (touches P U C D A)", () => {
     expect(capabilityForKey("x", ctx)).toBeNull();
   });
 
-  it("chaque action demandée existe dans une des deux tables (pas de touche orpheline)", () => {
+  it("chaque action demandée existe dans la table (pas de touche orpheline)", () => {
     for (const key of ["p", "u", "c", "a", "d"]) {
       for (const functionStart of [false, true]) {
         const needed = capabilityForKey(key, { address: "0x1", functionStart })!;
-        const known = canDo(ghidra, needed.family, needed.action) || canDo(rizin, needed.family, needed.action);
+        const known = canDo(ghidra, needed.family, needed.action);
         expect(known, `${key}/${functionStart}`).toBe(true);
       }
     }
   });
 
-  it("rizin n'a pas C, ghidra l'a", () => {
+  it("ghidra a C", () => {
     const needed = capabilityForKey("c", ctx)!;
-    expect(canDo(rizin, needed.family, needed.action)).toBe(false);
     expect(canDo(ghidra, needed.family, needed.action)).toBe(true);
   });
 });

@@ -5,7 +5,6 @@ import { SidePanel } from "./SidePanel";
 import { inertIndex } from "../test/inert-index";
 import { CapabilityStore, createCapabilityGate, type Capabilities } from "../lib/capabilities";
 import type { NavSource } from "../api/nav";
-import type { Engine } from "../api/types";
 import { TYPES, mockService } from "./types-fixtures";
 
 const nav: NavSource = {
@@ -26,11 +25,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPanel(options: { engine?: Engine; table?: Capabilities | null; onOpenType?: (path: string | null) => void } = {}) {
+function renderPanel(options: { table?: Capabilities | null; onOpenType?: (path: string | null) => void } = {}) {
   const gate = options.table === undefined ? undefined : createCapabilityGate(options.table, new CapabilityStore());
   return render(
     <SidePanel
-      engine={options.engine ?? "ghidra"}
       capabilities={gate}
       functions={[]}
       selectedId={null}
@@ -52,12 +50,9 @@ function renderPanel(options: { engine?: Engine; table?: Capabilities | null; on
 const typesTab = () => document.querySelector<HTMLButtonElement>('[data-side-tab="types"]');
 
 describe("onglet Types de la barre latérale", () => {
-  it("absent en Rizin, sans capacité `type`/`list`, ou sans moteur précisé", () => {
+  it("absent sans capacité `type`/`list`", () => {
     mockService();
-    const { unmount } = renderPanel({ engine: "rizin", table: { engine: "rizin", actions: { type: ["list"] } } });
-    expect(typesTab()).toBeNull();
-    unmount();
-    renderPanel({ engine: "ghidra", table: { engine: "ghidra", actions: { type: ["info"] } } });
+    renderPanel({ table: { engine: "ghidra", actions: { type: ["info"] } } });
     expect(typesTab()).toBeNull();
     expect(document.querySelectorAll("[data-side-tab]")).toHaveLength(7);
   });
@@ -111,7 +106,7 @@ describe("onglet Types de la barre latérale", () => {
     fireEvent.click(typesTab()!);
     view.rerender(
       <SidePanel
-        engine="rizin"
+        capabilities={createCapabilityGate({ engine: "ghidra", actions: { type: [] } }, new CapabilityStore())}
         functions={[]}
         selectedId={null}
         onSelect={() => {}}

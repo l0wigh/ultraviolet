@@ -2,8 +2,8 @@
  * B4/B5 — vue graphe activable depuis la vue ASM.
  *
  * Le graphe n'est **jamais** affiché par défaut : l'état est local, non
- * persisté, et chaque remontage repart en vue linéaire. Couvre rizin
- * (`Workspace` + source injectée) et la vue de fonction via le faux service.
+ * persisté, et chaque remontage repart en vue linéaire. Couvre
+ * `Workspace` avec une source injectée et la vue de fonction via le faux service.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -11,14 +11,14 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Workspace } from "./Workspace";
-import type { RizinSource } from "../api/rizin";
+import type { CodeSource } from "../api/code";
 import type { FunctionSummary } from "../api/types";
 
 const DISASM = JSON.parse(
-  readFileSync(resolve(__dirname, "../test/fixtures/rizin/rz-disasm-main.json"), "utf8"),
+  readFileSync(resolve(__dirname, "../test/fixtures/code/disasm-main.json"), "utf8"),
 );
 const DECOMPILE = JSON.parse(
-  readFileSync(resolve(__dirname, "../test/fixtures/rizin/rz-decompile-main.json"), "utf8"),
+  readFileSync(resolve(__dirname, "../test/fixtures/code/decompile-main.json"), "utf8"),
 );
 const DISASM_HEAD = { ...DISASM, instructions: (DISASM.instructions as unknown[]).slice(0, 200) };
 const DECOMPILE_HEAD = {
@@ -30,7 +30,7 @@ const DECOMPILE_HEAD = {
 
 const FUNCTION_ID = "/function/0x404d10:Code_x86_64";
 
-const rizin: RizinSource = {
+const source: CodeSource = {
   disasm: async () => DISASM_HEAD,
   decompile: async () => DECOMPILE_HEAD,
   comment: async (address, text) => ({ address, text }),
@@ -56,12 +56,11 @@ async function openAsm() {
     <Workspace
       projectId="p1"
       projectName="sample"
-      engine="rizin"
       index={{
         functions: () => ({ status: "ready", value: [] }),
         strings: () => ({ status: "ready", value: [] }),
       } as never}
-      rizin={rizin}
+      source={source}
       functions={functions}
       selectedId={FUNCTION_ID}
       status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}

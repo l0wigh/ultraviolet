@@ -96,7 +96,7 @@ describe("createRefDetailsLoader", () => {
     expect(details).toEqual({ kind: "data", name: null, section: null, type: null, value: null, fileOffset: null, xrefs: null });
   });
 
-  it("sans `currentValue` (Rizin), aucune requête de type n'est faite", async () => {
+  it("sans `currentValue`, aucune requête de type n'est faite", async () => {
     const currentValue = vi.fn();
     const load = createRefDetailsLoader({ xrefs });
     const details = await load({ kind: "data", address: "0x1004", text: "g" });

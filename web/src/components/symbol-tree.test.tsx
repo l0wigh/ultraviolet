@@ -137,11 +137,10 @@ const nav: NavSource = {
   segments: async () => ({ epoch: 0, segments: [] }),
 };
 
-function renderPanel(engine: "ghidra" | "rizin", actions: string[], onGoToAddress = vi.fn(), onSelect = vi.fn()) {
-  const table: Capabilities = { engine, actions: { symbols: actions } };
+function renderPanel(actions: string[], onGoToAddress = vi.fn(), onSelect = vi.fn()) {
+  const table: Capabilities = { engine: "ghidra", actions: { symbols: actions } };
   render(
     <SidePanel
-      engine={engine}
       capabilities={createCapabilityGate(table, new CapabilityStore())}
       functions={[{ id: "/function/0x401000", name: "main", address: "0x401000", size: 16, kind: "function" }]}
       selectedId={null}
@@ -162,16 +161,16 @@ function renderPanel(engine: "ghidra" | "rizin", actions: string[], onGoToAddres
 }
 
 describe("panneau Functions : List | Tree", () => {
-  it("Rizin ou sans capacité `tree` : pas de bascule, la liste reste seule", () => {
+  it("sans capacité `tree` : pas de bascule, la liste reste seule", () => {
     mockTree();
-    renderPanel("rizin", []);
+    renderPanel([]);
     expect(screen.queryByRole("button", { name: "Tree" })).toBeNull();
     expect(screen.getByLabelText("Filter functions")).toBeTruthy();
   });
 
   it("Ghidra : Tree charge l'arbre, le filtre devient « Filter symbols… », clic fonction = navigation", async () => {
     const calls = mockTree();
-    const { onSelect, onGoToAddress } = renderPanel("ghidra", ["tree", "bookmarks"]);
+    const { onSelect, onGoToAddress } = renderPanel(["tree", "bookmarks"]);
     expect(calls).toHaveLength(0); // List par défaut : aucune requête d'arbre
     fireEvent.click(screen.getByRole("button", { name: "Tree" }));
     expect(screen.getByLabelText("Filter symbols…")).toBeTruthy();

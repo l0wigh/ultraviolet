@@ -19,13 +19,13 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-const project = (engine: "rizin" | "ghidra") => ({
+const project = () => ({
   id: "p1",
   name: "sample",
   size: 1000,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -37,9 +37,9 @@ const without = (table: Capabilities, family: string, ...actions: string[]): Cap
 });
 
 /** Ouvre le Listing sur une adresse hors fonction (`G`), comme `listing.test.tsx`. */
-async function openListing(engine: "rizin" | "ghidra", options: FakeServiceOptions = {}) {
+async function openListing(options: FakeServiceOptions = {}) {
   fake = new FakeService({
-    projects: [project(engine)],
+    projects: [project()],
     functionCount: 2,
     artifactDelayMs: 0,
     resolveTo: { "0x10017c0": { kind: "data", address: "0x10017c0" } },
@@ -64,32 +64,18 @@ const hint = (view: ReturnType<typeof render>) => (view.container.querySelector(
 
 describe("Listing : touches et pense-bête", () => {
   it("ghidra : toutes les touches de la table, `C disassemble` comprise", async () => {
-    const { view } = await openListing("ghidra");
+    const { view } = await openListing();
     expect(hint(view)).toContain("P create function · U undefine · C disassemble · D data · A string");
   });
 
-  it("rizin : pas de `C disassemble` (la table ne l'accorde pas), les autres touches restent", async () => {
-    const { view } = await openListing("rizin");
-    const text = hint(view);
-    expect(text).not.toContain("C disassemble");
-    expect(text).toContain("P create function · U undefine · D data · A string");
-  });
-
-  it("rizin : la touche C n'envoie aucune commande", async () => {
-    const { user } = await openListing("rizin");
-    await user.keyboard("c");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(commands()).toHaveLength(0);
-  });
-
   it("ghidra : la touche C envoie `c 0x…`", async () => {
-    const { user } = await openListing("ghidra");
+    const { user } = await openListing();
     await user.keyboard("c");
     await waitFor(() => expect(JSON.parse(String(commands()[0]!.body)).line).toBe("c 0x10017c0"));
   });
 
   it("une table sans create-function : P ne fait rien, A (define-string) reste", async () => {
-    const { user } = await openListing("ghidra", { capabilities: without(CAPABILITIES_FIXTURE.ghidra, "function", "create-function") });
+    const { user } = await openListing({ capabilities: without(CAPABILITIES_FIXTURE.ghidra, "function", "create-function") });
     await user.keyboard("p");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(commands()).toHaveLength(0);
@@ -98,14 +84,14 @@ describe("Listing : touches et pense-bête", () => {
   });
 
   it("U en début de fonction est `delfunc` : la table doit accorder delete-function", async () => {
-    const { user } = await openListing("ghidra", { capabilities: without(CAPABILITIES_FIXTURE.ghidra, "function", "delete-function") });
+    const { user } = await openListing({ capabilities: without(CAPABILITIES_FIXTURE.ghidra, "function", "delete-function") });
     await user.keyboard("u");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(commands()).toHaveLength(0);
   });
 
   it("une table sans define-data : D n'ouvre pas l'éditeur de type", async () => {
-    const { user } = await openListing("ghidra", { capabilities: without(CAPABILITIES_FIXTURE.ghidra, "address", "define-data") });
+    const { user } = await openListing({ capabilities: without(CAPABILITIES_FIXTURE.ghidra, "address", "define-data") });
     await user.keyboard("d");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByLabelText(/Data type|Type/i, { selector: "input" })).toBeNull();
@@ -119,15 +105,14 @@ describe("Listing : menu contextuel", () => {
     return screen.findByRole("menu", { name: "Function" });
   };
 
-  it("ghidra, table complète : « Delete function… » est proposé, sans appel d'attributs rizin", async () => {
-    const { view } = await openListing("ghidra");
+  it("ghidra, table complète : « Delete function… » est proposé", async () => {
+    const { view } = await openListing();
     const menu = await rowMenu(view);
     expect(within(menu).getByRole("menuitem", { name: /Delete function/ })).toBeTruthy();
-    expect(fake!.calls.some((call) => call.url.startsWith("/api/uv/rizin/function"))).toBe(false);
   });
 
   it("une table sans delete-function : pas de « Delete function… »", async () => {
-    const { view } = await openListing("ghidra", { capabilities: without(CAPABILITIES_FIXTURE.ghidra, "function", "delete-function") });
+    const { view } = await openListing({ capabilities: without(CAPABILITIES_FIXTURE.ghidra, "function", "delete-function") });
     const menu = await rowMenu(view);
     expect(within(menu).queryByRole("menuitem", { name: /Delete function/ })).toBeNull();
   });
@@ -136,25 +121,15 @@ describe("Listing : menu contextuel", () => {
 describe("Barre de commande", () => {
   const modeButton = () => screen.queryByLabelText(/^Command mode/);
 
-  it("ghidra : pas de bascule rz> (la table n'accorde que uv)", async () => {
-    await openListing("ghidra");
-    expect(modeButton()).toBeNull();
-  });
-
-  it("rizin : bascule uv> / rz> présente", async () => {
-    await openListing("rizin");
-    expect(modeButton()).toBeTruthy();
-  });
-
-  it("rizin, table sans command/rz : plus de bascule", async () => {
-    await openListing("rizin", { capabilities: without(CAPABILITIES_FIXTURE.rizin, "command", "rz") });
+  it("pas de bascule de mode (un seul mode de commande)", async () => {
+    await openListing();
     expect(modeButton()).toBeNull();
   });
 });
 
 describe("Panneau latéral : segments", () => {
-  async function openSegments(engine: "rizin" | "ghidra", options: FakeServiceOptions = {}) {
-    fake = new FakeService({ projects: [project(engine)], functionCount: 2, ...options }).install();
+  async function openSegments(options: FakeServiceOptions = {}) {
+    fake = new FakeService({ projects: [project()], functionCount: 2, ...options }).install();
     window.location.hash = "#/project/p1";
     const view = render(<App />);
     const user = userEvent.setup();
@@ -168,20 +143,13 @@ describe("Panneau latéral : segments", () => {
   }
 
   it("ghidra : le clic droit sur un segment propose Rename (la table accorde segment/rename)", async () => {
-    const row = await openSegments("ghidra");
+    const row = await openSegments();
     fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
     expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeTruthy();
   });
 
-  it("rizin : pas de menu de segment (la table n'accorde rien)", async () => {
-    const row = await openSegments("rizin");
-    fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
-  });
-
   it("ghidra, table sans segment/rename : pas de menu", async () => {
-    const row = await openSegments("ghidra", { capabilities: without(CAPABILITIES_FIXTURE.ghidra, "segment", "rename") });
+    const row = await openSegments({ capabilities: without(CAPABILITIES_FIXTURE.ghidra, "segment", "rename") });
     fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();

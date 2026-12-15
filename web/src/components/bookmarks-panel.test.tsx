@@ -159,11 +159,10 @@ describe("onglet Bookmarks du panneau latéral", () => {
     exports: async () => ({ epoch: 0, exports: [] }),
     segments: async () => ({ epoch: 0, segments: [] }),
   };
-  const render_ = (engine: "ghidra" | "rizin", actions: string[]) =>
+  const render_ = (actions: string[]) =>
     render(
       <SidePanel
-        engine={engine}
-        capabilities={createCapabilityGate({ engine, actions: { symbols: actions } }, new CapabilityStore())}
+        capabilities={createCapabilityGate({ engine: "ghidra", actions: { symbols: actions } }, new CapabilityStore())}
         functions={[]}
         selectedId={null}
         onSelect={() => {}}
@@ -179,18 +178,15 @@ describe("onglet Bookmarks du panneau latéral", () => {
       />,
     );
 
-  it("absent en Rizin ou sans capacité `bookmarks`", () => {
+  it("absent sans capacité `bookmarks`", () => {
     mockBookmarks({ bookmarks: LIST, calls: [] });
-    render_("rizin", ["bookmarks"]);
-    expect(document.querySelector('[data-side-tab="bookmarks"]')).toBeNull();
-    cleanup();
-    render_("ghidra", ["tree"]);
+    render_(["tree"]);
     expect(document.querySelector('[data-side-tab="bookmarks"]')).toBeNull();
   });
 
   it("présent pour Ghidra : icône 16×16, ouvre le panneau, badge de comptage", async () => {
     mockBookmarks({ bookmarks: LIST, calls: [] });
-    render_("ghidra", ["tree", "bookmarks"]);
+    render_(["tree", "bookmarks"]);
     const tab = document.querySelector<HTMLButtonElement>('[data-side-tab="bookmarks"]')!;
     expect(tab.querySelector("svg")!.getAttribute("width")).toBe("16");
     fireEvent.click(tab);
