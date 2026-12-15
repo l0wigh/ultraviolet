@@ -43,7 +43,7 @@ import type {
 } from "../api/types";
 
 /** Tables du service, copiées dans `capabilities.fixture.json` (comparées à `CAPABILITIES` côté service). */
-export const CAPABILITIES_FIXTURE = capabilitiesFixture as { rizin: Capabilities; ghidra: Capabilities };
+export const CAPABILITIES_FIXTURE = capabilitiesFixture as { ghidra: Capabilities };
 
 export interface FakeServiceOptions {
   /** Limite d'import, en octets (200 Mo par défaut comme le contrat). */
@@ -56,20 +56,25 @@ export interface FakeServiceOptions {
   engineFails?: boolean;
   /** Latence simulée des artefacts, pour rendre le recouvrement observable. */
   artifactDelayMs?: number;
-  /** Délai du désassemblage rizin/ghidra (ms). */
-  rzDisasmDelayMs?: number;
-  /** Instructions servies par `/rz/disasm` (remplace la liste par défaut). */
-  rzInstructions?: {
+  /** Délai du désassemblage (ms). */
+  codeDisasmDelayMs?: number;
+  /** Instructions servies par `/code/disasm` (remplace la liste par défaut). */
+  codeInstructions?: {
     address: string;
     bytes?: string;
     mnemonic?: string;
     operands?: string;
     kind?: "call" | "jump" | "cjump" | "ret" | "other";
     target?: string;
+    targetFunction?: string;
     comment?: string;
   }[];
-  /** Erreur à renvoyer pour `rz/comment` ou `rz/rename` (code HTTP + message). */
-  rzError?: { status: number; code: string; message: string };
+  /**
+   * TRANSITOIRE (G15) : ancien nom de `codeInstructions`, encore utilisé par `disasm.test.tsx` et
+   * `nav.test.tsx`. À supprimer une fois ces deux fichiers adaptés.
+   */
+  /** Erreur à renvoyer pour `code/comment` ou `code/rename` (code HTTP + message). */
+  codeError?: { status: number; code: string; message: string };
   /** Latence des artefacts par objet (`/function/…`), pour des réponses désordonnées. */
   artifactDelays?: Record<string, number>;
   /** Latence des lectures `binary/bytes` (rend le recouvrement observable). */
@@ -347,7 +352,7 @@ export class FakeService {
   maxBinaryInFlight = 0;
   private readonly binaryDelayMs: number;
   private readonly artifactDelays: Record<string, number>;
-  private readonly rzError: FakeServiceOptions["rzError"];
+  private readonly codeError: FakeServiceOptions["codeError"];
   private xrefsCalls = 0;
   private searchCalls = 0;
 
@@ -369,8 +374,8 @@ export class FakeService {
     this.projects = [...(options.projects ?? [])];
     this.engineFails = options.engineFails ?? false;
     this.artifactDelayMs = options.artifactDelayMs ?? 0;
-    this.rzDisasmDelayMs = options.rzDisasmDelayMs ?? 0;
-    this.rzInstructions = options.rzInstructions;
+    this.codeDisasmDelayMs = options.codeDisasmDelayMs ?? 0;
+    this.codeInstructions = options.codeInstructions;
     this.artifactFailureStatus = options.artifactFailureStatus ?? 502;
     this.artifactFailuresLeft = options.artifactFailuresLeft ?? 0;
     this.functionCount = options.functionCount ?? 1;
@@ -448,7 +453,7 @@ export class FakeService {
     this.addressRefsFail = options.addressRefsFail ?? false;
     this.binaryDelayMs = options.binaryDelayMs ?? 0;
     this.artifactDelays = options.artifactDelays ?? {};
-    this.rzError = options.rzError;
+    this.codeError = options.codeError;
     this.initialEdits = { undo: [...(options.edits?.undo ?? [])], redo: [...(options.edits?.redo ?? [])] };
   }
 
@@ -498,10 +503,10 @@ export class FakeService {
   /** Délai (ms) avant de répondre à `/disasm/linear`, comme un vrai listing. */
   linearDelayMs = 0;
 
-  /** Délai (ms) avant de répondre au désassemblage rizin/ghidra. */
-  rzDisasmDelayMs = 0;
-  /** Instructions personnalisées de `/rz/disasm` (tests de la vue ASM). */
-  rzInstructions: FakeServiceOptions["rzInstructions"];
+  /** Délai (ms) avant de répondre au désassemblage. */
+  codeDisasmDelayMs = 0;
+  /** Instructions personnalisées de `/code/disasm` (tests de la vue ASM). */
+  codeInstructions: FakeServiceOptions["codeInstructions"];
 
   /** Effets forcés de la prochaine commande (simule un service plus ancien). */
   /** `output` de la prochaine réponse `nextCommandEffects` (identifiant interne, par ex.). */
@@ -583,6 +588,7 @@ export class FakeService {
       size,
       sha256: "0".repeat(64),
       status: "queued",
+      engine: "ghidra",
       createdAt: this.nowIso(),
       timeoutMs: this.analysisTimeoutMs,
     };
@@ -890,20 +896,19 @@ export class FakeService {
         return this.error("payload-too-large", `File exceeds the ${limitMb} MB limit`, 413);
       }
       const project = this.makeProject(file.name, file.size);
-      // moteur demandé à l'import (`default` ou `rizin`)
+      // moteur demandé à l'import : absent ou `ghidra` (seul moteur du service)
       const requested = form.get("engine");
-      // le service réel refuse tout moteur hors contrat
-      if (requested !== "rizin" && requested !== "ghidra") {
-        return this.error("invalid-engine", 'engine must be "rizin" or "ghidra"', 400);
+      if (typeof requested === "string" && requested.length > 0 && requested !== "ghidra") {
+        return this.error("invalid-engine", 'engine must be "ghidra"', 400);
       }
-      project.engine = requested;
+      project.engine = "ghidra";
       // `analysis` : ghidra seulement, `default` par défaut ; une valeur
       // inconnue est refusée comme par le vrai service
       const analysis = form.get("analysis");
       if (analysis !== null && analysis !== "default" && analysis !== "full") {
         return this.error("invalid-analysis", 'analysis must be "default" or "full"', 400);
       }
-      project.analysis = requested === "ghidra" && analysis === "full" ? "full" : "default";
+      project.analysis = analysis === "full" ? "full" : "default";
       // options d'import G5 : le service les renvoie dans la vue projet
       const language = form.get("language");
       if (typeof language === "string" && language) project.language = language;
@@ -957,7 +962,7 @@ export class FakeService {
 
       if (path.startsWith("/api/uv/patches")) {
         if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
-        const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine ?? "rizin";
+        const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine ?? "ghidra";
 
         if (path.startsWith("/api/uv/patches/export")) {
           if (path.includes("format=dif")) {
@@ -1024,23 +1029,21 @@ export class FakeService {
         if (this.completeFails) return this.error("engine-down", "Completion unavailable", 503);
         const query = new URLSearchParams(path.split("?")[1] ?? "");
         const line = query.get("line") ?? "";
-        const mode = query.get("mode") ?? "uv";
-        return this.json(this.completion(line, mode));
+        return this.json(this.completion(line));
       }
 
       if (path === "/api/uv/command/help") {
         return this.json({
           commands: [
-            { name: "help", aliases: ["?"], usage: "help [cmd]", engines: ["rizin", "ghidra"] },
-            { name: "goto", aliases: ["g"], usage: "g <addr|name>", engines: ["rizin", "ghidra"] },
-            { name: "func", aliases: ["p"], usage: "p <addr> [name]", engines: ["rizin", "ghidra"] },
-            { name: "delfunc", aliases: [], usage: "delfunc <addr>", engines: ["rizin", "ghidra"] },
-            { name: "code", aliases: ["c"], usage: "c <addr>", engines: ["rizin", "ghidra"] },
-            { name: "undef", aliases: ["u"], usage: "u <addr>", engines: ["rizin", "ghidra"] },
-            { name: "data", aliases: ["d"], usage: "d <addr> <type>", engines: ["rizin", "ghidra"] },
-            { name: "str", aliases: ["a"], usage: "a <addr>", engines: ["rizin", "ghidra"] },
-            { name: "xrefs", aliases: ["x"], usage: "x <addr|name>", engines: ["rizin", "ghidra"] },
-            { name: "rz", aliases: [], usage: "rz <commande rizin>", engines: ["rizin"] },
+            { name: "help", aliases: ["?"], usage: "help [cmd]", engines: ["ghidra"] },
+            { name: "goto", aliases: ["g"], usage: "g <addr|name>", engines: ["ghidra"] },
+            { name: "func", aliases: ["p"], usage: "p <addr> [name]", engines: ["ghidra"] },
+            { name: "delfunc", aliases: [], usage: "delfunc <addr>", engines: ["ghidra"] },
+            { name: "code", aliases: ["c"], usage: "c <addr>", engines: ["ghidra"] },
+            { name: "undef", aliases: ["u"], usage: "u <addr>", engines: ["ghidra"] },
+            { name: "data", aliases: ["d"], usage: "d <addr> <type>", engines: ["ghidra"] },
+            { name: "str", aliases: ["a"], usage: "a <addr>", engines: ["ghidra"] },
+            { name: "xrefs", aliases: ["x"], usage: "x <addr|name>", engines: ["ghidra"] },
             {
               name: "script",
               aliases: [],
@@ -1050,17 +1053,12 @@ export class FakeService {
               example: "script RenameMain main entry_main",
             },
           ],
-          rizin: [
-            { name: "afl", usage: "afl", description: "List functions" },
-            { name: "px", usage: "px [len] [@ <addr|name>]", description: "Hexdump" },
-            { name: "pd", usage: "pd [n] [@ <addr|name>]", description: "Disassemble n instructions" },
-          ],
         });
       }
 
       if (path === "/api/uv/command" && method === "POST") {
         if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
-        const body = JSON.parse(String(init?.body ?? "{}")) as { line?: string; mode?: string };
+        const body = JSON.parse(String(init?.body ?? "{}")) as { line?: string };
         if (this.deferCommands) await new Promise<void>((resolve) => this.pendingCommands.push(resolve));
         if (this.nextCommandEffects) {
           const effects = this.nextCommandEffects;
@@ -1074,44 +1072,28 @@ export class FakeService {
           this.nextCommandError = null;
           return this.error(failure.code, failure.message, failure.status);
         }
-        if (body.mode === "rz") {
-          // même refus que le service : tout ce qui n'est pas une lecture simple
-          const line = String(body.line ?? "").trim();
-          if (/[;|!><`$~]/.test(line) || !/^(afl|afi|px|pxw|pd|pdf|ps|axt|axf|iz|izz|ii|ie|is|iS|i)(\s|$)/.test(line)) {
-            return this.error("forbidden-command", `Command "${line.split(/\s/)[0]}" is not allowed in rz> (read-only).`, 403);
-          }
-          return this.json({
-            ok: true,
-            command: "native",
-            output: `0x00401000  ${line}\n0x00401010  second line`,
-            truncated: false,
-            effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
-          });
-        }
         return this.commandResult(String(body.line ?? ""));
       }
 
-    /* --- Moteur Rizin (rz-ghidra) --- */
-    if (path.startsWith("/api/uv/rz/")) {
+    /* --- Lecture/édition du code : désassemblage, décompilation, renommage, commentaire --- */
+    if (path.startsWith("/api/uv/code/")) {
       if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
       const params = new URLSearchParams(path.split("?")[1] ?? "");
       const functionId = decodeURIComponent(params.get("function") ?? "");
 
-      if (path.startsWith("/api/uv/rz/disasm")) {
-        if (this.rzDisasmDelayMs > 0) {
-          await new Promise((resolve) => window.setTimeout(resolve, this.rzDisasmDelayMs));
+      if (path.startsWith("/api/uv/code/disasm")) {
+        if (this.codeDisasmDelayMs > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, this.codeDisasmDelayMs));
         }
-        const engineNow = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
-        // jeu d'instructions explicite : il sert quel que soit le moteur
-        if (this.rzInstructions) return this.json(this.rzDisasm(functionId));
-        return this.json(engineNow === "ghidra" ? this.ghidraDisasm(functionId) : this.rzDisasm(functionId));
+        // jeu d'instructions explicite : il remplace le désassemblage par défaut
+        if (this.codeInstructions) return this.json(this.customDisasm(functionId));
+        return this.json(this.ghidraDisasm(functionId));
       }
-      if (path.startsWith("/api/uv/rz/decompile")) {
-        const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine;
-        return this.json(engine === "ghidra" ? this.ghidraDecompile(functionId) : this.rzDecompile(functionId));
+      if (path.startsWith("/api/uv/code/decompile")) {
+        return this.json(this.ghidraDecompile(functionId));
       }
-      if (path.startsWith("/api/uv/rz/rename")) {
-        if (this.rzError) return this.error(this.rzError.code, this.rzError.message, this.rzError.status);
+      if (path.startsWith("/api/uv/code/rename")) {
+        if (this.codeError) return this.error(this.codeError.code, this.codeError.message, this.codeError.status);
         const body = JSON.parse(String(init?.body ?? "{}")) as { function?: string; name?: string };
         if (!body.name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(body.name)) {
           return this.error("invalid-name", "Not a valid C identifier", 400);
@@ -1122,8 +1104,8 @@ export class FakeService {
         if (body.function && body.name) engine.renames.set(body.function, body.name);
         return this.json({ function: body.function ?? "", name: body.name ?? "" });
       }
-      if (path.startsWith("/api/uv/rz/comment")) {
-        if (this.rzError) return this.error(this.rzError.code, this.rzError.message, this.rzError.status);
+      if (path.startsWith("/api/uv/code/comment")) {
+        if (this.codeError) return this.error(this.codeError.code, this.codeError.message, this.codeError.status);
         const body = JSON.parse(String(init?.body ?? "{}")) as { address?: string; text?: string };
         const address = (body.address ?? "").toLowerCase();
         if (!/^0x[0-9a-f]+$/.test(address)) return this.error("invalid-address", "Invalid address", 400);
@@ -1241,8 +1223,7 @@ export class FakeService {
       // `capabilities: null` : un service sans la route (ancien), l'interface ne masque rien
       if (this.capabilities === null) return this.error("not-found", "Not found", 404);
       if (this.capabilities) return this.json(this.capabilities);
-      const engine = this.projects.find((project) => project.id === this.activeProjectId)?.engine ?? "rizin";
-      return this.json(CAPABILITIES_FIXTURE[engine === "ghidra" ? "ghidra" : "rizin"]);
+      return this.json(CAPABILITIES_FIXTURE.ghidra);
     }
 
     /* --- Lecture avancée : /api/uv/index/*, xrefs, search --- */
@@ -1422,71 +1403,6 @@ export class FakeService {
       if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
       const engine = this.engineFor(this.activeProjectId);
       return this.json({ epoch: engine.epoch, types: this.typeList } satisfies TypesPayload);
-    }
-
-    if (path.startsWith("/api/uv/rizin/function")) {
-      if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
-      const target = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("target") ?? "");
-      const address = /0x[0-9a-f]+/i.exec(target)?.[0]?.toLowerCase() ?? target;
-      const isFunction = target.startsWith("/function/") || /^0x10[0-9a-f]{2}$/.test(address);
-      const name = this.currentNames().get(target) ?? (isFunction ? "main" : null);
-      const global = this.rzGlobals.get(address);
-      const flag = this.rzFlags.get(address);
-      return this.json({
-        address,
-        isFunction,
-        name,
-        cc: this.rzCc.get(address) ?? (isFunction ? "amd64" : null),
-        ccList: this.rzCcList,
-        noreturn: this.rzNoreturn.has(address),
-        signature: isFunction ? `${name}(void);` : null,
-        globalKind: global ? "global" : flag ? "flag" : "none",
-        globalName: global?.name ?? (flag ? flag.replace(/^(obj|data|str)\./, "") : null),
-        globalType: global?.type ?? null,
-        flagName: flag ?? null,
-        varType: null,
-      });
-    }
-
-    if (path === "/api/uv/rizin/options") {
-      if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
-      const specs = [
-        { key: "ghidra.cmt.cpp", type: "boolean" as const, default: true, label: "C++ comments" },
-        { key: "ghidra.rawptr", type: "boolean" as const, default: true, label: "Raw pointers" },
-        { key: "ghidra.verbose", type: "boolean" as const, default: true, label: "rz-ghidra warnings" },
-        { key: "ghidra.ropropagate", type: "boolean" as const, default: true, label: "Read-only propagation" },
-        { key: "ghidra.indent", type: "integer" as const, min: 1, max: 16, default: 4, label: "Indentation" },
-        { key: "ghidra.linelen", type: "integer" as const, min: 20, max: 400, default: 100, label: "Line length" },
-        { key: "ghidra.cmt.indent", type: "integer" as const, min: 0, max: 16, default: 0, label: "Comment indentation" },
-        { key: "ghidra.maximplref", type: "integer" as const, min: 0, max: 1000, default: 10, label: "Max implicit refs" },
-        { key: "ghidra.nl.brace.fcn", type: "boolean" as const, default: false, label: "Newline before function brace" },
-        { key: "ghidra.nl.brace.ifelse", type: "boolean" as const, default: false, label: "Newline before if/else brace" },
-        { key: "ghidra.nl.brace.loop", type: "boolean" as const, default: false, label: "Newline before loop brace" },
-        { key: "ghidra.nl.brace.switch", type: "boolean" as const, default: false, label: "Newline before switch brace" },
-        { key: "ghidra.nl.else", type: "boolean" as const, default: false, label: "Newline before else" },
-      ];
-      if (method === "PUT") {
-        const body = JSON.parse(String(init?.body ?? "{}")) as { key?: string; value?: unknown };
-        const spec = specs.find((entry) => entry.key === body.key);
-        if (!spec) return this.error("invalid-option", `Unknown decompiler option "${String(body.key)}".`, 400);
-        this.rzOptions.set(spec.key, body.value as boolean | number);
-      }
-      return this.json({
-        options: specs.map((spec) => ({ ...spec, value: this.rzOptions.get(spec.key) ?? spec.default })),
-      });
-    }
-
-    if (path.startsWith("/api/uv/rizin/type")) {
-      if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
-      const name = decodeURIComponent(new URLSearchParams(path.split("?")[1] ?? "").get("name") ?? "");
-      const type = this.rzTypes.get(name);
-      return this.json({
-        name,
-        kind: type?.kind ?? "",
-        exists: Boolean(type),
-        declaration: type?.declaration ?? null,
-        usages: type?.usages ?? [],
-      });
     }
 
     if (path.startsWith("/api/uv/edits/current")) {
@@ -1737,84 +1653,18 @@ export class FakeService {
     return `<div data-scope="asm.function">${body}</div>`;
   }
 
-  /** Désassemblage Rizin simulé : trois instructions dont un appel. */
-  private rzDisasm(functionId: string) {
+  /** Désassemblage simulé à partir de `codeInstructions` (tests de la vue ASM). */
+  private customDisasm(functionId: string) {
     const name = (this.currentNames().get(functionId) ?? "main").replace("demo_", "");
-    const engine = this.activeEngine() ?? this.engineFor("__none__");
-    if (this.rzInstructions) {
-      return {
-        function: functionId,
-        name,
-        instructions: this.rzInstructions.map((instruction) => ({
-          bytes: "90",
-          operands: "",
-          kind: "other" as const,
-          ...instruction,
-        })),
-      };
-    }
-    const withComments = (instruction: { address: string; comment?: string }) => {
-      const comment = engine.comments.get(instruction.address.toLowerCase());
-      return comment ? { ...instruction, comment } : instruction;
-    };
     return {
       function: functionId,
       name,
-      instructions: [
-        { address: "0x1000", bytes: "f30f1efa", mnemonic: "endbr64", operands: "", kind: "other" as const },
-        {
-          address: "0x1004",
-          bytes: "4157",
-          mnemonic: "push",
-          operands: "r15",
-          kind: "other" as const,
-          tokens: [
-            { text: "push", token: "asm.mnemonic" },
-            { text: " ", token: "asm.whitespace" },
-            { text: "r15", token: "asm.register" },
-          ],
-        },
-        {
-          address: "0x1008",
-          bytes: "e8d0f9ffff",
-          mnemonic: "call",
-          operands: "helper",
-          kind: "call" as const,
-          target: "0x1010",
-          targetFunction: "/function/0x1010:Code_x86_64",
-        },
-        {
-          address: "0x100c",
-          bytes: "c3",
-          mnemonic: "ret",
-          operands: "",
-          kind: "ret" as const,
-        },
-        {
-          address: "0x1010",
-          bytes: "ebee",
-          mnemonic: "jmp",
-          operands: "bb_0x1000",
-          kind: "jump" as const,
-          label: "bb_0x1000",
-          tokens: [
-            { text: "jmp", token: "asm.mnemonic" },
-            { text: " ", token: "" },
-            { text: "bb_0x1000", token: "asm.label" },
-          ],
-        },
-        // instructions de test (sauts internes, chaînes référencées…)
-        ...this.disasmExtra.map((extra) => ({
-          address: extra.address,
-          bytes: "9090",
-          mnemonic: extra.mnemonic ?? "nop",
-          operands: extra.target ?? "",
-          kind: (extra.kind ?? "other") as "call" | "jump" | "cjump" | "ret" | "other",
-          ...(extra.target ? { target: extra.target } : {}),
-          ...(extra.targetFunction ? { targetFunction: extra.targetFunction } : {}),
-          ...(extra.ref ? { ref: extra.ref } : {}),
-        })),
-      ].map(withComments),
+      instructions: (this.codeInstructions ?? []).map((instruction) => ({
+        bytes: "90",
+        operands: "",
+        kind: "other" as const,
+        ...instruction,
+      })),
     };
   }
 
@@ -1844,13 +1694,12 @@ export class FakeService {
 
   /**
    * `GET /command/complete` : suggestions de la ligne en cours. Le faux service
-   * reprend les commandes rizin du bloc B4 (`af`, `afn`, `af-`…) pour que les
-   * tests aient un popup réaliste à piloter.
+   * sert un petit catalogue (`rename`, `redo`, `reload`…) pour que les tests aient un
+   * popup réaliste à piloter.
    */
-  private completion(line: string, mode: string) {
+  private completion(line: string) {
     const text = line.replace(/\s+$/, "");
-    const segment = mode === "rizin" ? text.split(";").pop() ?? "" : text;
-    const tokens = segment.trim().split(/\s+/).filter(Boolean);
+    const tokens = text.trim().split(/\s+/).filter(Boolean);
     const head = tokens[0] ?? "";
     const items = (entries: { insert: string; usage: string; description: string }[]) =>
       entries.map((entry) => ({ ...entry, allowed: true }));
@@ -1869,33 +1718,22 @@ export class FakeService {
     }
     if (tokens.length <= 1) {
       const catalogue = items([
-        { insert: "af ", usage: "af @ <addr>", description: "Analyze function at address" },
-        { insert: "afn ", usage: "afn <new name> @ <addr>", description: "Rename function at current seek" },
-        { insert: "af- ", usage: "af- @ <addr>", description: "Delete function at address" },
-        { insert: "pdg ", usage: "pdg @ <addr>", description: "Decompile function to C" },
-        { insert: "p ", usage: "p <addr> [name]", description: "Create a function" },
+        { insert: "rename ", usage: "n <address|name> <new name>", description: "Rename a function or label" },
+        { insert: "redo ", usage: "redo", description: "Redo the last undone edit" },
+        { insert: "reload ", usage: "reload", description: "Reload the program from the service" },
+        { insert: "func ", usage: "p <address> [name]", description: "Create a function" },
       ]);
       const matching = catalogue.filter((entry) => entry.insert.startsWith(head));
       return {
         items: matching.length > 0 ? matching : catalogue,
-        current: { usage: "af @ <addr>", description: "Analyze function at address", example: "af @ 0x10019a0" },
+        current: { usage: "n <address|name> <new name>", description: "Rename a function or label", example: "n main entry_main" },
       };
     }
     return {
       items: [],
-      current: { usage: "afn <new name> @ <addr>", description: "Rename function at current seek", example: "afn op_add @ 0x10019a0" },
+      current: { usage: "n <address|name> <new name>", description: "Rename a function or label", example: "n main entry_main" },
     };
   }
-
-  /** Conventions simulées (T3) : état courant et liste de `afclj`. */
-  rzCc = new Map<string, string>();
-  rzNoreturn = new Set<string>();
-  readonly rzCcList = ["amd64", "amd64syscall", "ms", "reg"];
-  /** Globales/flags simulés (T4), par adresse `0x…`. */
-  rzGlobals = new Map<string, { name: string; type: string }>();
-  rzFlags = new Map<string, string>();
-  rzTypes = new Map<string, { kind: string; declaration: string; usages: string[] }>();
-  rzOptions = new Map<string, boolean | number>();
 
   /** Instructions ajoutées au désassemblage simulé (adresses réelles du binaire). */
   disasmExtra: {    address: string;
@@ -2189,25 +2027,6 @@ export class FakeService {
     };
   }
 
-  /** Décompilation Rizin simulée : une entrée `lines` par ligne de code. */
-  private rzDecompile(functionId: string) {
-    const name = (this.currentNames().get(functionId) ?? "main").replace("demo_", "");
-    const code = `void ${name}(void)\n{\n    helper();\n}`;
-    return {
-      function: functionId,
-      code,
-      lines: [{ addresses: ["0x1000", "0x1004"] }, { addresses: [] }, { addresses: ["0x1008"] }, { addresses: [] }],
-      warnings: ["[rz-ghidra] Function helper has no calling convention"],
-      spans: [
-        { line: 0, start: 0, end: 4, token: "c.type" as const, target: "/type/Pair" },
-        { line: 0, start: 5, end: 5 + name.length, token: "c.function" as const, target: functionId },
-        { line: 2, start: 4, end: 10, token: "c.keyword" as const, target: "/function/0x1010:Code_x86_64" },
-        { line: 0, start: 12, end: 16, token: "c.variable" as const, target: "/rz-var/0x1000/iVar9" },
-        { line: 2, start: 11, end: 12, token: "c.constant" as const },
-      ],
-    };
-  }
-
   /** Préfixe des noms du projet simulé (démo : `demo_`). */
   private prefixOf(_options: FakeServiceOptions): string {
     return "demo_";
@@ -2434,69 +2253,18 @@ export class FakeService {
     const target = body.target ?? "";
     const value = body.value ?? "";
     const action = body.action;
-    if (action === "set-cc" || action === "noreturn" || action === "clear-noreturn") {
-      if (this.activeProjectId ? this.projects.find((entry) => entry.id === this.activeProjectId)?.engine !== "rizin" : true) {
-        return this.error("unsupported-for-engine", "Function attributes are only available for rizin projects.", 422);
-      }
-      const address = /0x[0-9a-f]+/i.exec(target)?.[0] ?? target;
-      if (action === "set-cc") {
-        if (!this.rzCcList.includes(value)) {
-          return this.error("invalid-cc", `"${value}" is not a calling convention of this engine.`, 400);
-        }
-        this.rzCc.set(address, value);
-      } else if (action === "noreturn") {
-        this.rzNoreturn.add(address);
-      } else {
-        this.rzNoreturn.delete(address);
-      }
-      return this.json({
-        engine: "rizin",
-        target,
-        before: null,
-        after: action === "set-cc" ? `cc:${value}` : `noreturn:${action === "noreturn"}`,
-      }) as Response;
-    }
     if (
       action === "create-global" ||
       action === "convert-global" ||
       action === "rename-global" ||
       action === "retype-global" ||
       action === "delete-global" ||
-      action === "rename-flag"
+      action === "rename-flag" ||
+      action === "create-type" ||
+      action === "edit-type" ||
+      action === "delete-type"
     ) {
-      const address = /0x[0-9a-f]+/i.exec(target)?.[0]?.toLowerCase() ?? target;
-      const existing = this.rzGlobals.get(address);
-      const flag = this.rzFlags.get(address);
-      if (action === "create-global") {
-        const body = JSON.parse(value) as { name: string; type: string };
-        this.rzGlobals.set(address, body);
-      } else if (action === "convert-global") {
-        this.rzGlobals.set(address, { name: (flag ?? "g").replace(/^(obj|data|str)\./, ""), type: value });
-      } else if (action === "rename-global") {
-        this.rzGlobals.set(address, { name: value, type: existing?.type ?? "int" });
-      } else if (action === "retype-global") {
-        this.rzGlobals.set(address, { name: existing?.name ?? "g", type: value });
-      } else if (action === "delete-global") {
-        this.rzGlobals.delete(address);
-      } else {
-        this.rzFlags.set(address, value);
-      }
-      return this.json({ engine: "rizin", target, before: null, after: "ok" }) as Response;
-    }
-    if (action === "create-type" || action === "edit-type" || action === "delete-type") {
-      const name = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(target)?.[1] ?? "";
-      if (action === "delete-type") {
-        const existing = this.rzTypes.get(name);
-        if (existing && existing.usages.length > 0) {
-          return this.error("type-in-use", `Type "${name}" is used by ${existing.usages.join(", ")}.`, 409);
-        }
-        this.rzTypes.delete(name);
-      } else {
-        const kind = /\b(struct|union|enum)\s+[A-Za-z_]/.exec(value)?.[1] ?? (value.trim().startsWith("typedef") ? "typedef" : "struct");
-        const existing = this.rzTypes.get(name);
-        this.rzTypes.set(name, { kind, declaration: value, usages: existing?.usages ?? [] });
-      }
-      return this.json({ engine: "rizin", target, before: null, after: "ok" }) as Response;
+      return this.json({ engine: "ghidra", target, before: null, after: "ok" }) as Response;
     }
     if (action === "create-function" || action === "delete-function") {
       const address = /0x[0-9a-f]+/i.exec(target)?.[0] ?? target;
@@ -2510,7 +2278,7 @@ export class FakeService {
         engine.epoch += 1;
       }
       return this.json({
-        engine: "rizin",
+        engine: "ghidra",
         target,
         before: null,
         after: action === "create-function" ? `function:${value || `fcn.${address}`}` : null,
@@ -2702,9 +2470,6 @@ export class FakeService {
 
   private decompilerOptions(method: string, init?: RequestInit): Response {
     if (!this.activeProjectId) return this.error("no-active-project", "No active project", 409);
-    if (this.projects.find((entry) => entry.id === this.activeProjectId)?.engine !== "ghidra") {
-      return this.error("unsupported-for-engine", "Decompiler options are only available for ghidra projects.", 422);
-    }
     if (method === "PUT") {
       const body = JSON.parse(String(init?.body ?? "{}")) as { options?: Record<string, unknown>; reset?: boolean };
       if (body.reset) {
@@ -2731,9 +2496,6 @@ export class FakeService {
   }
 
   private applyConstantEdit(body: { action: "convert" | "equate"; target?: string; value?: string; constant?: string }): Response {
-    if (this.projects.find((entry) => entry.id === this.activeProjectId)?.engine !== "ghidra") {
-      return this.error("unsupported-for-engine", "Constant conversions are only available for ghidra projects.", 422);
-    }
     const target = body.target ?? "";
     const match = /^\/address\/(0x[0-9a-f]+)\/operand\/(-?\d+)$/i.exec(target);
     if (!match) return this.error("unsupported-target", `Cannot convert a constant at ${target}.`, 422);

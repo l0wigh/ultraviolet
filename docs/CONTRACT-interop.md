@@ -1,13 +1,12 @@
 # Contrat — Interop Ghidra (`interop`, G13)
 
-**Fait foi** pour les sous-agents A (Java), B (service), C (web). Moteur : **ghidra**. Rizin : `422 unsupported-for-engine` partout (y compris l'import `.gzf`).
+**Fait foi** pour les sous-agents A (Java), B (service), C (web). Moteur : **ghidra**.
 Textes d'erreur et d'interface en anglais simple, sans nom interne (pas de « session », « epoch », « SARIF » sauf le libellé de menu imposé ci-dessous).
-Famille `CAPABILITIES.interop` : ghidra `["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]`, rizin `[]`.
+Famille `CAPABILITIES.interop` : ghidra `["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]`.
 
 ## 1. Import d'une archive `.gzf` — `POST /api/uv/projects`
 
 Même route multipart que G5/G11. Le fichier est une archive Ghidra si son **nom** finit par `.gzf` (insensible à la casse).
-- `engine` absent ou `rizin` avec un `.gzf` → `422 unsupported-for-engine`, message « Ghidra archives need the Ghidra engine. ».
 - `engine=ghidra` : les champs `analysis`, `analyzers`, `language`, `compiler`, `loader`, `baseAddress` sont **ignorés** (pas d'erreur) ; la validation de `analysis` reste faite.
 - Réponse `201` habituelle (`status: "queued"`), `name` = nom du fichier envoyé (`prog.gzf`). Le projet porte `source: "gzf"` (champ ajouté à `Project` et à la vue `GET /projects[/:id]` ; absent pour les autres).
 - Le fichier est écrit tel quel dans le dossier du projet. L'import headless est : `analyzeHeadless <gprDir> uv -scriptPath <scripts> -import <fichier.gzf> -noanalysis -postScript ExportModel.java <model.json> <EXPORT_SKIP_DECOMPILE>`
@@ -17,7 +16,7 @@ Même route multipart que G5/G11. Le fichier est une archive Ghidra si son **nom
 
 ## 2. Export — `GET /api/uv/projects/:id/export?format=gzf|sarif|c`
 
-Projet Ghidra `ready` (sinon `409 project-not-ready`). `format` absent ou inconnu → `400 invalid-format`. Projet inconnu → `404 project-not-found`. Rizin → `422 unsupported-for-engine`.
+Projet Ghidra `ready` (sinon `409 project-not-ready`). `format` absent ou inconnu → `400 invalid-format`. Projet inconnu → `404 project-not-found`.
 L'export lit l'état courant (modifications non perdues : la session sauvegarde d'abord si elle est ouverte ; sinon le service ouvre la session pour la requête).
 Une analyse ou un script en cours (`analysis-running`, `script-running`) → `409` du même code (l'export lit un état incohérent).
 
@@ -51,7 +50,7 @@ Adresses/chemins : absolus, dans le conteneur. Erreurs : `{ok:false, error:{code
 ## 5. Interface — web (C)
 
 Référence : pas de maquette ; **règles du plan** : anglais simple, pas de majuscules espacées, aucune couleur nouvelle (tokens existants), pas de champ fichier natif visible (bouton de l'app + `<input type="file" hidden>`), cases à cocher `h-3 w-3 accent-[var(--color-uv-solid)]`.
-- **Accueil** (carte « New analysis », qui défile) : le sélecteur de fichier accepte `.gzf` (en plus de ce qu'il accepte). Quand le fichier choisi finit par `.gzf` : moteur forcé à Ghidra, options avancées masquées, texte d'aide « Ghidra archive: names, comments and types are restored without a new analysis. ». Rizin sélectionné + `.gzf` : l'envoi est bloqué avec « Ghidra archives need the Ghidra engine. ».
+- **Accueil** (carte « New analysis », qui défile) : le sélecteur de fichier accepte `.gzf` (en plus de ce qu'il accepte). Quand le fichier choisi finit par `.gzf` : options avancées masquées, texte d'aide « Ghidra archive: names, comments and types are restored without a new analysis. ».
 - **Workspace** : bouton **Export** dans le haut de l'écran (près d'`Analysis` / `Scripts`), visible si `interop` est déclarée. Menu :
   1. `Ghidra archive (.gzf)` — télécharge `<nom>.gzf`
   2. `Annotations (SARIF)` — télécharge `<nom>.sarif`
@@ -64,6 +63,6 @@ Référence : pas de maquette ; **règles du plan** : anglais simple, pas de maj
 
 ## 6. Tests exigés
 
-- Service (B) : `service/test/ghidra-interop-routes.test.ts` (session simulée comme `ghidra-analysis-routes.test.ts`) : les 3 formats (en-têtes, nom de fichier, 409/404/400/422), import SARIF (200 + epoch +1, erreurs, garde), import `.gzf` (args `analyzeHeadless` : pas d'analyse, pas de `SetFull…`, `source: "gzf"`, `invalid-gzf`), Rizin 422 partout, capacités.
-- Web (C) : composants du menu Export, import SARIF (confirmation), Home `.gzf` (moteur forcé, hint, blocage Rizin).
+- Service (B) : `service/test/ghidra-interop-routes.test.ts` (session simulée comme `ghidra-analysis-routes.test.ts`) : les 3 formats (en-têtes, nom de fichier, 409/404/400/422), import SARIF (200 + epoch +1, erreurs, garde), import `.gzf` (args `analyzeHeadless` : pas d'analyse, pas de `SetFull…`, `source: "gzf"`, `invalid-gzf`), capacités.
+- Web (C) : composants du menu Export, import SARIF (confirmation), Home `.gzf` (hint).
 - IT : `service/test/ghidra-interop.it.test.ts` (Orion, après intégration).

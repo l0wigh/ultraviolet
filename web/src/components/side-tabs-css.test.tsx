@@ -1,5 +1,5 @@
 /**
- * Rail d'onglets de la barre latérale : une ligne, 7 onglets, icônes SVG maison.
+ * Rail d'onglets de la barre latérale : une ligne, 9 onglets, icônes SVG maison.
  * jsdom ne calcule pas la mise en page : l'absence de débordement réel est
  * vérifiée dans un navigateur (Playwright), ici le DOM et les classes.
  */
@@ -50,10 +50,10 @@ function renderPanel() {
   );
 }
 
-const NAMES = ["Functions", "Imports", "Strings", "Names", "Exports", "Segments", "Patches"];
+const NAMES = ["Functions", "Imports", "Strings", "Names", "Exports", "Segments", "Patches", "Types", "Bookmarks"];
 
 describe("rail d'onglets de la barre latérale", () => {
-  it("affiche 7 onglets sur une ligne, chacun avec un svg et un aria-label", async () => {
+  it("affiche 9 onglets sur une ligne, chacun avec un svg et un aria-label", async () => {
     const { container } = renderPanel();
     const rail = await waitFor(() => {
       const found = container.querySelector<HTMLElement>("[data-side-tabs]");
@@ -61,7 +61,7 @@ describe("rail d'onglets de la barre latérale", () => {
       return found!;
     });
     const tabs = Array.from(rail.querySelectorAll<HTMLButtonElement>("button"));
-    expect(tabs).toHaveLength(7);
+    expect(tabs).toHaveLength(9);
     tabs.forEach((button, index) => {
       expect(button.querySelector("svg")).toBeTruthy();
       const svg = button.querySelector("svg")!;

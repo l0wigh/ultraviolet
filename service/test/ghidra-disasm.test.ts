@@ -1,7 +1,7 @@
 /**
  * Partie A — tokenisation du désassemblage Ghidra (bloc `uv-ghidra-color-1`).
  *
- * L'interface réutilise `RizinWorkspace`, qui colore les opérandes à partir de
+ * L'interface (`CodeWorkspace`) colore les opérandes à partir de
  * `instruction.tokens` (`asm.mnemonic`, `asm.register`, `asm.immediate-value`,
  * `asm.label`…). Le service Ghidra ne fournissait que `mnemonic` + `operands` :
  * ces tests verrouillent la tokenisation et l'invariant de reconstruction.

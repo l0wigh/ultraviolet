@@ -9,7 +9,7 @@
  * | text (C service + Java), partial        | text                       |
  * | motifs, paramètres, erreurs 400/409/422 | validation et erreurs      |
  * | curseur, plafond, cache                 | pagination et cache        |
- * | GET inchangé, POST sans mode, rizin     | historique, rizin          |
+ * | GET inchangé, POST sans mode            | historique, capacités      |
  * | fonctions pures                         | logique pure               |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -31,7 +31,6 @@ import {
 	type SearchRequest,
 } from "../src/engines/ghidra-search";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -174,7 +173,7 @@ async function ghidra(options: { open?: boolean; pending?: boolean } = {}) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(sessionFile)} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -620,7 +619,7 @@ describe("pagination et cache", () => {
 	});
 });
 
-describe("historique, rizin, capacités", () => {
+describe("historique, capacités", () => {
 	test("GET /api/uv/search inchangé ; POST sans mode = même réponse", async () => {
 		const h = await ghidra({ pending: false });
 		const viaGet = await h.get("/api/uv/search?q=needle&limit=2");
@@ -644,43 +643,11 @@ describe("historique, rizin, capacités", () => {
 		expect(h.searchCalls()).toEqual([]);
 	});
 
-	test("CAPABILITIES : famille search, ghidra = les 5 modes, rizin vide ; la route la publie", async () => {
+	test("CAPABILITIES : famille search, ghidra = les 5 modes ; la route la publie", async () => {
 		expect(CAPABILITIES.ghidra.search).toEqual(["bytes", "instruction", "scalar", "text", "strings"]);
-		expect(CAPABILITIES.rizin.search).toEqual([]);
 		const h = await ghidra();
 		const response = await h.get("/api/uv/capabilities");
 		expect(response.body.actions.search).toEqual(["bytes", "instruction", "scalar", "text", "strings"]);
-	});
-
-	test("projet rizin → 422 unsupported-for-engine sur tout POST avec mode ; sans mode = recherche historique", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		await harness.service.shutdown();
-		const service = new UltravioletService({
-			rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-search-rizin-")), [{ offset: 0x404870, name: "strlen_2", size: 0x1d0 }]),
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-		});
-		closers.push(async () => {
-			await service.shutdown();
-			rmSync(harness.dir, { recursive: true, force: true });
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		const { id } = (await (await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "srch", "rizin"))).json()) as { id: string };
-		await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-		await service.open(id);
-		const post = async (body: unknown) => {
-			const response = await app.fetch(new Request("http://127.0.0.1:7777/api/uv/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
-			return { status: response.status, body: (await response.json()) as Json };
-		};
-		for (const mode of ["bytes", "instruction", "scalar", "text", "strings"]) {
-			expect(errorOf(await post({ mode, query: "90" })), mode).toEqual([422, "unsupported-for-engine"]);
-		}
-		expect(errorOf(await post({ mode: "bogus", query: "" }))).toEqual([422, "unsupported-for-engine"]);
-		const historic = await post({ query: "strlen" });
-		expect(historic.status).toBe(200);
-		expect(historic.body.engine).toBe("rizin");
 	});
 });
 

@@ -102,7 +102,7 @@ export interface UseBookmarks {
 const errorText = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
 /**
- * @param enabled `false` (Rizin, capacité absente, démo) : aucune requête, aucun signet.
+ * @param enabled `false` (capacité absente, démo) : aucune requête, aucun signet.
  * @param epochToken change à chaque projet / epoch : relit la liste.
  */
 export function useBookmarks(enabled: boolean, epochToken: string | number = 0): UseBookmarks {

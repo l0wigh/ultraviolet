@@ -15,7 +15,7 @@
  * | POST /functions/<id>/frame                  | function.frameEdit                   | POST …/frame                     |
  * | undo / redo des entrées ci-dessus           | function.set / frameEdit restore     | undo / redo                      |
  * | GET /types/target                           | types.targetType                     | GET /api/uv/types/target         |
- * | CAPABILITIES                                | —                                    | capacités et projet rizin        |
+ * | CAPABILITIES                                | —                                    | capacités et projet absent       |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,7 +24,6 @@ import { join } from "node:path";
 import { createApp } from "../src/app";
 import { CAPABILITIES } from "../src/capabilities";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
 
 type App = ReturnType<typeof createApp>;
 type Json = Record<string, any>;
@@ -96,7 +95,7 @@ async function ghidra(options: { open?: boolean } = {}) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(join(import.meta.dir, "fake-ghidra-session.ts"))} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -197,7 +196,7 @@ describe("POST /api/uv/edits (attributs)", () => {
 		expect([after.canUndo, after.undo.length, after.epoch]).toEqual([false, 0, state.epoch]);
 	});
 
-	test("noreturn déjà noreturn → 409 already-noreturn ; clear-noreturn sans noreturn → 409 not-noreturn (comme Rizin)", async () => {
+	test("noreturn déjà noreturn → 409 already-noreturn ; clear-noreturn sans noreturn → 409 not-noreturn", async () => {
 		const h = await ghidra();
 		expect(errorOf(await h.edit("clear-noreturn", FN))).toEqual([409, "not-noreturn"]);
 		await h.edit("noreturn", FN);
@@ -469,16 +468,13 @@ describe("GET /api/uv/types/target", () => {
 	});
 });
 
-describe("capacités et projet rizin ou absent", () => {
-	test("CAPABILITIES.ghidra : function (13 actions) et type + target-type ; rizin inchangé", () => {
+describe("capacités et projet absent", () => {
+	test("CAPABILITIES.ghidra : function (13 actions) et type + target-type", () => {
 		expect(CAPABILITIES.ghidra.function).toEqual([
 			"rename", "comment", "signature", "create-function", "delete-function",
 			"set-cc", "noreturn", "clear-noreturn", "inline", "varargs", "attributes", "frame", "edit-frame",
 		]);
 		expect(CAPABILITIES.ghidra.type).toContain("target-type");
-		for (const action of ["inline", "varargs", "attributes", "frame", "edit-frame"]) expect(CAPABILITIES.rizin.function).not.toContain(action);
-		expect(CAPABILITIES.rizin.type).not.toContain("target-type");
-		expect(CAPABILITIES.rizin.function).toEqual(expect.arrayContaining(["set-cc", "noreturn", "clear-noreturn", "info"]));
 	});
 
 	test("aucun projet actif → 409 no-active-project sur chaque route G7", async () => {
@@ -490,39 +486,5 @@ describe("capacités et projet rizin ou absent", () => {
 			await h.get("/api/uv/types/target?target=/address/0x406e80"),
 		];
 		for (const result of results) expect(errorOf(result)).toEqual([409, "no-active-project"]);
-	});
-
-	test("projet rizin → 422 unsupported-for-engine sur attributes, frame (GET, POST), types/target, et sur inline / varargs ; set-cc rizin reste accepté", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		await harness.service.shutdown();
-		const service = new UltravioletService({
-			rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-fn-rizin-")), [{ offset: 0x404870, name: "strlen_2", size: 0x1d0 }]),
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-		});
-		closers.push(async () => {
-			await service.shutdown();
-			rmSync(harness.dir, { recursive: true, force: true });
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		const { id } = (await (await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "fn", "rizin"))).json()) as { id: string };
-		await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-		await service.open(id);
-		const c = client(app);
-		const results = [
-			await c.get(attrUrl("0x404870")),
-			await c.get(frameUrl("0x404870")),
-			await c.post(frameUrl("0x404870"), { action: "delete", offset: -8 }),
-			await c.get("/api/uv/types/target?target=/address/0x404870"),
-			await c.edit("inline", "/function/0x404870", "true"),
-			await c.edit("varargs", "/function/0x404870", "true"),
-		];
-		for (const result of results) expect(errorOf(result)).toEqual([422, "unsupported-for-engine"]);
-		const rizin = await c.edit("noreturn", "/function/0x404870");
-		expect(rizin.status).toBe(200);
-		expect(rizin.body).toMatchObject({ engine: "rizin", canUndo: true });
-		expect(rizin.body.undo.at(-1)).toMatchObject({ action: "noreturn", target: "/function/0x404870" });
 	});
 });

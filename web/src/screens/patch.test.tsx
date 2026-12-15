@@ -24,13 +24,13 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin", id = "p1") => ({
+const project = (id = "p1") => ({
   id,
   name: "revchall",
   size: 4096,
   sha256: "f".repeat(64),
   status: "ready" as const,
-  engine,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -48,9 +48,9 @@ const patch: Patch = {
 };
 
 /** Ouvre le projet et l'onglet Disassembly, puis le listing à 0x10017c0. */
-async function openListing(engine: "ghidra" | "rizin" = "ghidra", patches: Patch[] = []) {
+async function openListing(patches: Patch[] = []) {
   const service = new FakeService({
-    projects: [project(engine)],
+    projects: [project()],
     functionCount: 2,
     patches,
     resolveTo: { "0x10017c0": { kind: "data", address: "0x10017c0" } },
@@ -72,7 +72,7 @@ async function openListing(engine: "ghidra" | "rizin" = "ghidra", patches: Patch
 
 /** Ouvre le projet puis l'onglet **Disassembly** (désassemblage de fonction). */
 async function openDisasmTab(patches: Patch[] = []) {
-  const service = new FakeService({ projects: [project("ghidra")], functionCount: 2, patches }).install();
+  const service = new FakeService({ projects: [project()], functionCount: 2, patches }).install();
   fake = service;
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -157,7 +157,7 @@ it("l'éditeur d'assembleur affiche l'aperçu dryRun du service", async () => {
     expect(preview?.textContent).toContain("31 c0 c3");
     expect(preview?.textContent).toContain("(3 bytes)");
   });
-  // rizin encode au plus court : le complément NOP est signalé
+  // l'assembleur encode au plus court : le complément NOP est signalé
   await waitFor(() =>
     expect(view.container.querySelector("[data-patch-overwritten]")?.textContent).toContain("NOP"),
   );
@@ -188,7 +188,7 @@ it("patchAt couvre la plage address → address + patched.length/2", () => {
 });
 
 it("une ligne patchée porte la classe uv-patched et son title", async () => {
-  const { view } = await openListing("ghidra", [{ ...patch, address: "0x10017c0", offset: 0x7c0 }]);
+  const { view } = await openListing([{ ...patch, address: "0x10017c0", offset: 0x7c0 }]);
   await waitFor(() => {
     const marked = view.container.querySelector('[data-uv-patched="true"]') as HTMLElement | null;
     expect(marked?.className).toContain("uv-patched");
@@ -199,7 +199,7 @@ it("une ligne patchée porte la classe uv-patched et son title", async () => {
 /* --- P4.4 onglet Patches -------------------------------------------------- */
 
 it("l'onglet Patches liste, révoque et expose les exports", async () => {
-  const { service, view, user } = await openListing("ghidra", [patch]);
+  const { service, view, user } = await openListing([patch]);
 
   await user.click(screen.getByRole("button", { name: /^patches/i }));
   const row = await waitFor(() => {
@@ -226,7 +226,7 @@ it("l'onglet Patches liste, révoque et expose les exports", async () => {
   view.unmount();
   fake?.uninstall();
   window.localStorage.clear();
-  const second = await openListing("ghidra", [patch]);
+  const second = await openListing([patch]);
   await second.user.click(screen.getByRole("button", { name: /^patches/i }));
   await waitFor(() => expect(second.view.container.querySelector("[data-patch-row]")).toBeTruthy());
   await second.user.click(screen.getByRole("button", { name: "Revert all" }));
@@ -279,7 +279,7 @@ it("une instruction patchée est surlignée dans le désassemblage", async () =>
 
 it("seuls les octets du patch sont surlignés dans le Hex", async () => {
   // deux octets patchés à l'offset 2 (le Hex affiche les offsets du fichier)
-  const { view, user } = await openListing("ghidra", [{ ...patch, address: "0x1000002", offset: 2, patched: "9090" }]);
+  const { view, user } = await openListing([{ ...patch, address: "0x1000002", offset: 2, patched: "9090" }]);
   await user.click(screen.getByRole("button", { name: "Hex" }));
 
   const marked = await waitFor(() => {
@@ -360,7 +360,7 @@ it("l'éditeur est rendu au-dessus de la liste, avec une hauteur naturelle", asy
 });
 
 it("l'onglet Patches a son propre libellé de filtre", async () => {
-  const { view, user } = await openListing("ghidra", [patch]);
+  const { view, user } = await openListing([patch]);
   await user.click(screen.getByRole("button", { name: /^patches/i }));
   await waitFor(() => expect(view.container.querySelector("[data-patch-row]")).toBeTruthy());
   expect(screen.getByPlaceholderText("Filter patches")).toBeTruthy();
@@ -368,7 +368,7 @@ it("l'onglet Patches a son propre libellé de filtre", async () => {
 });
 
 it("une ligne patchée garde un glyphe ambre, y compris sélectionnée", async () => {
-  const { view } = await openListing("ghidra", [{ ...patch, address: "0x10017c0", offset: 0x7c0 }]);
+  const { view } = await openListing([{ ...patch, address: "0x10017c0", offset: 0x7c0 }]);
   const row = await waitFor(() => {
     const element = view.container.querySelector('[data-linear-row="0x10017c0"]') as HTMLElement | null;
     expect(element).toBeTruthy();

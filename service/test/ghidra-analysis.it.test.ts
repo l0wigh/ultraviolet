@@ -64,7 +64,7 @@ describe.skipIf(!IT)("G11 — contrôle de l'analyse sur un vrai Ghidra (hello-x
 	const decompiled = async (name: string): Promise<string> => {
 		const fn = (await functions()).find((entry) => entry.name === name);
 		expect(fn).toBeDefined();
-		const out = await json(`/api/uv/rz/decompile?function=${encodeURIComponent(fn!.id)}`);
+		const out = await json(`/api/uv/code/decompile?function=${encodeURIComponent(fn!.id)}`);
 		expect(out.status).toBe(200);
 		return out.body.code as string;
 	};
@@ -173,7 +173,7 @@ describe.skipIf(!IT)("G11 — contrôle de l'analyse sur un vrai Ghidra (hello-x
 			const write = await post("/api/uv/edits", { action: "rename", target: fns[0]!.id, value: "should_not_land" });
 			expect(write.status).toBe(409);
 			expect(write.body.error?.code ?? write.body.code).toBe("analysis-running");
-			expect((await call(`/api/uv/rz/decompile?function=${encodeURIComponent(fns[0]!.id)}`)).status).toBe(200);
+			expect((await call(`/api/uv/code/decompile?function=${encodeURIComponent(fns[0]!.id)}`)).status).toBe(200);
 		}
 		const seen = await waitDone();
 		console.error(`[it] états : ${[first1.state, ...seen.map((s) => s.state)].join(" → ")} ; message « ${seen.at(-1)!.message} »`);

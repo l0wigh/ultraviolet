@@ -311,14 +311,14 @@ revchall
 mode fonction isolée sur PE, **n'ont donc pas été mesurés** : à faire quand une fixture PE sera
 fournie (D2 : PE en mode fonction isolée seulement).
 
-## E0.9 — ESIL en comparaison
+## E0.9 — ESIL (émulateur de l'ancien moteur) en comparaison
 
 ```console
-$ rizin -q0 -B 0x1000000 -e scr.color=0 -c 'aeim' -c 'aeip' -c 'aes 200' -c 'ar rip' revchall
+$ <ancien moteur> -q0 -B 0x1000000 -e scr.color=0 -c 'aeim' -c 'aeip' -c 'aes 200' -c 'ar rip' revchall
 ERROR: core: failed esil analysis at 0x010019f2
 rip = 0x00000000010019f2
 
-$ timeout 20 rizin -q0 -B 0x1000000 -e scr.color=0 -c 'aeim' -c 'aeip' -c 'aesu 0x1001846' -c 'ar rip' revchall
+$ timeout 20 <ancien moteur> -q0 -B 0x1000000 -e scr.color=0 -c 'aeim' -c 'aeip' -c 'aesu 0x1001846' -c 'ar rip' revchall
 (exit=124, aucun affichage : boucle jusqu'au timeout)
 ```
 

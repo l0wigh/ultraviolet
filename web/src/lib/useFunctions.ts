@@ -1,6 +1,6 @@
 /**
  * Liste des fonctions du projet ouvert, lue sur l'index du service
- * (`GET /api/uv/index/functions`, servi pour rizin et Ghidra).
+ * (`GET /api/uv/index/functions`, servi par le moteur Ghidra).
  *
  * `reload()` force une relecture : après une édition, l'epoch change et les noms
  * de fonctions ont pu changer. L'epoch sert aussi de jeton de cache aux vues.

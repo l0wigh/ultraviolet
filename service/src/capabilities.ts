@@ -1,5 +1,5 @@
 /**
- * Capacités par moteur : **le seul endroit** qui dit ce que Rizin et Ghidra savent faire
+ * Capacités par moteur : **le seul endroit** qui dit ce que Ghidra sait faire
  * (G3, `docs/CONTRACT-capabilities.md`).
  *
  * Trois lecteurs, une seule source :
@@ -22,35 +22,9 @@ export type CapabilityFamily = "function" | "local-variable" | "global" | "segme
 export type EngineCapabilities = Record<CapabilityFamily, readonly string[]>;
 
 export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabilities>>> = {
-	rizin: {
-		// `info` : `GET /api/uv/rizin/function` (attributs, convention d'appel, noreturn)
-		function: ["rename", "comment", "signature", "create-function", "delete-function", "set-cc", "noreturn", "clear-noreturn", "info"],
-		"local-variable": ["rename", "retype"],
-		global: ["create-global", "convert-global", "rename-global", "retype-global", "delete-global", "rename-flag"],
-		segment: [],
-		address: ["comment", "undefine", "define-data", "define-string"],
-		// `info` : `GET /api/uv/rizin/type` (déclaration, usages)
-		type: ["create-type", "edit-type", "delete-type", "info"],
-		// `options` : `GET` et `PUT /api/uv/rizin/options`
-		decompiler: ["options"],
-		// `uv` : langage uv ; `native` : commandes rizin gardées (`rz …`) ; `rz` : le mode `rz>`
-		command: ["uv", "native", "rz"],
-		// G9 : arbre, bookmarks, références manuelles et types de commentaire sont propres à Ghidra.
-		symbols: [],
-		// G10 : la recherche multi-modes (`POST /api/uv/search` avec `mode`) est propre à Ghidra ; le `GET` historique reste commun.
-		search: [],
-		// G11 (`docs/CONTRACT-analysis.md`) : contrôle de l'analyse, propre à Ghidra.
-		analysis: [],
-		// G12 (`docs/CONTRACT-scripts.md`) : scripts Ghidra, propres à Ghidra.
-		scripts: [],
-		// G13 (`docs/CONTRACT-interop.md`) : archives `.gzf`, export `gzf` / SARIF / C, import SARIF — propres à Ghidra.
-		interop: [],
-		// G14 (`docs/CONTRACT-diff.md`) : diff de versions (Version Tracking), propre à Ghidra.
-		diff: [],
-	},
 	ghidra: {
 		// G7 (`docs/CONTRACT-function-attrs.md`) : attributs (`set-cc`…`varargs`), `GET …/functions/<id>/attributes`,
-		// `GET` et `POST …/functions/<id>/frame` (`frame`, `edit-frame`). Pas de `info` : c'est `rizin/function`.
+		// `GET` et `POST …/functions/<id>/frame` (`frame`, `edit-frame`).
 		function: [
 			"rename",
 			"comment",
@@ -74,9 +48,9 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 		segment: ["rename"],
 		// G8 : `convert` / `equate` sur un opérande scalaire, `call-override` sur une instruction d'appel.
 		address: ["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override", "create-name", "delete-name", "rename-flag"],
-		// Data Type Manager (G6, `docs/CONTRACT-types.md`) : pas de `info` (`GET /api/uv/rizin/type` est propre à Rizin)
+		// Data Type Manager (G6, `docs/CONTRACT-types.md`) : pas de `info`
 		type: ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives", "target-type"],
-		// G8 : `GET` et `PUT /api/uv/decompiler/options`, `GET /api/uv/decompile/slice`. `rizin/options` reste propre à Rizin.
+		// G8 : `GET` et `PUT /api/uv/decompiler/options`, `GET /api/uv/decompile/slice`.
 		decompiler: ["options", "slice"],
 		command: ["uv"],
 		// G9 (`docs/CONTRACT-symbols.md`) : `GET /symbols/tree`, `GET`/`POST`/`DELETE /bookmarks`, `POST`/`DELETE /references`,
@@ -99,7 +73,7 @@ export const CAPABILITIES: Readonly<Record<EngineName, Readonly<EngineCapabiliti
 /**
  * Famille `emulator` (G5) : l'émulateur (Qiling) et l'onglet Debug ne savent faire que de l'**x86**.
  * Elle dépend du **langage du projet**, pas du moteur, donc elle n'est pas dans `CAPABILITIES` :
- *  - langage inconnu (projet rizin, projet ghidra d'avant G5 sans modèle lisible) : famille **absente**,
+ *  - langage inconnu (projet ghidra d'avant G5 sans modèle lisible) : famille **absente**,
  *    l'interface ne masque rien (`canDoIfDeclared`) ;
  *  - langage `x86:…` : `emulator: ["debug"]` ;
  *  - tout autre langage (`ARM:…`, `AARCH64:…`, `MIPS:…`) : `emulator: []`, le Debug se masque.

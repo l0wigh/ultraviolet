@@ -7,8 +7,8 @@
  *  - une entrée douteuse n'est pas mise : l'absence vaut mieux qu'une erreur ;
  *  - les alias de condition (`jnz`/`jne`, `jae`/`jnb`/`jnc`…) partagent la même
  *    description, et `setcc`/`cmovcc` reprennent la condition correspondante ;
- *  - le texte vient de trois moteurs : Ghidra écrit en MAJUSCULES, rizin en
- *    minuscules, le PTML préfixe la ligne par un helper (`fn_0x…:Code_x86_64`).
+ *  - le texte vient de plusieurs sources : Ghidra écrit en MAJUSCULES, le
+ *    PTML préfixe la ligne par un helper (`fn_0x…:Code_x86_64`).
  */
 
 export interface MnemonicExplanation {

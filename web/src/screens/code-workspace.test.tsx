@@ -1,8 +1,8 @@
 /**
- * Régression : le C d'un projet Rizin doit s'afficher à travers `Workspace`
- * (barre d'onglets unique), et pas seulement quand `RizinWorkspace` est monté
- * seul. On s'appuie sur les fixtures réelles `rz-decompile-main.json` et
- * `rz-disasm-main.json` du contrat.
+ * Régression : le C d'un projet doit s'afficher à travers `Workspace`
+ * (barre d'onglets unique), et pas seulement quand `CodeWorkspace` est monté
+ * seul. On s'appuie sur les fixtures réelles `decompile-main.json` et
+ * `disasm-main.json` du contrat.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,7 +10,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Workspace } from "./Workspace";
-import type { RizinSource } from "../api/rizin";
+import type { CodeSource } from "../api/code";
 import type { FunctionSummary } from "../api/types";
 import { parseDisasmRows } from "../lib/disasm";
 
@@ -25,9 +25,9 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-const DECOMPILE = JSON.parse(readFileSync(resolve(__dirname, "../test/fixtures/rizin/rz-decompile-main.json"), "utf8"));
+const DECOMPILE = JSON.parse(readFileSync(resolve(__dirname, "../test/fixtures/code/decompile-main.json"), "utf8"));
 const CSS = readFileSync(resolve(__dirname, "../index.css"), "utf8");
-const DISASM = JSON.parse(readFileSync(resolve(__dirname, "../test/fixtures/rizin/rz-disasm-main.json"), "utf8"));
+const DISASM = JSON.parse(readFileSync(resolve(__dirname, "../test/fixtures/code/disasm-main.json"), "utf8"));
 
 /**
  * Troncature du désassemblage pour les tests d'enchaînement : la fixture
@@ -49,7 +49,7 @@ const DISASM_HEAD = { ...DISASM, instructions: (DISASM.instructions as unknown[]
 
 const FUNCTION_ID = "/function/0x404d10:Code_x86_64";
 
-const rizin: RizinSource = {
+const codeSource: CodeSource = {
   disasm: async () => DISASM_HEAD,
   decompile: async () => DECOMPILE_HEAD,
   comment: async (address, text) => ({ address, text }),
@@ -58,13 +58,12 @@ const rizin: RizinSource = {
 
 const functions = [{ id: FUNCTION_ID, name: "main", address: "0x404d10" } as unknown as FunctionSummary];
 
-function renderRizin() {
+function renderCode() {
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
-      rizin={rizin}
+      source={codeSource}
       functions={functions}
       selectedId={FUNCTION_ID}
       status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}
@@ -78,14 +77,14 @@ function renderRizin() {
 }
 
 it("affiche le C décompilé par l'onglet de Workspace", async () => {
-  const { view, user } = renderRizin();
+  const { view, user } = renderCode();
 
   await user.click(screen.getByRole("button", { name: "C" }));
   await waitFor(() => expect(view.container.textContent ?? "").toContain("WARNING: Variable defined"));
 });
 
 it("Tab depuis Disassembly ouvre le C sur la ligne de l'instruction", async () => {
-  const { view, user } = renderRizin();
+  const { view, user } = renderCode();
 
   // 1. le C est chargé une première fois (état réel : `decompiled` en mémoire)
   await user.click(screen.getByRole("button", { name: "C" }));
@@ -108,27 +107,26 @@ it("Tab depuis Disassembly ouvre le C sur la ligne de l'instruction", async () =
 });
 
 it("le split affiche le C et le désassemblage de la même fonction", async () => {
-  const { view, user } = renderRizin();
+  const { view, user } = renderCode();
 
   await user.click(screen.getByRole("button", { name: "Split" }));
-  await waitFor(() => expect(view.container.querySelector('[aria-label="Rizin C"]')).toBeTruthy());
+  await waitFor(() => expect(view.container.querySelector('[aria-label="Decompiled C"]')).toBeTruthy());
   await waitFor(() =>
-    expect(view.container.querySelector('[aria-label="Rizin C"]')!.textContent ?? "").toContain("WARNING: Variable defined"),
+    expect(view.container.querySelector('[aria-label="Decompiled C"]')!.textContent ?? "").toContain("WARNING: Variable defined"),
   );
-  expect(view.container.querySelector('[aria-label="Rizin disassembly"]')!.textContent ?? "").toContain("endbr64");
+  expect(view.container.querySelector('[aria-label="Disassembly"]')!.textContent ?? "").toContain("endbr64");
 });
 
 it("accepte un C dont la fonction est nommée sans suffixe d'architecture", async () => {
-  const shortName: RizinSource = {
-    ...rizin,
+  const shortName: CodeSource = {
+    ...codeSource,
     // le service peut répondre `/function/0x404d10` là où l'index donne le suffixe
     decompile: async () => ({ ...DECOMPILE, function: "/function/0x404d10" }),
   };
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
-      rizin={shortName}
+      source={shortName}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
@@ -145,13 +143,13 @@ it("accepte un C dont la fonction est nommée sans suffixe d'architecture", asyn
 });
 
 it("les lignes du C ne sont pas dissoutes par la règle PTML (vrai index.css)", async () => {
-  document.getElementById("rizin-css")?.remove();
+  document.getElementById("code-css")?.remove();
   const style = document.createElement("style");
-  style.id = "rizin-css";
+  style.id = "code-css";
   style.textContent = CSS;
   document.head.appendChild(style);
 
-  const { view, user } = renderRizin();
+  const { view, user } = renderCode();
   await user.click(screen.getByRole("button", { name: "C" }));
   const line = await waitFor(() => {
     const element = view.container.querySelector("[data-c-line]") as HTMLElement | null;
@@ -161,13 +159,13 @@ it("les lignes du C ne sont pas dissoutes par la règle PTML (vrai index.css)", 
   // la règle `.ptml div:not([data-row]) { display: contents }` dissolvait la
   // ligne : elle garde désormais sa boîte (même leçon que `[data-row]`).
   expect(getComputedStyle(line).display).toBe("block");
-  document.getElementById("rizin-css")?.remove();
+  document.getElementById("code-css")?.remove();
 });
 
 it("n'écrit jamais un caractère deux fois, même avec des spans en double", async () => {
   const text = "iVar9 = sub_4010a0(puVar3);";
-  const doubled: RizinSource = {
-    ...rizin,
+  const doubled: CodeSource = {
+    ...codeSource,
     decompile: async () => ({
       function: FUNCTION_ID,
       code: text,
@@ -184,8 +182,7 @@ it("n'écrit jamais un caractère deux fois, même avec des spans en double", as
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
-      rizin={doubled}
+      source={doubled}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
@@ -208,12 +205,11 @@ it("n'écrit jamais un caractère deux fois, même avec des spans en double", as
 
 it("sur la fixture réelle, chaque ligne affichée est exactement la ligne du code", async () => {
   // fixture **entière** : c'est elle qui contient les 1 565 chevauchements
-  const full: RizinSource = { ...rizin, decompile: async () => DECOMPILE };
+  const full: CodeSource = { ...codeSource, decompile: async () => DECOMPILE };
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
-      rizin={full}
+      source={full}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
@@ -239,12 +235,11 @@ it("sur la fixture réelle, chaque ligne affichée est exactement la ligne du co
 });
 
 it("sur la fixture réelle, chaque instruction affiche exactement mnémonique + opérandes", async () => {
-  const full: RizinSource = { ...rizin, disasm: async () => DISASM };
+  const full: CodeSource = { ...codeSource, disasm: async () => DISASM };
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
-      rizin={full}
+      source={full}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
@@ -285,8 +280,7 @@ it("le clic sur la cible d'un appel navigue toujours", async () => {
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
-      rizin={rizin}
+      source={codeSource}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
@@ -310,12 +304,11 @@ it("le clic sur la cible d'un appel navigue toujours", async () => {
 });
 
 it("affiche les avertissements repliés, puis dépliés", async () => {
-  const withWarnings: RizinSource = { ...rizin, decompile: async () => ({ ...DECOMPILE_HEAD, warnings: ["w un", "w deux"] }) };
+  const withWarnings: CodeSource = { ...codeSource, decompile: async () => ({ ...DECOMPILE_HEAD, warnings: ["w un", "w deux"] }) };
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
-      rizin={withWarnings}
+      source={withWarnings}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
@@ -340,8 +333,8 @@ it("affiche les avertissements repliés, puis dépliés", async () => {
 });
 
 it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async () => {
-  const jumpTarget: RizinSource = {
-    ...rizin,
+  const jumpTarget: CodeSource = {
+    ...codeSource,
     disasm: async () => ({
       function: FUNCTION_ID,
       name: "main",
@@ -366,8 +359,7 @@ it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async 
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
-      rizin={jumpTarget}
+      source={jumpTarget}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
       functions={functions}
       selectedId={FUNCTION_ID}
@@ -396,7 +388,7 @@ it("un clic sur une cible de saut `bb_0x…` sélectionne l'instruction", async 
 });
 
 it("espace l'adresse et l'instruction de 8 px", async () => {
-  const { view, user } = renderRizin();
+  const { view, user } = renderCode();
   await user.click(screen.getByRole("button", { name: "ASM" }));
   const body = await waitFor(() => {
     const element = view.container.querySelector("[data-asm-body]") as HTMLElement | null;
@@ -425,13 +417,12 @@ it("rend entre l'adresse et le mnémonique un écart fixe", () => {
 
 function renderWithCalls(instructions: unknown[]) {
   const onSelect = vi.fn();
-  const source: RizinSource = { ...rizin, disasm: async () => ({ ...DISASM_HEAD, instructions }) as never };
+  const custom: CodeSource = { ...codeSource, disasm: async () => ({ ...DISASM_HEAD, instructions }) as never };
   const view = render(
     <Workspace
       projectId="p1"
-      engine="rizin"
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
-      rizin={source}
+      source={custom}
       functions={[...functions, { id: CALLEE, name: "sub__slen", address: "0x401020" } as unknown as FunctionSummary]}
       selectedId={FUNCTION_ID}
       status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "ls", epoch: 7 }}

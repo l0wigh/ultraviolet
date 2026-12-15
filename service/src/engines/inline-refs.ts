@@ -28,14 +28,14 @@ export interface InlineRef {
 export type RefResolver = (address: number) => InlineRef | null;
 
 export interface RefTables {
-	/** Chaînes connues (`izj` pour rizin, données du modèle pour ghidra). */
+	/** Chaînes connues (données du modèle). */
 	strings: ReadonlyMap<number, string>;
 	/** Symboles de données. */
 	names: ReadonlyMap<number, string>;
 	/** Entrées de fonction. */
 	functions: ReadonlyMap<number, string>;
 	/**
-	 * Drapeaux du moteur (rizin `fl`), dernier recours : c'est le **nom du flag**
+	 * Drapeaux du moteur, dernier recours : c'est le **nom du flag**
 	 * qui sert de texte (`data_10017c0`, `__libc_start_main`). Un opérande
 	 * symbolisé n'a plus d'adresse dans son texte, le flag en donne une.
 	 */
@@ -43,8 +43,8 @@ export interface RefTables {
 }
 
 /**
- * Décode un texte **déjà échappé par le moteur** (`izj` de rizin, `ExportModel`
- * de ghidra rendent `Correct! %s\n` avec un antislash et un `n`, pas un vrai
+ * Décode un texte **déjà échappé par le moteur** (`ExportModel`
+ * de ghidra rend `Correct! %s\n` avec un antislash et un `n`, pas un vrai
  * retour à la ligne). Sans ce décodage, `escapeRefText` ré-échappait et l'API
  * renvoyait `\\n` — mesuré sur `0x1001959`.
  */
@@ -105,9 +105,9 @@ const ADDRESS_IN_OPERAND = /0x([0-9a-fA-F]+)/g;
  */
 /**
  * Première adresse **résolue** d'une liste explicite (ex. `ptr` et `xrefs_from`
- * de `pdj`, que rizin a déjà calculés), puis repli sur le texte des opérandes.
- * Rizin symbolise souvent l'opérande (`qword str.password:`) : le texte ne
- * contient alors plus d'adresse, mais `ptr` la porte.
+ * déjà calculés par le moteur), puis repli sur le texte des opérandes.
+ * Un opérande symbolisé (`qword str.password:`) ne contient plus d'adresse :
+ * `ptr` la porte alors.
  */
 export function refOfAddresses(addresses: Array<number | null>, resolve: RefResolver): InlineRef | null {
 	for (const address of addresses) {
@@ -131,7 +131,7 @@ export function refOfOperands(
 		const ref = resolve(address);
 		if (ref !== null) return ref;
 	}
-	// Rizin symbolise souvent l'opérande : `qword data_10017c0`, `sub_404870`.
+	// Un opérande est souvent symbolisé : `qword data_10017c0`, `sub_404870`.
 	// Le nom du flag porte l'adresse, c'est une source déterministe.
 	for (const match of operands.matchAll(/[A-Za-z_][\w.]*/g)) {
 		const token = match[0]!;

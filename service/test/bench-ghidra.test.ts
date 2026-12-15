@@ -151,7 +151,7 @@ function startFake(options: FakeOptions = {}) {
 					code: null,
 				});
 			}
-			if (path === "/api/uv/rz/decompile" && request.method === "GET") {
+			if (path === "/api/uv/code/decompile" && request.method === "GET") {
 				await Bun.sleep(options.decompileDelay ?? 0);
 				const wanted = url.searchParams.get("function");
 				const found = FUNCTIONS.find((entry) => entry.id === wanted);
@@ -335,7 +335,7 @@ describe("bench contre le faux serveur", () => {
 
 		// C : d'abord l'ouverture de la plus grosse fonction (pas encore décompilée, avant les éditions),
 		// puis le C de la plus grosse des 20 premières, après les éditions
-		const decompile = calls.filter((call) => call.path === "/api/uv/rz/decompile");
+		const decompile = calls.filter((call) => call.path === "/api/uv/code/decompile");
 		expect(decompile).toHaveLength(2);
 		expect(decodeURIComponent(decompile[0]!.search)).toBe("?function=/function/0x104100:Code_x86_64");
 		expect(decodeURIComponent(decompile[1]!.search)).toBe("?function=/function/0x104100:Code_x86_64");
@@ -384,7 +384,7 @@ describe("bench contre le faux serveur", () => {
 		expect(stderr).toContain("type-ignored");
 		expect(fake.calls.filter((call) => call.path === "/api/uv/edits")).toHaveLength(4);
 		// seule l'ouverture de la plus grosse fonction (avant les éditions) a eu lieu : pas le C final
-		expect(fake.calls.filter((call) => call.path === "/api/uv/rz/decompile")).toHaveLength(1);
+		expect(fake.calls.filter((call) => call.path === "/api/uv/code/decompile")).toHaveLength(1);
 		expect(deletes(fake.calls)).toHaveLength(1);
 		expect(fake.projects.size).toBe(0);
 	});

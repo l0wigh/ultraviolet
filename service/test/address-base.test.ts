@@ -1,5 +1,5 @@
 /**
- * Base de chargement **par format** (bloc `rizin-6`), en un seul endroit :
+ * Base de chargement **par format** en un seul endroit :
  * `loadBase`. Trois familles, chacune prouvée sur des octets réels ou fabriqués
  * à la main :
  *  - ELF PIE (`ls`, vrai binaire du dépôt) ;
@@ -9,7 +9,7 @@
  *
  * Le défaut d'origine : `parseLoadSegments` lisait la signature « MZ » en
  * **big-endian** (`0x4d5a` au lieu de `0x5a4d`), donc aucun PE n'était reconnu,
- * `loadBase` retombait sur 0 et Rizin chargeait `sample-pe.exe` à 0 — fonctions
+ * `loadBase` retombait sur 0 et l'analyse chargeait `sample-pe.exe` à 0 — fonctions
  * à `0x1630` au lieu de `0x140001630`.
  */
 import { describe, expect, test } from "bun:test";

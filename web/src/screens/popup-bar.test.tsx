@@ -3,14 +3,14 @@
  * droit) ne doit pas faire apparaître la fine barre entre le code et la barre
  * de commande.
  *
- * Cause : l'îlot du bas de RizinWorkspace est `empty:hidden`. Les popups à
+ * Cause : l'îlot du bas de CodeWorkspace est `empty:hidden`. Les popups à
  * position fixe en étaient des enfants : dès qu'un popup s'ouvrait, l'îlot
  * n'était plus « vide », il s'affichait (2 px de bordures) et dessinait la
  * barre. Les popups doivent vivre hors de cet îlot.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import App from "../App";
 import { FakeService } from "../test/fake-service";
 
@@ -41,8 +41,8 @@ const JUMPS = [
   { address: "0x100196f", mnemonic: "nop" },
 ];
 
-async function openAsm(engine: "rizin" | "ghidra") {
-  const service = new FakeService({ projects: [{ ...project, engine }], functionCount: 2, disasmExtra: JUMPS }).install();
+async function openAsm() {
+  const service = new FakeService({ projects: [{ ...project, engine: "ghidra" as const }], functionCount: 2, disasmExtra: JUMPS }).install();
   fake = service;
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -66,9 +66,9 @@ function bottomIsland(container: HTMLElement) {
   return container.querySelector(".uv-island.empty\\:hidden") as HTMLElement | null;
 }
 
-for (const engine of ["rizin", "ghidra"] as const) {
-  it(`${engine} : l'aperçu au survol ne rend pas l'îlot du bas visible`, async () => {
-    const { view } = await openAsm(engine);
+describe("îlot du bas", () => {
+  it("l'aperçu au survol ne rend pas l'îlot du bas visible", async () => {
+    const { view } = await openAsm();
     const island = bottomIsland(view.container);
     expect(island).toBeTruthy();
     expect(island!.matches(":empty")).toBe(true);
@@ -87,8 +87,8 @@ for (const engine of ["rizin", "ghidra"] as const) {
     expect(bottomIsland(view.container)!.matches(":empty")).toBe(true);
   });
 
-  it(`${engine} : le menu du clic droit ne rend pas l'îlot du bas visible`, async () => {
-    const { view } = await openAsm(engine);
+  it("le menu du clic droit ne rend pas l'îlot du bas visible", async () => {
+    const { view } = await openAsm();
     expect(bottomIsland(view.container)!.matches(":empty")).toBe(true);
 
     fireEvent.contextMenu(row(view.container, "0x1001846")!.querySelector("[data-asm-mnemonic]") ?? row(view.container, "0x1001846")!);
@@ -96,4 +96,4 @@ for (const engine of ["rizin", "ghidra"] as const) {
     expect(bottomIsland(view.container)!.contains(document.querySelector('[role="menu"]'))).toBe(false);
     expect(bottomIsland(view.container)!.matches(":empty")).toBe(true);
   });
-}
+});

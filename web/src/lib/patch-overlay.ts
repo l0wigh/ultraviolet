@@ -1,10 +1,9 @@
 /**
  * Superpose le code **patché** aux lignes d'une vue de fonction. Les lignes
  * patchées viennent du Listing linéaire (`/disasm/linear`), qui applique déjà
- * les patchs (`wx` en `io.cache`) quel que soit le moteur : une seule source,
- * mêmes résultats sur rizin, Ghidra et l'ancien moteur.
+ * les patchs (`wx` en `io.cache`) avec une seule source de vérité.
  */
-import type { LinearLine, Patch, RzInstruction } from "../api/types";
+import type { LinearLine, Patch, CodeInstruction } from "../api/types";
 import type { DisasmRow } from "./disasm";
 import { branchKindOf } from "./branch";
 import { escapeHtml } from "./disasm";
@@ -45,8 +44,8 @@ export function overlayPatched<T extends { address: string }>(
   return [...kept, ...added].sort((a, b) => value(a.address) - value(b.address));
 }
 
-/** Ligne du Listing linéaire → instruction rizin/Ghidra. */
-export function linearToRz(line: LinearLine): RzInstruction {
+/** Ligne du Listing linéaire → instruction du service. */
+export function linearToCode(line: LinearLine): CodeInstruction {
   const [mnemonic = "", ...rest] = line.disasm.trim().split(/\s+/);
   const kind = branchKindOf(mnemonic);
   const target =

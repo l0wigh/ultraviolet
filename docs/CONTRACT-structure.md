@@ -1,19 +1,18 @@
 # Contrat — opérations structurelles (corriger l'analyse)
 
-Statut : livré côté **ghidra** (branche `feat/structure-ghidra`). rizin répond
-`422 unsupported-for-engine` pour les actions non portées, jusqu'au bloc B2.
+Statut : livré côté **ghidra** (branche `feat/structure-ghidra`).
 
 Route inchangée : `POST /api/uv/edits` `{ action, target, value }`. Cible :
 `/address/0x<hex>` (**espace d'adresses du service**, comme partout ailleurs).
 
-| action | value | effet | Ghidra | rizin |
+| action | value | effet | Ghidra |
 |---|---|---|---|
-| `create-function` | nom optionnel (`""` = nom par défaut du moteur) | désassemble si besoin puis crée une fonction | ✔ `DisassembleCommand` + `CreateFunctionCmd` | ✔ `af` (+ `afn`) |
-| `delete-function` | `""` | supprime la fonction qui commence à l'adresse | ✔ | ✔ `af-` |
-| `disassemble` | `""` | transforme les octets en code | ✔ | 422 |
-| `undefine` | `""` | retire code/données définis à l'adresse | ✔ | ✔ `C-` |
-| `define-data` | type C (`uint32_t`, `char[16]`, `struct_x`) | crée une donnée typée | ✔ | ✔ `Cd <size>` |
-| `define-string` | `""` | chaîne C terminée par 0 | ✔ | ✔ `Cs [<size>]` |
+| `create-function` | nom optionnel (`""` = nom par défaut du moteur) | désassemble si besoin puis crée une fonction | ✔ `DisassembleCommand` + `CreateFunctionCmd` |
+| `delete-function` | `""` | supprime la fonction qui commence à l'adresse | ✔ |
+| `disassemble` | `""` | transforme les octets en code | ✔ |
+| `undefine` | `""` | retire code/données définis à l'adresse | ✔ |
+| `define-data` | type C (`uint32_t`, `char[16]`, `struct_x`) | crée une donnée typée | ✔ |
+| `define-string` | `""` | chaîne C terminée par 0 | ✔ |
 
 ```json
 { "action": "create-function", "target": "/address/0x10017c0", "value": "main" }
@@ -44,7 +43,7 @@ Exemple : `create-function` sur une adresse vierge → `before: "undefined"`,
 | `already-function` | 409 | `create-function` sur une adresse qui porte déjà une fonction |
 | `not-a-function` | 409 | `delete-function` sans fonction à cette adresse |
 | `edit-not-applied` | 409 | le moteur a refusé (message du moteur dans `message`) |
-| `unsupported-for-engine` | 422 | action non portée par ce moteur (rizin en attendant B2) |
+| `unsupported-for-engine` | 422 | action non portée par le moteur |
 | `unsupported-target` | 422 | action inconnue |
 
 ## Historique

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createApp } from "../src/app";
 import { parseCommand } from "../src/command/parse";
 import { completeUv } from "../src/command/complete";
-import { pcSymbolFor, PC_SYMBOL_FALLBACK, symbolsFromRizin } from "../src/emu/names";
+import { pcSymbolFor, PC_SYMBOL_FALLBACK, symbolsFromGhidra } from "../src/emu/names";
 import { parseValue } from "../src/emu/values";
 import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
@@ -42,11 +42,11 @@ async function context(env: Record<string, string> = {}): Promise<Ctx> {
 			commandTimeoutMs: 5_000,
 			stateTimeoutMs: 150,
 		},
-		emuSymbols: async () => symbolsFromRizin([{ address: 0x10017c0, name: "main", size: 0x200 }]),
+		emuSymbols: async () => symbolsFromGhidra([{ entry: "010017c0", name: "main", size: 0x200 }], (address) => address),
 	});
 	const service = harness.service;
 	const app = createApp(service, join(harness.dir, "web"));
-	const created = await service.create(uploadRequest(BINARY, "sample", "rizin"));
+	const created = await service.create(uploadRequest(BINARY, "sample"));
 	const body = (await created.json()) as { id: string };
 	await waitFor(async () => {
 		const project = (await (await service.get(body.id)).json()) as { status: string };
@@ -89,7 +89,7 @@ describe("parsing de `emu …`", () => {
 	];
 	for (const [line, expected] of cases) {
 		test(`"${line}"`, () => {
-			const parsed = parseCommand(line, "uv");
+			const parsed = parseCommand(line);
 			expect(parsed.ok).toBe(true);
 			if (!parsed.ok) return;
 			expect(parsed.command.kind).toBe("emu");
@@ -98,13 +98,13 @@ describe("parsing de `emu …`", () => {
 	}
 
 	test("un verbe inconnu est refusé avec l'usage", () => {
-		const parsed = parseCommand("emu danse", "uv");
+		const parsed = parseCommand("emu danse");
 		expect(parsed.ok).toBe(false);
 		if (!parsed.ok) expect(parsed.message).toContain("emu");
 	});
 
 	test("`emu bp` sans adresse est refusé", () => {
-		expect(parseCommand("emu bp", "uv").ok).toBe(false);
+		expect(parseCommand("emu bp").ok).toBe(false);
 	});
 });
 
@@ -393,7 +393,7 @@ describe("trace et couverture", () => {
 
 // ------------------------------------------------------------- pcSymbol de repli
 describe("pcSymbol de repli", () => {
-	const symbols = symbolsFromRizin([{ address: 0x10017c0, name: "main", size: 0x40 }]);
+	const symbols = symbolsFromGhidra([{ entry: "010017c0", name: "main", size: 0x40 }], (address) => address);
 
 	test("dans la fonction : nom + décalage", () => {
 		expect(pcSymbolFor(symbols, 0x10017d0)).toBe("main+0x10");

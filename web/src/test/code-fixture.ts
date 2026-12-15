@@ -1,9 +1,9 @@
 /**
- * Jeu d'instructions servi par `/rz/disasm` dans les tests de la vue de
+ * Jeu d'instructions servi par `/code/disasm` dans les tests de la vue de
  * fonction : mêmes adresses que le désassemblage simulé historique (0x5000, pas
  * de 4, une ligne vide sur sept), pour que les assertions restent identiques.
  */
-export const RZ_DISASM_FIXTURE = Array.from({ length: 40 }, (_, index) => {
+export const CODE_DISASM_FIXTURE = Array.from({ length: 40 }, (_, index) => {
   const address = `0x${(0x5000 + index * 4).toString(16)}`;
   if (index % 7 === 6) return { address, bytes: "90", mnemonic: "", operands: "" };
   if (index % 5 === 0) {

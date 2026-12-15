@@ -112,7 +112,7 @@ const decompile = ghidraDecompile(model, map, "/function/0x400000:ram")!;
 
 /**
  * Texte réel du span, découpé dans le C. **`spans[].line` est 0-based** (contrat
- * `RzDecompile` : l'UI compare `span.line === index` sur `code.split("\n")`),
+ * `CodeDecompile` : l'UI compare `span.line === index` sur `code.split("\n")`),
  * alors que le script Ghidra fournit des lignes 1-based — d'où le bug corrigé ici.
  */
 const CODE_LINES = CODE.split("\n");
@@ -530,13 +530,13 @@ describe("types et état d'édition ghidra", () => {
 	test("`ghidraTypeEntries` rend des `TypeEntry` triés, primitifs reconnus", () => {
 		const entries = ghidraTypeEntries(["size_t", "char", "_IO_FILE *", "char[1536]", "char"]);
 		expect(entries.every((entry) => typeof entry.name === "string" && typeof entry.kind === "string")).toBe(true);
-		// Trié comme rizin (`localeCompare`), sans doublon (`char` apparaissait deux fois).
+		// Trié par `localeCompare`, sans doublon (`char` apparaissait deux fois).
 		expect(entries).toHaveLength(4);
 		const names = entries.map((entry) => entry.name);
 		expect([...names].sort((left, right) => left.localeCompare(right))).toEqual(names);
 		expect(entries.find((entry) => entry.name === "char")!.kind).toBe("primitive");
 		expect(entries.find((entry) => entry.name === "size_t")!.kind).toBe("primitive");
-		// Nom non primitif : `typedef` comme rizin, jamais un `struct` inventé.
+		// Nom non primitif : `typedef`, jamais un `struct` inventé.
 		expect(entries.find((entry) => entry.name === "_IO_FILE *")!.kind).toBe("typedef");
 		expect(entries.find((entry) => entry.name === "char[1536]")!.kind).toBe("typedef");
 	});

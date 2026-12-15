@@ -1,4 +1,4 @@
-/** Panneau Search (G10) : 5 modes Ghidra, validation, historique, partial / truncated, clavier, navigation, repli Rizin. */
+/** Panneau Search (G10) : 5 modes Ghidra, validation, historique, partial / truncated, clavier, navigation, repli historique. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from "vitest";
 import { GhidraSearchError, ghidraSearch, type SearchRequest, type SearchResponse, type SearchResult } from "../api/ghidra-search";
@@ -43,7 +43,7 @@ interface Handlers {
 
 function mount(props: Partial<React.ComponentProps<typeof SearchPanel>> = {}): Handlers {
   const handlers: Handlers = { onClose: vi.fn(), onSelectFunction: vi.fn(), onGotoAddress: vi.fn(), onOpenHit: vi.fn() };
-  render(<SearchPanel index={inertIndex} epochToken="1" projectId="p1" engine="ghidra" {...handlers} {...props} />);
+  render(<SearchPanel index={inertIndex} epochToken="1" projectId="p1" {...handlers} {...props} />);
   return handlers;
 }
 
@@ -395,38 +395,16 @@ describe("SearchPanel Ghidra : navigation", () => {
   });
 });
 
-describe("SearchPanel : repli Rizin (recherche historique)", () => {
-  const hit = (line: number, text: string, fn = "/function/0x1000", name = "main"): SearchHit => ({ function: fn, name, line, text });
-
-  it("moteur Rizin : recherche texte GET via index.search, résultats groupés par fonction", async () => {
-    const searchIndex = vi.fn(async () => ({
-      ready: true as const,
-      epoch: 1,
-      value: { results: [hit(3, "call HMAC_verify"), hit(9, "HMAC_verify(x)", "/function/0x2000", "check")], truncated: true },
-    }));
-    const handlers = mount({ engine: "rizin", index: { ...inertIndex, search: searchIndex } });
-    expect(screen.getByRole("dialog", { name: "Search in code" })).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Search mode" })).toBeNull();
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "HMAC" } });
-    await waitFor(() => expect(searchIndex).toHaveBeenCalled());
-    expect((searchIndex.mock.calls[0] as unknown as unknown[]).slice(0, 2)).toEqual(["HMAC", 200]);
-    expect(await screen.findByText("main")).toBeTruthy();
-    expect(screen.getByText("check")).toBeTruthy();
-    expect(screen.getByText("Showing first 2 results")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button")[0]!);
-    expect(handlers.onOpenHit).toHaveBeenCalledWith(expect.objectContaining({ function: "/function/0x1000", line: 3 }));
-    expect(run).not.toHaveBeenCalled();
-  });
-
-  it("projet sans capacité search (même Ghidra) : comportement historique", () => {
+describe("SearchPanel : repli historique (sans capacité `search`)", () => {
+  it("projet sans capacité search : comportement historique", () => {
     const gate = createCapabilityGate({ engine: "ghidra", actions: { function: [] } }, new CapabilityStore());
-    mount({ engine: "ghidra", capabilities: gate });
+    mount({ capabilities: gate });
     expect(screen.getByRole("dialog", { name: "Search in code" })).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Search mode" })).toBeNull();
   });
 
-  it("sans projectId ni moteur : historique", () => {
-    mount({ engine: undefined, projectId: undefined });
+  it("sans projectId : historique", () => {
+    mount({ projectId: undefined });
     expect(screen.getByRole("dialog", { name: "Search in code" })).toBeTruthy();
   });
 });

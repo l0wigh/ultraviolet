@@ -16,7 +16,6 @@
  * | dossier <volume>/diff/<id>, reliquats, 10 derniers     | DiffTask.run, cleanDiffDir   | « ménage », « 10 derniers runs »       |
  * | GET /diff/function                                     | service.ts diffFunction      | « GET /diff/function »                 |
  * | POST /diff/apply + undo / redo                         | service.ts diffApply         | « apply », « undo »                    |
- * | Rizin                                                  | capabilities.ts supports     | « Rizin → 422 »                        |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -35,7 +34,7 @@ import {
 } from "../src/engines/ghidra-diff";
 import { ghidraToService } from "../src/engines/ghidra-types";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, waitFor } from "./helpers";
+import { waitFor } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -150,7 +149,7 @@ if (args.includes("UvVersionDiff.java")) {
 
 const QUIET_SCRIPT = "//@category Ultraviolet\n//@description Does nothing.\nclass Quiet {}\n";
 
-/** Projets : p1 ghidra (source), p4 ghidra (destination), p2 rizin, p3 pas prêt, p5 ghidra sans `.gpr`. */
+/** Projets : p1 ghidra (source), p4 ghidra (destination), p3 pas prêt, p5 ghidra sans `.gpr`. */
 async function env(options: { open?: string | null; diffRoot?: (dir: string) => void } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "uv-diff-svc-"));
 	cleanup.push(dir);
@@ -160,13 +159,12 @@ async function env(options: { open?: string | null; diffRoot?: (dir: string) => 
 	process.env.UV_SCRIPTS_DIR = userDir;
 	process.env.UV_GHIDRA_HOME = join(dir, "ghidra-home");
 	const projectsDir = join(dir, "projects");
-	const names: Record<string, string> = { p1: "ls", p4: "ls-new", p2: "ls", p3: "ls", p5: "ls" };
+	const names: Record<string, string> = { p1: "ls", p4: "ls-new", p3: "ls", p5: "ls" };
 	for (const id of Object.keys(names)) {
 		mkdirSync(join(projectsDir, id, "ghidra", "ghidra-gpr"), { recursive: true });
 		writeFileSync(join(projectsDir, id, names[id]!), readFileSync("/bin/ls"));
 	}
 	rmSync(join(projectsDir, "p5", "ghidra"), { recursive: true, force: true });
-	rmSync(join(projectsDir, "p2", "ghidra"), { recursive: true, force: true });
 	rmSync(join(projectsDir, "p3", "ghidra"), { recursive: true, force: true });
 	for (const id of ["p1", "p4"]) writeFileSync(join(projectsDir, id, "ghidra", "ghidra-gpr", "uv.gpr"), "");
 	const sourceModel = model(SOURCE_BASE, ["00107000", "00106e80", "00107200"]);
@@ -181,7 +179,6 @@ async function env(options: { open?: string | null; diffRoot?: (dir: string) => 
 			projects: [
 				{ id: "p1", name: "ls", status: "ready", engine: "ghidra", analysis: "default", ...base },
 				{ id: "p4", name: "ls-new", status: "ready", engine: "ghidra", analysis: "default", ...base },
-				{ id: "p2", name: "ls", status: "ready", engine: "rizin", ...base },
 				{ id: "p3", name: "ls", status: "analyzing", engine: "ghidra", analysis: "default", ...base },
 				{ id: "p5", name: "ls", status: "ready", engine: "ghidra", analysis: "default", ...base },
 			],
@@ -194,7 +191,7 @@ async function env(options: { open?: string | null; diffRoot?: (dir: string) => 
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
 	options.diffRoot?.(join(dir, "diff"));
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json"), diffDir: join(dir, "diff") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json"), diffDir: join(dir, "diff") });
 	closers.push(() => service.shutdown());
 	const active = options.open === undefined ? "p4" : options.open;
 	if (active) expect((await service.open(active)).status).toBe(200);
@@ -364,22 +361,6 @@ describe("POST /api/uv/diff : lignes d'erreur", () => {
 		expect(errorOf(await h.start({ source: "p1", destination: "p3" }))).toEqual([409, "project-not-ready"]);
 		expect((await h.get("/api/uv/diff")).status).toBe(405);
 		expect(h.diffRuns()).toEqual([]);
-	});
-
-	test("Rizin → 422 unsupported-for-engine (source ou destination), message du contrat ; rien n'est lancé", async () => {
-		const h = await env();
-		for (const body of [
-			{ source: "p2", destination: "p4" },
-			{ source: "p1", destination: "p2" },
-		]) {
-			const result = await h.start(body);
-			expect(errorOf(result)).toEqual([422, "unsupported-for-engine"]);
-			expect(result.body.error.message).toBe("Version diff needs the Ghidra engine.");
-		}
-		expect(errorOf(await h.apply({ source: "p2", destination: "p4", matches: [{ sourceAddress: "0x1", destinationAddress: "0x1" }], what: ["names"] }))).toEqual([422, "unsupported-for-engine"]);
-		expect(errorOf(await h.get("/api/uv/diff/function?project=p2&address=0x1000"))).toEqual([422, "unsupported-for-engine"]);
-		expect(h.diffRuns()).toEqual([]);
-		expect(h.diffDirEntries()).toEqual([]);
 	});
 
 	test("503 session-unavailable : pas de session pour un des deux projets (pas de .gpr) ; rien n'est créé", async () => {
@@ -647,7 +628,7 @@ describe("GET /api/uv/diff/function", () => {
 		expect(h.calls("decompile")).toEqual([{ address: "00107200" }]);
 	});
 
-	test("400 invalid-request, 404 project-not-found, 404 function-not-found, 409 project-not-ready, 422 Rizin", async () => {
+	test("400 invalid-request, 404 project-not-found, 404 function-not-found, 409 project-not-ready", async () => {
 		const h = await env();
 		expect(errorOf(await h.get("/api/uv/diff/function?address=0x1000"))).toEqual([400, "invalid-request"]);
 		expect(errorOf(await h.get("/api/uv/diff/function?project=p1"))).toEqual([400, "invalid-request"]);
@@ -655,9 +636,6 @@ describe("GET /api/uv/diff/function", () => {
 		expect(errorOf(await h.get(`/api/uv/diff/function?project=nope&address=${h.src("0x107000")}`))).toEqual([404, "project-not-found"]);
 		expect(errorOf(await h.get("/api/uv/diff/function?project=p1&address=0x9999"))).toEqual([404, "function-not-found"]);
 		expect(errorOf(await h.get(`/api/uv/diff/function?project=p3&address=${h.src("0x107000")}`))).toEqual([409, "project-not-ready"]);
-		const rizin = await h.get("/api/uv/diff/function?project=p2&address=0x1000");
-		expect(errorOf(rizin)).toEqual([422, "unsupported-for-engine"]);
-		expect(rizin.body.error.message).toBe("Version diff needs the Ghidra engine.");
 		expect((await h.send("POST", "/api/uv/diff/function")).status).toBe(405);
 	});
 });

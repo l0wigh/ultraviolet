@@ -579,7 +579,7 @@ html[data-theme="light"] {
 /* Les lignes du désassembleur sont de vraies boîtes : une instruction par ligne,
    colonnes alignées. La règle est portée ici (et pas seulement par la classe
    utilitaire `flex`) pour que le calcul de style dans `.ptml` reste prévisible. */
-/* Les lignes du C Rizin portent `data-c-line` : la règle `display: contents`
+/* Les lignes du C portent `data-c-line` : la règle `display: contents`
    du PTML ne doit pas les dissoudre (sinon la première ligne vide et les
    suivantes se retrouvent aplaties dans le conteneur). */
 .ptml div[data-c-line] {

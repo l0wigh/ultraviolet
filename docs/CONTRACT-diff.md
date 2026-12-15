@@ -5,8 +5,7 @@ Les écarts à la SPEC sont en §8.
 
 ## 0. Principes
 
-- Moteur ghidra seulement. Un projet Rizin (source ou destination) : `422 unsupported-for-engine`, « Version diff needs the Ghidra engine. ».
-- `CAPABILITIES.diff` : ghidra `["compare","apply"]`, rizin `[]`. Le web masque le bouton `Compare` sans capacité `diff.compare`.
+- Moteur ghidra. `CAPABILITIES.diff` : `["compare","apply"]`. Le web masque le bouton `Compare` sans capacité `diff.compare`.
 - Adresses de l'API HTTP : celles du reste de l'API pour le projet concerné (`0x…`, minuscules). Le service convertit vers/depuis les adresses Ghidra
   (`ghidraToService` / inverse, comme `#symbolsContext`). Les ops de session et le script headless parlent **Ghidra** (`0x` + hex Ghidra).
 - Garde d'écriture : `409 analysis-running` / `409 script-running` si l'un des deux projets a une analyse ou un script en cours (compare : lecture, mais la
@@ -121,6 +120,6 @@ Arguments : `<result.json>`. Programmes : `source` et `destination` (noms issus 
 1. `POST /api/uv/diff` répond `202 {diffId}` puis `GET /api/uv/diff/<diffId>` (SPEC §6, point 3 : statut asynchrone).
 2. `apply` : `source` et `destination` dans la requête (SPEC §6, point 1) ; pas de `diffId`. Réponse : `applied` est un entier comme dans la SPEC ; `counts` et `skipped` s'y ajoutent.
 3. Le C côte à côte est du texte brut (`GET /diff/function`) avec numéros de ligne et lignes modifiées surlignées ; **pas de coloration PTML** (la SPEC §1 la prévoit ; l'API de lecture d'une paire de projets n'a pas de jetons). Écart signalé dans la PR.
-5. `Compare` s'ouvre depuis le bouton de l'accueil (barre du haut de `Home.tsx`) et depuis la barre du haut du workspace s'il y en a une ; texte du bouton `Compare`, visible seulement avec la capacité `diff.compare` ; sans capacité (Rizin) le bouton n'est pas rendu.
+5. `Compare` s'ouvre depuis le bouton de l'accueil (barre du haut de `Home.tsx`) et depuis la barre du haut du workspace s'il y en a une ; texte du bouton `Compare`, visible seulement avec la capacité `diff.compare` ; sans capacité le bouton n'est pas rendu.
 6. Les entrées du tableau sont triées par adresse source ; les `unmatched` suivent (source puis destination).
 4. `Space`, `↑`/`↓`, `Enter`, `Esc` : comme la SPEC §4.

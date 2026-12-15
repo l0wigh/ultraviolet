@@ -133,6 +133,8 @@ describe("ghidra — routes binaires (binaire réel)", () => {
 		process.env.UV_GHIDRA_ANALYZE = fake;
 
 		const harness = makeHarness();
+		// `makeHarness` pointe sur son propre faux analyseur : on impose celui de ce test.
+		process.env.UV_GHIDRA_ANALYZE = fake;
 		const { createApp } = await import("../src/app");
 		const app = createApp(harness.service, `${harness.dir}/web`);
 		try {

@@ -11,7 +11,7 @@
  * | undo / redo des entrées ci-dessus           | decompiler.restore                    | undo / redo                     |
  * | GET / PUT /decompiler/options               | decompiler.options                    | options du décompileur          |
  * | GET /decompile/slice                        | decompiler.slice                      | slice                           |
- * | CAPABILITIES                                | —                                     | capacités et projet rizin       |
+ * | CAPABILITIES                                | —                                     | capacités                       |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { createApp } from "../src/app";
 import { CAPABILITIES } from "../src/capabilities";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
+import { makeHarness } from "./helpers";
 
 type App = ReturnType<typeof createApp>;
 type Json = Record<string, any>;
@@ -99,7 +99,7 @@ async function ghidra(options: { open?: boolean } = {}) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(join(import.meta.dir, "fake-ghidra-session.ts"))} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -399,7 +399,7 @@ describe("undo / redo (journal G8)", () => {
 		expect((await journal(h)).undo.map((entry: Json) => entry.action)).toEqual(["call-override", "convert"]);
 	});
 
-	test("undo après un undo/redo du service rizin-like : aucune entrée → 409", async () => {
+	test("undo sans aucune entrée au journal → 409", async () => {
 		const h = await ghidra();
 		expect((await h.undo()).status).toBe(409);
 	});
@@ -509,7 +509,6 @@ describe("options du décompileur — GET / PUT /api/uv/decompiler/options", () 
 		await h.put(OPTIONS, { options: { eliminateUnreachable: false } });
 		await h.service.shutdown();
 		const service = new UltravioletService({
-			...fakeRizinWiring(),
 			projectsDir: h.projectsDir,
 			cacheDir: join(h.dir, "cache"),
 			stateFile: join(h.dir, "state.json"),
@@ -525,8 +524,8 @@ describe("options du décompileur — GET / PUT /api/uv/decompiler/options", () 
 		const decomp = join(h.projectsDir, "p1", "ghidra", "decomp");
 		const entries = () => (existsSync(decomp) ? readdirSync(decomp) : []);
 		const decompiles = () => h.calls().filter((line) => line.startsWith("decompile ")).length;
-		const rz = () => h.get(`/api/uv/rz/decompile?function=${encodeURIComponent("/function/0x406e80:ram")}`);
-		expect((await rz()).status).toBe(200);
+		const decompile = () => h.get(`/api/uv/code/decompile?function=${encodeURIComponent("/function/0x406e80:ram")}`);
+		expect((await decompile()).status).toBe(200);
 		mkdirSync(decomp, { recursive: true });
 		writeFileSync(join(decomp, "00106e80.json"), "{}");
 		const epoch = (await journal(h)).epoch;
@@ -537,7 +536,7 @@ describe("options du décompileur — GET / PUT /api/uv/decompiler/options", () 
 		expect((await h.put(OPTIONS, { options: { showCasts: false } })).status).toBe(200);
 		expect(entries()).toEqual([]);
 		expect((await journal(h)).epoch).toBeGreaterThan(epoch);
-		expect((await rz()).status).toBe(200);
+		expect((await decompile()).status).toBe(200);
 		expect(decompiles()).toBeGreaterThan(before);
 	});
 
@@ -548,13 +547,6 @@ describe("options du décompileur — GET / PUT /api/uv/decompiler/options", () 
 		const none = await ghidra({ open: false });
 		expect(errorOf(await none.get(OPTIONS))).toEqual([409, "no-active-project"]);
 		expect(errorOf(await none.put(OPTIONS, { reset: true }))).toEqual([409, "no-active-project"]);
-	});
-
-	test("`rizin/options` reste propre à Rizin : refusé (422) pour un projet ghidra, session intacte", async () => {
-		const h = await ghidra();
-		expect(errorOf(await h.get("/api/uv/rizin/options"))).toEqual([422, "unsupported-for-engine"]);
-		expect(errorOf(await h.put("/api/uv/rizin/options", { option: "asm.bits", value: "32" }))).toEqual([422, "unsupported-for-engine"]);
-		expect(h.decCalls("decompiler.options")).toHaveLength(0);
 	});
 });
 
@@ -585,7 +577,7 @@ describe("slice — GET /api/uv/decompile/slice", () => {
 		const lazy = { ...MODEL, functions: [{ ...MODEL.functions[0], decompiled: false }] };
 		writeFileSync(join(h.projectsDir, "p1", "ghidra", "model.json"), JSON.stringify(lazy));
 		await h.service.shutdown();
-		const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir: h.projectsDir, cacheDir: join(h.dir, "cache"), stateFile: join(h.dir, "state.json") });
+		const service = new UltravioletService({ projectsDir: h.projectsDir, cacheDir: join(h.dir, "cache"), stateFile: join(h.dir, "state.json") });
 		closers.push(() => service.shutdown());
 		expect((await service.open("p1")).status).toBe(200);
 		const c = client(createApp(service, join(h.dir, "web")));
@@ -633,19 +625,12 @@ describe("slice — GET /api/uv/decompile/slice", () => {
 	});
 });
 
-describe("capacités et projet rizin", () => {
+describe("capacités", () => {
 	test("CAPABILITIES.ghidra : address +convert/equate/call-override, local-variable +split-var/merge-vars, decompiler [options, slice]", () => {
 		// G9 : `create-name` / `delete-name` / `rename-flag` s'ajoutent à la suite des actions G8.
 		expect(CAPABILITIES.ghidra.address.slice(0, 8)).toEqual(["comment", "disassemble", "undefine", "define-data", "define-string", "convert", "equate", "call-override"]);
 		expect(CAPABILITIES.ghidra["local-variable"]).toEqual(["rename", "retype", "split-var", "merge-vars"]);
 		expect(CAPABILITIES.ghidra.decompiler).toEqual(["options", "slice"]);
-	});
-
-	test("CAPABILITIES.rizin inchangé : aucune action G8", () => {
-		for (const action of ["convert", "equate", "call-override"]) expect(CAPABILITIES.rizin.address).not.toContain(action);
-		for (const action of ["split-var", "merge-vars"]) expect(CAPABILITIES.rizin["local-variable"]).not.toContain(action);
-		expect(CAPABILITIES.rizin.decompiler).toEqual(["options"]);
-		expect(CAPABILITIES.rizin["local-variable"]).toEqual(["rename", "retype"]);
 	});
 
 	test("aucun projet actif → 409 no-active-project sur chaque action G8", async () => {
@@ -658,38 +643,5 @@ describe("capacités et projet rizin", () => {
 			await h.edit("call-override", CALL, "int f(void)"),
 		];
 		for (const result of results) expect(errorOf(result)).toEqual([409, "no-active-project"]);
-	});
-
-	test("projet rizin → 422 unsupported-for-engine sur chaque action G8, sur decompiler/options et sur slice ; rizin/options reste servi", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		await harness.service.shutdown();
-		const service = new UltravioletService({
-			rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-dec-rizin-")), [{ offset: 0x404870, name: "strlen_2", size: 0x1d0 }]),
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-		});
-		closers.push(async () => {
-			await service.shutdown();
-			rmSync(harness.dir, { recursive: true, force: true });
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		const { id } = (await (await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "dec", "rizin"))).json()) as { id: string };
-		await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-		await service.open(id);
-		const c = client(app);
-		const results = [
-			await c.edit("convert", "/address/0x404870/operand/0", "hex"),
-			await c.edit("equate", "/address/0x404870/operand/0", "X"),
-			await c.edit("split-var", "/function/0x404870/local/x", "", { token: "t2" }),
-			await c.edit("merge-vars", "/function/0x404870/local/x", "y", { token: "t2" }),
-			await c.edit("call-override", "/address/0x404870", "int f(void)"),
-			await c.get(OPTIONS),
-			await c.put(OPTIONS, { reset: true }),
-			await c.get(slice({ function: "0x404870", token: "t2", direction: "forward" })),
-		];
-		for (const result of results) expect(errorOf(result)).toEqual([422, "unsupported-for-engine"]);
-		expect((await c.get("/api/uv/rizin/options")).status).toBe(200);
 	});
 });

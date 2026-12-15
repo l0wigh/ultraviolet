@@ -1,4 +1,3 @@
-import { fakeRizinWiring } from "./helpers";
 /**
  * Session Ghidra persistante au niveau du **service** : cycle de vie (ouverture,
  * changement de projet, suppression, arrêt) et édition par la session. Aucun
@@ -92,7 +91,7 @@ function harness(projectIds = ["p1"], model: object = MODEL) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(join(import.meta.dir, "fake-ghidra-session.ts"))} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	const calls = () => (existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8").split("\n").filter(Boolean) : []);
 	const applies = () => (existsSync(join(dir, "applies.log")) ? readFileSync(join(dir, "applies.log"), "utf8").split("\n").filter(Boolean) : []);
 	return { service, dir, calls, applies };
@@ -224,18 +223,18 @@ describe("décompilation à la demande — service", () => {
 		}
 	});
 
-	test("rz/decompile d'une fonction pas encore décompilée la demande à la session, une fois", async () => {
+	test("code/decompile d'une fonction pas encore décompilée la demande à la session, une fois", async () => {
 		process.env.UV_GHIDRA_PREWARM = "0";
 		try {
 			const h = harness(["p1"], LIGHT_MODEL);
 			await h.service.open("p1");
-			const first = await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+			const first = await h.service.codeDecompile("/function/0x406e80:Code_x86_64");
 			expect(first.status).toBe(200);
 			const body = (await first.json()) as { code: string; name: string };
 			expect(body.code).toContain("int iVar1;");
 			expect(h.calls().filter((l) => l.startsWith("decompile "))).toEqual(["decompile 00106e80"]);
 			// deuxième lecture : modèle en cache, rien à redemander
-			await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+			await h.service.codeDecompile("/function/0x406e80:Code_x86_64");
 			expect(h.calls().filter((l) => l.startsWith("decompile "))).toHaveLength(1);
 			const status = (await (await h.service.indexStatus()).json()) as { decompiled: { done: number; total: number } };
 			expect(status.decompiled).toEqual({ done: 1, total: 1 });
@@ -250,7 +249,7 @@ describe("décompilation à la demande — service", () => {
 	test("un export complet ne passe jamais par `decompile`", async () => {
 		const h = harness(["p1"]);
 		await h.service.open("p1");
-		const response = await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+		const response = await h.service.codeDecompile("/function/0x406e80:Code_x86_64");
 		expect(response.status).toBe(200);
 		expect(h.calls().some((l) => l.startsWith("decompile "))).toBe(false);
 		await h.service.shutdown();
@@ -264,7 +263,7 @@ describe("décompilation à la demande — service", () => {
 			const before = (await (await h.service.search("iVar1", null)).json()) as { partial: boolean; results: unknown[] };
 			expect(before.partial).toBe(true);
 			expect(before.results).toEqual([]); // rien n'est décompilé : on le dit, on n'invente rien
-			await h.service.rzDecompile("/function/0x406e80:Code_x86_64");
+			await h.service.codeDecompile("/function/0x406e80:Code_x86_64");
 			const after = (await (await h.service.search("iVar1", null)).json()) as { partial: boolean; results: Array<{ line: number }> };
 			expect(after.partial).toBe(false);
 			expect(after.results).toHaveLength(1);

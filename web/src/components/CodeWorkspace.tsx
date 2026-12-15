@@ -9,11 +9,10 @@ import { DecompilerOptionsDrawer, DecompilerOptionsToggle } from "./DecompilerOp
 import { renderCLiteral } from "../lib/number-dom";
 import { parseLiteral, renderLiteral } from "../lib/number";
 import { serviceDisasmSource } from "../api/disasm";
-import type { RizinSource } from "../api/rizin";
-import type { Engine } from "../api/types";
-import type { RzDecompile, RzDisasm, RzInstruction } from "../api/types";
+import type { CodeSource } from "../api/code";
+import type { CodeDecompile, CodeDisasm, CodeInstruction } from "../api/types";
 import { formatBytes, formatIdaAddress } from "../lib/disasm";
-import { fromRzInstruction, type AsmLine } from "../lib/branch";
+import { fromCodeInstruction, type AsmLine } from "../lib/branch";
 import { JumpArrowGutter } from "./JumpArrowGutter";
 import { blockInfo, formatXrefs } from "../lib/block-labels";
 import { rowIndex, visualRows } from "../lib/visual-lines";
@@ -30,7 +29,7 @@ import type { InlineRefInspector } from "./InlineRefPopover";
 import { createRefDetailsLoader, functionAddress as idToAddress } from "../lib/ref-details";
 import { EmuBranchBadge, EmuGutter } from "./EmuGutter";
 import { branchOutcome } from "../lib/branch-outcome";
-import { linearToRz, overlayPatched } from "../lib/patch-overlay";
+import { linearToCode, overlayPatched } from "../lib/patch-overlay";
 import { usePatchedLines } from "../lib/use-patched-lines";
 import { useFollowStop } from "../lib/use-follow-stop";
 import { ResizeHandle } from "./ResizeHandle";
@@ -45,15 +44,11 @@ import { followIntoView } from "../lib/follow";
 import { editorTargetKind, editorTitle } from "../lib/editor-target";
 import { EditorModal } from "./EditorModal";
 import { InlineEditor } from "./InlineEditor";
-import { TypeEditor } from "./TypeEditor";
-import { SignatureEditor } from "./SignatureEditor";
 import { MenuGroups, MenuItem } from "./MenuItem";
 import { patchMenuItems } from "./PatchMenu";
 import { service } from "../api/service";
 import type { TypeEntry } from "../api/types";
-import type { RzFunctionInfo, RzTypeInfo, RzOption } from "../api/types";
 import { editorSeed } from "../lib/editor-seed";
-import { composeSignature, signatureSeed } from "../lib/signature-seed";
 import { restoreScroll, type ScrollPosition } from "../lib/scroll";
 import { capabilityForKey, commandForKey } from "../lib/command-keys";
 import { patchActionForKey, patchCommand } from "../lib/patch-keys";
@@ -104,7 +99,7 @@ function belongsTo(payloadFunction: string | undefined, functionId: string): boo
 
 /**
  * Actions d'édition permises par une cible du service.
- * Ghidra expose des cibles plus fines que Rizin : paramètre
+ * Les cibles du service sont fines : paramètre
  * (`/function/0x…/param/3`), locale (`/function/0x…/local/var_4`) ou fonction
  * (`/function/0x…:<espace>`). Une fonction n'a pas de type à changer.
  */
@@ -120,7 +115,6 @@ export function editableActions(
     rename: rename && gate.can("local-variable", "rename"),
     retype: retype && gate.can("local-variable", "retype"),
   });
-  if (target.startsWith("/rz-var/")) return local(true, true);
   // type de retour (`int`/`void` de la signature) : type seulement
   if (/^\/function\/[^/]+\/return$/.test(target)) return local(false, true);
   if (/^\/function\/[^/]+\/(param|local)\//.test(target)) return local(true, true);
@@ -146,7 +140,7 @@ export function editableActions(
 
 const MARGIN = 3;
 
-export interface RizinWorkspaceProps {
+export interface CodeWorkspaceProps {
   /** Ligne courante de l'émulation (mode Debug). */
   emuPc?: string | null;
   /**
@@ -169,7 +163,8 @@ export interface RizinWorkspaceProps {
   projectId: string;
   functionId: string;
   functionName?: string;
-  rizin: RizinSource;
+  /** Source des documents `code/*` (désassemblage, décompilation, commentaire, renommage). */
+  source: CodeSource;
   epochToken: string | number;
   /** Ouvre une autre fonction. */
   onNavigate: (functionId: string, address?: string, from?: string) => void;
@@ -209,8 +204,6 @@ export interface RizinWorkspaceProps {
     target: string,
     value: string,
   ) => Promise<void>;
-  /** Nom du moteur, pour les messages destinés à l'utilisateur. */
-  engineLabel?: string;
   /** En-tête de l'îlot C : bandeau « Fork & regen » / rappel Ghidra, posé par l'espace de travail. */
   cHeaderExtra?: ReactNode;
   /** Copy et affichage du volet gauche : en-tête de l'îlot de code (maquette v3). */
@@ -218,8 +211,6 @@ export interface RizinWorkspaceProps {
   /** Vue graphe tenue par le parent (survit aux changements de fonction). */
   graph?: boolean;
   onGraphChange?: (value: boolean) => void;
-  /** Moteur du projet (choix du rendu : `SignatureEditor` rizin, `InlineEditor` ghidra). */
-  engine?: Engine;
   /**
    * Ce que le moteur sait faire (G3, `docs/CONTRACT-capabilities.md`) : le menu contextuel masque
    * les actions que la table n'accorde pas. Absent : rien n'est masqué.
@@ -284,30 +275,24 @@ function splitAsmColumns<T extends { token?: string; text: string }>(
 }
 
 /**
- * Espace de travail d'un projet **Rizin** : les deux onglets C et Disassembly
- * sont alimentés par `rz/decompile` et `rz/disasm`, avec l'ergonomie du bloc A
+ * Espace de travail d'un projet : les deux onglets C et Disassembly sont
+ * alimentés par `code/decompile` et `code/disasm`, avec l'ergonomie du bloc A
  * (sélection au clavier, commentaire `;` aligné, octets, G, appels cliquables)
  * et le split view du bloc B, construit directement sur `lines[].addresses`.
- *
- * Ce que Rizin ne fournit pas (types, hex, appels, noms/exports/segments,
- * undo/redo) n'est pas proposé ici ; l'espace de travail grise les onglets
- * correspondants avec l'infobulle « Not available with the Rizin engine ».
  */
-export function RizinWorkspace({
+export function CodeWorkspace({
   projectId,
   functionId,
   functionName,
-  rizin,
+  source,
   epochToken,
   onNavigate,
   onBack,
   previewName,
   onOpenData,
   onShowInHex,
-  engineLabel = "Rizin",
   cHeaderExtra = null,
   codeTools = null,
-  engine = "rizin",
   capabilities = PERMISSIVE_GATE,
   bookmarkTypes,
   graph: graphProp,
@@ -334,12 +319,12 @@ export function RizinWorkspace({
   onEmuBreakpointMenu,
   onEmuPcMissing,
   onEmuCursor,
-}: RizinWorkspaceProps) {
+}: CodeWorkspaceProps) {
   const tab = view;
   /** Formats de nombres choisis (clic droit) : `/display` est par projet. */
   const numbers = useNumberFormats(displayStore ?? serviceDisasmSource);
-  // G8 : tiroir « Decompiler options » (Ghidra uniquement — Rizin a ses propres options)
-  const ghidraOptions = engine === "ghidra" && capabilities.can("decompiler", "options");
+  // G8 : tiroir « Decompiler options »
+  const ghidraOptions = capabilities.can("decompiler", "options");
   const [optionsOpen, setOptionsOpen] = useState(false);
   const optionsToggle = ghidraOptions ? (
     <DecompilerOptionsToggle open={optionsOpen} onToggle={() => setOptionsOpen((open) => !open)} />
@@ -347,15 +332,15 @@ export function RizinWorkspace({
   const optionsDrawer = ghidraOptions && optionsOpen ? <DecompilerOptionsDrawer /> : null;
   /** Options propres à l'ASM : cachées en vue C seule, présentes en ASM et en Split. */
   const asmOptions = split || view !== "c";
-  const [disasm, setDisasm] = useState<RzDisasm | null>(null);
-  const [decompiled, setDecompiled] = useState<RzDecompile | null>(null);
+  const [disasm, setDisasm] = useState<CodeDisasm | null>(null);
+  const [decompiled, setDecompiled] = useState<CodeDecompile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [comment, setComment] = useState<{ address: string; value: string; error: string | null } | null>(null);
   // G9 (Ghidra) : éditeur d'adresse ouvert (commentaire à 5 types, label, référence) et ligne qui clignote
   const [addressEditor, setAddressEditor] = useState<AddressEditor | null>(null);
   const [flashAddress, setFlashAddress] = useState<string | null>(null);
-  const ghidraSymbols = engine === "ghidra";
+  const ghidraSymbols = true;
   /** Hauteur de ligne dérivée de la taille du code (L3) : 20 px pour 12 px. */
   const { rowHeight: ROW_HEIGHT } = useCodeMetrics();
   const layout = useLayoutPrefs();
@@ -385,7 +370,7 @@ export function RizinWorkspace({
   const [dropOver, setDropOver] = useState<string | null>(null);
   /** Pliage de la ligne « N warnings » affichée au-dessus du C. */
   const [warningsOpen, setWarningsOpen] = useState(false);
-  /** Cible `/rz-var/…` du dernier span cliqué dans le C (pour N et Y). */
+  /** Cible du dernier span cliqué dans le C (pour N et Y). */
   const [selectedSpan, setSelectedSpan] = useState<string | null>(null);
   /** Fenêtre Calls (Callers / Callees / arbre), comme en l'ancien moteur. */
   const [callsTab, setCallsTab] = useState<"callers" | "callees" | null>(null);
@@ -411,7 +396,7 @@ export function RizinWorkspace({
     const token = (requestToken.current += 1);
     setDisasm(null);
     setError(null);
-    rizin
+    source
       .disasm(functionId, controller.signal)
       .then((payload) => {
         if (cancelled || token !== requestToken.current) return;
@@ -426,7 +411,7 @@ export function RizinWorkspace({
       cancelled = true;
       controller.abort();
     };
-  }, [functionId, projectId, epochToken, rizin]);
+  }, [functionId, projectId, epochToken, source]);
 
   /**
    * Défilement conservé quand une édition recharge l'artefact de la **même**
@@ -468,7 +453,7 @@ export function RizinWorkspace({
     // même fonction : on garde l'ancien C affiché (pas de flash, pas de saut) ;
     // nouvelle fonction : on vide pour ne pas montrer le C précédent
     if (lastFunction.current !== functionId) setDecompiled(null);
-    rizin
+    source
       .decompile(functionId, controller.signal)
       .then((payload) => {
         if (cancelled) return;
@@ -483,7 +468,7 @@ export function RizinWorkspace({
       cancelled = true;
       controller.abort();
     };
-  }, [functionId, projectId, epochToken, rizin, split, tab]);
+  }, [functionId, projectId, epochToken, source, split, tab]);
 
   // Restaure la position une fois le nouveau C monté (bornée si plus court).
   useLayoutEffect(() => {
@@ -545,7 +530,7 @@ export function RizinWorkspace({
   // moteur ; on superpose ses lignes à celles de la fonction.
   const patchedLines = usePatchedLines(patches);
   const instructions = useMemo(
-    () => overlayPatched(baseInstructions, patchedLines.spans, patchedLines.lines.map(linearToRz)),
+    () => overlayPatched(baseInstructions, patchedLines.spans, patchedLines.lines.map(linearToCode)),
     [baseInstructions, patchedLines],
   );
   /** Touches de correction (P/U/C/A) sur l'instruction sélectionnée. */
@@ -630,7 +615,7 @@ export function RizinWorkspace({
   const current = index >= 0 ? instructions[index] : null;
 
   /* --- lignes visuelles : source commune du rendu, des flèches et du défilement --- */
-  const asmLines = useMemo(() => instructions.map((instruction) => fromRzInstruction(instruction)), [instructions]);
+  const asmLines = useMemo(() => instructions.map((instruction) => fromCodeInstruction(instruction)), [instructions]);
   // Issue d'un saut conditionnel sur la ligne `pc`, d'après les drapeaux de la pause
   const emuBranch = useMemo<"taken" | "not-taken" | null>(() => {
     if (!emuPc || !emuFlags) return null;
@@ -651,9 +636,9 @@ export function RizinWorkspace({
       return instruction?.label ?? null;
     }, {
       commentsOf: (address) => instructions.find((entry) => entry.address.toLowerCase() === address)?.comments,
-      userLabels: engine === "ghidra",
+      userLabels: true,
     }),
-    [asmLines, blocks, instructions, engine],
+    [asmLines, blocks, instructions],
   );
   const visualIndex = useMemo(() => rowIndex(visual), [visual]);
   /** Indice **visuel** de la sélection (les labels et séparateurs décalent). */
@@ -875,7 +860,7 @@ export function RizinWorkspace({
       setComment((current) => (current ? { ...current, error: message } : current));
       setNotice(message);
     }
-  }, [comment, rizin]);
+  }, [comment, source]);
 
 
   /** Éditeur en ligne (mêmes dialogues que l'ancien moteur, via `/edits`). */
@@ -883,8 +868,6 @@ export function RizinWorkspace({
     action: "rename" | "retype" | "comment" | "signature";
     target: string;
     value: string;
-    /** Retour d'une signature rizin : valeur séparée, jamais re-découpée. */
-    returnType?: string;
     /** Nom actuel de la cible, pour le badge de la card (« _ » compris). */
     targetName?: string;
     error: string | null;
@@ -933,12 +916,7 @@ export function RizinWorkspace({
     retype: boolean;
     comment: boolean;
     signature: boolean;
-    info: RzFunctionInfo | null;
-    typeInfo: RzTypeInfo | null;
-    loading: boolean;
-    ccOpen: boolean;
     confirmDelete: boolean;
-    confirmDeleteType: boolean;
     /** Ouvert sur une ligne du désassemblage : le groupe « Patch » s'applique. */
     asmRow?: boolean;
   } | null>(null);
@@ -953,40 +931,8 @@ export function RizinWorkspace({
     error: string | null;
   } | null>(null);
 
-  /** Options du décompilateur (T6), ouvertes sur le fond du C. */
-  const [optionsMenu, setOptionsMenu] = useState<{
-    x: number;
-    y: number;
-    options: RzOption[];
-    more: boolean;
-  } | null>(null);
   /** Occurrences surlignées dans le C (T6). */
   const [highlight, setHighlight] = useState<{ target: string | null; text: string } | null>(null);
-
-  /** Saisie globale/donnée (T4) : nom ou type, dans l'éditeur en place. */
-  const [globalEditor, setGlobalEditor] = useState<{
-    kind: "create-name" | "create-type" | "rename-global" | "retype-global" | "rename-flag" | "convert-global";
-    target: string;
-    address: string;
-    value: string;
-    name?: string;
-    /** Nom actuel de la globale ou du flag, pour le badge de la card. */
-    targetName?: string;
-    saving: boolean;
-    error: string | null;
-    types: TypeEntry[];
-  } | null>(null);
-
-  /** Éditeur de type natif (T5) : déclaration C, création/édition. */
-  const [typeEditor, setTypeEditor] = useState<{
-    mode: "create" | "edit" | "new-struct";
-    name: string | null;
-    declaration: string;
-    saving: boolean;
-    error: string | null;
-    applyTo?: { target: string; kind: "var" | "global" };
-  } | null>(null);
-  const [pendingApply, setPendingApply] = useState<{ typeName: string; target: string; kind: "var" | "global" } | null>(null);
 
   /** Ouvre l'éditeur en ligne, prérempli avec la valeur courante du service. */
   const openEditor = useCallback(
@@ -997,7 +943,7 @@ export function RizinWorkspace({
     ) => {
       // valeur courante et types du service (mêmes routes que l'ancien moteur)
       const types =
-        action === "retype" || (action === "signature" && engine === "rizin")
+        action === "retype"
           ? await service.getTypes().then((payload) => payload.types).catch(() => [])
           : [];
       const payload = await service.getCurrentValue(target).catch(() => null);
@@ -1017,15 +963,10 @@ export function RizinWorkspace({
         if (!span) return null;
         return decompiled?.code?.split("\n")[span.line] ?? null;
       })();
-      if (action === "signature" && engine === "rizin") {
-        const seed = signatureSeed({ serviceSignature: payload?.signature ?? null, cLine: signatureLine });
-        setEditor({ action, target, value: seed.rest, returnType: seed.returnType, targetName: shown, error: null, saving: false, types });
-        return;
-      }
       const current = editorSeed({ action, target, tokenText: text, current: payload ?? {}, signatureLine });
       setEditor({ action, target, value: current, targetName: shown, error: null, saving: false, types });
     },
-    [decompiled, engine],
+    [decompiled],
   );
 
   /** Valide l'éditeur : même route `/edits` que l'ancien moteur, erreurs sous le champ. */
@@ -1034,11 +975,7 @@ export function RizinWorkspace({
     submitting.current = true;
     setEditor((current) => (current ? { ...current, saving: true, error: null } : current));
     try {
-      const sent =
-        editor.action === "signature" && editor.returnType !== undefined
-          ? composeSignature(editor.returnType, editor.value)
-          : editor.value;
-      await onEdit(editor.action, editor.target, sent);
+      await onEdit(editor.action, editor.target, editor.value);
       setEditor(null);
       setNotice(editor.action === "comment" ? "Comment saved" : "Saved");
     } catch (cause) {
@@ -1049,13 +986,13 @@ export function RizinWorkspace({
     }
   }, [editor, onEdit]);
 
-  /** N (renommage) et Y (type) sur le span sélectionné du C (`/rz-var/…`). */
+  /** N (renommage) et Y (type) sur le span sélectionné du C. */
   const editName = useCallback(
     async (action: "rename" | "retype") => {
       const target = selectedSpan;
       const allowed = editableActions(target, capabilities);
       if (!target || (action === "rename" ? !allowed.rename : !allowed.retype)) {
-        setNotice(`This name can't be edited with the ${engineLabel} engine`);
+        setNotice(`This name can't be edited with the Ghidra engine`);
         return;
       }
       if (!onEdit) {
@@ -1064,7 +1001,7 @@ export function RizinWorkspace({
       }
       await openEditor(action, target);
     },
-    [capabilities, engineLabel, onEdit, openEditor, selectedSpan],
+    [capabilities, onEdit, openEditor, selectedSpan],
   );
 
   /** G6 : touche T / menu « Apply type… » → popover de recherche de type pour la cible. */
@@ -1116,7 +1053,6 @@ export function RizinWorkspace({
 
   /** Clic droit : fonction (C ou ligne d'appel), ou adresse ASM. */
   const openEditMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
-    // `GET /rizin/function` et `/rizin/type` (attributs, types) : seulement si la table les accorde
     const withFunctionInfo = (
       base: {
         x: number;
@@ -1130,48 +1066,14 @@ export function RizinWorkspace({
         asmRow?: boolean;
       },
     ) => {
-      setEditMenu({
-        ...base,
-        info: null,
-        typeInfo: null,
-        loading: capabilities.can("function", "info") || capabilities.can("type", "info"),
-        ccOpen: false,
-        confirmDelete: false,
-        confirmDeleteType: false,
-      });
-      const wanted = base.target;
-      const typeMatch = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(wanted);
-      if (typeMatch) {
-        if (!capabilities.can("type", "info")) {
-          setEditMenu((current) => (current && current.target === wanted ? { ...current, loading: false } : current));
-          return;
-        }
-        void service
-          .rizinTypeInfo(typeMatch[1]!)
-          .then((typeInfo) => {
-            setEditMenu((current) => (current && current.target === wanted ? { ...current, typeInfo, loading: false } : current));
-          })
-          .catch(() => {
-            setEditMenu((current) => (current && current.target === wanted ? { ...current, loading: false } : current));
-          });
-        return;
-      }
-      if (!capabilities.can("function", "info")) return;
-      void service
-        .rizinFunctionInfo(wanted)
-        .then((info) => {
-          setEditMenu((current) => (current && current.target === wanted ? { ...current, info, loading: false } : current));
-        })
-        .catch(() => {
-          setEditMenu((current) => (current && current.target === wanted ? { ...current, loading: false } : current));
-        });
+      setEditMenu({ ...base, confirmDelete: false });
     };
 
     const span = (event.target as HTMLElement).closest<HTMLElement>("[data-span-target]");
     if (span) {
       const target = span.getAttribute("data-span-target") ?? "";
       const allowed = editableActions(target, capabilities);
-      if (!allowed.rename && !allowed.retype && !allowed.signature && !capabilities.can("function", "info")) return;
+      if (!allowed.rename && !allowed.retype && !allowed.signature) return;
       event.preventDefault();
       event.stopPropagation();
       setSelectedSpan(target);
@@ -1189,17 +1091,7 @@ export function RizinWorkspace({
     }
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
     const address = row?.getAttribute("data-row");
-    if (!address) {
-      if (engine !== "ghidra" && capabilities.can("decompiler", "options")) {
-        event.preventDefault();
-        event.stopPropagation();
-        void service
-          .rizinOptions()
-          .then((payload) => setOptionsMenu({ x: event.clientX, y: event.clientY, options: payload.options, more: false }))
-          .catch((cause) => setNotice(cause instanceof Error ? cause.message : String(cause)));
-      }
-      return;
-    }
+    if (!address) return;
     event.preventDefault();
     event.stopPropagation();
     withFunctionInfo({
@@ -1237,13 +1129,13 @@ export function RizinWorkspace({
     functionId,
     decompiled,
     capabilities,
-    ghidra: engine === "ghidra",
+    ghidra: true,
     selectedSpan,
     pane: () => cScroller.current ?? cFullScroller.current,
     notify: setNotice,
   });
   // Échap ferme le menu contextuel du C / de l'ASM et rend le focus à la vue
-  useMenuEscape(editMenu !== null || optionsMenu !== null, () => { setEditMenu(null); setOptionsMenu(null); }, () =>
+  useMenuEscape(editMenu !== null, () => setEditMenu(null), () =>
     (cScroller.current ?? cFullScroller.current)?.focus({ preventScroll: true }));
   // G7 : panneau Function (touche F) et état de la fonction du menu côté Ghidra (`function-panel-host`)
   const functionPanel = useFunctionPanel({
@@ -1254,154 +1146,6 @@ export function RizinWorkspace({
     openSignatureEditor: (target, name) => void openEditor("signature", target, name),
   });
   const ghidraMenu = useGhidraFunctionMenu(editMenu?.target ?? null, capabilities);
-
-  /** « Create function here » : nom dans l'éditeur en place (pas de prompt natif). */
-  const loadTypes = useCallback(
-    async () => service.getTypes().then((payload) => payload.types).catch(() => [] as TypeEntry[]),
-    [],
-  );
-
-  /** Ouvre la saisie globale selon la cible (nom, type, nom de flag). */
-  const openGlobalEditor = useCallback(
-    async (
-      kind: "create-name" | "rename-global" | "retype-global" | "rename-flag" | "convert-global",
-      target: string,
-      address: string,
-      info: RzFunctionInfo,
-    ) => {
-      const types = kind === "retype-global" || kind === "convert-global" ? await loadTypes() : [];
-      const value =
-        kind === "create-name"
-          ? `g_${address.replace(/^0x/, "")}`
-          : kind === "rename-global" || kind === "rename-flag"
-            ? info.globalName ?? ""
-            : info.globalType ?? "int";
-      setGlobalEditor({ kind, target, address, value, name: undefined, targetName: kind === "rename-global" || kind === "rename-flag" ? info.globalName ?? address : address, saving: false, error: null, types });
-    },
-    [loadTypes],
-  );
-
-  /** Valide la saisie globale : deux temps pour create (nom puis type). */
-  const submitGlobalEditor = useCallback(async () => {
-    if (!globalEditor || !onEdit) return;
-    if (globalEditor.kind === "create-name") {
-      const name = globalEditor.value.trim();
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-        setGlobalEditor({ ...globalEditor, error: "A C identifier is required." });
-        return;
-      }
-      const types = await loadTypes();
-      setGlobalEditor({ ...globalEditor, kind: "create-type", name, value: "int", error: null, types });
-      return;
-    }
-    const action =
-      globalEditor.kind === "create-type"
-        ? "create-global"
-        : globalEditor.kind === "convert-global"
-          ? "convert-global"
-          : globalEditor.kind === "retype-global"
-            ? "retype-global"
-            : globalEditor.kind === "rename-flag"
-              ? "rename-flag"
-              : "rename-global";
-    const value =
-      globalEditor.kind === "create-type"
-        ? JSON.stringify({ name: globalEditor.name, type: globalEditor.value.trim() })
-        : globalEditor.value.trim();
-    setGlobalEditor((current) => (current ? { ...current, saving: true, error: null } : current));
-    try {
-      await onEdit(action, globalEditor.target, value);
-      setGlobalEditor(null);
-      setNotice("Saved");
-    } catch (cause) {
-      setGlobalEditor((current) =>
-        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
-      );
-    }
-  }, [globalEditor, loadTypes, onEdit]);
-
-  const removeGlobal = useCallback(
-    async (target: string) => {
-      if (!onEdit) return;
-      try {
-        await onEdit("delete-global", target, "");
-        setNotice("Global removed");
-      } catch (cause) {
-        setNotice(cause instanceof Error ? cause.message : String(cause));
-      }
-    },
-    [onEdit],
-  );
-
-  const definitionName = (declaration: string): string | null => {
-    const compound = /\b(?:struct|union|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(declaration);
-    if (compound) return compound[1]!;
-    const typedef = /^typedef\s+.+?\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/s.exec(declaration.trim());
-    return typedef?.[1] ?? null;
-  };
-
-  const openTypeEditor = useCallback(
-    (
-      mode: "create" | "edit" | "new-struct",
-      options: { name?: string; declaration?: string; applyTo?: { target: string; kind: "var" | "global" } } = {},
-    ) => {
-      const declaration =
-        options.declaration ??
-        (mode === "new-struct" ? "struct NewStruct { int field; };" : "struct NewType { int field; };");
-      setTypeEditor({
-        mode,
-        name: options.name ?? null,
-        declaration,
-        saving: false,
-        error: null,
-        ...(options.applyTo ? { applyTo: options.applyTo } : {}),
-      });
-    },
-    [],
-  );
-
-  const submitTypeEditor = useCallback(async () => {
-    if (!typeEditor || !onEdit) return;
-    const name = typeEditor.mode === "edit" ? typeEditor.name : definitionName(typeEditor.declaration);
-    if (!name) {
-      setTypeEditor((current) =>
-        current ? { ...current, error: "The declaration must name a struct/union/enum or a typedef." } : current,
-      );
-      return;
-    }
-    setTypeEditor((current) => (current ? { ...current, saving: true, error: null } : current));
-    try {
-      await onEdit(typeEditor.mode === "edit" ? "edit-type" : "create-type", `/type/${name}`, typeEditor.declaration);
-      if (typeEditor.mode !== "edit" && typeEditor.applyTo) {
-        setPendingApply({
-          typeName: name,
-          target: typeEditor.applyTo.target,
-          kind: typeEditor.applyTo.kind,
-        });
-      }
-      setTypeEditor(null);
-      setNotice("Type saved");
-    } catch (cause) {
-      setTypeEditor((current) =>
-        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
-      );
-    }
-  }, [onEdit, typeEditor]);
-
-  const applyPendingType = useCallback(async () => {
-    if (!pendingApply || !onEdit) return;
-    try {
-      await onEdit(
-        pendingApply.kind === "global" ? "retype-global" : "retype",
-        pendingApply.target,
-        pendingApply.typeName,
-      );
-      setNotice(`Applied ${pendingApply.typeName}`);
-      setPendingApply(null);
-    } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : String(cause));
-    }
-  }, [onEdit, pendingApply]);
 
   /** « Create function here » : nom dans l'éditeur en place (pas de prompt natif). */
   const createFunctionHere = useCallback((target: string) => {
@@ -1446,17 +1190,7 @@ export function RizinWorkspace({
     return () => window.removeEventListener("pointerdown", clear);
   }, [highlight]);
 
-  useEffect(() => {
-    if (!optionsMenu) return;
-    const close = (event: Event) => {
-      if (event.target instanceof HTMLElement && event.target.closest('[role="menu"]')) return;
-      setOptionsMenu(null);
-    };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [optionsMenu]);
-
-  /** Clic droit sur le fond du C : options ; sur un littéral : formats. */
+  /** Clic droit sur un littéral : formats ; ailleurs, menu d'édition. */
   const openCContextMenu = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
       const target = event.target as HTMLElement;
@@ -1467,21 +1201,6 @@ export function RizinWorkspace({
       openEditMenu(event);
     },
     [openEditMenu],
-  );
-
-  /** Applique une option (allowlist/néanté service) et régénère le C. */
-  const changeOption = useCallback(
-    async (key: string, value: boolean | number) => {
-      try {
-        const payload = await service.setRizinOption(key, value);
-        setOptionsMenu((current) => (current ? { ...current, options: payload.options } : current));
-        const next = await rizin.decompile(functionId).catch(() => null);
-        if (next) setDecompiled(next);
-      } catch (cause) {
-        setNotice(cause instanceof Error ? cause.message : String(cause));
-      }
-    },
-    [functionId, rizin],
   );
 
   /** Ouvre le panneau Xrefs existant sur une adresse (fonction/globale/ASM). */
@@ -1505,8 +1224,7 @@ export function RizinWorkspace({
       names: nav ? () => nav.names() : undefined,
       segments: nav ? () => nav.segments() : undefined,
       xrefs: (address) => serviceDisasmSource.xrefs(address),
-      // le type d'une globale n'existe que côté Ghidra (Rizin répond 422)
-      currentValue: engine === "ghidra" ? (target) => service.getCurrentValue(target) : undefined,
+      currentValue: (target) => service.getCurrentValue(target),
     });
     return {
       load,
@@ -1527,7 +1245,7 @@ export function RizinWorkspace({
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nav, engine, projectId, epochToken, functionId, onNavigate, onOpenData, onShowInHex, previewName]);
+  }, [nav, projectId, epochToken, functionId, onNavigate, onOpenData, onShowInHex, previewName]);
 
   /** Surligne les occurrences d'une cible (ou du texte si pas de cible). */
   const highlightOccurrences = useCallback((target: string | null, text: string) => {
@@ -1602,7 +1320,7 @@ export function RizinWorkspace({
           setNotice("Select an instruction first.");
           return;
         }
-        const payload = live.current.decompiled ?? (await rizin.decompile(functionId).catch(() => null));
+        const payload = live.current.decompiled ?? (await source.decompile(functionId).catch(() => null));
         if (!payload) {
           setNotice("The C view is not available.");
           return;
@@ -1632,7 +1350,7 @@ export function RizinWorkspace({
     } finally {
       switching.current = false;
     }
-  }, [functionId, rizin]);
+  }, [functionId, source]);
 
   /** Dernier jeton numérique cliqué dans le désassemblage (adresse + index). */
   const numberSelection =
@@ -1702,7 +1420,7 @@ export function RizinWorkspace({
           numberSelection && numberSelection.address === current.address
             ? numberSelection.position
             : fallback;
-        return chosen === null || chosen < 0 ? null : `rz-asm:${current.address}:${chosen}`;
+        return chosen === null || chosen < 0 ? null : `asm:${current.address}:${chosen}`;
       };
 
       switch (event.key) {
@@ -1823,7 +1541,7 @@ export function RizinWorkspace({
           if (!current) return;
           // suit **tout** saut ou appel : interne à la fonction, ou vers une
           // autre fonction quand le service la nomme
-          const line = fromRzInstruction(current);
+          const line = fromCodeInstruction(current);
           if (!line.target || line.kind === "other" || line.kind === "ret") return;
           onNavigate(line.targetFunction ?? functionId, line.target, line.address);
           return;
@@ -1857,7 +1575,7 @@ export function RizinWorkspace({
     onBack,
     openAddressXrefs,
     registerHighlight,
-    rizin,
+    source,
     switchView,
   ]);
 
@@ -1917,7 +1635,7 @@ export function RizinWorkspace({
       return instruction ? renderInstruction(instruction) : null;
     });
 
-  const renderInstruction = (instruction: RzInstruction, compactAddress = false) => {
+  const renderInstruction = (instruction: CodeInstruction, compactAddress = false) => {
     const isSelected = instruction.address === selected;
     const patched = patchAt(patches, instruction.address);
     return (
@@ -2001,12 +1719,12 @@ export function RizinWorkspace({
                   <span
                     key={`${position}-${token.text}`}
                     data-token={token.token}
-                    data-number-key={`rz-asm:${instruction.address}:${position}`}
+                    data-number-key={`asm:${instruction.address}:${position}`}
                     data-number-text={token.text}
                     data-number-address={instruction.address}
                     onClick={() => setLastNumberPosition(position)}
                   >
-                    {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`rz-asm:${instruction.address}:${position}`))}
+                    {renderLiteral(parseLiteral(token.text)!, numbers.formatOf(`asm:${instruction.address}:${position}`))}
                   </span>
                 ) : (
                   <span
@@ -2280,7 +1998,7 @@ export function RizinWorkspace({
       ? {
           address: patchInstruction.address,
           mnemonic: patchInstruction.mnemonic,
-          conditional: fromRzInstruction(patchInstruction).kind === "cjump",
+          conditional: fromCodeInstruction(patchInstruction).kind === "cjump",
           patched: patchAt(patches, patchInstruction.address) !== null,
           canAssemble: Boolean(onPatchAsm),
         }
@@ -2381,10 +2099,10 @@ export function RizinWorkspace({
         <div className="split-view min-h-0 flex-1">
           <WorkIsland
             title="Decompiled C"
-            meta={engineLabel}
+            meta="Ghidra"
             aside={<>{optionsToggle}{cHeaderExtra}{codeTools}</>}
             pane="c"
-            label="Rizin C"
+            label="Decompiled C"
             basis={`${splitRatio} ${splitRatio} 0%`}
           >
             {warningsNode}
@@ -2454,10 +2172,10 @@ export function RizinWorkspace({
           />
           <WorkIsland
             title="Disassembly"
-            meta={engineLabel}
+            meta="Ghidra"
             aside={toolbar}
             pane="asm"
-            label="Rizin disassembly"
+            label="Disassembly"
             basis={`${1 - splitRatio} ${1 - splitRatio} 0%`}
           >
             {statusNodes}
@@ -2513,7 +2231,7 @@ export function RizinWorkspace({
       ) : (
         <WorkIsland
           title={tab === "c" ? "Decompiled C" : "Disassembly"}
-          meta={engineLabel}
+          meta="Ghidra"
           aside={tab === "c" ? <>{optionsToggle}{cHeaderExtra}{codeTools}</> : <>{toolbar}{codeTools}</>}
         >
           {tab === "c" ? warningsNode : null}
@@ -2684,30 +2402,13 @@ export function RizinWorkspace({
         </div>
       ) : null}
 
-      {editor && editor.action === "signature" && engine === "rizin" ? (
-        <div className="shrink-0 border-b border-glass-white-10 p-2">
-          <SignatureEditor
-            value={editor.value}
-            returnType={editor.returnType ?? ""}
-            error={editor.error}
-            saving={editor.saving}
-            disabled={editor.saving}
-            types={editor.types}
-            lockReturn
-            onChange={(value) => setEditor((current) => (current ? { ...current, value } : current))}
-            onSubmit={() => void submitEditor()}
-            onCancel={() => setEditor(null)}
-          />
-        </div>
-      ) : null}
-
       <AddressEditors
         editor={addressEditor}
         commentsOf={(address) => instructions.find((entry) => entry.address.toLowerCase() === address.toLowerCase())?.comments}
         onClose={() => setAddressEditor(null)}
         onDone={onAddressEditorDone}
       />
-      {editor && !(editor.action === "signature" && engine === "rizin") ? (
+      {editor ? (
         <EditorModal label={`${editorTitle(editor.action, editorTargetKind(editor.target))} editor`} onCancel={() => setEditor(null)}>
           <InlineEditor
             variant="inline"
@@ -2747,67 +2448,6 @@ export function RizinWorkspace({
         </EditorModal>
       ) : null}
 
-      {globalEditor ? (
-        <EditorModal label="Global editor" data-global-editor={globalEditor.kind} onCancel={() => setGlobalEditor(null)}>
-          <InlineEditor
-            variant="inline"
-            targetKind={globalEditor.kind === "rename-flag" ? "flag" : globalEditor.kind === "create-name" ? "addr" : "global"}
-            targetName={globalEditor.targetName}
-            action={globalEditor.kind === "retype-global" || globalEditor.kind === "convert-global" || globalEditor.kind === "create-type" ? "retype" : "rename"}
-            label={
-              globalEditor.kind === "create-name"
-                ? "Global name"
-                : globalEditor.kind === "rename-flag"
-                  ? "New flag name"
-                  : globalEditor.kind === "rename-global"
-                    ? "New global name"
-                    : "Global type"
-            }
-            value={globalEditor.value}
-            error={globalEditor.error}
-            saving={globalEditor.saving}
-            disabled={globalEditor.saving}
-            types={globalEditor.types}
-            onChange={(value) => setGlobalEditor((current) => (current ? { ...current, value } : current))}
-            onSubmit={() => void submitGlobalEditor()}
-            onCancel={() => setGlobalEditor(null)}
-          />
-        </EditorModal>
-      ) : null}
-
-      {typeEditor ? (
-        <div className="shrink-0 border-b border-border bg-well/60 p-3" data-type-editor-panel={typeEditor.mode}>
-          <TypeEditor
-            title={
-              typeEditor.mode === "edit"
-                ? `Edit type ${typeEditor.name ?? ""}`
-                : typeEditor.mode === "new-struct"
-                  ? "New struct"
-                  : "New type"
-            }
-            {...(typeEditor.mode === "edit" && typeEditor.name ? { targetKind: "type" as const, targetName: typeEditor.name } : {})}
-            value={typeEditor.declaration}
-            error={typeEditor.error}
-            saving={typeEditor.saving}
-            disabled={typeEditor.saving}
-            onChange={(declaration) => setTypeEditor((current) => (current ? { ...current, declaration } : current))}
-            onSubmit={() => void submitTypeEditor()}
-            onCancel={() => setTypeEditor(null)}
-          />
-        </div>
-      ) : null}
-
-      {pendingApply ? (
-        <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-white-10 px-3 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
-          <span>Type {pendingApply.typeName} created.</span>
-          <button type="button" onClick={() => void applyPendingType()} className="rounded-md border border-horizon-glow/60 px-2 py-[1px]">
-            Apply to {pendingApply.kind === "global" ? "global" : "variable"}
-          </button>
-          <button type="button" onClick={() => setPendingApply(null)} className="rounded-md border border-glass-white-10 px-2 py-[1px] text-ash-lilac">
-            Dismiss
-          </button>
-        </div>
-      ) : null}
       </div>
 
       {/* popups à la souris (position fixed) : hors de l'îlot du bas, sinon ils le rendent « non vide »
@@ -2840,7 +2480,7 @@ export function RizinWorkspace({
             ...patchMenuItems(
               {
                 address,
-                conditional: row ? fromRzInstruction(row).kind === "cjump" : false,
+                conditional: row ? fromCodeInstruction(row).kind === "cjump" : false,
                 patched: patchAt(patches, address) !== null,
                 onAssemble: onPatchAsm
                   ? (target) => setAsmEditor({ address: target, initial: row?.operands ? `${row.mnemonic} ${row.operands}` : (row?.mnemonic ?? "") })
@@ -2955,50 +2595,6 @@ export function RizinWorkspace({
             </MenuItem>,
           );
         }
-        if (m.info?.isFunction) {
-          if (m.info.ccList.length > 0 && capabilities.can("function", "set-cc")) {
-            edition.push(
-              <div key="cc" className="relative">
-                <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={m.ccOpen}
-                  onClick={() => setEditMenu((current) => (current ? { ...current, ccOpen: !current.ccOpen } : current))}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                  <span>Calling convention</span>
-                  <span aria-hidden="true">▸</span>
-                </button>
-                {m.ccOpen ? (
-                  <div role="menu" aria-label="Calling convention" className="ml-2 border-l border-glass-white-10 pl-1">
-                    {m.info.ccList.map((cc) => (
-                      <button key={cc} type="button" role="menuitemradio" aria-checked={cc === m.info?.cc}
-                        onClick={() => { close(); void runFunctionAction("set-cc", m.target, cc); }}
-                        className="block w-full rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04">
-                        {cc === m.info?.cc ? "✓ " : ""}{cc}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>,
-            );
-          }
-          if (capabilities.can("function", m.info.noreturn ? "clear-noreturn" : "noreturn")) {
-            edition.push(
-              <MenuItem key="noreturn"
-                onClick={() => {
-                  const action = m.info?.noreturn ? "clear-noreturn" : "noreturn";
-                  close();
-                  void runFunctionAction(action, m.target, "");
-                }}>
-                {m.info.noreturn ? "Clear noreturn" : "Mark as noreturn"}
-              </MenuItem>,
-            );
-          }
-        } else if (m.info && !m.info.isFunction && capabilities.can("function", "create-function")) {
-          edition.push(
-            <MenuItem key="create-fn" onClick={() => { close(); createFunctionHere(m.target); }}>
-              Create function here…
-            </MenuItem>,
-          );
-        }
-
         // G7 (Ghidra) : convention d'appel, noreturn, panneau Function ; « Create function here… » (C et ASM)
         edition.push(
           ...ghidraFunctionMenuItems({
@@ -3015,16 +2611,13 @@ export function RizinWorkspace({
         // G8 (Ghidra) : variable (split, merge, slice) et appel (override de signature)
         edition.push(...decompilerAdvanced.menuItems(m, close));
 
-        // « Delete function… » : l'adresse vient de `GET /rizin/function` (rizin) ou, quand la table ne
-        // l'accorde pas (ghidra, pas de `info`), de la cible `/function/0x…` elle-même. Un seul rendu pour les deux.
+        // « Delete function… » : l'adresse vient de la cible `/function/0x…` elle-même ou du menu Ghidra.
         const entryTarget = /^\/function\/(0x[0-9a-f]+)(?::[A-Za-z0-9_]+)?$/i.exec(m.target);
-        const deletable: { address: string; name: string } | null = m.info?.isFunction
-          ? { address: m.info.address, name: m.info.name ?? m.target }
-          : !m.info && !capabilities.can("function", "info") && entryTarget
-            ? { address: entryTarget[1]!, name: m.text.length > 0 ? m.text : m.target }
-            : ghidraMenu?.status === "function"
-              ? { address: ghidraMenu.info.address, name: ghidraMenu.info.name }
-              : null;
+        const deletable: { address: string; name: string } | null = entryTarget
+          ? { address: entryTarget[1]!, name: m.text.length > 0 ? m.text : m.target }
+          : ghidraMenu?.status === "function"
+            ? { address: ghidraMenu.info.address, name: ghidraMenu.info.name }
+            : null;
         if (deletable && capabilities.can("function", "delete-function")) destructive.push(
           m.confirmDelete ? (
             <div key="delete-fn" className="rounded-md border border-danger-line/40 p-1">
@@ -3052,102 +2645,6 @@ export function RizinWorkspace({
           ),
         );
 
-        if (!m.info?.isFunction && m.info?.globalKind === "global") {
-          const info = m.info;
-          if (capabilities.can("global", "rename-global")) edition.push(
-            <MenuItem key="rename-global" onClick={() => { close(); void openGlobalEditor("rename-global", `/address/${info.address}`, info.address, info); }}>
-              Rename global…
-            </MenuItem>,
-          );
-          if (capabilities.can("global", "retype-global")) edition.push(
-            <MenuItem key="retype-global" onClick={() => { close(); void openGlobalEditor("retype-global", `/address/${info.address}`, info.address, info); }}>
-              Change global type…
-            </MenuItem>,
-          );
-          if (capabilities.can("global", "delete-global")) destructive.push(
-            <MenuItem key="remove-global" danger onClick={() => { close(); void removeGlobal(`/address/${info.address}`); }}>
-              Remove global
-            </MenuItem>,
-          );
-        } else if (!m.info?.isFunction && m.info?.globalKind === "flag") {
-          const info = m.info;
-          if (capabilities.can("global", "rename-flag")) edition.push(
-            <MenuItem key="rename-flag" onClick={() => { close(); void openGlobalEditor("rename-flag", `/address/${info.address}`, info.address, info); }}>
-              Rename…
-            </MenuItem>,
-          );
-          if (capabilities.can("global", "convert-global")) edition.push(
-            <MenuItem key="convert-global" onClick={() => { close(); void openGlobalEditor("convert-global", `/address/${info.address}`, info.address, info); }}>
-              Convert to typed global…
-            </MenuItem>,
-          );
-        } else if (!m.info?.isFunction && m.info && m.info.globalKind === "none" && capabilities.can("global", "create-global")) {
-          const info = m.info;
-          edition.push(
-            <MenuItem key="create-global" onClick={() => { close(); void openGlobalEditor("create-name", `/address/${info.address}`, info.address, info); }}>
-              Create global variable…
-            </MenuItem>,
-          );
-        }
-
-        if ((m.target.startsWith("/rz-var/") || m.info?.globalKind === "global") && capabilities.can("type", "create-type")) {
-          const kind = m.info?.globalKind === "global" ? "global" : "var";
-          edition.push(
-            <MenuItem key="new-struct" onClick={() => { close(); openTypeEditor("new-struct", { applyTo: { target: m.target, kind } }); }}>
-              New struct from scratch…
-            </MenuItem>,
-            <MenuItem key="create-type" onClick={() => { close(); openTypeEditor("create", { applyTo: { target: m.target, kind } }); }}>
-              Create type…
-            </MenuItem>,
-          );
-        }
-        if (m.typeInfo) {
-          const typeInfo = m.typeInfo;
-          if (capabilities.can("type", "edit-type")) edition.push(
-            <MenuItem key="edit-type"
-              onClick={() => {
-                close();
-                openTypeEditor("edit", {
-                  name: typeInfo.name,
-                  declaration: typeInfo.declaration ?? `struct ${typeInfo.name} { int field; };`,
-                });
-              }}>
-              Edit type {typeInfo.name}…
-            </MenuItem>,
-          );
-          if (capabilities.can("type", "delete-type")) destructive.push(
-            m.confirmDeleteType ? (
-              <div key="delete-type" className="rounded-md border border-danger-line/40 p-1">
-                <p className="px-2 py-1 text-[calc(11px*var(--uv-ui-scale))] text-soft-quartz">
-                  Delete {typeInfo.name}
-                  {typeInfo.usages.length > 0
-                    ? ` (used by ${typeInfo.usages.length}: ${typeInfo.usages.slice(0, 3).join(", ")})`
-                    : ""}
-                  ?
-                </p>
-                <div className="flex gap-1">
-                  <button type="button" role="menuitem"
-                    onClick={() => { close(); void onEdit?.("delete-type", `/type/${typeInfo.name}`, "").catch((cause) => setNotice(cause instanceof Error ? cause.message : String(cause))); }}
-                    className="rounded-md bg-danger-tint/20 px-2 py-1 text-soft-quartz hover:bg-danger-tint/30">
-                    Confirm delete
-                  </button>
-                  <button type="button" role="menuitem"
-                    onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: false } : current))}
-                    className="rounded-md px-2 py-1 text-soft-quartz hover:bg-glass-white-04">
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <MenuItem key="delete-type" danger
-                onClick={() => setEditMenu((current) => (current ? { ...current, confirmDeleteType: true } : current))}>
-                Delete type {typeInfo.name}
-                {typeInfo.usages.length > 0 ? ` (${typeInfo.usages.length} uses)` : ""}…
-              </MenuItem>
-            ),
-          );
-        }
-
         return (
           <div
             role="menu"
@@ -3167,83 +2664,6 @@ export function RizinWorkspace({
         );
       })() : null}
 
-      {optionsMenu ? (
-        <div
-          role="menu"
-          aria-label="Decompiler options"
-          style={{ position: "fixed", left: optionsMenu.x, top: optionsMenu.y }}
-          className="z-50 max-h-[70vh] min-w-[240px] overflow-auto rounded-lg border border-glass-white-10 bg-night-violet p-1 text-[calc(12px*var(--uv-ui-scale))] shadow-lg"
-        >
-          <p className="px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] uppercase tracking-[1px] text-dim-fog">Decompiler options</p>
-          {optionsMenu.options
-            .filter((option) => option.type === "boolean")
-            .slice(0, 4)
-            .map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={option.value === true}
-                onClick={() => void changeOption(option.key, option.value !== true)}
-                className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
-              >
-                <span>{option.label}</span>
-                <span aria-hidden="true">{option.value === true ? "✓" : ""}</span>
-              </button>
-            ))}
-          <button
-            type="button"
-            role="menuitem"
-            aria-expanded={optionsMenu.more}
-            onClick={() => setOptionsMenu((current) => (current ? { ...current, more: !current.more } : current))}
-            className="block w-full rounded-md px-2 py-1 text-left text-lilac-beam hover:bg-glass-white-04"
-          >
-            More…
-          </button>
-          {optionsMenu.more ? (
-            <div className="mt-1 border-t border-glass-white-10 pt-1">
-              {optionsMenu.options
-                .filter((option) => option.type === "boolean")
-                .slice(4)
-                .map((option) => (
-                  <button
-                    key={option.key}
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={option.value === true}
-                    onClick={() => void changeOption(option.key, option.value !== true)}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-soft-quartz hover:bg-glass-white-04"
-                  >
-                    <span>{option.label}</span>
-                    <span aria-hidden="true">{option.value === true ? "✓" : ""}</span>
-                  </button>
-                ))}
-              {optionsMenu.options
-                .filter((option) => option.type === "integer")
-                .map((option) => (
-                  <label key={option.key} className="flex items-center justify-between gap-2 px-2 py-1 text-soft-quartz">
-                    <span className="truncate">{option.label}</span>
-                    <input
-                      type="number"
-                      aria-label={option.label}
-                      min={option.min}
-                      max={option.max}
-                      defaultValue={Number(option.value)}
-                      autoComplete="off"
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
-                        const value = Number((event.target as HTMLInputElement).value);
-                        void changeOption(option.key, value);
-                      }}
-                      className="w-20 rounded-md border border-glass-white-10 bg-glass-white-04 px-1 py-[1px] font-mono text-soft-quartz"
-                    />
-                  </label>
-                ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
       {numbers.menu ? (
         <NumberFormatMenu
           literal={numbers.menu.literal}
@@ -3252,7 +2672,7 @@ export function RizinWorkspace({
           y={numbers.menu.y}
           // G8 : projet Ghidra, conversion persistante (equate) sur l'instruction de la constante
           persistent={
-            engine === "ghidra" && numbers.menu.address && capabilities.can("address", "convert")
+            numbers.menu.address && capabilities.can("address", "convert")
               ? persistentConstantActions(numbers.menu.address, numbers.menu.text)
               : undefined
           }

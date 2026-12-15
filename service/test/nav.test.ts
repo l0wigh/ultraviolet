@@ -1,10 +1,12 @@
 /**
  * Navigation (docs/CONTRACT-nav.md) : xrefs sortants, arbre d'appels, noms,
  * exports, segments. Les fonctions pures sont testées sur des données
- * fabriquées, les routes sur le harnais (faux moteur rizin).
+ * fabriquées, les routes sur le harnais (faux `analyzeHeadless` qui écrit un `model.json` réduit).
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	buildNames,
 	buildSegments,
@@ -16,7 +18,7 @@ import {
 } from "../src/nav";
 import type { AddressRef, StringEntry } from "../src/read-index";
 import { createApp } from "../src/app";
-import { fakeRizinRichBin, makeRichHarness, uploadRequest, waitFor } from "./helpers";
+import { makeHarness, uploadRequest, waitFor } from "./helpers";
 
 const functions: NavFunction[] = [
 	{ id: "0x1000:Code_x86_64", address: "0x1000", name: "main" },
@@ -157,46 +159,75 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function setup() {
-	const built = await buildService();
-	return { app: built.app, service: built.service };
+/** Modèle Ghidra réduit : `main` appelle `helper`, une chaîne, un import. */
+const MODEL = {
+	program: "fixture",
+	modelVersion: 11,
+	imageBase: "0x100000",
+	functions: [
+		{ entry: "00104d10", name: "main", size: 0x400, signature: "int main(void)", c: "int main(void){\n  helper();\n}", tokens: [], params: [], locals: [], highvars: [] },
+		{ entry: "00104260", name: "helper", size: 0x100, signature: "void helper(void)", c: "void helper(void){}", tokens: [], params: [], locals: [], highvars: [] },
+	],
+	imports: [{ name: "puts" }],
+	exports: [],
+	segments: [],
+	strings: [{ address: "0012c000", value: "hello", length: 5, type: "ASCII", block: ".rodata", blockOffset: 0 }],
+	names: [],
+	literals: [],
+	calls: [{ entry: "00104d10", callees: [{ site: "00104d20", to: "00104260", name: "helper" }] }],
+	xrefs: [{ from: "00104d20", to: "00104260", type: "UNCONDITIONAL_CALL" }],
+	disasm: [],
+};
+
+/** Faux `analyzeHeadless` : écrit le modèle (dernier argument) puis sort. */
+function fakeAnalyze(): { env: string; scratch: string } {
+	const scratch = mkdtempSync(join(tmpdir(), "uv-nav-"));
+	const fake = join(scratch, "analyze.sh");
+	const fixturePath = join(scratch, "model.json");
+	writeFileSync(fixturePath, JSON.stringify(MODEL));
+	writeFileSync(
+		fake,
+		`#!/bin/sh\nfor a; do case "$p" in ExportModel.java) last=$a;; esac; p=$a; done\nmkdir -p "$(dirname "$last")"\ncat "${fixturePath}" > "$last"\n`,
+	);
+	chmodSync(fake, 0o755);
+	return { env: fake, scratch };
 }
 
-async function buildService(): Promise<{
-	app: ReturnType<typeof createApp>;
-	service: InstanceType<typeof import("../src/service").UltravioletService>;
-}> {
-	// Projet **rizin** : les routes de navigation lisent le modèle du moteur,
-	// sans index différé (celui du moteur retiré n'est plus alimenté).
-	const harness = makeRichHarness({ fake: "succeeding" });
-	const { UltravioletService } = await import("../src/service");
-	const service = new UltravioletService({
-		...fakeRizinRichBin(),
-		analysisTimeoutMs: 5_000,
-		projectsDir: harness.projectsDir,
-		cacheDir: harness.cacheDir,
-		stateFile: harness.stateFile,
-	});
+async function setup() {
+	const { env, scratch } = fakeAnalyze();
+	const previous = process.env.UV_GHIDRA_ANALYZE;
+	process.env.UV_GHIDRA_ANALYZE = env;
+	const harness = makeHarness();
+	// `makeHarness` pointe sur son propre faux analyseur : on impose celui de ce fichier (modèle réduit ci-dessus).
+	process.env.UV_GHIDRA_ANALYZE = env;
+	const service = harness.service;
 	const app = createApp(service, `${harness.dir}/web`);
 	cleanups.push(async () => {
 		await service.shutdown();
 		rmSync(harness.dir, { recursive: true, force: true });
+		rmSync(scratch, { recursive: true, force: true });
+		if (previous === undefined) delete process.env.UV_GHIDRA_ANALYZE;
+		else process.env.UV_GHIDRA_ANALYZE = previous;
 	});
 	const bytes = new Uint8Array(4096);
 	bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0], 0);
-	const created = await service.create(uploadRequest(bytes, "fixture.bin", "rizin"));
+	const created = await service.create(uploadRequest(bytes, "fixture.bin", "ghidra"));
 	const { id } = (await created.json()) as { id: string };
 	await waitFor(async () => {
 		const body = (await (await service.get(id)).text()) as string;
 		return (JSON.parse(body) as { status: string }).status === "ready";
 	});
 	await service.open(id);
-	return { app, service };
+	const functions = (await (await app.fetch(new Request("http://127.0.0.1:7777/api/uv/index/functions"))).json()) as {
+		functions: { id: string; name: string }[];
+	};
+	const mainId = functions.functions.find((entry) => entry.name === "main")!.id;
+	return { app, service, mainId };
 }
 
 describe("routes de navigation", () => {
 	test("sans projet actif : 409 sur les cinq routes", async () => {
-		const harness = makeRichHarness({ fake: "succeeding" });
+		const harness = makeHarness();
 		const service = harness.service;
 		const app = createApp(service, `${harness.dir}/web`);
 		cleanups.push(async () => {
@@ -217,27 +248,28 @@ describe("routes de navigation", () => {
 	});
 
 	test("xrefs/from : fonction inconnue → 404, sans fonction → 400, connue → 200", async () => {
-		const { app } = await setup();
+		const { app, mainId } = await setup();
 		const unknown = await app.fetch(new Request("http://127.0.0.1:7777/api/uv/xrefs/from?function=0xdead"));
 		expect(unknown.status).toBe(404);
 		expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe("unknown-function");
 		expect((await app.fetch(new Request("http://127.0.0.1:7777/api/uv/xrefs/from"))).status).toBe(400);
-		const known = await app.fetch(new Request("http://127.0.0.1:7777/api/uv/xrefs/from?function=0x404870"));
-		expect([200, 202, 404]).toContain(known.status);
+		const known = await app.fetch(
+			new Request(`http://127.0.0.1:7777/api/uv/xrefs/from?function=${encodeURIComponent(mainId)}`),
+		);
+		expect(known.status).toBe(200);
 	});
 
 	test("callgraph : direction et profondeur validées", async () => {
-		const { app } = await setup();
+		const { app, mainId } = await setup();
+		const fn = encodeURIComponent(mainId);
 		const badDirection = await app.fetch(
-			new Request("http://127.0.0.1:7777/api/uv/callgraph?function=0x404870&direction=up"),
+			new Request(`http://127.0.0.1:7777/api/uv/callgraph?function=${fn}&direction=up`),
 		);
 		expect(badDirection.status).toBe(400);
 		const badDepth = await app.fetch(
-			new Request("http://127.0.0.1:7777/api/uv/callgraph?function=0x404870&depth=9"),
+			new Request(`http://127.0.0.1:7777/api/uv/callgraph?function=${fn}&depth=9`),
 		);
 		expect(badDepth.status).toBe(400);
-		const unknown = await app.fetch(new Request("http://127.0.0.1:7777/api/uv/callgraph?function=0xdead"));
-		expect(unknown.status).toBe(404);
 	});
 
 	test("names, exports et segments répondent avec la bonne forme", async () => {

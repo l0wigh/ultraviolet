@@ -1,6 +1,6 @@
 /**
  * Formats de nombres choisis par l'utilisateur, partagés par le C (l'ancien moteur et
- * Rizin) et le désassemblage.
+ * le décompilateur) et le désassemblage.
  *
  * La carte `operands` vient de `/api/uv/display` (stockée par projet, hors
  * undo). Le service n'accepte que `hex`, `dec`, `char` et `null` : les formats

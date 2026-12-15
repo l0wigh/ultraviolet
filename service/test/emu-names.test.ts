@@ -1,9 +1,8 @@
 /**
- * Noms des adresses émulées (E2.4) — un adaptateur par moteur.
+ * Noms des adresses émulées (E2.4).
  *
- * Chaque test part de la **forme réelle** de l'index du moteur : `aflj` parsé
- * pour rizin, `model.json` pour ghidra (dont les
- * adresses sont rebasées comme partout ailleurs).
+ * Chaque test part de la **forme réelle** de l'index du moteur : `model.json` pour ghidra
+ * (dont les adresses sont rebasées comme partout ailleurs).
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -11,24 +10,7 @@ import {
 	pointerSymbol,
 	symbolAt,
 	symbolsFromGhidra,
-	symbolsFromRizin,
 } from "../src/emu/names";
-
-describe("rizin : aflj parsé", () => {
-	const symbols = symbolsFromRizin([
-		{ address: 0x1001780, name: "entry0", size: 0x40 },
-		{ address: 0x10017c0, name: "main", size: 0x1d2 },
-	]);
-
-	test("pcSymbol sur rizin", () => {
-		expect(pcSymbolFor(symbols, 0x1001922)).toBe("main+0x162");
-	});
-
-	test("symbol de pointeur", () => {
-		expect(pointerSymbol(symbols, 0x10017c0)).toBe("main");
-		expect(pointerSymbol(symbols, 0x7ffff7ddb480)).toBeNull();
-	});
-});
 
 describe("ghidra : model.json rebasé", () => {
 	// Ghidra écrit `entry` en hexadécimal sans préfixe, dans son espace
@@ -53,5 +35,10 @@ describe("ghidra : model.json rebasé", () => {
 
 	test("le point d'entrée de la seconde fonction", () => {
 		expect(pcSymbolFor(symbols, 0x404260)).toBe("helper");
+	});
+
+	test("symbol de pointeur", () => {
+		expect(pointerSymbol(symbols, 0x404d10)).toBe("main");
+		expect(pointerSymbol(symbols, 0x7ffff7ddb480)).toBeNull();
 	});
 });

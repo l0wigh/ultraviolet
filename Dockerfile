@@ -1,7 +1,7 @@
 # Ultraviolet — image « tout-en-un » (bloc 1)
 #
-# Une seule image : Rizin + rz-ghidra, Ghidra, l'émulateur, le service local Bun
-# et l'interface construite. Le service écoute sur 7777 DANS le conteneur ; la
+# Une seule image : Ghidra, l'émulateur, le service local Bun et l'interface
+# construite. Le service écoute sur 7777 DANS le conteneur ; la
 # publication côté hôte est restreinte à 127.0.0.1:7777 par le script
 # `ultraviolet`.
 #
@@ -9,12 +9,7 @@
 #   docker run -d --name ultraviolet -p 127.0.0.1:7777:7777 \
 #     -v ultraviolet-data:/data --memory 6g --cpus 4 ultraviolet:local
 
-# Rizin + rz-ghidra : image amont **épinglée par digest**, copiée dans l'image
-# finale (contrat rizin §6). La compatibilité rz-ghidra ↔ Rizin est celle de
-# l'image amont (rizin 0.9.1, tag `rz-0.9.1` côté plugin).
-FROM rizin/rizin@sha256:44cb7d8896f11e0b8db26bc344fa1a57d8784868438c0e44bfa9106cefa8b1f3 AS rizin-runtime
-
-# Ghidra (3ᵉ moteur) : image amont **épinglée par digest** (Phase 0 du plan
+# Ghidra (moteur unique) : image amont **épinglée par digest** (Phase 0 du plan
 # Ghidra). `analyzeHeadless` + la JVM embarquée sont copiés dans l'image finale ;
 # l'`entrypoint.sh` de l'image amont est ignoré (le service appelle directement
 # `analyzeHeadless`, sans shell).
@@ -24,7 +19,7 @@ FROM blacktop/ghidra@sha256:206756a6efabd18a4acc9e3c424ede3efe87abc0839e8fc1cbdc
 # récente (GLIBC_2.38, GLIBCXX_3.4.32) : une base plus ancienne ne peut pas
 # l'exécuter (`decompile: version GLIBC_2.38 not found`, mesuré). La
 # compatibilité va dans l'autre sens (binaire ancien sur glibc récente), donc
-# Rizin et Bun sont copiés dans la base Ghidra.
+# Bun et le reste sont ajoutés à la base Ghidra.
 FROM ghidra-runtime
 
 ARG BUN_VERSION=1.4.3
@@ -43,20 +38,6 @@ RUN apt-get update \
  && ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
  && rm -rf /var/lib/apt/lists/* \
  && bun --version
-
-# Rizin et rz-ghidra : binaire, bibliothèques et plugins (dont analysis_ghidra.so).
-COPY --from=rizin-runtime /usr/bin/rizin /usr/bin/rizin
-COPY --from=rizin-runtime /usr/lib/librz_*.so* /usr/lib/
-COPY --from=rizin-runtime /usr/lib/rizin /usr/lib/rizin
-# Données rizin (types C, conventions d'appel, syscalls, signatures) : sans
-# /usr/share/rizin, afc/avgt et les structs typés n'ont aucun effet dans rz-ghidra
-# (`Invalid atomic type int`, « no calling convention set », afcl ne liste que reg).
-COPY --from=rizin-runtime /usr/share/rizin /usr/share/rizin
-# Version de l'outil, relevée dans l'image épinglée ci-dessus :
-#   docker run --rm --entrypoint sh rizin/rizin@sha256:44cb7d88… -c 'rizin -v'
-#   → rizin 0.9.1 @ linux-x86-64
-ENV UV_RIZIN_BINARY=/usr/bin/rizin \
-    UV_RIZIN_VERSION=0.9.1
 
 # Ghidra : binaires, scripts et JVM embarquée (Temurin 25). La variable
 # `UV_GHIDRA_ANALYZE` est celle que lit `GhidraEngine` ; `/ghidra/support` est

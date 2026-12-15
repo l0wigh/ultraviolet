@@ -1,6 +1,6 @@
 /**
  * G8 : menu « Convert constant » d'un projet Ghidra — conversions persistantes (equate côté
- * service), `Enum…` et `Set equate…`. Le menu Rizin (`number-format.test.tsx`) ne change pas.
+ * service), `Enum…` et `Set equate…`. Le menu de base (`number-format.test.tsx`) ne change pas.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -170,7 +170,7 @@ describe("menu Convert constant (Ghidra)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("sans `persistent` : menu Rizin inchangé (Number format, Character, pas d'Octal ni d'equate)", () => {
+  it("sans `persistent` : menu de base (Number format, Character, pas d'Octal ni d'equate)", () => {
     render(
       <NumberFormatMenu literal={parseLiteral("0x41")!} current={null} x={0} y={0} onPick={() => {}} onClose={() => {}} />,
     );

@@ -1,8 +1,8 @@
 /**
  * Listing **linéaire**, assembleur et octets d'un projet **Ghidra**, par la session persistante
- * (docs/CONTRACT-disasm.md § « moteur ghidra »). Aucun processus rizin : ni `rizin -q0`, ni `rz-asm`.
+ * (docs/CONTRACT-disasm.md § « moteur ghidra »). Aucun processus externe.
  *
- * Même interface que `RizinLinear` (`LinearDisassembler`), donc mêmes appelants dans le service.
+ * Réalise l'interface `LinearDisassembler`.
  * La session parle en adresses **Ghidra** (`imageBase`) ; ce module convertit dans les deux sens
  * (`service = ghidra − imageBase + base`), comme `ghidra-model.ts` et `ghidra-edits.ts`.
  */
@@ -41,12 +41,12 @@ interface SessionLine {
 	operands?: string;
 }
 
-/** Octets par ligne de `px` (rizin) : le format que l'interface affiche déjà. */
+/** Octets par ligne du hexdump : le format que l'interface affiche déjà. */
 const HEXDUMP_ROW = 16;
 
 /**
- * Hexdump au format `px` de rizin 0.9 : en-tête, puis `0x%08x`, 8 groupes de 2 octets, colonne ASCII.
- * Écrit ici, pas demandé à rizin : le service n'a plus de processus pour un projet Ghidra.
+ * Hexdump : en-tête, puis `0x%08x`, 8 groupes de 2 octets, colonne ASCII.
+ * Écrit ici : le service n'a pas de processus à interroger pour un projet Ghidra.
  */
 export function formatHexdump(address: number, bytes: Uint8Array): string {
 	const header = "- offset -   0 1  2 3  4 5  6 7  8 9  A B  C D  E F  0123456789ABCDEF";
@@ -95,7 +95,7 @@ export class GhidraLinear implements LinearDisassembler {
 	async #op(projectId: string, binaryPath: string, op: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
 		const body = await this.#host.sessionOp(projectId, binaryPath, op, payload);
 		if (body === null) {
-			throw new Error("The ghidra session is not available (disabled or not running); there is no rizin fallback for a ghidra project.");
+			throw new Error("The ghidra session is not available (disabled or not running).");
 		}
 		return body;
 	}

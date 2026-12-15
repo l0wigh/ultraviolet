@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchKindOf, fromDisasmRow, fromRzInstruction } from "./branch";
+import { branchKindOf, fromDisasmRow, fromCodeInstruction } from "./branch";
 
 describe("branchKindOf", () => {
   it("classe les mnémoniques x86", () => {
@@ -15,9 +15,9 @@ describe("branchKindOf", () => {
 });
 
 describe("adaptateurs", () => {
-  it("garde kind/target de rizin et ghidra", () => {
+  it("garde kind/target de l'instruction du service", () => {
     expect(
-      fromRzInstruction({
+      fromCodeInstruction({
         address: "0x1001846",
         bytes: "0f8523010000",
         mnemonic: "jnz",

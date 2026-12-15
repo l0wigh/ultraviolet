@@ -17,7 +17,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-async function openProject(engine: "ghidra" | "rizin", capabilities?: Capabilities) {
+async function openProject(engine: "ghidra", capabilities?: Capabilities) {
   fake = new FakeService({
     projects: [
       { id: "p1", name: "sample", size: 1000, sha256: "a".repeat(64), status: "ready", engine, createdAt: "2026-01-01T10:00:00.000Z", timeoutMs: 1800000, elapsedMs: 10 },
@@ -97,13 +97,6 @@ describe("Workspace — tiroir Scripts", () => {
   it("capacité scripts absente : ni bouton, ni Ctrl+J", async () => {
     await openProject("ghidra", { engine: "ghidra", actions: { ...CAPABILITIES_FIXTURE.ghidra.actions, scripts: [] } });
     await screen.findByRole("button", { name: "Analysis" });
-    expect(screen.queryByRole("button", { name: "Scripts" })).toBeNull();
-    fireEvent.keyDown(window, { key: "j", ctrlKey: true });
-    expect(screen.queryByRole("dialog", { name: "Scripts" })).toBeNull();
-  });
-
-  it("Rizin : pas de bouton Scripts, Ctrl+J sans effet", async () => {
-    await openProject("rizin");
     expect(screen.queryByRole("button", { name: "Scripts" })).toBeNull();
     fireEvent.keyDown(window, { key: "j", ctrlKey: true });
     expect(screen.queryByRole("dialog", { name: "Scripts" })).toBeNull();

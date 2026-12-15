@@ -3,8 +3,8 @@
  *
  * Extrait du composant de vue PTML retiré : même balisage, mêmes libellés, mêmes
  * classes, mêmes raccourcis (Entrée valide, Échap annule, Ctrl+Entrée pour un
- * commentaire). Le rendu l'ancien moteur est servi par ce composant, et les moteurs
- * rizin/ghidra s'en servent aussi pour leurs cibles d'édition.
+ * commentaire). Le rendu l'ancien moteur est servi par ce composant, et le moteur Ghidra
+ * s'en sert aussi pour ses cibles d'édition.
  */
 import type { CSSProperties, Ref } from "react";
 import type { TypeEntry } from "../api/types";
@@ -25,7 +25,7 @@ export interface InlineEditorProps {
   /** Position absolue (mode popover) ; ignorée en mode `inline`. */
   x?: number;
   y?: number;
-  /** `inline` : dans le flux (vues rizin/ghidra) ; `popover` : au point clic. */
+  /** `inline` : dans le flux (vues Ghidra) ; `popover` : au point clic. */
   variant?: "popover" | "inline";
   /** Types proposés par `GET /api/uv/types` (autocomplétion du champ type). */
   types?: TypeEntry[];

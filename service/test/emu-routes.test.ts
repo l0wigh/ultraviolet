@@ -2,19 +2,18 @@
  * Routes `/api/uv/emu/*` (E2.4) — avec le faux démon, sans Python.
  *
  * Le service est réel (projet, file, patchs) ; seul le démon est faux. Les noms
- * (`pcSymbol`, `symbol` de pile) viennent d'un **index factice par moteur**,
- * injecté par `ServiceOptions.emuSymbols` et construit par l'adaptateur du
- * moteur — donc chaque moteur traverse bien son propre chemin de noms.
+ * (`pcSymbol`, `symbol` de pile) viennent d'un **index factice**, injecté par
+ * `ServiceOptions.emuSymbols` et construit par l'adaptateur ghidra.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app";
 import type { EmuSymbol } from "../src/emu/names";
-import { symbolsFromGhidra, symbolsFromRizin } from "../src/emu/names";
+import { symbolsFromGhidra } from "../src/emu/names";
 import type { UltravioletService } from "../src/service";
-import { makeHarness, makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 const FAKE = join(import.meta.dir, "fake-emu-daemon.ts");
 const BUN = process.execPath;
@@ -24,16 +23,52 @@ const BINARY = new Uint8Array(readFileSync("/bin/ls"));
 /** Adresse mappée du segment de code de `/bin/ls`. */
 const ADDRESS = "0x404870";
 
-/** Index factice, dans la forme native de chaque moteur. */
-const symbolsFor = (engine: "rizin" | "ghidra"): EmuSymbol[] => {
-	if (engine === "rizin") {
-		return symbolsFromRizin([
-			{ address: 0x404870, name: "main", size: 0x200 },
-			{ address: 0x404a80, name: "helper", size: 0x40 },
-		]);
-	}
-	return symbolsFromGhidra([{ entry: "00404870", name: "main", size: 0x200 }], (address) => address);
+/** Index factice, dans la forme native de l'index ghidra (`model.json`). */
+const symbols = (): EmuSymbol[] =>
+	symbolsFromGhidra(
+		[
+			{ entry: "00404870", name: "main", size: 0x200 },
+			{ entry: "00404a80", name: "helper", size: 0x40 },
+		],
+		(address) => address,
+	);
+
+/** Modèle minimal : le segment de code de `/bin/ls` (imageBase Ghidra 0x100000, adresses du service +0x300000). */
+const MODEL = {
+	modelVersion: 11,
+	program: "ls",
+	imageBase: "0x100000",
+	functions: [],
+	imports: [],
+	exports: [],
+	segments: [{ name: ".text", start: "00101000", end: "00110000", size: 0xf000, r: true, w: false, x: true }],
+	names: [],
+	globals: [],
+	strings: [],
 };
+
+/**
+ * Faux `analyzeHeadless` : l'export recopie le modèle ci-dessus, et le script d'édition (`ApplyEdit.java`, utilisé par
+ * les patchs) répond par la ligne de succès du patch. Aucun octet n'est écrit : les patchs vivent dans `patches.json`.
+ */
+function fakeAnalyze(dir: string): string {
+	const model = join(dir, "model-fixture.json");
+	writeFileSync(model, JSON.stringify(MODEL));
+	const path = join(dir, "fake-analyze.sh");
+	writeFileSync(
+		path,
+		[
+			"#!/bin/sh",
+			'for arg in "$@"; do if [ "$p" = ExportModel.java ]; then out="$arg"; fi; p="$arg"; done',
+			'case "$*" in *ApplyEdit.java*) echo "ApplyEdit: UV-PATCH 00104870 1" ;; esac',
+			`case "$*" in *ExportModel.java*) cp ${JSON.stringify(model)} "$out" ;; esac`,
+			"exit 0",
+			"",
+		].join("\n"),
+	);
+	chmodSync(path, 0o755);
+	return path;
+}
 
 interface Ctx {
 	harness: Harness;
@@ -46,13 +81,11 @@ interface Ctx {
 const dirs: string[] = [];
 const cleanups: Array<() => void> = [];
 
-async function context(engine: "rizin" | "ghidra", env: Record<string, string> = {}): Promise<Ctx> {
+async function context(env: Record<string, string> = {}): Promise<Ctx> {
 	Object.assign(process.env, env);
 	const emuDir = mkdtempSync(join(tmpdir(), "uv-emu-routes-"));
 	dirs.push(emuDir);
-	// Faux rizin complet : les patchs passent par le listing linéaire (`iSj`,
-	// `pdj`), que le faux minimal ne savait pas alimenter.
-	const harness = makeRichHarness({
+	const harness = makeHarness({
 		fake: "succeeding",
 		emuDir,
 		emu: {
@@ -62,13 +95,13 @@ async function context(engine: "rizin" | "ghidra", env: Record<string, string> =
 			commandTimeoutMs: 5_000,
 			stateTimeoutMs: 150,
 		},
-		emuSymbols: async () => symbolsFor(engine),
+		emuSymbols: async () => symbols(),
 	});
+	process.env.UV_GHIDRA_ANALYZE = fakeAnalyze(harness.dir);
 	const service = harness.service;
 	const app = createApp(service, join(harness.dir, "web"));
-	// Projet **rizin** explicite ; sa table de noms est injectée par moteur, sans
-	// moteur réel derrière.
-	const created = await service.create(uploadRequest(BINARY, "sample", "rizin"));
+	// Projet ghidra ; sa table de noms est injectée, sans session Ghidra derrière.
+	const created = await service.create(uploadRequest(BINARY, "sample"));
 	const body = (await created.json()) as { id: string };
 	await waitFor(async () => {
 		const project = (await (await service.get(body.id)).json()) as { status: string };
@@ -92,7 +125,7 @@ afterEach(() => {
 
 describe("cycle de vie par les routes", () => {
 	test("start, state, stop", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		const started = await post(ctx, "/api/uv/emu/start", { stdin: "AAAA\n" });
 		expect(started.status).toBe(200);
 		const body = (await started.json()) as { state: { status: string; pc: string; seq: number } };
@@ -129,7 +162,7 @@ describe("cycle de vie par les routes", () => {
 
 describe("pas à pas et points d'arrêt", () => {
 	test("step, regSet, bpSet, cont asynchrone puis long-poll", async () => {
-		const ctx = await context("rizin", { FAKE_EMU_CONT_MS: "60" });
+		const ctx = await context({ FAKE_EMU_CONT_MS: "60" });
 		await post(ctx, "/api/uv/emu/start", {});
 
 		const stepped = (await (await post(ctx, "/api/uv/emu/step", {})).json()) as { state: { pc: string } };
@@ -155,7 +188,7 @@ describe("pas à pas et points d'arrêt", () => {
 	});
 
 	test("le long-poll rend la main au bout du délai", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as { state: { seq: number } };
 		const begin = Date.now();
 		const response = await ctx.app.fetch(
@@ -168,7 +201,7 @@ describe("pas à pas et points d'arrêt", () => {
 	});
 
 	test("bpList et suppression", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		await post(ctx, "/api/uv/emu/start", {});
 		await post(ctx, "/api/uv/emu/breakpoints", { address: "0x1001846" });
 		const listed = (await (await ctx.app.fetch(new Request("http://127.0.0.1/api/uv/emu/breakpoints"))).json()) as {
@@ -184,7 +217,7 @@ describe("pas à pas et points d'arrêt", () => {
 
 describe("mémoire, pile, sortie, cartes", () => {
 	test("memRead, memWrite, stack, maps, output, events", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		await post(ctx, "/api/uv/emu/start", {});
 
 		const memory = (await (await ctx.app.fetch(
@@ -220,7 +253,7 @@ describe("mémoire, pile, sortie, cartes", () => {
 	});
 
 	test("une adresse non mappée donne 400 emu_bad_address", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		await post(ctx, "/api/uv/emu/start", {});
 		// Le faux démon refuse `emu_bad_address` sur une taille absurde.
 		const response = await ctx.app.fetch(
@@ -231,26 +264,18 @@ describe("mémoire, pile, sortie, cartes", () => {
 });
 
 describe("pcSymbol", () => {
-/**
-	 * rizin et ghidra : la route reçoit la table produite par **leur** adaptateur
-	 * (`symbolsFromRizin` / `symbolsFromGhidra`), les deux étant éprouvés sur la
-	 * forme native de leur index dans `emu-names.test.ts`. Leur câblage moteur
-	 * bout en bout (pipe rizin, daemon ghidra) viendra avec leurs harnais.
-	 */
-	for (const engine of ["rizin", "ghidra"] as const) {
-		test(`${engine} : la route nomme depuis l'adaptateur du moteur`, async () => {
-			const ctx = await context(engine, { FAKE_EMU_ENTRY: "0x40487a" });
-			const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as {
-				state: { pcSymbol?: string | null };
-			};
-			expect(started.state.pcSymbol).toBe("main+0xa");
-		});
-	}
+	test("la route nomme depuis l'adaptateur ghidra", async () => {
+		const ctx = await context({ FAKE_EMU_ENTRY: "0x40487a" });
+		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as {
+			state: { pcSymbol?: string | null };
+		};
+		expect(started.state.pcSymbol).toBe("main+0xa");
+	});
 });
 
 describe("to-patch", () => {
 	test("crée un patch par la couche existante, source emu", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		await post(ctx, "/api/uv/emu/start", {});
 		const response = await post(ctx, "/api/uv/emu/to-patch", { address: "0x404870", size: 4 });
 		expect(response.status).toBe(200);
@@ -267,7 +292,7 @@ describe("to-patch", () => {
 	});
 
 	test("une session absente donne 409 emu_not_running", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		const response = await post(ctx, "/api/uv/emu/to-patch", { address: "0x404870", size: 4 });
 		expect(response.status).toBe(409);
 		expect(((await response.json()) as { error: { code: string } }).error.code).toBe("emu_not_running");
@@ -292,12 +317,12 @@ function sessionDiff(ctx: Ctx): Array<{ offset: number; value: number }> {
 describe("session started after patch → session binary has patched bytes (each patch path)", () => {
 	const paths: Array<[string, Record<string, unknown>, (diff: Array<{ value: number }>) => void]> = [
 		["bytes", { kind: "bytes", address: ADDRESS, bytes: "90" }, (d) => expect(d.map((x) => x.value)).toEqual([0x90])],
-		// `wx <hex> @ <addr>` (barre rizin) est réécrit en patch d'octets : même route.
-		["wx (barre de commande)", { kind: "bytes", address: ADDRESS, bytes: "9090" }, (d) => expect(d.map((x) => x.value)).toEqual([0x90, 0x90])],
+		// Forme à deux octets : même route.
+		["deux octets", { kind: "bytes", address: ADDRESS, bytes: "9090" }, (d) => expect(d.map((x) => x.value)).toEqual([0x90, 0x90])],
 	];
 	for (const [name, body, check] of paths) {
 		test(`patch ${name} avant le démarrage`, async () => {
-			const ctx = await context("rizin");
+			const ctx = await context();
 			const patched = await post(ctx, "/api/uv/patches", body);
 			expect(patched.status).toBe(200);
 			const started = await post(ctx, "/api/uv/emu/start", {});
@@ -307,7 +332,7 @@ describe("session started after patch → session binary has patched bytes (each
 	}
 
 	test("emu/to-patch puis nouvelle session", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		await post(ctx, "/api/uv/emu/start", {});
 		expect(sessionDiff(ctx)).toEqual([]);
 		await post(ctx, "/api/uv/emu/to-patch", { address: "0x404870", size: 4 });
@@ -319,7 +344,7 @@ describe("session started after patch → session binary has patched bytes (each
 	});
 
 	test("patch during session → stale signal exposed by API", async () => {
-		const ctx = await context("rizin");
+		const ctx = await context();
 		const started = (await (await post(ctx, "/api/uv/emu/start", {})).json()) as { state: { patchesStale?: boolean } };
 		expect(started.state.patchesStale).toBe(false);
 		await post(ctx, "/api/uv/patches", { kind: "bytes", address: ADDRESS, bytes: "90" });

@@ -15,9 +15,9 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function open(engine: "ghidra" | "rizin" = "ghidra") {
+async function open() {
   fake = new FakeService({
-    projects: [{ id: "p1", name: "revchall", size: 1000, sha256: "e".repeat(64), status: "ready", engine, createdAt: "2026-01-01T10:00:00.000Z", timeoutMs: 1800000, elapsedMs: 10 }],
+    projects: [{ id: "p1", name: "revchall", size: 1000, sha256: "e".repeat(64), status: "ready", engine: "ghidra", createdAt: "2026-01-01T10:00:00.000Z", timeoutMs: 1800000, elapsedMs: 10 }],
     functionCount: 2,
   }).install();
   window.location.hash = "#/project/p1";
@@ -36,7 +36,7 @@ it("`script RenameMain main entry_main` : corps envoyé, statut Running... puis 
   await user.type(input, "script RenameMain main entry_main{Enter}");
   await waitFor(() => {
     const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/command");
-    expect(JSON.parse(String(call!.body))).toEqual({ line: "script RenameMain main entry_main", mode: "uv" });
+    expect(JSON.parse(String(call!.body))).toEqual({ line: "script RenameMain main entry_main" });
   });
   await waitFor(() => expect(bar().textContent).toContain("✓ script finished · 120 ms"));
   expect(bar().textContent).not.toContain("epoch");

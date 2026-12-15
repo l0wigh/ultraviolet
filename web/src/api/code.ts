@@ -1,9 +1,9 @@
 /**
- * Moteur Rizin (décompilateur Ghidra) : désassemblage, décompilation et
- * renommage. Les routes sont celles du contrat `ultraviolet-rizin-read`.
+ * Lecture du code d'un projet : désassemblage, décompilation, renommage et
+ * commentaires (routes `/code/*` du service).
  */
 import { API_BASE, ServiceError } from "./service";
-import type { RzDecompile, RzDisasm } from "./types";
+import type { CodeDecompile, CodeDisasm } from "./types";
 
 async function toError(response: Response): Promise<ServiceError> {
   const fallback = `http-${response.status}`;
@@ -25,27 +25,27 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export interface RizinSource {
-  disasm(functionId: string, signal?: AbortSignal): Promise<RzDisasm>;
-  decompile(functionId: string, signal?: AbortSignal): Promise<RzDecompile>;
-  /** `PUT /rz/comment { address, text }` ; `text: ""` supprime le commentaire. */
+export interface CodeSource {
+  disasm(functionId: string, signal?: AbortSignal): Promise<CodeDisasm>;
+  decompile(functionId: string, signal?: AbortSignal): Promise<CodeDecompile>;
+  /** `PUT /code/comment { address, text }` ; `text: ""` supprime le commentaire. */
   comment(address: string, text: string): Promise<{ address: string; text: string }>;
-  /** `POST /rz/rename { function, name }` → `{ function, name }`. */
+  /** `POST /code/rename { function, name }` → `{ function, name }`. */
   rename(functionId: string, name: string): Promise<{ function: string; name: string }>;
 }
 
-export const serviceRizinSource: RizinSource = {
-  disasm: (functionId, signal) => json<RzDisasm>(`/rz/disasm?function=${encodeURIComponent(functionId)}`, { signal }),
+export const serviceCodeSource: CodeSource = {
+  disasm: (functionId, signal) => json<CodeDisasm>(`/code/disasm?function=${encodeURIComponent(functionId)}`, { signal }),
   decompile: (functionId, signal) =>
-    json<RzDecompile>(`/rz/decompile?function=${encodeURIComponent(functionId)}`, { signal }),
+    json<CodeDecompile>(`/code/decompile?function=${encodeURIComponent(functionId)}`, { signal }),
   comment: (address, text) =>
-    json<{ address: string; text: string }>("/rz/comment", {
+    json<{ address: string; text: string }>("/code/comment", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ address, text }),
     }),
   rename: (functionId, name) =>
-    json<{ function: string; name: string }>("/rz/rename", {
+    json<{ function: string; name: string }>("/code/rename", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ function: functionId, name }),

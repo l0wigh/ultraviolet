@@ -1,4 +1,3 @@
-import { fakeRizinWiring } from "./helpers";
 /**
  * Opérations structurelles — contrat `docs/CONTRACT-structure.md`.
  *
@@ -105,7 +104,6 @@ function ghidraHarness(): { service: UltravioletService; dir: string; analyze: s
 	const analyze = fakeAnalyze(dir);
 	process.env.UV_GHIDRA_ANALYZE = analyze;
 	const service = new UltravioletService({
-		...fakeRizinWiring(),
 		projectsDir,
 		cacheDir: join(dir, "cache"),
 		stateFile: join(dir, "state.json"),
@@ -219,8 +217,4 @@ describe("route /edits — opérations structurelles", () => {
 		expect(body.error.code).toBe("invalid-type");
 		expect(existsSync(join(harness.dir, "calls.log"))).toBe(false);
 	});
-
-	// Le refus `422 unsupported-for-engine` (rizin) est vérifié en
-	// **preuve réelle** : ouvrir un projet rizin dans ce harness demanderait un
-	// processus rizin persistant, hors du périmètre de ces tests unitaires.
 });

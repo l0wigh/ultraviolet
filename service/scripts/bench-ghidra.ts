@@ -9,7 +9,7 @@
  *   (b) `edit_p50_ms`   : médiane de 10 renommages successifs de la même
  *                         fonction (`POST /api/uv/edits`), chacun chronométré
  *                         jusqu'à la réponse 2xx ;
- *   (c) `decompile_ms`  : un `GET /api/uv/rz/decompile?function=…` (le C d'une
+ *   (c) `decompile_ms`  : un `GET /api/uv/code/decompile?function=…` (le C d'une
  *                         fonction ; c'est la route que sert aussi Ghidra).
  *
  * Sortie : stdout = EXACTEMENT une ligne JSON
@@ -117,7 +117,7 @@ export function pickLargestFunction(functions: readonly FunctionEntry[]): Functi
 
 /**
  * Le renommage a-t-il vraiment été appliqué ? Le moteur Ghidra répond
- * `{action,target,before,after,engine,code}` ; Rizin répond un `EditState`
+ * `{action,target,before,after,engine,code}` ou un `EditState`
  * (`undo[]` dont la dernière entrée porte `after`). Toute autre forme est un échec.
  */
 export function verifyRename(body: unknown, value: string): void {
@@ -318,13 +318,13 @@ export async function runBench(options: BenchOptions): Promise<BenchResult> {
 			log(`session ready: decompiled ${progress.done}/${progress.total} when the largest function is requested`);
 			const openStart = performance.now();
 			const opened = await expectOk(
-				await call(base, "GET", `/api/uv/rz/decompile?function=${encodeURIComponent(largest.id)}`),
-				"GET /api/uv/rz/decompile (largest function)",
+				await call(base, "GET", `/api/uv/code/decompile?function=${encodeURIComponent(largest.id)}`),
+				"GET /api/uv/code/decompile (largest function)",
 			);
-			const openedBody = await jsonOf<{ code?: unknown }>(opened, "GET /api/uv/rz/decompile (largest function)");
+			const openedBody = await jsonOf<{ code?: unknown }>(opened, "GET /api/uv/code/decompile (largest function)");
 			openUndecompiledMs = Math.round(performance.now() - openStart);
 			if (typeof openedBody.code !== "string" || openedBody.code.length === 0) {
-				throw new BenchError("GET /api/uv/rz/decompile (largest function): empty or missing `code`");
+				throw new BenchError("GET /api/uv/code/decompile (largest function): empty or missing `code`");
 			}
 			log(`open undecompiled: ${largest.name} (${largest.size} octets) ${openUndecompiledMs} ms`);
 		}
@@ -348,13 +348,13 @@ export async function runBench(options: BenchOptions): Promise<BenchResult> {
 		// (c) C d'une fonction
 		const decompileStart = performance.now();
 		const decompiled = await expectOk(
-			await call(base, "GET", `/api/uv/rz/decompile?function=${encodeURIComponent(decompileTarget.id)}`),
-			"GET /api/uv/rz/decompile",
+			await call(base, "GET", `/api/uv/code/decompile?function=${encodeURIComponent(decompileTarget.id)}`),
+			"GET /api/uv/code/decompile",
 		);
-		const decompiledBody = await jsonOf<{ code?: unknown }>(decompiled, "GET /api/uv/rz/decompile");
+		const decompiledBody = await jsonOf<{ code?: unknown }>(decompiled, "GET /api/uv/code/decompile");
 		const decompileMs = Math.round(performance.now() - decompileStart);
 		if (typeof decompiledBody.code !== "string" || decompiledBody.code.length === 0) {
-			throw new BenchError("GET /api/uv/rz/decompile: empty or missing `code`");
+			throw new BenchError("GET /api/uv/code/decompile: empty or missing `code`");
 		}
 		log(`decompile: ${decompileMs} ms`);
 

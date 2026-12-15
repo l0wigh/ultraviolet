@@ -35,7 +35,7 @@ export function commandForKey(key: string, context: LineCommandContext): string 
 
 /**
  * Capacité qu'exige la touche (`docs/CONTRACT-capabilities.md`) : une touche dont l'action n'existe pas
- * pour le moteur du projet (`C` sur rizin) ne fait rien, au lieu d'envoyer une commande refusée.
+ * pour le moteur du projet ne fait rien, au lieu d'envoyer une commande refusée.
  */
 export function capabilityForKey(key: string, context: LineCommandContext): { family: string; action: string } | null {
   switch (key.toLowerCase()) {

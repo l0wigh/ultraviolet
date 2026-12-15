@@ -1,7 +1,6 @@
 /**
- * Moteur Ghidra : il se choisit à l'import, se badge, et réutilise les panneaux
- * de Rizin (C, désassemblage, menu contextuel et « Change type… » avec
- * l'autocomplétion de `GET /api/uv/types`).
+ * Moteur Ghidra (seul moteur) : il se badge et alimente les panneaux (C, désassemblage,
+ * menu contextuel et « Change type… » avec l'autocomplétion de `GET /api/uv/types`).
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,17 +9,6 @@ import App from "../App";
 import { FakeService } from "../test/fake-service";
 import { editorSeed } from "../lib/editor-seed";
 import { pressKey } from "../test/keys";
-
-/** Moteur choisi dans le sélecteur segmenté de l'accueil (design v3). */
-const ENGINE_LABEL = { rizin: "Rizin + rz-ghidra", ghidra: "Ghidra" } as const;
-async function pickEngine(user: ReturnType<typeof userEvent.setup>, id: keyof typeof ENGINE_LABEL) {
-  const group = await screen.findByRole("group", { name: "Analysis engine" });
-  await user.click(within(group).getByRole("button", { name: ENGINE_LABEL[id] }));
-}
-async function pressedEngine(): Promise<string> {
-  const group = await screen.findByRole("group", { name: "Analysis engine" });
-  return within(group).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent ?? "";
-}
 
 let fake: FakeService | null = null;
 
@@ -49,9 +37,7 @@ it("propose Ghidra à l'import et l'envoie au service", async () => {
   const view = render(<App />);
   const user = userEvent.setup();
 
-  expect(await pressedEngine()).toBe("Rizin + rz-ghidra");
-  await pickEngine(user, "ghidra");
-  expect(await pressedEngine()).toBe("Ghidra");
+  expect(screen.queryByRole("group", { name: "Analysis engine" })).toBeNull();
 
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "crackme.exe"));
   await waitFor(() => {
@@ -70,7 +56,7 @@ it("badge « Ghidra » sur le projet et dans l'en-tête", async () => {
   expect(screen.getAllByText("Ghidra").length).toBeGreaterThan(0);
 });
 
-it("affiche le C d'un projet ghidra via rz/decompile, jamais emit-c", async () => {
+it("affiche le C d'un projet ghidra via code/decompile, jamais emit-c", async () => {
   await (async () => {
     const fakeService = new FakeService({ projects: [ghidraProject], functionCount: 2 }).install();
     fake = fakeService;
@@ -82,7 +68,7 @@ it("affiche le C d'un projet ghidra via rz/decompile, jamais emit-c", async () =
 
   const cPane0 = document.querySelector(".ptml") as HTMLElement | null;
   expect(cPane0).toBeTruthy();
-  // le C affiché vient de `rz/decompile` : il n'est pas vide et ne montre
+  // le C affiché vient de `code/decompile` : il n'est pas vide et ne montre
   // aucun message d'erreur de route
   const cPane = document.querySelector(".ptml") as HTMLElement;
   expect((cPane.textContent ?? "").trim().length).toBeGreaterThan(0);
@@ -474,9 +460,6 @@ it("clic droit sur une globale → Rename et Change type…, POST sur /global/0x
  * rafraîchissement après succès, double soumission.
  * ------------------------------------------------------------------------- */
 
-/** Projet rizin, pour vérifier que le renommage de segment reste à ghidra. */
-const rizinOnlyProject = { ...ghidraProject, id: "r1", name: "rizin-ls", engine: "rizin" as const };
-
 it("Rename d'une globale est prérempli avec le texte du jeton cliqué", async () => {
   // le service connaît un autre nom pour cette globale : le jeton doit gagner
   const service = new FakeService({
@@ -574,24 +557,6 @@ it("Rename de segment : POST /edits avec le start repris tel quel", async () => 
   });
 });
 
-it("pas de Rename de segment sur un projet rizin", async () => {
-  const service = new FakeService({ projects: [rizinOnlyProject], functionCount: 2 }).install();
-  fake = service;
-  window.location.hash = "#/project/r1";
-  const view = render(<App />);
-  const user = userEvent.setup();
-  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: /^segments/i }));
-  const row = await waitFor(() => {
-    const element = view.container.querySelector('[data-segment="0x401000"]') as HTMLElement | null;
-    expect(element).toBeTruthy();
-    return element!;
-  });
-  const { fireEvent } = await import("@testing-library/react");
-  fireEvent.contextMenu(row, { clientX: 20, clientY: 40 });
-  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull());
-});
-
 it.each([
   [422, "unsupported-target", "This target cannot be renamed"],
   [409, "name-conflict", "This name is already used"],
@@ -638,7 +603,7 @@ it("une globale renommée recharge le C courant", async () => {
   await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
   const service = service0;
   const { fireEvent } = await import("@testing-library/react");
-  const before = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length;
+  const before = service.calls.filter((call) => call.url.startsWith("/api/uv/code/decompile")).length;
 
   const span = await waitFor(() => {
     const element = view.container.querySelector('[data-span-target="/global/0x427288"]') as HTMLElement | null;
@@ -652,7 +617,7 @@ it("une globale renommée recharge le C courant", async () => {
   await user.type(field, "out{Enter}");
 
   await waitFor(() =>
-    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length).toBeGreaterThan(before),
+    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/code/decompile")).length).toBeGreaterThan(before),
   );
 });
 
@@ -716,20 +681,6 @@ it("clic droit sur le nom de fonction → « Edit signature… » à côté de R
   await user.keyboard("{Escape}");
 });
 
-it("pas de « Edit signature… » sur un projet rizin", async () => {
-  const service = new FakeService({ projects: [rizinOnlyProject], functionCount: 2 }).install();
-  fake = service;
-  window.location.hash = "#/project/r1";
-  const view = render(<App />);
-  const { fireEvent } = await import("@testing-library/react");
-  await waitFor(() => expect(view.container.querySelector(".ptml")).toBeTruthy());
-
-  const anySpan = view.container.querySelector("[data-span-target]") as HTMLElement | null;
-  if (!anySpan) return; // le C rizin n'expose pas de cible ici : rien à proposer non plus
-  fireEvent.contextMenu(anySpan, { clientX: 10, clientY: 10 });
-  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Edit signature…" })).toBeNull());
-});
-
 it("l'éditeur de signature est prérempli avec le champ signature du service", async () => {
   const { service, user } = await openSignatureMenu();
   service.signatures.set("/function/0x1000:Code_x86_64", "int main(int argc, char **argv)");
@@ -768,7 +719,7 @@ it("Edit signature… envoie le prototype complet sur la cible du span", async (
 
 it("après une signature, le C et la liste des fonctions sont rechargés", async () => {
   const { service, user, fireEvent, view } = await openSignatureMenu();
-  const beforeC = service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length;
+  const beforeC = service.calls.filter((call) => call.url.startsWith("/api/uv/code/decompile")).length;
   const beforeFunctions = service.calls.filter((call) => call.url.startsWith("/api/uv/index/functions")).length;
 
   await user.click(await screen.findByRole("menuitem", { name: "Edit signature…" }));
@@ -777,7 +728,7 @@ it("après une signature, le C et la liste des fonctions sont rechargés", async
   fireEvent.keyDown(field, { key: "Enter" });
 
   await waitFor(() =>
-    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/rz/decompile")).length).toBeGreaterThan(beforeC),
+    expect(service.calls.filter((call) => call.url.startsWith("/api/uv/code/decompile")).length).toBeGreaterThan(beforeC),
   );
   await waitFor(() =>
     expect(service.calls.filter((call) => call.url.startsWith("/api/uv/index/functions")).length).toBeGreaterThan(
@@ -826,11 +777,6 @@ it("case « Full analysis » visible et cochée par défaut en ghidra", async ()
   fake = new FakeService({ projects: [], functionCount: 1 }).install();
   window.location.hash = "#/";
   render(<App />);
-  const user = userEvent.setup();
-
-  // rien tant que le moteur n'est pas ghidra
-  expect(screen.queryByLabelText("Full analysis")).toBeNull();
-  await pickEngine(user, "ghidra");
 
   const box = (await screen.findByLabelText("Full analysis")) as HTMLInputElement;
   expect(box.checked).toBe(true);
@@ -842,7 +788,6 @@ it("envoie analysis=full par défaut, et analysis=default si on décoche", async
   window.location.hash = "#/";
   const view = render(<App />);
   const user = userEvent.setup();
-  await pickEngine(user, "ghidra");
 
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "a.exe"));
   await waitFor(() => {
@@ -857,7 +802,6 @@ it("envoie analysis=default quand la case est décochée", async () => {
   window.location.hash = "#/";
   const view = render(<App />);
   const user = userEvent.setup();
-  await pickEngine(user, "ghidra");
   await user.click(await screen.findByLabelText("Full analysis"));
 
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "b.exe"));
@@ -865,22 +809,6 @@ it("envoie analysis=default quand la case est décochée", async () => {
     const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
     expect(call).toBeTruthy();
     expect((call!.body as FormData).get("analysis")).toBe("default");
-  });
-});
-
-it("n'envoie rien pour analysis en rizin", async () => {
-  fake = new FakeService({ projects: [], functionCount: 1 }).install();
-  window.location.hash = "#/";
-  const view = render(<App />);
-  const user = userEvent.setup();
-  await pickEngine(user, "rizin");
-  expect(screen.queryByLabelText("Full analysis")).toBeNull();
-
-  await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "c.exe"));
-  await waitFor(() => {
-    const call = fake!.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/projects");
-    expect(call).toBeTruthy();
-    expect((call!.body as FormData).get("analysis")).toBeNull();
   });
 });
 
@@ -909,7 +837,6 @@ it("une erreur 400 du service s'affiche sous le formulaire", async () => {
   window.location.hash = "#/";
   const view = render(<App />);
   const user = userEvent.setup();
-  await pickEngine(user, "ghidra");
   await user.upload(view.container.querySelector('input[type="file"]') as HTMLInputElement, new File(["MZ"], "d.exe"));
 
   await waitFor(() =>

@@ -9,7 +9,7 @@
 
 import type { LineComments, RepeatedFrom } from "./ghidra-symbols";
 
-/** `index` : statut porté par l'index du service (rizin et Ghidra). */
+/** `index` : statut porté par l'index du service (Ghidra). */
 export type SourceKind = "index" | "daemon";
 
 /** Une entrée de la liste des fonctions. */
@@ -87,7 +87,7 @@ export interface Project {
   size: number;
   sha256: string;
   status: ProjectStatus;
-  /** Moteur d'analyse choisi à l'import (`ancien moteur` si absent). */
+  /** Moteur d'analyse (toujours `ghidra`). */
   engine?: Engine;
   /**
    * Profondeur d'analyse (ghidra seulement) : `full` active Decompiler
@@ -158,7 +158,7 @@ export interface LinearLine {
   address: string;
   section: string;
   bytes: string;
-  /** Texte rendu par rizin (jamais du HTML). */
+  /** Texte rendu par le moteur (jamais du HTML). */
   disasm: string;
   /** Identifiant de la fonction qui contient la ligne, `null` si aucune. */
   function: string | null;
@@ -181,12 +181,6 @@ export interface LinearListing {
  * Contrat Commandes — /api/uv/command
  * ------------------------------------------------------------------ */
 
-/**
- * Modes d'exécution : `uv` (portable), `rizin` (natif, avec mutations d'analyse)
- * ou `rz` (prompt `rz>` du dock : commande rizin brute en lecture seule).
- */
-export type CommandMode = "uv" | "rizin" | "rz";
-
 export interface CommandEffects {
   reload: boolean;
   functionsChanged: boolean;
@@ -207,22 +201,13 @@ export interface CommandHelpEntry {
   name: string;
   aliases: string[];
   usage: string;
-  engines: Engine[];
+  engines?: Engine[];
   description?: string;
   example?: string;
 }
 
-/** Une commande rizin de la liste blanche `rz>` (lecture seule). */
-export interface RzHelpEntry {
-  name: string;
-  usage: string;
-  description: string;
-}
-
 export interface CommandHelp {
   commands: CommandHelpEntry[];
-  /** Liste blanche `rz>` (service du lot design v3/3). */
-  rizin?: RzHelpEntry[];
 }
 
 /* ------------------------------------------------------------------ *
@@ -306,8 +291,6 @@ export interface CommandResult {
   output: string;
   /** `script <nom>` : identifiant du run lancé (G12), suivi par `GET /scripts/run/<id>/output`. */
   runId?: string;
-  /** `rz>` : la sortie a été coupée à 256 Kio. */
-  truncated?: boolean;
   effects: CommandEffects;
 }
 
@@ -344,46 +327,6 @@ export type EditAction =
 	| "reference-delete"
 	// G12 : une exécution de script qui a modifié le programme (une seule entrée de journal)
 	| "script-run";
-
-/** État d'une fonction rizin pour le menu contextuel (T3). */
-export interface RzFunctionInfo {
-	address: string;
-	isFunction: boolean;
-	name: string | null;
-	cc: string | null;
-	ccList: string[];
-	noreturn: boolean;
-	signature: string | null;
-	globalKind: "global" | "flag" | "none";
-	globalName: string | null;
-	globalType: string | null;
-	flagName: string | null;
-	varType: string | null;
-}
-
-/** `GET /api/uv/rizin/type?name=…` — définition et usages (T5). */
-export interface RzTypeInfo {
-	name: string;
-	kind: string;
-	exists: boolean;
-	declaration: string | null;
-	usages: string[];
-}
-
-/** Option du décompilateur rz-ghidra (T6), allowlist service. */
-export interface RzOption {
-	key: string;
-	type: "boolean" | "integer";
-	min?: number;
-	max?: number;
-	default: boolean | number;
-	label: string;
-	value: boolean | number;
-}
-
-export interface RzOptionsPayload {
-	options: RzOption[];
-}
 
 /** Une opération appliquée (ou annulée), telle que le service la décrit. */
 export interface Edit {
@@ -456,13 +399,13 @@ export interface IndexStatus {
   done: number;
   /** Fonctions à traiter. */
   total: number;
-  /** Décompilation à la demande (ghidra) ; absent pour rizin et les anciens modèles. */
+  /** Décompilation à la demande ; absent sur les anciens modèles. */
   decompiled?: { done: number; total: number };
   error?: string;
 }
 
 export interface FunctionEntry {
-  /** Location PTML, ex. `/function/0x404870:Code_x86_64` (Rizin) ou `/function/0x404870:ram` (Ghidra) : l'espace est celui du langage. */
+  /** Location PTML, ex. `/function/0x404870:ram` : l'espace est celui du langage. */
   id: string;
   address: string;
   /** Renseigné si l'entrée est un relais PLT vers cet import. */
@@ -619,7 +562,7 @@ export interface DisplayState {
 /* --- Navigation : appels sortants, arbre d'appels, noms, exports, segments --- */
 
 export interface CalleeEntry {
-  /** "/function/0x409fa0:<espace>" (`Code_x86_64` Rizin, `ram` Ghidra…) ou "/dynamic-function/getenv" */
+  /** "/function/0x409fa0:<espace>" (`ram`, `mem`…) ou "/dynamic-function/getenv" */
   target: string;
   name: string;
   kind: "function" | "import";
@@ -707,21 +650,9 @@ export interface SegmentsPayload {
   segments: SegmentEntry[];
 }
 
-/* --- Moteur Rizin (rz-ghidra) --- */
+/* --- Moteur d'analyse --- */
 
-export type Engine = "rizin" | "ghidra";
-
-/** Libellé affiché d'un moteur (badge, sélecteur d'import). */
-export const ENGINE_LABEL: Record<Engine, string> = {
-  rizin: "Rizin",
-  ghidra: "Ghidra",
-};
-
-/** Libellé complet de l'option d'import. */
-export const ENGINE_OPTION_LABEL: Record<Engine, string> = {
-  rizin: "Rizin (Ghidra decompiler)",
-  ghidra: "Ghidra",
-};
+export type Engine = "ghidra";
 
 /**
  * Référence en ligne d'une instruction (V5) : chaîne ou donnée pointée par un
@@ -736,7 +667,7 @@ export interface InstructionRef {
   text: string;
 }
 
-export interface RzInstruction {
+export interface CodeInstruction {
   address: string;
   bytes: string;
   mnemonic: string;
@@ -760,13 +691,13 @@ export interface RzInstruction {
   ref?: InstructionRef;
 }
 
-export interface RzDisasm {
+export interface CodeDisasm {
   function: string;
   name: string;
-  instructions: RzInstruction[];
+  instructions: CodeInstruction[];
 }
 
-export interface RzSpan {
+export interface CodeSpan {
   /** Ghidra (G8) : identifiant de jeton `t<index>` (contrat G8 § 0), repris par `data-token-id`. */
   id?: string;
   line: number;
@@ -778,7 +709,7 @@ export interface RzSpan {
   target?: string;
 }
 
-export interface RzDecompile {
+export interface CodeDecompile {
   function: string;
   code: string;
   /** Une entrée par ligne de `code`, adresses liées (triées, sans doublon). */
@@ -787,7 +718,7 @@ export interface RzDecompile {
   warnings?: string[];
   /** Jetons du C (`c.*`), à défaut `spans`. */
   tokens?: { text: string; token: string }[];
-  spans?: RzSpan[];
+  spans?: CodeSpan[];
 }
 
 /* ------------------------------------------------------------------ *

@@ -1,9 +1,8 @@
 /**
  * Adaptateur d'adresses entre un moteur et **notre** espace (celui de l'ancien moteur).
  *
- * Rizin travaille avec les adresses du fichier (`0x4d10` pour une PIE) ; l'ancien moteur
- * charge les PIE à `0x400000` (`0x404d10`). Toute conversion du projet Rizin
- * passe par ici : c'est le risque n°1 de l'étude (docs/RIZIN-STUDY.md §5).
+ * Un moteur peut travailler avec les adresses du fichier (`0x4d10` pour une PIE) ; notre espace
+ * charge les PIE à `0x400000` (`0x404d10`). Toute conversion d'adresse passe par ici.
  *
  * Règles, mesurées sur le binaire et non supposées :
  *  - **PIE** (`e_type = ET_DYN`) : on la charge à `0x400000`, donc
@@ -15,10 +14,10 @@
 const CANONICAL_PIE_BASE = 0x400000;
 
 export interface AddressMap {
-	/** `canonique = rizin + delta`. */
+	/** `canonique = moteur + delta`. */
 	readonly delta: number;
 	/**
-	 * Base de chargement à donner à Rizin (`-B`) pour que **toutes** ses sorties
+	 * Base de chargement à donner au moteur pour que **toutes** ses sorties
 	 * soient déjà dans notre espace : `toCanonical(plus basse vaddr PT_LOAD)`.
 	 * Mesurée, jamais supposée (0x400000 sur `ls`, 0x10000 sur un EXEC chargé là).
 	 */
@@ -109,9 +108,9 @@ export type BinaryFormat = "elf" | "pe" | "unknown";
 
 export interface LoadBase {
 	format: BinaryFormat;
-	/** Ce que l'on passe à `rizin -B`. */
+	/** Base de chargement à donner au moteur. */
 	base: number;
-	/** `canonique = rizin + delta`. */
+	/** `canonique = moteur + delta`. */
 	delta: number;
 	/** PE uniquement : `ImageBase` de l'en-tête optionnel. */
 	imageBase: number | null;
@@ -136,8 +135,8 @@ export function peImageBase(bytes: Uint8Array): number | null {
 }
 
 /**
- * Base de chargement **par format**, en un seul endroit (avenant du bloc
- * `rizin-6`). C'est la seule fonction qui décide ce que reçoit `-B` :
+ * Base de chargement **par format**, en un seul endroit. C'est la seule fonction
+ * qui décide de la base de chargement :
  *
  *  - **ELF PIE** (`ET_DYN`) : on le charge à `0x400000`, donc
  *    `base = 0x400000` (adresses ramenées dans notre espace) ;

@@ -38,13 +38,12 @@ afterEach(() => {
 const file = () => new File(["\u0000\u0001"], "firmware.bin", { type: "application/octet-stream" });
 const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
 
-async function openAdvanced(engine: "Ghidra" | "Rizin + rz-ghidra" = "Ghidra") {
+async function openAdvanced() {
   fake = new FakeService().install();
   const user = userEvent.setup();
   render(<Home onOpen={() => {}} />);
   await screen.findByText(/No projects yet/i);
-  await user.click(within(screen.getByRole("group", { name: "Analysis engine" })).getByRole("button", { name: engine }));
-  if (engine === "Ghidra") await user.click(screen.getByRole("button", { name: /Advanced/ }));
+  await user.click(screen.getByRole("button", { name: /Advanced/ }));
   return { user, service: fake };
 }
 
@@ -54,7 +53,6 @@ describe("Import — liste des analyseurs (Advanced, Ghidra)", () => {
     const user = userEvent.setup();
     render(<Home onOpen={() => {}} />);
     await screen.findByText(/No projects yet/i);
-    await user.click(within(screen.getByRole("group", { name: "Analysis engine" })).getByRole("button", { name: "Ghidra" }));
     expect(options).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /Advanced/ }));
     await screen.findByRole("list", { name: "Analyzers" });
@@ -94,12 +92,6 @@ describe("Import — liste des analyseurs (Advanced, Ghidra)", () => {
     await openAdvanced();
     expect(await screen.findByText("The analyzer list is not available.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Import a binary…" }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("Rizin : ni liste ni requête de catalogue", async () => {
-    await openAdvanced("Rizin + rz-ghidra");
-    expect(screen.queryByRole("button", { name: /Advanced/ })).toBeNull();
-    expect(options).not.toHaveBeenCalled();
   });
 });
 
@@ -184,12 +176,5 @@ describe("Import — surcharges envoyées", () => {
     await waitFor(() => expect(service.uploadFields).toHaveLength(1));
     expect(service.uploadFields[0]).toMatchObject({ analysis: "default" });
     expect(JSON.parse(service.uploadFields[0]!.analyzers as string)).toEqual({ "Aggressive Instruction Finder": true, "Decompiler Parameter ID": true });
-  });
-
-  it("Rizin : le champ `analyzers` n'est jamais envoyé", async () => {
-    const { user, service } = await openAdvanced("Rizin + rz-ghidra");
-    await user.upload(screen.getByLabelText("Binary file"), file());
-    await waitFor(() => expect(service.uploadFields).toHaveLength(1));
-    expect(service.uploadFields[0]).toEqual({ engine: "rizin" });
   });
 });

@@ -173,7 +173,7 @@ describe.skipIf(!IT)("G9 — symboles sur un vrai Ghidra (hello-x86, cpp-x64)", 
 			expect((await edit({ action: "comment", target, value: "avant la ligne", kind: "pre" })).status).toBe(200);
 			expect((await lineAt(constInsn)).comments).toEqual({ pre: "avant la ligne" });
 			const main = hex(MAIN + shift);
-			const decompiled = await json(`/api/uv/rz/decompile?function=${encodeURIComponent(`/function/${main}:ram`)}`);
+			const decompiled = await json(`/api/uv/code/decompile?function=${encodeURIComponent(`/function/${main}:ram`)}`);
 			expect(decompiled.status).toBe(200);
 			expect(String(decompiled.body.code)).toContain("avant la ligne");
 			expect((await undo()).status).toBe(200);

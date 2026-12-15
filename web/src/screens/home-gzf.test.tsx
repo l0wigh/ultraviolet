@@ -1,9 +1,9 @@
-/** G13 : l'accueil accepte une archive `.gzf` (moteur forcé à Ghidra, options avancées masquées, texte d'aide, blocage Rizin). */
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+/** G13 : l'accueil accepte une archive `.gzf` (options avancées masquées, texte d'aide). */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeService } from "../test/fake-service";
-import { GZF_HELP, GZF_NEEDS_GHIDRA, Home, isGzf } from "./Home";
+import { GZF_HELP, Home, isGzf } from "./Home";
 
 let fake: FakeService | null = null;
 
@@ -14,7 +14,6 @@ afterEach(() => {
 });
 
 const archive = (name = "prog.gzf") => new File(["\u0000gzf"], name, { type: "application/octet-stream" });
-const engineButton = (name: string) => within(screen.getByRole("group", { name: "Analysis engine" })).getByRole("button", { name });
 const uploads = () => fake!.calls.filter((call) => call.method === "POST" && call.url === "/api/uv/projects");
 
 async function start() {
@@ -41,11 +40,9 @@ describe("Accueil — archive Ghidra (.gzf)", () => {
     expect(input.className).toBe("sr-only");
   });
 
-  it("un .gzf choisi : moteur forcé sur Ghidra, options avancées masquées, texte d'aide", async () => {
+  it("un .gzf choisi : options avancées masquées, texte d'aide", async () => {
     const user = await start();
-    expect(engineButton("Rizin + rz-ghidra").getAttribute("aria-pressed")).toBe("true");
     await user.upload(screen.getByLabelText("Binary file"), archive());
-    expect(engineButton("Ghidra").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText(GZF_HELP)).toBeTruthy();
     expect(GZF_HELP).toBe("Ghidra archive: names, comments and types are restored without a new analysis.");
     expect(screen.queryByRole("button", { name: /Advanced/ })).toBeNull();
@@ -65,23 +62,6 @@ describe("Accueil — archive Ghidra (.gzf)", () => {
     const sent = (uploads()[0].body as FormData).get("file") as File;
     expect(sent.name).toBe("prog.gzf");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Import archive" })).toBeNull());
-  });
-
-  it("Rizin choisi avec une archive : envoi bloqué avec le message", async () => {
-    const user = await start();
-    await user.upload(screen.getByLabelText("Binary file"), archive());
-    await user.click(engineButton("Rizin + rz-ghidra"));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(GZF_NEEDS_GHIDRA);
-    expect(GZF_NEEDS_GHIDRA).toBe("Ghidra archives need the Ghidra engine.");
-    const send = screen.getByRole("button", { name: "Import archive" }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    await user.click(send);
-    expect(uploads()).toHaveLength(0);
-    // retour sur Ghidra : le message disparaît, l'envoi est de nouveau possible
-    await user.click(engineButton("Ghidra"));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect((screen.getByRole("button", { name: "Import archive" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("Remove retire l'archive : l'accueil retrouve ses options Ghidra", async () => {

@@ -50,13 +50,13 @@ describe.skipIf(!IT)("G8 — décompileur avancé sur un vrai Ghidra (hello-x86)
 	const redo = () => post("/api/uv/edits/redo", {});
 	const hex = (n: number) => `0x${n.toString(16)}`;
 	const decompileBody = async (address: string): Promise<Json> => {
-		const out = await json(`/api/uv/rz/decompile?function=${encodeURIComponent(`/function/${address}:ram`)}`);
+		const out = await json(`/api/uv/code/decompile?function=${encodeURIComponent(`/function/${address}:ram`)}`);
 		expect(out.status).toBe(200);
 		return out.body;
 	};
 	const decompile = async (address: string): Promise<string> => String((await decompileBody(address)).code);
 	const asm = async (address: string): Promise<string> => {
-		const out = await json(`/api/uv/rz/disasm?function=${encodeURIComponent(`/function/${address}:ram`)}`);
+		const out = await json(`/api/uv/code/disasm?function=${encodeURIComponent(`/function/${address}:ram`)}`);
 		expect(out.status).toBe(200);
 		return JSON.stringify(out.body);
 	};

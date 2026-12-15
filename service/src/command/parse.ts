@@ -37,8 +37,7 @@ export type Command =
 			value?: string;
 	  }
 	// Scripts Ghidra (G12) : `args` reste le texte brut, découpé par le service.
-	| { kind: "script"; name: string; args: string }
-	| { kind: "native"; engine: "rizin"; line: string };
+	| { kind: "script"; name: string; args: string };
 
 export type ParseResult = { ok: true; command: Command } | { ok: false; message: string };
 
@@ -67,7 +66,7 @@ export const SPECS: Spec[] = [
 	{ name: "comment", aliases: [";"], usage: "; <address> <text>", min: 2, rest: true, build: (a) => ({ kind: "comment", target: a[0]!, value: a[1]! }) },
 	{ name: "sig", aliases: [], usage: "sig <address|name> <C prototype>", min: 2, rest: true, build: (a) => ({ kind: "signature", target: a[0]!, value: a[1]! }) },
 	{ name: "xrefs", aliases: [], usage: "xrefs <address|name>", min: 1, rest: false, build: (a) => ({ kind: "xrefs", target: a[0]! }) },
-	// `x` est l'hexdump (`px`) : c'est le nom rizin, et c'est ce que Thomas tape.
+	// `x` est l'hexdump : c'est le nom que Thomas tape.
 	{ name: "x", aliases: [], usage: "x <address> [length]", min: 1, rest: false, build: (a) => ({ kind: "hexdump", target: a[0]!, length: a[1] ? Number.parseInt(a[1], 10) : null }) },
 	{ name: "patch", aliases: [], usage: "patch <address|name> <hex bytes>", min: 2, rest: true, build: (a) => ({ kind: "patch", target: a[0]!, bytes: a[1]!.replace(/\s+/g, "") }) },
 	{ name: "asm", aliases: [], usage: "asm <address|name> <instruction>", min: 2, rest: true, build: (a) => ({ kind: "asm", target: a[0]!, asm: a[1]! }) },
@@ -159,11 +158,9 @@ export function parseEmu(text: string): Extract<Command, { kind: "emu" }> | null
 	}
 }
 
-export function parseCommand(line: string, mode: "uv" | "rizin"): ParseResult {
+export function parseCommand(line: string): ParseResult {
 	const trimmed = line.trim();
 	if (trimmed === "") return { ok: false, message: "Empty command. Type `help`." };
-	if (mode === "rizin") return { ok: true, command: { kind: "native", engine: "rizin", line: trimmed } };
-	if (trimmed.startsWith("rz ")) return { ok: true, command: { kind: "native", engine: "rizin", line: trimmed.slice(3).trim() } };
 
 	// `;` colle souvent au texte (`;0x10 hello`) : on l'isole.
 	const head = trimmed.startsWith(";") ? ";" : trimmed.split(/\s+/, 1)[0]!;
@@ -236,53 +233,9 @@ export function commandHelp(): Array<{ name: string; aliases: string[]; usage: s
 			name: spec.name,
 			aliases: spec.aliases,
 			usage: spec.usage,
-			engines: spec.name === "script" ? ["ghidra"] : ["ghidra", "rizin"],
+			engines: ["ghidra"],
 			description: COMMAND_DOCS[spec.name]?.description ?? "",
 			example: COMMAND_DOCS[spec.name]?.example ?? "",
 		})),
-		{
-			name: "rz",
-			aliases: [],
-			usage: "rz <rizin command>",
-			engines: ["rizin"],
-			description: "Run a raw rizin command (whitelist)",
-			example: "rz af @ 0x10017c0",
-		},
 	];
-}
-
-/**
- * Une écriture rizin (`wx`, `wa`, `wao`) **n'est jamais exécutée brute** : elle
- * est réécrite en patch du store, pour que l'export, l'historique et la
- * resynchronisation voient la même chose que l'UI.
- *
- * `null` = ce n'est pas une écriture ; `{ error }` = forme invalide.
- */
-export type RizinWrite =
-	| { kind: "bytes"; address: string; bytes: string }
-	| { kind: "asm"; address: string; asm: string }
-	| { kind: "nop"; address: string; count: number }
-	| { kind: "invert"; address: string };
-
-const ADDRESS_AT_END = /@\s*(0x[0-9a-fA-F]+|0x[0-9a-fA-F]+|[A-Za-z_.][\w.]*)\s*$/;
-
-export function rewriteRizinWrite(line: string): RizinWrite | { error: string } | null {
-	const trimmed = line.trim();
-	const head = trimmed.split(/\s+/, 1)[0] ?? "";
-	if (head !== "wx" && head !== "wa" && head !== "wao") return null;
-	const usage = head === "wao" ? "Usage: wao nop|recj @ <address>" : head === "wa" ? "Usage: wa <asm> @ <address>" : "Usage: wx <hex> @ <address>";
-	const at = ADDRESS_AT_END.exec(trimmed);
-	if (!at) return { error: usage };
-	const address = at[1]!.toLowerCase().startsWith("0x") ? at[1]!.toLowerCase() : at[1]!;
-	const body = trimmed.slice(head.length, at.index).trim();
-	if (body === "") return { error: usage };
-	if (head === "wx") {
-		const compact = body.replace(/\s+/g, "");
-		if (!/^[0-9a-fA-F]+$/.test(compact) || compact.length % 2 !== 0) return { error: usage };
-		return { kind: "bytes", address, bytes: compact.toLowerCase() };
-	}
-	if (head === "wa") return { kind: "asm", address, asm: body };
-	if (body === "nop") return { kind: "nop", address, count: 1 };
-	if (body === "recj") return { kind: "invert", address };
-	return { error: usage };
 }

@@ -11,9 +11,9 @@
  * | GET / POST / DELETE /bookmarks                   | symbols.bookmarks / bookmarkAdd / bookmarkDelete | signets               |
  * | POST / DELETE /references                        | symbols.refAdd / refDelete                   | références                |
  * | GET /symbols/tree                                | symbols.tree                                 | arbre                     |
- * | GET rz/disasm, disasm/lines, disasm/linear       | symbols.comments                             | overlay                   |
+ * | GET code/disasm, disasm/lines, disasm/linear       | symbols.comments                             | overlay                   |
  * | GET xrefs/address                                | symbols.comments (+ modèle)                  | xrefs                     |
- * | CAPABILITIES, projet rizin                       | —                                            | capacités et projet rizin |
+ * | CAPABILITIES                                     | —                                            | capacités                 |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -22,7 +22,6 @@ import { join } from "node:path";
 import { createApp } from "../src/app";
 import { CAPABILITIES } from "../src/capabilities";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
 
 type App = ReturnType<typeof createApp>;
 type Json = Record<string, any>;
@@ -106,7 +105,7 @@ async function ghidra(options: { open?: boolean } = {}) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(join(import.meta.dir, "fake-ghidra-session.ts"))} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -487,47 +486,10 @@ describe("overlay des commentaires et xrefs", () => {
 	});
 });
 
-describe("capacités et projet rizin", () => {
+describe("capacités", () => {
 	test("CAPABILITIES.ghidra : symbols, address +create-name/delete-name/rename-flag, global +rename-global/rename-flag", () => {
 		expect(CAPABILITIES.ghidra.symbols).toEqual(["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"]);
 		for (const action of ["create-name", "delete-name", "rename-flag"]) expect(CAPABILITIES.ghidra.address).toContain(action);
 		expect(CAPABILITIES.ghidra.global).toEqual(["rename", "retype", "rename-global", "rename-flag"]);
-	});
-
-	test("CAPABILITIES.rizin : symbols vide, pas de delete-name", () => {
-		expect(CAPABILITIES.rizin.symbols).toEqual([]);
-		expect(CAPABILITIES.rizin.address).not.toContain("delete-name");
-	});
-
-	test("projet rizin → 422 unsupported-for-engine : arbre, signets, références, create/delete-name, kind != eol", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		await harness.service.shutdown();
-		const service = new UltravioletService({
-			rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-sym-rizin-")), [{ offset: 0x404870, name: "strlen_2", size: 0x1d0 }]),
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-		});
-		closers.push(async () => {
-			await service.shutdown();
-			rmSync(harness.dir, { recursive: true, force: true });
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		const { id } = (await (await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "sym", "rizin"))).json()) as { id: string };
-		await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-		await service.open(id);
-		const c = client(app);
-		const results = [
-			await c.get("/api/uv/symbols/tree"),
-			await c.get("/api/uv/bookmarks"),
-			await c.post("/api/uv/bookmarks", { address: "0x404870", type: "Note" }),
-			await c.send("DELETE", "/api/uv/bookmarks?id=b1"),
-			await c.post("/api/uv/references", { from: "0x404870", to: "0x404880", type: "data", operandIndex: 0 }),
-			await c.send("DELETE", "/api/uv/references?from=0x404870&to=0x404880&operandIndex=0"),
-			await c.edit("delete-name", "/address/0x404870", ""),
-			await c.edit("comment", "/address/0x404870", "x", { kind: "pre" }),
-		];
-		for (const result of results) expect(errorOf(result)).toEqual([422, "unsupported-for-engine"]);
 	});
 });

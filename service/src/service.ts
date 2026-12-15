@@ -1,12 +1,12 @@
 /**
- * Orchestration : file d'attente unique et cycle de vie des projets (Rizin, Ghidra).
+ * Orchestration : file d'attente unique et cycle de vie des projets (Ghidra).
  *
  * Règles du contrat (docs/CONTRACT-bloc1.md) appliquées ici :
  *  - une seule analyse à la fois (le moteur sature la machine) ;
  *  - `open` ferme le moteur du projet précédent avant d'ouvrir le suivant ;
  *  - l'état survit au redémarrage (`store`).
  */
-import { countRizinRefs, RefCountCache, withRefCounts } from "./string-refs";
+import { withRefCounts } from "./string-refs";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -32,7 +32,6 @@ import {
 	readNode,
 	serializeDiff,
 	translate,
-	validateComment,
 	validateRename,
 	type Change,
 	type Edit,
@@ -41,7 +40,6 @@ import {
 	type ModelIndex,
 	type TranslationContext,
 } from "./edits";
-import { RizinEngine } from "./engines/rizin-engine";
 import { ARCHIVE_FILE, GhidraEngine, ORIGINAL_FILE } from "./engines/ghidra-engine";
 import { SessionError } from "./engines/ghidra-session";
 import {
@@ -249,80 +247,18 @@ import {
 	searchGhidraModel,
 	type GhidraModel,
 } from "./engines/ghidra-model";
-import { cleanRizinSymbols, cleanSymbolName } from "./engines/rizin-format";
-import { decodeRefText, refOfOperands, stringRefResolver, type RefResolver } from "./engines/inline-refs";
 import { GhidraLinear } from "./engines/ghidra-linear";
-import { RizinLinear, type LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
-import {
-	addressRefs,
-	buildRizinNames,
-	calleesFromDisassembly,
-	containingFunction,
-	namedCallers,
-	parseRizinExports,
-	parseRizinFunctions,
-	parseRizinImports,
-	parseRizinSections,
-	loadedSegments,
-	segmentsFromSections,
-	resolveRizinModel,
-	searchRizinModel,
-	type RzModel,
-} from "./engines/rizin-model";
-import {
-	formatDecompile,
-	formatDisassembly,
-	formatStrings,
-	displayName,
-	formatXrefs,
-	type RzNameContext,
-} from "./engines/rizin-format";
-import {
-	canonicalRzType,
-	editStatePayload,
-	enumDeclarationFromTej,
-	hexAddress,
-	journalMigrate,
-	journalRecord,
-	journalStep,
-	makeVarTarget,
-	parseRzTarget,
-	parseRzTypeDeclaration,
-	planRzFunctionEdit,
-	planRzGlobalEdit,
-	readJournalFile,
-	replayPlan,
-	rzVariablesFromAfvl,
-	writeJournalFile,
-	type RzFunctionAction,
-	type RzFunctionState,
-	type RzGlobalAction,
-	type RzGlobalState,
-	type RzTypeAction,
-	type RzTypeAfter,
-	type RzTypeState,
-	type RzJournal,
-	type RzJournalEntry,
-	type RzTarget,
-} from "./engines/rizin-journal";
-import type { RzStructureAction } from "./engines/rizin-journal";
-import { applyRzGlobalEdit } from "./engines/rizin-global-edit";
-import { RZ_OPTION_SPECS, optionCommands, validateRzOption } from "./engines/rizin-options";
-import { applyRzTypeEdit } from "./engines/rizin-type-edit";
-import { parseRzSignature, signatureMatches, type RzSignatureState } from "./engines/rizin-signature";
-import { guardRizin } from "./command/rizin-guard";
-import { guardRizinRaw, RZ_READONLY_COMMANDS, truncateRzOutput } from "./command/rizin-raw";
+import { type LinearDisassembler, type LinearRawLine } from "./engines/linear-disasm";
 import { EmuError, EmuManager, type EmuSession } from "./emu/session";
 import {
 	pcSymbolFor,
 	pointerSymbol,
 	symbolsFromGhidra,
-	symbolsFromRizin,
 	type EmuSymbol,
 } from "./emu/names";
 import type { EmuState } from "./emu/protocol";
 import { parseValue } from "./emu/values";
-import { commandHelp, parseCommand, rewriteRizinWrite, type Command } from "./command/parse";
+import { commandHelp, parseCommand, type Command } from "./command/parse";
 import {
 	MAX_PATCH_BYTES,
 	applyOverlay,
@@ -338,11 +274,8 @@ import {
 	type PatchKind,
 } from "./patches";
 import {
-	MAX_ITEMS,
-	completeRizin,
 	completeScripts,
 	completeUv,
-	currentFromHelp,
 	currentUv,
 	scriptWord,
 	splitLine,
@@ -364,7 +297,7 @@ type CommandEdit = Extract<
 			| "signature";
 	}
 >;
-import { functionLocation, parseAddressTarget, type EngineName } from "./engines/engine";
+import { parseAddressTarget, type EngineName } from "./engines/engine";
 import { capabilitiesFor, supports } from "./capabilities";
 import { buildAddressMap, buildGhidraAddressMap } from "./engines/address-map";
 import { LanguageCatalog } from "./engines/ghidra-languages";
@@ -384,7 +317,6 @@ import {
 } from "./engines/ghidra-diff";
 import {
 	EXPORT_TIMEOUT_MS as DIFF_EXPORT_TIMEOUT_MS,
-	GZF_NEEDS_GHIDRA_MESSAGE,
 	IMPORT_SARIF_TIMEOUT_MS,
 	INTEROP_DIR,
 	INTEROP_NEEDS_GHIDRA_MESSAGE,
@@ -403,7 +335,6 @@ import {
 	callgraph,
 	CALLGRAPH_MAX_DEPTH,
 	type RelayMap,
-	normalizeFunctionId,
 	annotateRelays,
 	relayMapFrom,
 	xrefsFrom,
@@ -411,7 +342,7 @@ import {
 	type NavFunction,
 	type SegmentEntry,
 } from "./nav";
-import { buildTypeObject, canonicalTypeSpacing, formatTypeObject, parseTypeExpression, PRIMITIVES, type TypeEntry, type TypeObject } from "./model-types";
+import { buildTypeObject, canonicalTypeSpacing, formatTypeObject, parseTypeExpression, PRIMITIVES, type TypeObject } from "./model-types";
 import {
 	MAX_SEARCH_LIMIT,
 	parseAddress,
@@ -422,7 +353,6 @@ import {
 	type IndexStatus,
 	type Segment,
 	type SearchHit,
-	type StringEntry,
 	type XrefEntry,
 	extractLocalVariables,
 	parseDisassembly,
@@ -430,7 +360,6 @@ import {
 	type AddressRef,
 } from "./read-index";
 import {
-	detectFormat,
 	MAX_BYTES_RANGE,
 	parsePeExports,
 	parseSections,
@@ -448,45 +377,15 @@ import { ProjectStore } from "./store";
 const hex = (value: number): string => `0x${value.toString(16)}`;
 import { apiError, json, type Project } from "./types";
 
-/**
- * `?v <expr>`, `?vi`, `? <expr>` : la famille `?` de rizin 0.9.1 ne sait plus
- * calculer (« Error while parsing command », mesuré). L'équivalent est `%` :
- * `% 0x10+1` affiche les conversions, `%vi 0x10+1` la valeur entière.
- *
- * Seuls les segments qui demandent un **calcul** sont traduits : `?` seul
- * (aide) et `?af` (aide d'une commande) restent intacts.
- */
-export function translateQuestionMath(line: string): string {
-	return line
-		.split(";")
-		.map((segment) => {
-			const trimmed = segment.trimStart();
-			const match = /^\?([a-zA-Z]*)(\s+)(\S.*)$/.exec(trimmed);
-			if (!match) return segment;
-			const [, letters, space, expression] = match;
-			// `?af x` n'est pas un calcul : c'est l'aide de `af`.
-			if (letters !== "" && letters !== "v" && letters !== "vi" && letters !== "e") return segment;
-			if (letters === "e") return segment; // `?e` n'existe pas non plus : laissé tel quel
-			return `%${letters}${space}${expression}`;
-		})
-		.join("; ");
-}
-
-/** Troncature des sorties de la barre de commandes (256 Kio). */
-const COMMAND_OUTPUT_LIMIT = 256 * 1024;
-
 /** Message du contrat pour un projet créé avec un moteur qui n'existe plus. */
-const ENGINE_REMOVED = "Engine removed. Delete this project and import the binary again.";
+const ENGINE_REMOVED = "Rizin projects are no longer supported, delete and re-import";
 
 /**
  * Projet créé avec un moteur qui n'existe plus : le champ est absent (projets
- * antérieurs) ou porte une valeur inconnue. Aucune migration : la vue le montre
- * en échec et `open` refuse.
- *
- * Le test ne nomme **volontairement** aucun moteur : « ni rizin ni ghidra ».
+ * antérieurs) ou porte une valeur autre que `ghidra`. Aucune migration : la
+ * vue le montre en échec et `open` refuse.
  */
-const isRemovedEngine = (project: { engine?: string }): boolean =>
-	project.engine !== "rizin" && project.engine !== "ghidra";
+const isRemovedEngine = (project: { engine?: string }): boolean => project.engine !== "ghidra";
 
 export interface ServiceOptions {
 	/** Racine des sessions d'émulation (`/data/emu`). */
@@ -517,7 +416,7 @@ export interface ServiceOptions {
 	/** Délai minimal avant de retenter un `axlj` en échec. */
 	refCountRetryMs?: number;
 	maxUploadBytes?: number;
-	/** Listing linéaire injectable (tests) ; par défaut un rizin sans analyse. */
+	/** Listing linéaire injectable (tests) ; par défaut la session Ghidra du projet. */
 	/** Plages de fonctions injectables (tests) : `[début, dernière adresse]`. */
 	linearFunctionRanges?: (
 		engine: EngineName,
@@ -532,13 +431,6 @@ export interface ServiceOptions {
 		): Promise<LinearRawLine[]>;
 	};
 	version?: string;
-	/**
-	 * Injectable pour les tests : lance l'analyse **rizin** (faux analyseur).
-	 * En production, la file passe par `#startRizinPreload`.
-	 */
-	rizinStarter?: (project: { id: string; name: string; path: string; timeoutMs: number }) => AnalysisHandle;
-	/** Binaire rizin (les tests branchent un faux répondant de pipe). */
-	rizinBin?: string;
 	/** Installation de Ghidra dont on lit les `.ldefs` (défaut : `UV_GHIDRA_HOME`, sinon déduite d'`UV_GHIDRA_ANALYZE`). */
 	ghidraHome?: string;
 }
@@ -560,8 +452,6 @@ interface TypesContext {
 export class UltravioletService {
 	readonly #store: ProjectStore;
 	readonly #projectsDir: string;
-	/** Moteur Rizin : un processus par projet, créé à l'ouverture. */
-	#rizin: RizinEngine | null = null;
 	#ghidra: GhidraEngine | null = null;
 	/** Catalogue des langages Ghidra (`.ldefs`), lu à la demande puis gardé en mémoire. */
 	readonly #languages: LanguageCatalog;
@@ -583,8 +473,6 @@ export class UltravioletService {
 		): Promise<LinearRawLine[]>;
 	}) | null;
 	readonly #version: string;
-	readonly #rizinStarter: ServiceOptions["rizinStarter"];
-	readonly #rizinBin: string;
 
 	#queue: string[] = [];
 	#current: { id: string; handle: AnalysisHandle } | null = null;
@@ -615,13 +503,10 @@ export class UltravioletService {
 			options.logsDir ?? (options.projectsDir ? join(dirname(options.projectsDir), "logs") : LOGS_DIR);
 		this.#history = new EditHistoryStore(this.#projectsDir);
 		this.#analysisTimeoutMs = options.analysisTimeoutMs ?? ANALYSIS_TIMEOUT_MS;
-		this.#rzRefCounts = new RefCountCache(options.refCountRetryMs);
 		this.#maxUploadBytes = options.maxUploadBytes ?? MAX_UPLOAD_BYTES;
 		this.#linearInjected = options.linearDisassembler ?? null;
 		this.#linearRangesInjected = options.linearFunctionRanges ?? null;
 		this.#version = options.version ?? SERVICE_VERSION;
-		this.#rizinStarter = options.rizinStarter;
-		this.#rizinBin = options.rizinBin ?? process.env.UV_RIZIN_BINARY ?? "rizin";
 		this.#languages = new LanguageCatalog(() => options.ghidraHome ?? ghidraHomeFromEnv());
 
 		mkdirSync(this.#projectsDir, { recursive: true });
@@ -641,7 +526,6 @@ export class UltravioletService {
 			ok: true,
 			version: this.#version,
 			engines: {
-				rizin: process.env.UV_RIZIN_VERSION ?? "unknown",
 				ghidra: process.env.UV_GHIDRA_VERSION ?? "unknown",
 			},
 		});
@@ -682,19 +566,15 @@ export class UltravioletService {
 		}
 
 		const requestedEngine = form.get("engine");
-		const engineValue = typeof requestedEngine === "string" && requestedEngine.length > 0 ? requestedEngine : "rizin";
-		if (engineValue !== "rizin" && engineValue !== "ghidra") {
-			return apiError("invalid-engine", 'engine must be "rizin" or "ghidra"', 400);
+		const engineValue = typeof requestedEngine === "string" && requestedEngine.length > 0 ? requestedEngine : "ghidra";
+		if (engineValue !== "ghidra") {
+			return apiError("invalid-engine", 'engine must be "ghidra"', 400);
 		}
 		// G13 : une archive Ghidra (`.gzf`) n'existe que pour ghidra (`docs/CONTRACT-interop.md` §1).
 		const archive = isGzfName(uploaded.name);
-		if (archive && !supports(engineValue, "interop", "import-gzf")) {
-			return apiError("unsupported-for-engine", GZF_NEEDS_GHIDRA_MESSAGE, 422);
-		}
 		// Profondeur d'analyse ghidra (`full` = analyseurs supplémentaires).
 		// Validée **toujours**, pour ne pas accepter silencieusement une valeur
-		// inconnue ; conservée pour ghidra seulement, ignorée sur les autres
-		// moteurs (documenté dans `docs/CONTRACT-analysis.md`).
+		// inconnue (documenté dans `docs/CONTRACT-analysis.md`).
 		const requestedAnalysis = form.get("analysis");
 		const analysisValue =
 			typeof requestedAnalysis === "string" && requestedAnalysis.length > 0 ? requestedAnalysis : "default";
@@ -705,8 +585,7 @@ export class UltravioletService {
 		if (archive) {
 			return this.#createFromBytes(basename(uploaded.name || "binary"), new Uint8Array(await uploaded.arrayBuffer()), "ghidra", "default", undefined, {}, true);
 		}
-		// G5 : options d'import ghidra. Validées **toujours** (comme `analysis`), conservées pour ghidra
-		// seulement, ignorées sur rizin.
+		// G5 : options d'import ghidra. Validées **toujours** (comme `analysis`).
 		const validated = validateImportOptions(
 			{
 				language: form.get("language"),
@@ -717,7 +596,7 @@ export class UltravioletService {
 			engineValue === "ghidra" ? this.#languages : null,
 		);
 		if (!validated.ok) return apiError(validated.code, validated.message, validated.status);
-		// G11 : surcharges d'analyseurs (`{nom: bool}`), validées pour tout moteur, ignorées sur rizin.
+		// G11 : surcharges d'analyseurs (`{nom: bool}`), validées avant tout enregistrement.
 		const analyzers = parseAnalyzersField(form.get("analyzers"));
 		if (!analyzers.ok) return apiError(analyzers.code, analyzers.message, analyzers.status);
 		const bytes = new Uint8Array(await uploaded.arrayBuffer());
@@ -757,8 +636,7 @@ export class UltravioletService {
 			name,
 			size: bytes.byteLength,
 			sha256: createHash("sha256").update(bytes).digest("hex"),
-			// Rizin a maintenant un vrai préchargement (avenant 1) : analyse en
-			// arrière-plan dans la file commune, donc `queued` comme ghidra.
+			// Analyse en arrière-plan dans la file commune : `queued` jusqu'à son tour.
 			status: "queued",
 			createdAt: new Date().toISOString(),
 			// `full` allonge l'analyse : plancher de 60 min, sans changer le délai
@@ -823,7 +701,7 @@ export class UltravioletService {
 			await this.closeProjectEngine(id);
 			this.#activeProjectId = null;
 		} else {
-			// Projet supprimé sans être actif : son processus rizin, s'il tourne
+			// Projet supprimé sans être actif : sa session Ghidra, si elle tourne
 			// encore, doit partir avec lui.
 			await this.closeProjectEngine(id);
 		}
@@ -835,11 +713,11 @@ export class UltravioletService {
 	}
 
 	/**
-	 * Moteur d'un projet. Un projet d'un moteur retiré se lit `rizin` ici : il ne
+	 * Moteur d'un projet : toujours `ghidra`. Un projet d'un moteur retiré ne
 	 * s'ouvre de toute façon pas (`open` répond `409 engine-removed`).
 	 */
-	#engineOf(projectId: string): EngineName {
-		return this.#store.get(projectId)?.engine === "ghidra" ? "ghidra" : "rizin";
+	#engineOf(_projectId: string): EngineName {
+		return "ghidra";
 	}
 
 	/** Moteur du projet actif (`null` si aucun projet ouvert). */
@@ -847,44 +725,23 @@ export class UltravioletService {
 		return this.#activeProjectId ? this.#engineOf(this.#activeProjectId) : null;
 	}
 
-	/** Instance Rizin, créée à la demande. */
-	#rizinEngine(): RizinEngine {
-		this.#rizin ??= new RizinEngine({
-			rizinBinary: this.#rizinBin,
-			log: (message) => console.error(`[rizin] ${message}`),
-			// `Ps`/`Po` : renommages et commentaires vivent dans le dossier du
-			// projet, donc sur le volume — ils survivent au redémarrage.
-			projectFile: (projectId) => `${this.#projectsDir}/${projectId}/rizin-project.rzdb`,
-		});
-		return this.#rizin;
-	}
-
-	/** Listing linéaire d'un projet rizin (`rizin -q0`), créé à la demande. */
-	#linear: RizinLinear | null = null;
-	/** Listing linéaire d'un projet Ghidra : la session persistante, **aucun** processus rizin. */
+	/** Listing linéaire d'un projet Ghidra : la session persistante, session Ghidra, sans processus à part. */
 	#ghidraLinear: GhidraLinear | null = null;
 
 	/**
-	 * Listing linéaire **du moteur du projet** : `GhidraLinear` (session Ghidra) pour un projet Ghidra,
-	 * `RizinLinear` sinon. Un faux injecté par les tests répond pour les deux (il ne lance rien).
+	 * Listing linéaire du projet : `GhidraLinear` (session Ghidra). Un faux injecté par les tests
+	 * le remplace (il ne lance rien).
 	 */
-	#linearDisassembler(projectId: string): Partial<LinearDisassembler> & Pick<LinearDisassembler, "lines"> {
+	#linearDisassembler(): Partial<LinearDisassembler> & Pick<LinearDisassembler, "lines"> {
 		if (this.#linearInjected) return this.#linearInjected;
-		if (this.#engineOf(projectId) === "ghidra") {
-			this.#ghidraLinear ??= new GhidraLinear({
-				host: {
-					sessionOp: (id, path, op, payload) => this.#ghidraEngine().sessionOp(id, path, op, payload),
-					model: (id, path) => this.#ghidraEngine().model(id, path),
-				},
-				log: (message) => console.error(`[linear] ${message}`),
-			});
-			return this.#ghidraLinear;
-		}
-		this.#linear ??= new RizinLinear({
-			rizinBinary: this.#rizinBin,
+		this.#ghidraLinear ??= new GhidraLinear({
+			host: {
+				sessionOp: (id, path, op, payload) => this.#ghidraEngine().sessionOp(id, path, op, payload),
+				model: (id, path) => this.#ghidraEngine().model(id, path),
+			},
 			log: (message) => console.error(`[linear] ${message}`),
 		});
-		return this.#linear;
+		return this.#ghidraLinear;
 	}
 
 	/** Instance Ghidra, créée à la demande (analyse en une passe). */
@@ -903,8 +760,7 @@ export class UltravioletService {
 	}
 
 	/**
-	 * Analyse Ghidra en arrière-plan : même cycle que Rizin
-	 * (`analyzing` → `ready`). On attend la **sortie du processus** puis on
+	 * Analyse Ghidra en arrière-plan (`analyzing` → `ready`). On attend la **sortie du processus** puis on
 	 * vérifie `model.json` : aucun sondage, et le délai du projet s'applique.
 	 */
 	/** `<dossier projet>/analyzers.json` (surcharges de l'import) : écrit au besoin, `undefined` s'il n'y en a pas. */
@@ -963,7 +819,15 @@ export class UltravioletService {
 				return { status: "failed", error: `Ghidra analysis failed: ${(error as Error).message}` };
 			}
 		})();
-		return { pid: 0, done, cancel: () => { cancelled = true; } };
+		return {
+			pid: 0,
+			done,
+			// L'annulation tue aussi le processus : sans cela `done` attendrait la fin de l'analyse (ou son délai).
+			cancel: () => {
+				cancelled = true;
+				void engine.stop(project.id);
+			},
+		};
 	}
 
 	/**
@@ -973,7 +837,7 @@ export class UltravioletService {
 	 */
 	/**
 	 * Carte d'adresses du projet : celle de son moteur. Un projet Ghidra brut (`BinaryLoader`) est une
-	 * identité à `imageBase` ; sinon (ELF, PE, rizin) c'est `buildAddressMap`.
+	 * identité à `imageBase` ; sinon (ELF, PE) c'est `buildAddressMap`.
 	 */
 	#addressMapOf(projectId: string, path: string, bytes: Uint8Array): ReturnType<typeof buildAddressMap> {
 		if (this.#engineOf(projectId) !== "ghidra") return buildAddressMap(bytes);
@@ -1975,7 +1839,7 @@ export class UltravioletService {
 		return { userDir: scriptsDirFromEnv(), ghidraHome: ghidraHomeFromEnv() };
 	}
 
-	/** Un projet Rizin ouvert : `422 unsupported-for-engine`. Sans projet (ou Ghidra) : la route est servie. */
+	/** Refus `422 unsupported-for-engine` si le moteur n'accorde pas l'action ; sans projet, la route est servie. */
 	#scriptsEngineGuard(action: string): Response | null {
 		const activeId = this.#activeProjectId;
 		if (activeId && !supports(this.#engineOf(activeId), "scripts", action)) {
@@ -2707,7 +2571,6 @@ export class UltravioletService {
 	): Promise<TypesContext | Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		// rizin accorde aussi `create-type`… (via `/edits`) : les routes `/types…` sont propres à ghidra.
 		if (this.#engineOf(activeId) !== "ghidra" || !supports(this.#engineOf(activeId), family, action)) {
 			return apiError(
 				"unsupported-for-engine",
@@ -3125,7 +2988,7 @@ export class UltravioletService {
 		const after = attributeText(result.after);
 		const name = String((result.info as { name?: unknown } | undefined)?.name ?? address);
 		if (before === after) {
-			// Rien n'est écrit : un `noreturn` répété est un conflit (comme Rizin), le reste est un succès sans journal.
+			// Rien n'est écrit : un `noreturn` répété est un conflit, le reste est un succès sans journal.
 			if (action === "noreturn") return apiError("already-noreturn", `${name} is already noreturn.`, 409);
 			if (action === "clear-noreturn") return apiError("not-noreturn", `${name} is not marked noreturn.`, 409);
 		} else {
@@ -3311,1237 +3174,7 @@ export class UltravioletService {
 		return json({ action: entry.action, target: entry.target, engine: "ghidra", code: null, ...this.#ghidraState(activeId) });
 	}
 
-	/** Projet actif **rizin** et chemin de son binaire, ou réponse d'erreur. */
-	#rzActive(): { id: string; project: Project; path: string; engine: RizinEngine } | Response {
-		const activeId = this.#activeProjectId;
-		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) !== "rizin") {
-			return apiError("wrong-engine", "This route is only available for a Rizin project.", 409);
-		}
-		const project = this.#store.get(activeId);
-		if (!project) return apiError("project-not-found", "Project not found", 404);
-		return { id: activeId, project, path: `${this.#projectsDir}/${activeId}/${project.name}`, engine: this.#rizinEngine() };
-	}
-
-	/**
-	 * Journal d'édition Rizin : entrées ordonnées + curseur, persistant
-	 * (`rizin-journal.json`). C'est la source de vérité pour Undo/Redo et pour
-	 * le rejeu au démarrage ; `rizin-edits.json` (ancien format) est migré.
-	 */
-	static readonly RZ_JOURNAL_FORMAT = 1;
-
-	#rzJournalPath(projectId: string): string {
-		return `${this.#projectsDir}/${projectId}/rizin-journal.json`;
-	}
-
-	#rzJournalLoad(projectId: string): RzJournal {
-		const stored = readJournalFile(this.#rzJournalPath(projectId));
-		if (stored) return stored;
-		// Ancien `rizin-edits.json` : migré à la première lecture.
-		return journalMigrate(this.#rzEdits(projectId));
-	}
-
-	#rzJournalSave(projectId: string, journal: RzJournal): void {
-		writeJournalFile(this.#rzJournalPath(projectId), journal);
-	}
-
-	/**
-	 * Invalide les listes après une édition : `read-cache.json` porte les noms, et
-	 * le modèle Rizin en cache aussi. Sans ça `index/functions`, `names` et les
-	 * appelants continuaient d'afficher l'ancien nom après un rename.
-	 */
-	#rzInvalidateLists(projectId: string): void {
-		this.#rzCache.clear();
-		try {
-			rmSync(this.#readCacheFile(projectId), { force: true });
-		} catch {
-			// rien à supprimer
-		}
-		this.#rzNames.delete(projectId);
-		this.#rzGeneration.set(projectId, (this.#rzGeneration.get(projectId) ?? 0) + 1);
-		for (const key of [...this.#rzModels.keys()]) {
-			if (key.startsWith(`${projectId}:`)) this.#rzModels.delete(key);
-		}
-	}
-
-	/** Réponse `EditState` (même forme pour tous les moteurs). */
-	#rzEditState(projectId: string): Record<string, unknown> {
-		return editStatePayload(this.#rzJournalLoad(projectId), "rizin");
-	}
-
-	/** Cibles d'édition Rizin (`/function/…`, `/address/…`, `/rz-var/…`). */
-	#rzParseTarget(target: string): RzTarget | null {
-		return parseRzTarget(target);
-	}
-
-	/** Variables Rizin d'une fonction (`afvl`), avec leur type. */
-	async #rzVariables(active: { id: string; engine: RizinEngine }, functionAddress: number): Promise<Map<string, string>> {
-		const raw = await active.engine.command(active.id, `afvl @ 0x${functionAddress.toString(16)}`);
-		return rzVariablesFromAfvl(raw);
-	}
-
-	/** Applique une édition sur le moteur et rend l'entrée de journal, ou une erreur. */
-	/**
-	 * État d'une unité à l'adresse, au format du contrat : `undefined`, `code`,
-	 * `function:<nom>`, `data:<type>` ou `string`. Mêmes sources que l'édition
-	 * (`afij`, `Cs.`, `Cd.`) pour que `before`/`after` décrivent ce que rizin a
-	 * réellement.
-	 */
-	async #rzUnitState(
-		active: { id: string; engine: RizinEngine },
-		address: number,
-	): Promise<string> {
-		const at = `0x${address.toString(16)}`;
-		// `afij` renvoie un **tableau** (`[{...}]`), pas un objet : on parse la
-		// valeur complète, sinon une fonction fraîchement créée n'était pas vue
-		// (`after` valait `code`).
-		const info = (await active.engine.command(active.id, `afij @ ${at}`).catch(() => "")).trim();
-		const start = Math.min(...[info.indexOf("["), info.indexOf("{")].filter((index) => index >= 0));
-		if (Number.isFinite(start) && start >= 0) {
-			const text = info.slice(start);
-			try {
-				const parsed = JSON.parse(text) as unknown;
-				const first = (Array.isArray(parsed) ? parsed[0] : parsed) as { name?: unknown } | undefined;
-				if (typeof first?.name === "string" && first.name.length > 0) return `function:${first.name}`;
-			} catch {
-				// Sortie non JSON (fonction absente) : on continue avec les marques.
-			}
-		}
-		const string = (await active.engine.command(active.id, `Cs. @ ${at}`).catch(() => "")).trim();
-		if (string !== "" && string !== "0" && string !== "-1") return "string";
-		const data = (await active.engine.command(active.id, `Cd. @ ${at}`).catch(() => "")).trim();
-		if (data !== "" && data !== "0" && data !== "-1") return "data";
-		const code = (await active.engine.command(active.id, `pi 1 @ ${at}`).catch(() => "")).trim();
-		return code.length > 0 ? "code" : "undefined";
-	}
-
-	/**
-	 * Taille d'un type C pour `Cd <taille>` : les scalaires courants et les
-	 * tableaux `T[N]`. Tout le reste est refusé en `400 invalid-type` — rizin n'a
-	 * pas de notion de type C, c'est nous qui décidons.
-	 */
-	#rzTypeSize(text: string): number | null {
-		const cleaned = text.trim().replace(/;+$/, "").trim();
-		const known: Record<string, number> = {
-			byte: 1,
-			char: 1,
-			int8_t: 1,
-			uint8_t: 1,
-			short: 2,
-			int16_t: 2,
-			uint16_t: 2,
-			int: 4,
-			int32_t: 4,
-			uint32_t: 4,
-			long: 8,
-			longlong: 8,
-			int64_t: 8,
-			uint64_t: 8,
-			size_t: 8,
-			uintptr_t: 8,
-			float: 4,
-			double: 8,
-		};
-		if (cleaned in known) return known[cleaned]!;
-		if (cleaned === "void*" || cleaned.endsWith("*")) return 8;
-		const array = /^(.+?)\s*\[(\d+)\]$/.exec(cleaned);
-		if (array) {
-			const element = this.#rzTypeSize(array[1]!);
-			return element === null ? null : element * Number.parseInt(array[2]!, 10);
-		}
-		return null;
-	}
-
-	/**
-	 * Actions structurelles sur rizin (B2) : `af`/`afn`, `af-`, `C-`, `Cd`, `Cs`.
-	 * Les commandes exécutées sont **journalisées** (`commands`) pour le rejeu :
-	 * `Cd <taille>` dépend du type résolu maintenant, pas de `after`.
-	 */
-	async #rzApplyStructure(
-		active: { id: string; path: string; engine: RizinEngine },
-		action: RzStructureAction,
-		target: string,
-		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
-		value: string,
-	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
-		if (parsed.kind !== "address") {
-			return {
-				ok: false,
-				code: "unsupported-target",
-				message: `"${target}" is not an address: ${action} needs /address/0x… .`,
-				status: 422,
-			};
-		}
-		const at = `0x${parsed.address.toString(16)}`;
-		const before = await this.#rzUnitState(active, parsed.address);
-		const commands: string[] = [];
-		if (action === "create-function") {
-			if (before.startsWith("function:")) {
-				return {
-					ok: false,
-					code: "already-function",
-					message: `${at} is already a function (${before.slice("function:".length)}).`,
-					status: 409,
-				};
-			}
-			commands.push(`af @ ${at}`);
-			// Sans nom, rizin garde le nom du **flag** de l'adresse
-			// (`data_10017c0` constaté) : on impose un nom de fonction lisible.
-			const name = value.trim();
-			commands.push(`afn ${name.length > 0 ? name : `fcn.${at.slice(2)}`} @ ${at}`);
-		} else if (action === "delete-function") {
-			if (!before.startsWith("function:")) {
-				return { ok: false, code: "not-a-function", message: `${at} is not a function.`, status: 409 };
-			}
-			commands.push(`af- @ ${at}`);
-		} else if (action === "undefine") {
-			commands.push(`C- @ ${at}`);
-		} else if (action === "define-data") {
-			const size = this.#rzTypeSize(value);
-			if (size === null) {
-				return {
-					ok: false,
-					code: "invalid-type",
-					message: `"${value}" is not a type this engine can size.`,
-					status: 400,
-				};
-			}
-			commands.push(`Cd ${size} @ ${at}`);
-		} else {
-			commands.push(`Cs @ ${at}`);
-		}
-		for (const command of commands) {
-			await active.engine.command(active.id, command);
-		}
-		await active.engine.persist(active.id);
-		this.#rzInvalidateLists(active.id);
-		const state = await this.#rzUnitState(active, parsed.address);
-		// rizin ne connaît pas le type C d'une marque : il vient de la demande.
-		const after = action === "define-data" && state === "data" ? `data:${value.trim()}` : state;
-		const label =
-			action === "create-function"
-				? `Create function at ${at}${value.trim() ? ` as ${value.trim()}` : ""}`
-				: action === "delete-function"
-					? `Delete function at ${at}`
-					: action === "undefine"
-						? `Undefine ${at}`
-						: action === "define-data"
-							? `Define ${value.trim()} at ${at}`
-							: `Define string at ${at}`;
-		return {
-			ok: true,
-			entry: {
-				action,
-				target,
-				label,
-				before: before === "undefined" ? null : before,
-				after: after === "undefined" ? null : after,
-				commands,
-			},
-		};
-	}
-
-	/**
-	 * État d'une fonction Rizin et liste réelle des conventions (`afij`, `afclj`).
-	 * `state` vaut `null` à une adresse qui n'est pas une fonction.
-	 */
-	async #rzFunctionInfo(
-		active: { id: string; engine: RizinEngine },
-		address: number,
-	): Promise<{ state: RzFunctionState | null; ccList: string[] }> {
-		const ccList: string[] = [];
-		try {
-			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, "afclj");
-			for (const row of rows) {
-				if (typeof row.name === "string" && row.name.length > 0) ccList.push(row.name);
-			}
-		} catch {
-			// moteur sans base de conventions : liste vide, l'UI n'offre pas afc
-		}
-		let state: RzFunctionState | null = null;
-		try {
-			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, `afij @ ${hexAddress(address)}`);
-			const first = rows[0];
-			if (first && typeof first.name === "string" && first.name.length > 0) {
-				const params: string[] = [];
-				for (const key of ["regvars", "stackvars"]) {
-					const vars = Array.isArray(first[key]) ? (first[key] as Array<Record<string, unknown>>) : [];
-					for (const variable of vars) {
-						if (variable.arg === true && typeof variable.name === "string") params.push(variable.name);
-					}
-				}
-				state = {
-					address,
-					name: first.name,
-					cc: typeof first.calltype === "string" ? first.calltype : null,
-					noreturn: first.noreturn === true,
-					signature: typeof first.signature === "string" ? first.signature : null,
-					params,
-				};
-			}
-		} catch {
-			// `afij` vide ou en erreur : adresse hors fonction
-		}
-		return { state, ccList };
-	}
-
-	/** `GET /api/uv/rizin/function?target=…` — état du menu « fonctions » (T3). */
-	async rizinFunctionInfo(target: string | null): Promise<Response> {
-		const activeId = this.#activeProjectId;
-		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (!supports(this.#engineOf(activeId), "function", "info")) {
-			return apiError("unsupported-for-engine", "Function attributes are only available for rizin projects.", 422);
-		}
-		if (!target) return apiError("invalid-target", "A target is required.", 400);
-		const parsed = this.#rzParseTarget(target);
-		if (!parsed) return apiError("unsupported-target", `"${target}" is not a function, an address or a variable.`, 422);
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
-		if (parsed.kind === "var") {
-			const variables = await this.#rzVariables(active, parsed.functionAddress);
-			return json({
-				address: hexAddress(parsed.functionAddress),
-				isFunction: true,
-				name: parsed.name,
-				cc: null,
-				ccList: [],
-				noreturn: false,
-				signature: null,
-				globalKind: "none",
-				globalName: null,
-				globalType: null,
-				flagName: null,
-				varType: variables.get(parsed.name) ?? null,
-			});
-		}
-		const { state, ccList } = await this.#rzFunctionInfo(active, parsed.address);
-		const global = await this.#rzGlobalAt(active, parsed.address);
-		return json({
-			address: hexAddress(parsed.address),
-			isFunction: state !== null,
-			name: state?.name ?? null,
-			cc: state?.cc ?? null,
-			ccList,
-			noreturn: state?.noreturn ?? false,
-			signature: state?.signature ?? null,
-			globalKind: global.kind,
-			globalName: global.name,
-			globalType: global.type,
-			flagName: global.flagName,
-			varType: null,
-		});
-	}
-
-	/**
-	 * Types connus de rizin (`tj`) : nom → catégorie. C'est la seule source qui
-	 * distingue `Pair` (struct) de `foo_t` (typedef absent → rizin créerait
-	 * `unknown_t` silencieusement).
-	 */
-	async #rzTypeIndex(active: { id: string; engine: RizinEngine }): Promise<Map<string, string>> {
-		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
-		const cached = this.#rzTypes.get(key);
-		if (cached) return cached;
-		const index = new Map<string, string>();
-		try {
-			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, "tj");
-			for (const row of rows) {
-				if (typeof row.type !== "string" || typeof row.kind !== "string") continue;
-				index.set(row.type, row.kind);
-			}
-		} catch {
-			// sans base de types, seuls les mots-clés C restent acceptés
-		}
-		this.#rzTypes.set(key, index);
-		return index;
-	}
-
-	/**
-	 * Résout un type saisi en type canonique rizin, ou `null` s'il est inconnu.
-	 * Accepte les pointeurs, tableaux et qualificateurs autour d'un type de base
-	 * (`Pair`, `struct Pair`, `char[4]`, `unsigned long *`, `foo_t`).
-	 */
-	async #rzCanonicalType(active: { id: string; engine: RizinEngine }, input: string): Promise<string | null> {
-		return canonicalRzType(input, await this.#rzTypeIndex(active));
-	}
-
-	/** Globales typées du projet (`avglj`), par adresse. */	async #rzGlobals(active: { id: string; engine: RizinEngine }): Promise<Map<number, { name: string; type: string }>> {
-		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
-		const cached = this.#rzGlobalsCache.get(key);
-		if (cached) return cached;
-		const globals = new Map<number, { name: string; type: string }>();
-		try {
-			const rows = await this.#rzJson<Array<Record<string, unknown>>>(active, "avglj");
-			for (const row of rows) {
-				if (typeof row.name !== "string" || typeof row.addr !== "string") continue;
-				const address = Number.parseInt(row.addr.replace(/^0x/, ""), 16);
-				if (!Number.isFinite(address)) continue;
-				globals.set(address, { name: row.name, type: typeof row.type === "string" ? row.type : "unknown" });
-			}
-		} catch {
-			// avglj vide : aucune globale typée
-		}
-		this.#rzGlobalsCache.set(key, globals);
-		return globals;
-	}
-
-	/** Flag exact à une adresse (`fl`), pour `fr` (nom brut `obj.…`). */
-	async #rzFlagAt(
-		active: { id: string; engine: RizinEngine },
-		address: number,
-	): Promise<{ rawName: string; shortName: string } | null> {
-		try {
-			const raw = await active.engine.command(active.id, "fl", { expectData: true });
-			for (const line of raw.split("\n")) {
-				const match = /^(0x[0-9a-fA-F]+)\s+\d+\s+(\S+)/.exec(line.trim());
-				if (!match) continue;
-				if (Number.parseInt(match[1]!.slice(2), 16) !== address) continue;
-				const rawName = match[2]!;
-				if (/^(segment|section)\./.test(rawName)) return null;
-				return {
-					rawName,
-					shortName: cleanSymbolName(rawName, { nameAt: () => null, functionAt: () => null }),
-				};
-			}
-		} catch {
-			// pas de flags
-		}
-		return null;
-	}
-
-	/** État globale/donnée à une adresse (globale typée d'abord, puis flag). */
-	async #rzGlobalAt(
-		active: { id: string; engine: RizinEngine },
-		address: number,
-	): Promise<RzGlobalState> {
-		const globals = await this.#rzGlobals(active);
-		const global = globals.get(address);
-		if (global) {
-			return { address, kind: "global", name: global.name, type: global.type, flagName: null };
-		}
-		const flag = await this.#rzFlagAt(active, address);
-		if (flag) {
-			return { address, kind: "flag", name: flag.shortName, type: null, flagName: flag.rawName };
-		}
-		return { address, kind: "none", name: null, type: null, flagName: null };
-	}
-
-	/** Type nommé : déclaration C, kind et usages (fonctions + globales). */
-	async #rzTypeInfo(
-		active: { id: string; path: string; engine: RizinEngine },
-		name: string,
-	): Promise<RzTypeState & { exists: boolean }> {
-		const kind = (await this.#rzTypeIndex(active)).get(name) ?? "";
-		if (!kind) return { name, kind: "", declaration: null, usages: [], exists: false };
-		let declaration = "";
-		try {
-			if (kind === "enum") {
-				// `tec` est tronqué dans rizin 0.9.1 : `tej` donne tous les membres.
-				const raw = await active.engine.command(active.id, `tej ${name}`, { expectData: true });
-				declaration = enumDeclarationFromTej(name, raw) ?? "";
-			} else {
-				const command =
-					kind === "struct"
-						? `tsc ${name}`
-						: kind === "union"
-							? `tuc ${name}`
-							: kind === "typedef"
-								? `ttc ${name}`
-								: `t ${name}`;
-				declaration = (await active.engine.command(active.id, command)).trim();
-			}
-		} catch {
-			declaration = "";
-		}
-		const usages: string[] = [];
-		try {
-			const raw = await active.engine.command(active.id, `tx ${name}`);
-			for (const line of raw.split("\n")) {
-				const usage = line.trim();
-				if (usage.length > 0 && !usages.includes(`function:${usage}`)) usages.push(`function:${usage}`);
-			}
-		} catch {
-			// aucun usage fonction
-		}
-		const globals = await this.#rzGlobals(active).catch(() => new Map<number, { name: string; type: string }>());
-		for (const global of globals.values()) {
-			const normalized = global.type.replace(/\b(struct|union|enum)\s+/, "").replace(/[^A-Za-z0-9_]/g, "");
-			if (normalized === name && !usages.includes(`global:${global.name}`)) usages.push(`global:${global.name}`);
-		}
-		return { name, kind, declaration: declaration.length > 0 ? declaration : null, usages, exists: true };
-	}
-
-	/** `GET /api/uv/rizin/type?name=…` — définition, kind et usages. */
-	async rizinTypeInfo(nameParam: string | null): Promise<Response> {
-		const activeId = this.#activeProjectId;
-		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (!supports(this.#engineOf(activeId), "type", "info")) {
-			return apiError("unsupported-for-engine", "Type definitions are only available for rizin projects.", 422);
-		}
-		const name = (nameParam ?? "").trim();
-		if (!C_IDENTIFIER.test(name)) return apiError("invalid-name", "A valid type name is required.", 400);
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
-		const info = await this.#rzTypeInfo(active, name);
-		return json({
-			name: info.name,
-			kind: info.kind,
-			exists: info.exists,
-			declaration: info.declaration,
-			usages: info.usages,
-		});
-	}
-
-	/** `td` / `t-` : création, édition (remplacement) ou suppression de type. */
-	async #rzApplyType(
-		active: { id: string; path: string; engine: RizinEngine },
-		action: RzTypeAction,
-		target: string,
-		name: string,
-		value: string,
-	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
-		const info = await this.#rzTypeInfo(active, name);
-		const state: RzTypeState = {
-			name: info.name,
-			kind: info.kind || "struct",
-			declaration: info.declaration,
-			usages: info.usages,
-		};
-		if (action !== "delete-type") {
-			const parsed = parseRzTypeDeclaration(value);
-			if (!parsed.ok) return parsed;
-			if (parsed.definition.name !== name) {
-				return {
-					ok: false,
-					code: "wrong-type",
-					message: `The declaration must define exactly "${name}".`,
-					status: 400,
-				};
-			}
-		}
-		const result = await applyRzTypeEdit(
-			{
-				command: async (command) => {
-					await active.engine.command(active.id, command);
-				},
-				readState: async (wanted) => {
-					const after = await this.#rzTypeInfo(active, wanted);
-					return { exists: after.exists, kind: after.exists ? after.kind : null, declaration: after.declaration };
-				},
-				invalidate: () => this.#rzInvalidateLists(active.id),
-				persist: () => active.engine.persist(active.id),
-			},
-			action,
-			state,
-			value,
-		);
-		if (!result.ok) return result;
-		return {
-			ok: true,
-			entry: {
-				action,
-				target,
-				label: result.label,
-				before: result.before,
-				after: result.after,
-				commands: result.commands,
-			},
-		};
-	}
-
-	/** `afs` : nom + arguments de la signature ; retour ignoré (étude T7). */
-	async #rzApplySignature(
-		active: { id: string; path: string; engine: RizinEngine },
-		target: string,
-		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
-		value: string,
-	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
-		if (parsed.kind === "var") {
-			return { ok: false, code: "unsupported-target", message: `"${target}" is not a function.`, status: 422 };
-		}
-		const before = await this.#rzFunctionInfo(active, parsed.address);
-		if (!before.state) {
-			return { ok: false, code: "not-a-function", message: `${hexAddress(parsed.address)} is not a function.`, status: 409 };
-		}
-		const parsedSignature = parseRzSignature(value, await this.#rzTypeIndex(active));
-		if (!parsedSignature.ok) return parsedSignature;
-		const at = hexAddress(parsed.address);
-		const commands = [`afs ${JSON.stringify(parsedSignature.signature.prototype)} @ ${at}`];
-		await active.engine.command(active.id, commands[0]!);
-		if (before.state.cc) {
-			commands.push(`afc ${before.state.cc} @ ${at}`);
-			await active.engine.command(active.id, commands[1]!);
-		}
-		if (before.state.noreturn) {
-			const command = `tn ${at}`;
-			commands.push(command);
-			await active.engine.command(active.id, command);
-		}
-		this.#rzInvalidateLists(active.id);
-		const after = await this.#rzFunctionInfo(active, parsed.address);
-		const beforeState: RzSignatureState = {
-			name: before.state.name,
-			cc: before.state.cc,
-			noreturn: before.state.noreturn,
-			params: before.state.params ?? [],
-		};
-		const afterState: RzSignatureState = {
-			name: after.state?.name ?? "",
-			cc: after.state?.cc ?? null,
-			noreturn: after.state?.noreturn ?? false,
-			params: after.state?.params ?? [],
-		};
-		if (!signatureMatches(beforeState, afterState, parsedSignature.signature)) {
-			// Rollback avant persist : ancienne signature + cc/noreturn.
-			const inverse: string[] = [];
-			const old = before.state.signature?.replace(/;\s*$/, "").trim();
-			if (old) {
-				const prototype = /^[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(old) ? `int ${old}` : old;
-				inverse.push(`afs ${JSON.stringify(prototype)} @ ${at}`);
-			}
-			if (before.state.cc) inverse.push(`afc ${before.state.cc} @ ${at}`);
-			if (before.state.noreturn) inverse.push(`tn ${at}`);
-			for (const command of inverse) {
-				await active.engine.command(active.id, command).catch(() => undefined);
-			}
-			this.#rzInvalidateLists(active.id);
-			return {
-				ok: false,
-				code: "signature-not-applied",
-				message: "rizin did not apply the signature (or changed cc/noreturn); the previous signature was restored.",
-				status: 400,
-			};
-		}
-		await active.engine.persist(active.id);
-		return {
-			ok: true,
-			entry: {
-				action: "signature",
-				target,
-				label: `Edit signature ${parsedSignature.signature.name}`,
-				before: before.state.signature,
-				after: parsedSignature.signature.prototype,
-				commands,
-			},
-		};
-	}
-
-	async #rzApplyFunction(
-		active: { id: string; path: string; engine: RizinEngine },
-		action: RzFunctionAction,
-		target: string,
-		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
-		value: string,
-	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
-		if (parsed.kind === "var") {
-			return { ok: false, code: "unsupported-target", message: `"${target}" is not a function.`, status: 422 };
-		}
-		const { state, ccList } = await this.#rzFunctionInfo(active, parsed.address);
-		if (!state) {
-			return {
-				ok: false,
-				code: "not-a-function",
-				message: `${hexAddress(parsed.address)} is not a function.`,
-				status: 409,
-			};
-		}
-		const plan = planRzFunctionEdit(action, state, value, ccList);
-		if (!plan.ok) return plan;
-		for (const command of plan.commands) {
-			await active.engine.command(active.id, command);
-		}
-		await active.engine.persist(active.id);
-		this.#rzInvalidateLists(active.id);
-		const after = await this.#rzFunctionInfo(active, parsed.address);
-		const afterValue =
-			after.state === null
-				? plan.after
-				: action === "set-cc"
-					? `cc:${after.state.cc}`
-					: `noreturn:${after.state.noreturn}`;
-		return {
-			ok: true,
-			entry: {
-				action,
-				target,
-				label: plan.label,
-				before: plan.before,
-				after: afterValue,
-				commands: plan.commands,
-			},
-		};
-	}
-
-	/** `avga` / `avgn` / `avgt` / `avgm` / `fr` : plan pur + état relu. */
-	async #rzApplyGlobal(
-		active: { id: string; path: string; engine: RizinEngine },
-		action: RzGlobalAction,
-		target: string,
-		parsed: NonNullable<ReturnType<typeof parseRzTarget>>,
-		value: string,
-	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
-		if (parsed.kind === "var") {
-			return { ok: false, code: "unsupported-target", message: `"${target}" is not an address.`, status: 422 };
-		}
-		const state = await this.#rzGlobalAt(active, parsed.address);
-		const result = await applyRzGlobalEdit(
-			{
-				command: async (command) => {
-					await active.engine.command(active.id, command);
-				},
-				readState: () => this.#rzGlobalAt(active, parsed.address),
-				invalidate: () => this.#rzInvalidateLists(active.id),
-				persist: () => active.engine.persist(active.id),
-				address: parsed.address,
-			},
-			action,
-			state,
-			value,
-			await this.#rzTypeIndex(active),
-		);
-		if (!result.ok) return result;
-		return {
-			ok: true,
-			entry: {
-				action,
-				target,
-				label: result.label,
-				before: result.before,
-				after: result.after,
-				commands: result.commands,
-			},
-		};
-	}
-
-	async #rzApplyOne(
-		active: { id: string; path: string; engine: RizinEngine },
-		action: "rename" | "comment" | "retype" | RzStructureAction,
-		target: string,
-		value: string,
-	): Promise<{ ok: true; entry: Omit<RzJournalEntry, "id" | "at"> } | { ok: false; code: string; message: string; status: number }> {
-		const parsed = this.#rzParseTarget(target);
-		if (!parsed) {
-			return { ok: false, code: "unsupported-target", message: `"${target}" is not editable with the Rizin engine.`, status: 422 };
-		}
-		if (action === "create-function" || action === "delete-function" || action === "undefine" || action === "define-data" || action === "define-string") {
-			return this.#rzApplyStructure(active, action, target, parsed, value);
-		}
-		if (action === "comment") {
-			if (parsed.kind === "var") {
-				return { ok: false, code: "unsupported-target", message: "A variable cannot carry a comment.", status: 422 };
-			}
-			const address = `0x${parsed.address.toString(16)}`;
-			const before = (await active.engine.command(active.id, `CC. @ ${address}`)).trim();
-			if (value.length === 0) await active.engine.command(active.id, `CC- @ ${address}`);
-			else await active.engine.command(active.id, `CCu ${JSON.stringify(value)} @ ${address}`);
-			await active.engine.persist(active.id);
-			return {
-				ok: true,
-				entry: { action, target, label: value.length === 0 ? `Remove comment at ${address}` : `Comment ${address}`, before: before.length > 0 ? before : null, after: value.length === 0 ? null : value },
-			};
-		}
-		if (parsed.kind === "var") {
-			const functionAddress = `0x${parsed.functionAddress.toString(16)}`;
-			const variables = await this.#rzVariables(active, parsed.functionAddress);
-			const current = variables.get(parsed.name);
-			if (current === undefined) {
-				return { ok: false, code: "unsupported-target", message: `"${parsed.name}" is not a Rizin variable of ${functionAddress}.`, status: 422 };
-			}
-			if (action === "retype") {
-				// Prouvé : `afvt` change bien la déclaration du C
-				// (`double var_b8h;`), la vérification se fait sur `afvl`.
-				const canonical = await this.#rzCanonicalType(active, value);
-				if (canonical === null) {
-					return {
-						ok: false,
-						code: "invalid-type",
-						message: `"${value}" is not a type known by this engine.`,
-						status: 400,
-					};
-				}
-				await active.engine.command(active.id, `afvt ${parsed.name} ${canonical} @ ${functionAddress}`);
-				const after = await this.#rzVariables(active, parsed.functionAddress);
-				const actual = (after.get(parsed.name) ?? "").replace(/\s+/g, "");
-				if (actual !== canonical.replace(/\s+/g, "")) {
-					return { ok: false, code: "type-ignored", message: "rizin ignored the variable type.", status: 409 };
-				}
-				await active.engine.persist(active.id);
-				this.#rzInvalidateLists(active.id);
-				return { ok: true, entry: { action, target, label: `Retype ${parsed.name} → ${canonical}`, before: current, after: canonical } };
-			}
-			await active.engine.command(active.id, `afvn ${value} ${parsed.name} @ ${functionAddress}`);
-			const after = await this.#rzVariables(active, parsed.functionAddress);
-			if (!after.has(value)) {
-				return { ok: false, code: "rename-ignored", message: "rz-ghidra ignored the variable rename.", status: 409 };
-			}
-			await active.engine.persist(active.id);
-			this.#rzInvalidateLists(active.id);
-			return { ok: true, entry: { action, target, label: `Rename ${parsed.name} → ${value}`, before: parsed.name, after: value } };
-		}
-		// Fonction : rename par `afn`, retype refusé (rz-ghidra ne suit pas `afs`
-		// sans réécrire le prototype entier, ce qui renommerait la fonction).
-		if (action === "retype") {
-			return { ok: false, code: "type-ignored", message: "rz-ghidra keeps its own function types: the change was not applied.", status: 409 };
-		}
-		const address = `0x${parsed.address.toString(16)}`;
-		const before = await this.#rzJson<Array<Record<string, unknown>>>(active, `afij @ ${address}`);
-		const previous = typeof before[0]?.name === "string" ? (before[0].name as string) : null;
-		await active.engine.command(active.id, `afn ${value} @ ${address}`);
-		const after = await this.#rzJson<Array<Record<string, unknown>>>(active, `afij @ ${address}`);
-		const applied = typeof after[0]?.name === "string" ? (after[0].name as string) : null;
-		if (applied !== value) {
-			return { ok: false, code: "rename-ignored", message: "rizin ignored the function rename.", status: 409 };
-		}
-		await active.engine.persist(active.id);
-		this.#rzNames.delete(active.id);
-		this.#rzModels.delete(`${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`);
-		this.#rzGeneration.set(active.id, (this.#rzGeneration.get(active.id) ?? 0) + 1);
-		this.#rzCache.clear();
-		return {
-			ok: true,
-			entry: { action, target, label: `Rename ${previous ?? address} → ${value}`, before: previous, after: value },
-		};
-	}
-
-	#rzEditsFile(projectId: string): string {
-		return `${this.#projectsDir}/${projectId}/rizin-edits.json`;
-	}
-
-	/** Ancien format `rizin-edits.json` (avant le journal), lu pour migration. */
-	#rzEdits(projectId: string): { renames: Array<{ address: string; name: string }>; comments: Array<{ address: string; text: string }> } {
-		try {
-			const raw = readFileSync(this.#rzEditsFile(projectId), "utf8");
-			const parsed = JSON.parse(raw) as { renames?: unknown; comments?: unknown };
-			return {
-				renames: Array.isArray(parsed.renames) ? (parsed.renames as Array<{ address: string; name: string }>) : [],
-				comments: Array.isArray(parsed.comments) ? (parsed.comments as Array<{ address: string; text: string }>) : [],
-			};
-		} catch {
-			return { renames: [], comments: [] };
-		}
-	}
-
-	#rzStoreEdits(projectId: string, edits: { renames: Array<{ address: string; name: string }>; comments: Array<{ address: string; text: string }> }): void {
-		mkdirSync(`${this.#projectsDir}/${projectId}`, { recursive: true });
-		writeFileSync(this.#rzEditsFile(projectId), JSON.stringify(edits, null, "\t"));
-	}
-
-	/**
-	 * Rejoue le plan du journal jusqu'à `cursor` sur l'analyse courante. Les
-	 * commandes viennent de `replayPlan` : identiques au démarrage et après un
-	 * undo/redo, d'où l'égalité « état live == état rejoué à froid ».
-	 */
-	async #rzReplay(projectId: string, cursor?: number): Promise<void> {
-		const journal = this.#rzJournalLoad(projectId);
-		const steps = replayPlan(journal, cursor ?? journal.cursor);
-		if (steps.length === 0) return;
-		const engine = this.#rizinEngine();
-		for (const step of steps) {
-			await engine.command(projectId, step.command);
-		}
-		this.#rzNames.delete(projectId);
-		this.#rzCache.clear();
-	}
-
-	/**
-	 * Reconstruit l'analyse du projet puis rejoue le journal jusqu'au curseur.
-	 * Seul chemin d'undo/redo : il garantit que l'état chaud est exactement celui
-	 * d'un rejeu à froid (le retype de variable n'a pas d'inverse exact).
-	 */
-	async #rzRebuild(projectId: string, cursor: number): Promise<void> {
-		const project = this.#store.get(projectId);
-		if (!project) throw new Error(`projet ${projectId} inconnu`);
-		const engine = this.#rizinEngine();
-		await engine.stop(projectId);
-		await engine.start(projectId, `${this.#projectsDir}/${projectId}/${project.name}`);
-		this.#rzOptionsApplied.delete(projectId);
-		// Les patchs vivent dans le cache d'io : un redémarrage les perd, on les
-		// réapplique **avant** le rejeu du journal (ordre du contrat).
-		const binaryPath = `${this.#projectsDir}/${projectId}/${project.name}`;
-		for (const patch of this.#patchesOf(projectId).patches) {
-			await engine.command(projectId, `wx ${patch.patched} @ ${patch.address}`);
-		}
-		void binaryPath;
-		await this.#rzReplay(projectId, cursor);
-		this.#rzBump(projectId);
-	}
-
-	/** Rejeu au curseur courant (démarrage, ouverture d'un projet). */
-	async #rzReplayEdits(projectId: string): Promise<void> {
-		await this.#rzReplay(projectId);
-	}
-
-	/** Génération d'édition : invalide le cache du C après rename/comment. */
-	#rzGeneration = new Map<string, number>();
-
-	#rzBump(projectId: string): void {
-		const current = this.#rzGeneration.get(projectId) ?? 0;
-		this.#rzGeneration.set(projectId, current + 1);
-		this.#rzNames.delete(projectId);
-		for (const key of [...this.#rzCache.keys()]) {
-			if (key.startsWith(`${projectId}:`)) this.#rzCache.delete(key);
-		}
-	}
-
-	readonly #rzNames = new Map<string, Array<{ address: number; name: string; size: number }>>();
-	/** Aide rizin par préfixe (`af?`), en cache pour la vie du service. */
-	readonly #rzHelpCache = new Map<string, string | null>();
-	/** Modèle Rizin (fonctions, imports, exports, segments, sections, chaînes). */
-	readonly #rzModels = new Map<string, RzModel>();
-
-	/** Exécute une commande Rizin et rend son JSON (objet ou tableau). */
-	async #rzJson<T>(active: { id: string; engine: RizinEngine }, command: string): Promise<T> {
-		const raw = await active.engine.command(active.id, command, { expectData: true });
-		const candidates = [raw.indexOf("["), raw.indexOf("{")].filter((index) => index >= 0);
-		const start = candidates.length > 0 ? Math.min(...candidates) : -1;
-		if (start < 0) throw new Error(`rizin did not return JSON for ${command}: ${raw.slice(0, 120)}`);
-		return JSON.parse(raw.slice(start)) as T;
-	}
-
-	/**
-	 * Modèle Rizin du projet actif, construit à partir des commandes du moteur
-	 * et mis en cache par génération (invalidé par un renommage/commentaire).
-	 */
-	async #rzModel(active: { id: string; path: string; engine: RizinEngine }): Promise<RzModel> {
-		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
-		const cached = this.#rzModels.get(key);
-		if (cached) return cached;
-		const run = <T>(command: string): Promise<T> => this.#rzJson<T>(active, command);
-		const functions = parseRizinFunctions(await run<Array<Record<string, unknown>>>("aflj"));
-		const context = this.#rzContext(
-			functions.map((entry) => ({ address: entry.address, name: entry.name })),
-			active.path,
-			active.id,
-		);
-		let imports = parseRizinImports(await run<Array<Record<string, unknown>>>("iij"));
-		// `iij` n'a pas toujours `plt` (cas réel de `free` sur `ls`) : `isj`
-		// donne l'adresse du stub pour les symboles `is_imported`.
-		const symbols = await run<Array<Record<string, unknown>>>("isj");
-		const stubByImport = new Map<string, number>();
-		for (const entry of symbols) {
-			if (entry.is_imported !== true) continue;
-			const name = typeof entry.realname === "string" ? entry.realname : typeof entry.name === "string" ? entry.name.replace(/^imp\./, "") : null;
-			const vaddr = typeof entry.vaddr === "number" ? entry.vaddr : null;
-			if (name && vaddr !== null) stubByImport.set(name, vaddr);
-		}
-		imports = imports.map((entry) => ({
-			...entry,
-			address: entry.address ?? stubByImport.get(entry.name) ?? null,
-		}));
-		const rawExports = parseRizinExports(await run<Array<Record<string, unknown>>>("iEj"));
-		const sections = parseRizinSections(await run<Array<Record<string, unknown>>>("iSj"));
-		const rawSegments = await run<Array<Record<string, unknown>>>("iSSj");
-		// ELF : uniquement les `PT_LOAD`, nommés d'après leur section principale.
-		let segments = loadedSegments(rawSegments, sections, functions);
-		// PE : rizin n'expose pas de `PT_LOAD`, les sections **sont** les segments.
-		if (segments.length === 0) segments = segmentsFromSections(sections, functions);
-		let strings = this.#readReadCache(active.id)?.strings ?? [];
-		if (strings.length === 0) {
-			const parsed = await run<Array<Record<string, unknown>>>("izj");
-			const map = buildAddressMap(readWholeFile(active.path));
-			strings = formatStrings(parsed, (address) => address, (address) => map.toFileOffset(address));
-		}
-		// Un export hors de notre espace (PIE sans en-têtes de sections, `sample-stripped` :
-		// `iEj` rend `0x4020`) est rebasé par son offset fichier.
-		const addressMap = buildAddressMap(readWholeFile(active.path));
-		const lowest = segments.length > 0 ? Math.min(...segments.map((entry) => entry.start)) : addressMap.base;
-		const exports = rawExports
-			.map((entry) => {
-				if (entry.address >= lowest) return entry;
-				const rebased = addressMap.toCanonicalFromOffset(entry.paddr);
-				return rebased === null ? null : { ...entry, address: rebased };
-			})
-			.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-		const model: RzModel = { functions, imports, exports, segments, sections, strings };
-		this.#rzModels.set(key, model);
-		return model;
-	}
-	readonly #rzCache = new Map<string, string>();
-	/** Symboles `isj` par projet et génération (références en ligne, V5). */
-	readonly #rzSymbols = new Map<string, Map<number, string>>();
-	/** Drapeaux `fl` par projet et génération (références en ligne, V5). */
-	readonly #rzFlags = new Map<string, Map<number, { name: string; kind: "data" | "function" }>>();
-	/** Globales typées (`avglj`), par projet + génération. */
-	readonly #rzGlobalsCache = new Map<string, Map<number, { name: string; type: string }>>();
-	/** Types rizin (`tj`), par projet + génération. */
-	readonly #rzTypes = new Map<string, Map<string, string>>();
-	/** Options décompilateur déjà appliquées au moteur courant. */
-	readonly #rzOptionsApplied = new Set<string>();
-
-	/** Taille d'une fonction (`aflj` du modèle, ou `afij`). */
-	async #rzSize(active: { id: string; engine: RizinEngine }, address: number): Promise<number | null> {
-		try {
-			const info = await this.#rzJson<Record<string, unknown>>(active, `afij @ 0x${address.toString(16)}`);
-			return typeof info.size === "number" ? info.size : null;
-		} catch {
-			return null;
-		}
-	}
-
-	/** Fonctions d'un projet rizin (`aflj`), noms compris — mis en cache. */
-	async #rzFunctions(
-		projectId: string,
-		engine: RizinEngine,
-	): Promise<Array<{ address: number; name: string; size: number }>> {
-		const cached = this.#rzNames.get(projectId);
-		if (cached) return cached;
-		const raw = await engine.command(projectId, "aflj", { expectData: true });
-		const start = raw.indexOf("[");
-		if (start < 0) throw new Error(`rizin did not return JSON for aflj: ${raw.slice(0, 120)}`);
-		const parsed = JSON.parse(raw.slice(start)) as Array<{ offset: number; name: string; size?: number }>;
-		const entries = parsed.map((entry) => ({
-			address: entry.offset,
-			name: displayName(entry.name, entry.offset) ?? entry.name,
-			size: typeof entry.size === "number" ? entry.size : 0,
-		}));
-		this.#rzNames.set(projectId, entries);
-		return entries;
-	}
-
-	/** Fichier de cache de lecture (volume du projet) : `index/*` sans le moteur. */
-	#readCacheFile(projectId: string): string {
-		return `${this.#projectsDir}/${projectId}/read-cache.json`;
-	}
-
-	/**
-	 * Version du cache de lecture. Un cache d'une autre version est **ignoré**
-	 * et reconstruit, par numéro de version du format : sans cela, un
-	 * `read-cache.json` écrit par un service antérieur sert des noms Rizin
-	 * (`sym.imp.puts`) que la version courante nettoie.
-	 */
-	static readonly READ_CACHE_FORMAT = 1;
-
-	#readReadCache(projectId: string): {
-		functions: Array<{ id: string; address: string; name: string; size?: number }>;
-		strings: Array<{ address: string; fileOffset: number; section?: string; encoding: "ascii" | "utf-16le"; value: string; length: number }>;
-		registers: string[];
-	} | null {
-		try {
-			const raw = JSON.parse(readFileSync(this.#readCacheFile(projectId), "utf8")) as {
-				format?: unknown;
-				functions?: unknown;
-				strings?: unknown;
-				registers?: unknown;
-			};
-			// Version différente (ou absente) : cache ignoré, on reconstruit.
-			if (raw.format !== UltravioletService.READ_CACHE_FORMAT) return null;
-			if (!Array.isArray(raw.functions) || !Array.isArray(raw.strings)) return null;
-			return {
-				functions: raw.functions as Array<{ id: string; address: string; name: string; size?: number }>,
-				strings: raw.strings as Array<{ address: string; fileOffset: number; section?: string; encoding: "ascii" | "utf-16le"; value: string; length: number }>,
-				registers: Array.isArray(raw.registers) ? (raw.registers as string[]) : [],
-			};
-		} catch {
-			return null;
-		}
-	}
-
-	#writeReadCache(projectId: string, payload: { functions: unknown; strings: unknown; registers: string[] }): void {
-		try {
-			mkdirSync(`${this.#projectsDir}/${projectId}`, { recursive: true });
-			writeFileSync(
-				this.#readCacheFile(projectId),
-				JSON.stringify({
-					format: UltravioletService.READ_CACHE_FORMAT,
-					...payload,
-					engine: "rizin",
-					at: new Date().toISOString(),
-				}),
-			);
-		} catch {
-			// cache best-effort : une lecture doit marcher sans lui.
-		}
-	}
-
-	/**
-	 * Préchargement d'un projet Rizin (avenant 1) : analyse complète **à
-	 * l'import**, en arrière-plan dans la file, puis cache de lecture sur le
-	 * volume. Le processus reste vivant : la première ouverture trouve le
-	 * moteur déjà chaud (mesuré dans `docs/smoke-rizin.md`).
-	 */
-	/**
-	 * Construit (ou reconstruit) le cache de lecture d'un projet Rizin :
-	 * fonctions, chaînes, registres. Utilisé par le préchargement à l'import et
-	 * par `index/*` quand le cache est absent **ou d'une autre version**.
-	 */
-	async #warmReadCache(
-		projectId: string,
-		path: string,
-	): Promise<{ functions: Array<{ id: string; address: string; name: string }> } | null> {
-		try {
-			const engine = this.#rizinEngine();
-			const entries = await this.#rzFunctions(projectId, engine);
-			const raw = await engine.command(projectId, "izj", { expectData: true });
-			const start = raw.indexOf("[");
-			const parsed = start < 0 ? [] : (JSON.parse(raw.slice(start)) as Array<Record<string, unknown>>);
-			const map = buildAddressMap(readWholeFile(path));
-			const strings = formatStrings(parsed, (address) => address, (address) => map.toFileOffset(address));
-			const functions = entries.map((entry) => ({
-				id: functionLocation(entry.address),
-				address: `0x${entry.address.toString(16)}`,
-				name: entry.name,
-			}));
-			this.#writeReadCache(projectId, { functions, strings, registers: [...engine.registers(projectId)] });
-			return { functions };
-		} catch (error) {
-			console.error(`[rizin] cache de lecture indisponible pour ${projectId}: ${(error as Error).message}`);
-			return null;
-		}
-	}
-
-	#startRizinPreload(project: Project): AnalysisHandle {
-		const engine = this.#rizinEngine();
-		const path = `${this.#projectsDir}/${project.id}/${project.name}`;
-		let cancelled = false;
-		const done = (async (): Promise<AnalysisOutcome> => {
-			try {
-				await engine.start(project.id, path);
-				if (cancelled) return { status: "cancelled" };
-				const warmed = await this.#warmReadCache(project.id, path);
-				if (warmed === null) {
-					return { status: "failed", error: "Rizin analysis failed: the read cache could not be built." };
-				}
-				if (cancelled) return { status: "cancelled" };
-				return { status: "ready" };
-			} catch (error) {
-				return { status: "failed", error: `Rizin analysis failed: ${(error as Error).message}` };
-			}
-		})();
-		return { pid: 0, done, cancel: () => { cancelled = true; } };
-	}
-
-	/** Contexte de noms pour la mise en forme (un seul endroit). */
-
-	/**
-	 * Résolveur des références en ligne (V5) pour un projet **rizin** : table des
-	 * chaînes du modèle (`izj`, déjà en cache et **jamais relancé par fonction**),
-	 * symboles de données (`isj`, mis en cache une fois par génération) et entrées
-	 * de fonction.
-	 */
-	async #rzRefResolver(active: { id: string; path: string; engine: RizinEngine }): Promise<{
-		refAt: RefResolver;
-		refNames: Map<string, number>;
-	}> {
-		const model = await this.#rzModel(active);
-		const strings = new Map<number, string>();
-		for (const entry of model.strings) {
-			const address = Number.parseInt(entry.address.replace(/^0x/, ""), 16);
-			// `izj` échappe déjà : décoder ici, `escapeRefText` ré-échappe une fois.
-			if (Number.isFinite(address)) strings.set(address, decodeRefText(entry.value));
-		}
-		const functions = new Map<number, string>();
-		const refNames = new Map<string, number>();
-		for (const entry of model.functions) {
-			functions.set(entry.address, entry.name);
-			refNames.set(entry.name, entry.address);
-			refNames.set(`sub_${entry.address.toString(16)}`, entry.address);
-		}
-		// Imports : le stub PLT donne l'adresse, et `pdj` les rend `reloc.<nom>`.
-		for (const entry of model.imports) {
-			if (entry.address === null) continue;
-			functions.set(entry.address, entry.name);
-			refNames.set(entry.name, entry.address);
-			refNames.set(`reloc.${entry.name}`, entry.address);
-			refNames.set(`sym.imp.${entry.name}`, entry.address);
-		}
-		const symbols = await this.#rzSymbolNames(active);
-		for (const [address, name] of symbols) {
-			refNames.set(name, address);
-			refNames.set(`sym.${name}`, address);
-			refNames.set(`data.${address.toString(16)}`, address);
-		}
-		// Drapeaux : dernier recours pour un opérande symbolisé sans adresse.
-		const flags = await this.#rzFlagTable(active);
-		for (const [address, flag] of flags) {
-			refNames.set(flag.name, address);
-			refNames.set(`data.${address.toString(16)}`, address);
-		}
-		// Relocations (`irj`) : `[reloc.__libc_start_main]` n'a pas d'adresse dans
-		// le texte, le nom de la relocation la donne.
-		try {
-			const raw = await active.engine.command(active.id, "irj", { expectData: true });
-			const start = raw.indexOf("[");
-			if (start >= 0) {
-				for (const entry of JSON.parse(raw.slice(start)) as Array<Record<string, unknown>>) {
-					if (typeof entry.name !== "string" || typeof entry.vaddr !== "number") continue;
-					refNames.set(`reloc.${entry.name}`, entry.vaddr);
-					refNames.set(entry.name, entry.vaddr);
-					if (!flags.has(entry.vaddr)) flags.set(entry.vaddr, { name: entry.name, kind: "data" });
-				}
-			}
-		} catch {
-			// Sans relocations, les flags et les fonctions suffisent.
-		}
-		return { refAt: stringRefResolver({ strings, names: symbols, functions, flags }), refNames };
-	}
-
-	/**
-	 * Drapeaux du projet (`fl`, une seule fois par génération) : c'est la seule
-	 * source qui donne **le nom** d'un emplacement pointé par un opérande
-	 * symbolisé (`qword data_10017c0`). `fj` ne rend rien dans ce rizin 0.9.1.
-	 */
-	async #rzFlagTable(active: { id: string; path: string; engine: RizinEngine }): Promise<Map<number, { name: string; kind: "data" | "function" }>> {
-		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
-		const cached = this.#rzFlags.get(key);
-		if (cached) return cached;
-		const flags = new Map<number, { name: string; kind: "data" | "function" }>();
-		try {
-			const raw = await active.engine.command(active.id, "fl", { expectData: true });
-			for (const line of raw.split("\n")) {
-				// `0x01000000 64 segment.ehdr` → adresse, taille, nom
-				const match = /^(0x[0-9a-fA-F]+)\s+(\d+)\s+(\S+)/.exec(line.trim());
-				if (!match) continue;
-				const address = Number.parseInt(match[1]!.slice(2), 16);
-				if (!Number.isFinite(address)) continue;
-				const cleaned = cleanSymbolName(match[3]!, { nameAt: () => null, functionAt: () => null });
-				// Segments et sections ne désignent pas une cible d'opérande : ce sont
-				// des bornes, pas des symboles (`section..got` masquait le reloc).
-				if (/^(segment|section)\./.test(match[3]!)) continue;
-				const kind = /^(sym|fcn|loc|bb|method)[._]/.test(match[3]!) ? "function" : "data";
-				if (!flags.has(address)) flags.set(address, { name: cleaned, kind });
-			}
-		} catch {
-			// Sans flags, les chaînes et les fonctions restent utilisables.
-		}
-		this.#rzFlags.set(key, flags);
-		return flags;
-	}
-
-	/** Symboles **non-importés** (`isj`), en cache par projet et génération. */
-	async #rzSymbolNames(active: { id: string; path: string; engine: RizinEngine }): Promise<Map<number, string>> {
-		const key = `${active.id}:${this.#rzGeneration.get(active.id) ?? 0}`;
-		const cached = this.#rzSymbols.get(key);
-		if (cached) return cached;
-		const names = new Map<number, string>();
-		try {
-			const raw = await active.engine.command(active.id, "isj", { expectData: true });
-			const start = raw.indexOf("[");
-			if (start >= 0) {
-				for (const entry of JSON.parse(raw.slice(start)) as Array<Record<string, unknown>>) {
-					if (typeof entry.name !== "string" || typeof entry.vaddr !== "number") continue;
-					if (entry.is_imported === true) continue;
-					// `flagname` porte le nom sans préfixe ; `name` en a un (`sym.`, `obj.`…).
-					const source = typeof entry.flagname === "string" ? entry.flagname : entry.name;
-					names.set(entry.vaddr, source.replace(/^(sym|obj|str|loc)\./, ""));
-				}
-			}
-		} catch {
-			// Sans symboles, les chaînes et les fonctions suffisent.
-		}
-		this.#rzSymbols.set(key, names);
-		return names;
-	}
-
-	#rzContext(entries: Array<{ address: number; name: string }>, path: string, projectId?: string): RzNameContext {
-		const byAddress = new Map(entries.map((entry) => [entry.address, entry.name]));
-		return {
-			nameAt: (address: number) => byAddress.get(address) ?? null,
-			functionAt: (address: number) => (byAddress.has(address) ? functionLocation(address) : null),
-			// Registres du **profil Rizin** (`drpj` + `arj`), jamais une liste à la main.
-			registers: projectId ? this.#rizinEngine().registers(projectId) : undefined,
-		};
-	}
-
-	/** Arrête le moteur du projet (rizin) : appelé à la suppression/fermeture. */
+	/** Arrête la session du projet (Ghidra) : appelé à la suppression/fermeture. */
 	async closeProjectEngine(projectId: string): Promise<void> {
 		// Ghidra : la session persistante verrouille le `.gpr`, elle part avec le projet
 		// (changement de projet actif, suppression).
@@ -4552,9 +3185,6 @@ export class UltravioletService {
 			await this.#ghidra?.closeSession(projectId);
 			return;
 		}
-		if (this.#engineOf(projectId) !== "rizin") return;
-		await this.#rizin?.stop(projectId);
-		if (this.#activeProjectId === projectId) this.#activeProjectId = null;
 	}
 
 	async open(id: string): Promise<Response> {
@@ -4567,23 +3197,11 @@ export class UltravioletService {
 			return apiError("project-not-ready", `Project is ${project.status}; only a ready project can be opened`, 409);
 		}
 
-		// Changement de projet : le moteur du projet quitté est arrêté (un
-		// processus rizin ne doit pas survivre à la fermeture de son projet).
+		// Changement de projet : la session du projet quitté est arrêtée (elle
+		// ne doit pas survivre à la fermeture de son projet).
 		if (this.#activeProjectId !== id) {
 			const previous = this.#activeProjectId;
 			if (previous) await this.closeProjectEngine(previous);
-		}
-		// Projet rizin : c'est le processus rizin qui sert.
-		if (this.#engineOf(id) === "rizin") {
-			this.#activeProjectId = id;
-			try {
-				await this.#rizinEngine().start(id, `${this.#projectsDir}/${id}/${project.name}`);
-				await this.#rzReplayEdits(id);
-			} catch (error) {
-				this.#activeProjectId = null;
-				return apiError("engine-down", `The rizin engine did not start: ${(error as Error).message}`, 503);
-			}
-			return json({ engine: "rizin" });
 		}
 		// Ghidra n'a pas de daemon : le `model.json` est déjà sur le volume et
 		// les routes du bloc répondent `501` (sauf `index/functions`).
@@ -4655,11 +3273,10 @@ export class UltravioletService {
 			});
 		}
 
-	// Le moteur retiré servait cet index ; rizin et ghidra répondent
-	// directement (branches ci-dessus), donc il n'y a plus rien à construire.
+	// Ghidra répond directement (branches ci-dessus), donc il n'y a plus rien à construire.
 	return apiError(
 		"not-implemented-for-engine",
-		"This route is served directly by the rizin and ghidra engines; there is no deferred index.",
+		"This route is served directly by the ghidra engine; there is no deferred index.",
 		501,
 	);
 	}
@@ -4680,26 +3297,7 @@ export class UltravioletService {
 				return apiError("engine-down", `The ghidra engine is not answering: ${(error as Error).message}`, 503);
 			}
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			// Cache de lecture (avenant 1) : `index/functions` répond sans le
-			// moteur, donc sans attendre un `aaa` après un redémarrage.
-			const cached = this.#readReadCache(activeId);
-			if (cached) return json({ epoch: 0, engine: "rizin", functions: cached.functions });
-			// Cache absent ou d'une autre version : on le reconstruit, puis on
-			// sert des noms nettoyés (jamais ceux du cache périmé).
-			const activeProject = this.#rzActive();
-			if (!(activeProject instanceof Response)) {
-				const warmed = await this.#warmReadCache(activeProject.id, activeProject.path);
-				if (warmed) return json({ epoch: 0, engine: "rizin", functions: warmed.functions });
-			}
-			try {
-				const functions = await this.#rizinEngine().functions(activeId);
-				return json({ epoch: 0, engine: "rizin", functions });
-			} catch (error) {
-				return apiError("engine-down", `The rizin engine is not answering: ${(error as Error).message}`, 503);
-			}
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -4711,17 +3309,7 @@ export class UltravioletService {
 			if (context instanceof Response) return context;
 			return json({ epoch: 0, engine: "ghidra", imports: ghidraImports(context.model) });
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const model = await this.#rzModel(active);
-			return json({
-				epoch: 0,
-				engine: "rizin",
-				imports: model.imports.map((entry) => ({ id: `/dynamic-function/${entry.name}`, name: entry.name })),
-			});
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -4738,34 +3326,7 @@ export class UltravioletService {
 			});
 		}
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		// Projet Rizin : `izj`, au format du contrat (`rizin-4`).
-		if (this.#engineOf(activeId) === "rizin") {
-			const cached = this.#readReadCache(activeId);
-			if (cached) {
-				const active = this.#rzActive();
-				if (active instanceof Response) return json({ epoch: 0, engine: "rizin", strings: cached.strings });
-				return json({
-					epoch: 0,
-					engine: "rizin",
-					strings: withRefCounts(cached.strings as StringEntry[], await this.#rzStringRefCounts(active)),
-				});
-			}
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const raw = await active.engine.command(active.id, "izj", { expectData: true });
-			const start = raw.indexOf("[");
-			if (start < 0) return apiError("engine-down", `rizin did not return JSON for izj: ${raw.slice(0, 120)}`, 503);
-			const map = buildAddressMap(readWholeFile(active.path));
-			// Les adresses sortent déjà dans notre espace (`-B`) : seule la
-			// conversion vers l'offset fichier passe par l'adaptateur.
-			const strings = formatStrings(
-				JSON.parse(raw.slice(start)) as Array<Record<string, unknown>>,
-				(address) => address,
-				(address) => map.toFileOffset(address),
-			);
-			return json({ epoch: 0, engine: "rizin", strings: withRefCounts(strings, await this.#rzStringRefCounts(active)) });
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -4773,16 +3334,6 @@ export class UltravioletService {
 	 * Un seul `axlj` par génération d'édition, mis en cache (jamais un `axtj` par
 	 * chaîne). La liste n'attend pas plus de 1,5 s : sans comptes, pas de `refs`.
 	 */
-	readonly #rzRefCounts: RefCountCache;
-
-	#rzStringRefCounts(active: { id: string; engine: RizinEngine }) {
-		return this.#rzRefCounts.get(
-			active.id,
-			this.#rzGeneration.get(active.id) ?? 0,
-			async () => countRizinRefs(await this.#rzJson<Array<Record<string, unknown>>>(active, "axlj")),
-			1500,
-		);
-	}
 
 	/** Projet actif et chemin de son binaire, ou une réponse d'erreur. */
 	#activeBinary(): { id: string; project: Project; path: string } | Response {
@@ -4910,12 +3461,6 @@ export class UltravioletService {
 	async #emuSymbolTable(projectId: string): Promise<EmuSymbol[]> {
 		if (this.#emuSymbolsOverride) return this.#emuSymbolsOverride(projectId);
 		const engine = this.#engineOf(projectId);
-		if (engine === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return [];
-			const model = await this.#rzModel(active);
-			return symbolsFromRizin(model.functions);
-		}
 		if (engine === "ghidra") {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return [];
@@ -5442,16 +3987,6 @@ export class UltravioletService {
 			const context = await this.#ghidraContext();
 			return context instanceof Response ? null : context.model.functions.length;
 		}
-		if (engine === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return null;
-			try {
-				const model = await this.#rzModel(active);
-				return model.functions.length;
-			} catch {
-				return null;
-			}
-		}
 		return null;
 	}
 
@@ -5490,7 +4025,7 @@ export class UltravioletService {
 		if (kind !== "bytes" && kind !== "asm" && kind !== "nop" && kind !== "invert") {
 			return { code: "invalid-request", message: '`kind` must be "bytes", "asm", "nop" or "invert".', status: 400 };
 		}
-		const linear = this.#linearDisassembler(activeId);
+		const linear = this.#linearDisassembler();
 		let bytes: Uint8Array;
 		let overwritten: string[] = [];
 		let source = "";
@@ -5563,8 +4098,7 @@ export class UltravioletService {
 		minBytes: number,
 	): Promise<Array<{ address: number; size: number; text: string }>> {
 		if (typeof linear.instructionsAt !== "function") return [];
-		// Le listing linéaire peut ne pas être disponible (pas de rizin, cache
-		// absent) : `overwritten` est alors vide, mais le patch reste possible.
+		// Le listing linéaire peut ne pas être disponible (session absente) : `overwritten` est alors vide, mais le patch reste possible.
 		try {
 			return await linear.instructionsAt(projectId, path, address, minBytes);
 		} catch {
@@ -5599,7 +4133,6 @@ export class UltravioletService {
 		// Ré-export complet (réouverture, jamais une réanalyse) : c'est ce qui fait
 		// voir les octets patchés au modèle, donc au C et aux index.
 		await this.#ghidraEngine().reexport(activeId, context.path);
-		this.#rzBump(activeId);
 		return null;
 	}
 
@@ -5627,7 +4160,7 @@ export class UltravioletService {
 			const applied = await this.#syncEngine(activeId, merged.patch.address, merged.patch.patched);
 			if (applied instanceof Response) return applied;
 		}
-		const linear = this.#linearDisassembler(activeId);
+		const linear = this.#linearDisassembler();
 		if (typeof linear.applyBytes === "function") {
 			await linear.applyBytes(activeId, path, planned.address, Buffer.from(planned.bytes).toString("hex")).catch(() => undefined);
 		}
@@ -5734,7 +4267,7 @@ export class UltravioletService {
 	 * d'io). Idempotent : `wx` réécrit les mêmes octets.
 	 */
 	async #syncLinear(activeId: string, binaryPath: string): Promise<void> {
-		const linear = this.#linearDisassembler(activeId);
+		const linear = this.#linearDisassembler();
 		if (typeof linear.applyBytes !== "function") return;
 		for (const patch of this.#patchesOf(activeId).patches) {
 			await linear.applyBytes(activeId, binaryPath, Number.parseInt(patch.address, 16), patch.patched).catch(() => undefined);
@@ -5748,33 +4281,19 @@ export class UltravioletService {
 		const path = join(this.#projectsDir, activeId, project.name);
 		const applied = await this.#syncEngine(activeId, patch.address, patch.original);
 		if (applied instanceof Response) return applied;
-		const linear = this.#linearDisassembler(activeId);
+		const linear = this.#linearDisassembler();
 		if (typeof linear.applyBytes === "function") {
 			await linear.applyBytes(activeId, path, Number.parseInt(patch.address, 16), patch.original).catch(() => undefined);
 		}
 		const file = this.#patchesOf(activeId);
 		const remaining = file.patches.filter((entry) => entry.id !== patch.id);
 		writePatchFile(this.#patchPath(activeId), { format: 1, patches: remaining });
-		this.#rzBump(activeId);
 		return remaining;
 	}
 
-	/**
-	 * Répercute des octets dans le moteur actif.
-	 * rizin : `wx` puis rebuild (l'index et le redémarrage rejouent les patchs) ;
-	 * ghidra : pas encore (P2).
-	 */
+	/** Répercute des octets dans le moteur actif (Ghidra : patch puis ré-export). */
 	async #syncEngine(activeId: string, address: string, hex: string): Promise<Response | null> {
-		const engine = this.#engineOf(activeId);
-		if (engine === "ghidra") return this.#ghidraPatch(activeId, address, hex);
-		if (engine !== "rizin") return null;
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
-		await active.engine.command(active.id, `wx ${hex} @ ${address}`);
-		const journal = this.#rzJournalLoad(activeId);
-		await this.#rzRebuild(activeId, journal.cursor);
-		this.#rzInvalidateLists(activeId);
-		return null;
+		return this.#ghidraPatch(activeId, address, hex);
 	}
 
 	/** `GET /api/uv/binary/info` — format, sections (en-têtes), segments (modèle). */
@@ -5810,40 +4329,7 @@ export class UltravioletService {
 				})),
 			});
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const rzActive = this.#rzActive();
-			if (rzActive instanceof Response) return rzActive;
-			const model = await this.#rzModel(rzActive);
-			const project = this.#store.get(activeId)!;
-			const bytes = readWholeFile(rzActive.path);
-			return json({
-				name: project.name,
-				size: bytes.byteLength,
-				sha256: project.sha256,
-				format: detectFormat(bytes),
-				sections: model.sections.map((entry) => ({
-					name: entry.name,
-					fileOffset: entry.fileOffset,
-					fileSize: entry.fileSize,
-					...(entry.address === null ? {} : { address: `0x${entry.address.toString(16)}` }),
-					perms: entry.perms,
-				})),
-				segments: model.segments.map((entry) => ({
-					address: `0x${entry.start.toString(16)}`,
-					memorySize: entry.memorySize,
-					fileOffset: entry.fileOffset,
-					fileSize: entry.fileSize,
-					flags: entry.perms,
-				})),
-			});
-		}
-		const active = this.#activeBinary();
-		if (active instanceof Response) return active;
-		const bytes = readWholeFile(active.path);
-		const format = detectFormat(bytes);
-		const sections = parseSections(bytes);
-
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -5922,58 +4408,12 @@ export class UltravioletService {
 				string: string ? { address: string.address, value: string.value } : null,
 			});
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const rzActive = this.#rzActive();
-			if (rzActive instanceof Response) return rzActive;
-			if (addressParam === null && offsetParam === null) {
-				return apiError("invalid-range", "address or offset is required.", 400);
-			}
-			const model = await this.#rzModel(rzActive);
-			const size = statSync(rzActive.path).size;
-			let offset: number | null = null;
-			let address: number | null = null;
-			if (addressParam !== null) {
-				const wanted = parseAddress(addressParam);
-				if (wanted === null) return apiError("invalid-range", "address must look like 0x401000.", 400);
-				const segment = model.segments.find((entry) => wanted >= entry.start && wanted < entry.start + entry.fileSize);
-				if (!segment) return apiError("unmapped-address", `no file bytes are mapped at ${hex(wanted)}.`, 404);
-				address = wanted;
-				offset = segment.fileOffset + (wanted - segment.start);
-			} else {
-				const parsed = Number(offsetParam);
-				if (!Number.isInteger(parsed) || parsed < 0 || parsed >= size) {
-					return apiError("invalid-range", `offset must be an integer between 0 and ${size - 1}.`, 400);
-				}
-				offset = parsed;
-				const segment = model.segments.find(
-					(entry) => parsed >= entry.fileOffset && parsed < entry.fileOffset + entry.fileSize,
-				);
-				address = segment ? segment.start + (parsed - segment.fileOffset) : null;
-			}
-			const section = model.sections.find(
-				(entry) => offset !== null && offset >= entry.fileOffset && offset < entry.fileOffset + entry.fileSize,
-			);
-			const owner = address === null ? null : containingFunction(model.functions, address);
-			const string = address === null
-				? null
-				: model.strings.find((entry) => {
-						const base = Number.parseInt(entry.address, 16);
-						return address! >= base && address! < base + Math.max(entry.length, 1);
-					}) ?? null;
-			return json({
-				offset,
-				address: address === null ? null : hex(address),
-				section: section ? section.name : null,
-				function: owner ? { id: functionLocation(owner.address), name: owner.name } : null,
-				string: string ? { address: string.address, value: string.value } : null,
-			});
-		}
 		const active = this.#activeBinary();
 		if (active instanceof Response) return active;
 		if (addressParam === null && offsetParam === null) {
 			return apiError("invalid-range", "address or offset is required.", 400);
 		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -6007,21 +4447,7 @@ export class UltravioletService {
 			}
 			return json({ epoch: 0, engine: "ghidra", target, callers: ghidraCallers(context.model, context.map, address) });
 		}
-		// Projet Rizin : `axtj`, au format du contrat (`rizin-4`).
-		if (this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			if (target.startsWith("/string/") || target.startsWith("/dynamic-function/")) {
-				// Les chaînes et les imports n'ont pas d'appelants indexés côté
-				// Rizin : la réponse reste vide, comme le contrat le tolère.
-				return json({ epoch: 0, engine: "rizin", target, callers: [] });
-			}
-			const model = await this.#rzModel(active);
-			const wanted = Number.parseInt(normalizeFunctionId(target), 16);
-			const raw = await this.#rzJson<Array<Record<string, unknown>>>(active, `axtj @ 0x${wanted.toString(16)}`);
-			return json({ epoch: 0, engine: "rizin", target, callers: namedCallers(raw, model.functions) });
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -6110,15 +4536,8 @@ export class UltravioletService {
 				partial: progress.done < progress.total,
 			});
 		}
-		if (this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const model = await this.#rzModel(active);
-			const results = searchRizinModel(model, wanted, limit);
-			return json({ epoch: 0, engine: "rizin", q: wanted, results, truncated: results.length >= limit });
-		}
 
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -6144,7 +4563,7 @@ export class UltravioletService {
 
 	/**
 	 * Langage Ghidra d'un projet : celui qu'on a demandé à l'import, sinon celui du modèle déjà exporté.
-	 * `undefined` pour rizin et pour un projet dont le modèle n'est pas (encore) lisible.
+	 * `undefined` pour un projet dont le modèle n'est pas (encore) lisible.
 	 */
 	#projectLanguage(projectId: string): string | undefined {
 		const project = this.#store.get(projectId);
@@ -6167,16 +4586,10 @@ export class UltravioletService {
 	async editState(): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) === "rizin") return json(this.#rzEditState(activeId));
-		if (this.#engineOf(activeId) === "ghidra") {
-			// Le journal ghidra est déjà sur disque (`edits.json`) : aucun daemon à
-			// interroger. Sans cette branche, l'ouverture d'un projet ghidra déjà
-			// édité répondait 503 et les boutons Undo/Redo étaient faux.
-			return json(this.#ghidraState(activeId));
-		}
-
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
-		return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		// Le journal ghidra est déjà sur disque (`edits.json`) : aucun daemon à
+		// interroger. Sans cela, l'ouverture d'un projet déjà édité répondait 503
+		// et les boutons Undo/Redo étaient faux.
+		return json(this.#ghidraState(activeId));
 	}
 
 	/** `POST /api/uv/edits` — applique une intention (rename / comment). */
@@ -6224,7 +4637,7 @@ export class UltravioletService {
 				422,
 			);
 		}
-		// Commentaire typé (G9) : `kind` n'existe que pour ghidra ; rizin ne connaît que `eol`.
+		// Commentaire typé (G9) : `kind` : eol, pre, post, plate, repeatable.
 		let commentKind: CommentKind = "eol";
 		if (action === "comment" && kind !== undefined) {
 			const parsedKind = parseCommentKind(kind);
@@ -6245,8 +4658,7 @@ export class UltravioletService {
 			return this.#symbolsLabelEdit(action, target, name);
 		}
 		// Opérations structurelles : par moteur, selon ce que le moteur sait faire.
-		// Ce que chaque moteur accepte : `CAPABILITIES` (`capabilities.ts`). Aujourd'hui, rizin
-		// accepte tout sauf `disassemble`, ghidra tout.
+		// Ce que le moteur accepte : `CAPABILITIES` (`capabilities.ts`).
 		if (structuralAction) {
 			const engine = this.#engineOf(activeId);
 			const family = action === "create-function" || action === "delete-function" ? "function" : "address";
@@ -6269,57 +4681,27 @@ export class UltravioletService {
 		if (functionAction) {
 			const functionEngine = this.#engineOf(activeId);
 			if (!supports(functionEngine, "function", action)) {
-				// `inline` et `varargs` sont propres à ghidra (G7) ; les trois autres, historiquement à rizin.
-				return apiError(
-					"unsupported-for-engine",
-					action === "inline" || action === "varargs"
-						? `"${action}" is not available for the ${functionEngine} engine.`
-						: "\"set-cc\", \"noreturn\" and \"clear-noreturn\" are only available for rizin projects.",
-					422,
-				);
+				return apiError("unsupported-for-engine", `"${action}" is not available for the ${functionEngine} engine.`, 422);
 			}
 			if (typeof target !== "string" || target.length === 0) {
 				return apiError("invalid-request", "The target must be a PTML location string.", 400);
 			}
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
-			if (functionEngine === "ghidra") return this.#functionEdit(action as FunctionAttributeAction, target, value);
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const parsed = this.#rzParseTarget(target);
-			if (!parsed || parsed.kind === "var") {
-				return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
-			}
-			const applied = await this.#rzApplyFunction(active, action as RzFunctionAction, target, parsed, value);
-			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
-			this.#rzJournalSave(activeId, journal);
-			this.#rzInvalidateLists(activeId);
-			return json(this.#rzEditState(activeId));
+			return this.#functionEdit(action as FunctionAttributeAction, target, value);
 		}
 		if (globalAction) {
 			if (!supports(this.#engineOf(activeId), "global", action)) {
-				return apiError("unsupported-for-engine", "Global/data edits are only available for rizin projects.", 422);
+				return apiError("unsupported-for-engine", "Global/data edits are not available for this engine.", 422);
 			}
 			if (typeof target !== "string" || target.length === 0) {
 				return apiError("invalid-request", "The target must be a PTML location string.", 400);
 			}
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
 			// ghidra (G9) : `rename-global` / `rename-flag` renomment le label (`symbols.labelRename`).
-			if (this.#engineOf(activeId) === "ghidra" && (action === "rename-global" || action === "rename-flag")) {
+			if (action === "rename-global" || action === "rename-flag") {
 				return this.#symbolsLabelEdit(action, target, value);
 			}
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const parsed = this.#rzParseTarget(target);
-			if (!parsed || parsed.kind === "var") {
-				return apiError("unsupported-target", `"${target}" is not an address.`, 422);
-			}
-			const applied = await this.#rzApplyGlobal(active, action as RzGlobalAction, target, parsed, value);
-			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
-			this.#rzJournalSave(activeId, journal);
-			this.#rzInvalidateLists(activeId);
-			return json(this.#rzEditState(activeId));
+			return apiError("unsupported-for-engine", `"${action}" is not available for the ${this.#engineOf(activeId)} engine.`, 422);
 		}
 		if (typeAction) {
 			if (!supports(this.#engineOf(activeId), "type", action)) {
@@ -6329,96 +4711,25 @@ export class UltravioletService {
 				return apiError("invalid-request", "A target is required.", 400);
 			}
 			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
-			// Ghidra : même logique que `POST /types` / `DELETE /types/<path>` (`docs/CONTRACT-types.md`).
-			if (this.#engineOf(activeId) === "ghidra") {
-				return this.#typesEdit(action as "create-type" | "edit-type" | "delete-type", target, value);
-			}
-			const nameMatch = /^\/type\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(target);
-			if (!nameMatch) return apiError("unsupported-target", `"${target}" is not a /type/<name> target.`, 422);
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const applied = await this.#rzApplyType(active, action as RzTypeAction, target, nameMatch[1]!, value);
-			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
-			this.#rzJournalSave(activeId, journal);
-			this.#rzInvalidateLists(activeId);
-			return json(this.#rzEditState(activeId));
-		}
-		if (action === "signature" && this.#engineOf(activeId) === "rizin") {
-			if (typeof target !== "string" || target.length === 0) {
-				return apiError("invalid-request", "A target is required.", 400);
-			}
-			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const parsed = this.#rzParseTarget(target);
-			if (!parsed || parsed.kind === "var") {
-				return apiError("unsupported-target", `"${target}" is not a function or an address.`, 422);
-			}
-			const applied = await this.#rzApplySignature(active, target, parsed, value);
-			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
-			this.#rzJournalSave(activeId, journal);
-			this.#rzInvalidateLists(activeId);
-			return json(this.#rzEditState(activeId));
-		}
-		if (this.#engineOf(activeId) === "ghidra") {
-			if (typeof target !== "string" || target.length === 0) {
-				return apiError("invalid-request", "A target is required.", 400);
-			}
-			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
-			// Commentaire d'adresse : toujours via `symbols.comment` (G9) — le vrai commentaire d'avant, tous les `kind`.
-			if (action === "comment" && target.startsWith("/address/")) {
-				return this.#symbolsCommentEdit(target, value, commentKind);
-			}
-			if (action === "comment" && commentKind !== "eol") {
-				return apiError("unsupported-target", `Comment kind "${commentKind}" only applies to /address/0x… targets.`, 422);
-			}
-			return this.#ghidraApply(activeId, action, target, value);
+			// Même logique que `POST /types` / `DELETE /types/<path>` (`docs/CONTRACT-types.md`).
+			return this.#typesEdit(action as "create-type" | "edit-type" | "delete-type", target, value);
 		}
 		if (typeof target !== "string" || target.length === 0) {
-			return apiError("invalid-request", "The target must be a PTML location string.", 400);
+			return apiError("invalid-request", "A target is required.", 400);
 		}
-		// Inatteignable : la signature a déjà répondu plus haut (ghidra seul).
-		// Ce garde ne sert qu'à rétrécir le type pour la suite.
-		if (action === "signature" && !supports(this.#engineOf(activeId), "function", "signature")) {
-			return apiError("not-implemented-for-engine", "Full signature editing is only available for the ghidra engine.", 501);
+		if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
+		// Commentaire d'adresse : toujours via `symbols.comment` (G9) — le vrai commentaire d'avant, tous les `kind`.
+		if (action === "comment" && target.startsWith("/address/")) {
+			return this.#symbolsCommentEdit(target, value, commentKind);
 		}
-		// Actions structurelles : rizin et ghidra (journal + rejeu).
-		if (structuralAction) {
-			if (typeof value !== "string") return apiError("invalid-request", "A value is required.", 400);
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const applied = await this.#rzApplyOne(active, action as RzStructureAction, target, value);
-			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
-			this.#rzJournalSave(activeId, journal);
-			this.#rzInvalidateLists(activeId);
-			return json(this.#rzEditState(activeId));
+		if (action === "comment" && commentKind !== "eol") {
+			return apiError("unsupported-target", `Comment kind "${commentKind}" only applies to /address/0x… targets.`, 422);
 		}
-		const validation = action === "rename" ? validateRename(value) : validateComment(value);
-		if (!validation.ok) return apiError(validation.code, validation.message, 400);
-		const wanted = value as string;
-
-		if (this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			// `signature` a répondu plus haut pour les deux moteurs (la table l'accorde à tous les deux)
-			const applied = await this.#rzApplyOne(active, action as Exclude<typeof action, "signature">, target, wanted);
-			if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-			const journal = journalRecord(this.#rzJournalLoad(activeId), applied.entry);
-			this.#rzJournalSave(activeId, journal);
-			this.#rzInvalidateLists(activeId);
-			return json(this.#rzEditState(activeId));
-		}
-
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
-		return apiError("no-active-project", "No project is open. Open a project first.", 409);
+		return this.#ghidraApply(activeId, action, target, value);
 	}
 
 	/**
-	 * `POST /api/uv/command` — barre de commandes : langage `uv` (tous moteurs)
-	 * ou rizin natif (projet rizin, sous garde). Le parseur et la garde sont purs ;
+	 * `POST /api/uv/command` — barre de commandes (langage `uv`). Le parseur est pur ;
 	 * ici on résout les cibles et on réutilise les chemins existants (`applyEdit`,
 	 * undo/redo, `resolve`) pour ne pas dupliquer validations ni historique.
 	 */
@@ -6437,99 +4748,19 @@ export class UltravioletService {
 		}
 		const { line, mode } = body as { line?: unknown; mode?: unknown };
 		if (typeof line !== "string") return apiError("invalid-request", "A `line` string is required.", 400);
-		const wantedMode = mode === undefined ? "uv" : mode;
-		if (wantedMode !== "uv" && wantedMode !== "rizin" && wantedMode !== "rz") {
-			return apiError("invalid-request", '`mode` must be "uv", "rizin" or "rz".', 400);
+		if (mode !== undefined && mode !== "uv") {
+			return apiError("invalid-request", '`mode` must be "uv".', 400);
 		}
 
-		// `rz>` : commande rizin brute, lecture seule, liste blanche stricte.
-		if (wantedMode === "rz") {
-			if (!supports(this.#engineOf(activeId), "command", "rz")) {
-				return apiError("unsupported-for-engine", "The rz> mode is only available for rizin projects.", 422);
-			}
-			const raw = guardRizinRaw(line);
-			if (!raw.ok) return apiError("forbidden-command", raw.message, 403);
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const out = await active.engine
-				.command(active.id, raw.command)
-				.catch((error: Error) => `error: ${error.message}`);
-			const cut = truncateRzOutput(out);
-			return json({
-				ok: true,
-				command: "native",
-				output: cut.output,
-				truncated: cut.truncated,
-				effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
-			});
-		}
-
-		const parsed = parseCommand(line, wantedMode);
+		const parsed = parseCommand(line);
 		if (!parsed.ok) return apiError("invalid-command", parsed.message, 400);
 		const command = parsed.command;
-		const engine = this.#engineOf(activeId);
 
 		if (command.kind === "emu") {
 			return this.#emuCommandBar(activeId, line, command);
 		}
 
 		if (command.kind === "script") return this.#scriptCommand(activeId, command);
-
-		if (command.kind === "native") {
-			if (!supports(engine, "command", "native")) {
-				return apiError("unsupported-for-engine", "Native commands are only available for rizin projects.", 422);
-			}
-			// `?v <expr>` / `? <expr>` : la famille `?` de ce rizin ne calcule plus
-			// (mesuré : « Error while parsing command ») ; l'équivalent est `%`.
-			const translated = translateQuestionMath(command.line);
-			// Les écritures ne sont **jamais** exécutées brutes : elles passent par
-			// le store de patchs, comme l'UI, pour que l'export et l'historique
-			// voient la même chose.
-			const write = rewriteRizinWrite(translated);
-			if (write !== null) {
-				if ("error" in write) return apiError("invalid-command", write.error, 400);
-				const applied = await this.#patchFromCommand(activeId, write);
-				if (applied instanceof Response) return applied;
-				return json({
-					ok: true,
-					command: "patch",
-					output: applied.output,
-					effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
-				});
-			}
-			const guarded = guardRizin(translated);
-			if (!guarded.ok) return apiError(guarded.code, guarded.message, guarded.code === "forbidden-command" ? 403 : 400);
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			// `pdg`/`pdf` hors fonction : rizin ne renvoie rien, on le dit.
-			const outside = await this.#rzFunctionRequired(active, guarded.commands);
-			if (outside !== null) return outside;
-			if (!guarded.mutating) {
-				const output = await this.#rzCommandOutput(active, guarded.commands);
-				return json({ ok: true, command: "native", output, effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null } });
-			}
-			// Mutation : sous le même verrou que les éditions, puis journalisée pour
-			// que l'undo repasse par `#rzRebuild` (aucun second mécanisme).
-			await active.engine.persist(active.id);
-			const output = await this.#rzCommandOutput(active, guarded.commands);
-			const journal = journalRecord(this.#rzJournalLoad(activeId), {
-				action: "native",
-				target: `/address/${command.line.match(/@\s*(0x[0-9a-fA-F]+)/)?.[1]?.toLowerCase() ?? "0x0"}`,
-				label: `rizin: ${command.line}`,
-				before: null,
-				after: command.line,
-				commands: guarded.commands,
-			});
-			this.#rzJournalSave(activeId, journal);
-			this.#rzInvalidateLists(activeId);
-			await active.engine.persist(active.id);
-			return json({
-				ok: true,
-				command: "native",
-				output,
-				effects: { reload: true, functionsChanged: true, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
-			});
-		}
 
 		if (
 			command.kind === "patch" ||
@@ -6553,7 +4784,7 @@ export class UltravioletService {
 				ok: true,
 				command: command.kind,
 				output: applied.output,
-				effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
+				effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#ghidraState(activeId) },
 			});
 		}
 
@@ -6583,7 +4814,7 @@ export class UltravioletService {
 				ok: true,
 				command: "unpatch",
 				output: all ? "All patches removed." : `Patch removed. ${payload.patches?.length ?? 0} left.`,
-				effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#rzEditState(activeId) },
+				effects: { reload: true, functionsChanged: false, navigate: null, navigateAddress: null, edit: this.#ghidraState(activeId) },
 			});
 		}
 
@@ -6653,7 +4884,7 @@ export class UltravioletService {
 			if (!project) return apiError("project-not-found", "Project not found", 404);
 			const binaryPath = `${this.#projectsDir}/${activeId}/${project.name}`;
 			try {
-				const disassembler = this.#linearDisassembler(activeId);
+				const disassembler = this.#linearDisassembler();
 				if (typeof disassembler.hexdump !== "function") {
 					return apiError("not-implemented-for-engine", "The hexdump process is not available.", 503);
 				}
@@ -6730,7 +4961,7 @@ export class UltravioletService {
 		const payload = (await response.clone().json()) as unknown;
 		// Après une création, la fonction est **à l'adresse demandée** : son id se
 		// déduit sans relire l'index (une résolution immédiate pouvait encore voir
-		// l'ancien modèle, d'où un `navigate: null` mesuré sur ghidra et rizin).
+		// l'ancien modèle, d'où un `navigate: null` mesuré).
 		const navigate = action === "create-function" ? await this.#createdFunctionId(edit.address) : null;
 		return json({
 			ok: true,
@@ -6754,127 +4985,25 @@ export class UltravioletService {
 	}
 
 	/**
-	 * `GET /api/uv/command/complete?line=&mode=` — autocomplétion expliquée.
-	 *
-	 * Mode `uv` : table statique (aucun moteur interrogé, réponse immédiate).
-	 * Mode `rizin` : aide native `<préfixe>?` (préfixe de 1 à 2 caractères),
-	 * mise en cache pour la vie du service, filtrée par la **même** garde que
-	 * `/command` — une entrée interdite n'est jamais proposée.
+	 * `GET /api/uv/command/complete?line=` — autocomplétion expliquée du langage
+	 * `uv` : table statique (aucun moteur interrogé, réponse immédiate). Le
+	 * second paramètre est ignoré (l'ancien sélecteur de mode n'existe plus).
 	 */
-	async completeCommand(line: string | null, mode: string | null): Promise<Response> {
-		const wantedMode = mode ?? "uv";
-		if (wantedMode !== "uv" && wantedMode !== "rizin") {
-			return apiError("invalid-request", '`mode` must be "uv" or "rizin".', 400);
-		}
+	async completeCommand(line: string | null, _mode?: string | null): Promise<Response> {
 		const text = line ?? "";
 		const { segment, word, inArguments } = splitLine(text);
-
-		if (wantedMode === "uv") {
-			// `script <nom>` : les noms de la bibliothèque (Ghidra seulement ; rien pour un projet Rizin).
-			const scriptStart = scriptWord(text);
-			if (scriptStart !== null) {
-				const activeId = this.#activeProjectId;
-				const allowed = !activeId || supports(this.#engineOf(activeId), "scripts", "run");
-				return json({ items: allowed ? completeScripts(scriptStart, this.scriptNames()) : [], current: currentUv("script") });
-			}
-			const items = word === "" || inArguments ? [] : completeUv(word);
-			return json({ items, current: inArguments ? currentUv(segment) : null });
+		// `script <nom>` : les noms de la bibliothèque.
+		const scriptStart = scriptWord(text);
+		if (scriptStart !== null) {
+			return json({ items: completeScripts(scriptStart, this.scriptNames()), current: currentUv("script") });
 		}
-
-		const activeId = this.#activeProjectId;
-		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) !== "rizin") {
-			// L'aide native n'existe pas hors rizin : on ne propose rien plutôt
-			// que d'inventer, et `current` décrit quand même la ligne tapée.
-			return json({ items: [], current: inArguments ? currentFromHelp(segment, null) : null });
-		}
-		// Le **mot tapé** commande : `afn?` pour `afn`, repli sur le parent
-		// (`af?`) seulement si l'aide du mot est vide.
-		const allowed = (head: string): boolean => guardRizin(`${head} @ 0x10017c0`).ok || guardRizin(head).ok;
-		let items: Array<{ insert: string; usage: string; description: string; allowed: boolean }> = [];
-		let help: string | null = null;
-		if (!inArguments && word !== "") {
-			help = await this.#rzHelp(activeId, word);
-			items = help === null ? [] : completeRizin(help, word, allowed, MAX_ITEMS);
-			if (items.length === 0 && word.length > 2) {
-				// Parent : on garde le mot comme filtre, on ne propose jamais plus
-				// large que ce qui est tapé.
-				const parent = await this.#rzHelp(activeId, word.slice(0, 2));
-				if (parent !== null) {
-					items = completeRizin(parent, word, allowed, MAX_ITEMS);
-					help = help ?? parent;
-				}
-			}
-		} else if (inArguments) {
-			help = await this.#rzHelp(activeId, word);
-		}
-		return json({ items, current: inArguments ? currentFromHelp(segment, help) : null });
-	}
-
-	/**
-	 * Sortie de `<mot>?`, en cache pour la vie du service. La clé est la chaîne
-	 * interrogée ; le cache est borné pour qu'une frappe longue ne le fasse pas
-	 * grossir sans fin (les entrées d'aide pèsent quelques Ko).
-	 */
-	async #rzHelp(projectId: string, prefix: string): Promise<string | null> {
-		const cached = this.#rzHelpCache.get(prefix);
-		if (cached !== undefined) return cached;
-		if (this.#rzHelpCache.size >= 64) this.#rzHelpCache.clear();
-		const active = this.#rzActive();
-		if (active instanceof Response) return null;
-		try {
-			const output = await active.engine.command(projectId, `${prefix}?`);
-			this.#rzHelpCache.set(prefix, output);
-			return output;
-		} catch {
-			this.#rzHelpCache.set(prefix, null);
-			return null;
-		}
-	}
-
-	/**
-	 * `pdg`/`pdf` sur une adresse **hors fonction** : rizin renvoie une sortie
-	 * vide, ce qui laisse croire à un bug. On répond `400 not-a-function` avec
-	 * la marche à suivre.
-	 */
-	async #rzFunctionRequired(
-		active: { id: string; engine: RizinEngine },
-		commands: string[],
-	): Promise<Response | null> {
-		for (const command of commands) {
-			const match = /^p(df|dg|dc)(\s|$)/.exec(command);
-			if (!match) continue;
-			const address = /@\s*(0x[0-9a-fA-F]+)/.exec(command)?.[1];
-			if (!address) continue;
-			const numeric = Number.parseInt(address.slice(2), 16);
-			const state = await this.#rzUnitState(active, numeric);
-			if (state.startsWith("function:")) continue;
-			return apiError(
-				"not-a-function",
-				`No function at ${address}. Create one first (P, \`func <addr>\` or \`af @ <addr>\`).`,
-				400,
-			);
-		}
-		return null;
+		const items = word === "" || inArguments ? [] : completeUv(word);
+		return json({ items, current: inArguments ? currentUv(segment) : null });
 	}
 
 	/** `GET /api/uv/command/help` — aide et autocomplétion. */
 	commandHelpList(): Response {
-		return json({ commands: commandHelp(), rizin: RZ_READONLY_COMMANDS });
-	}
-
-	/** Sorties concaténées des commandes rizin, tronquées à 256 Kio. */
-	async #rzCommandOutput(
-		active: { id: string; engine: RizinEngine },
-		commands: string[],
-	): Promise<string> {
-		const parts: string[] = [];
-		for (const command of commands) {
-			parts.push(await active.engine.command(active.id, command).catch((error: Error) => `error: ${error.message}`));
-		}
-		let output = parts.join("\n");
-		if (output.length > COMMAND_OUTPUT_LIMIT) output = `${output.slice(0, COMMAND_OUTPUT_LIMIT)}\n… (output truncated)`;
-		return output;
+		return json({ commands: commandHelp() });
 	}
 
 	/**
@@ -6921,15 +5050,12 @@ export class UltravioletService {
 		return { address: payload.address, function: payload.function ?? null };
 	}
 
-	/** Identifiant de la fonction qu'on vient de créer à `address` : suffixe du moteur actif (Ghidra : espace du modèle). */
+	/** Identifiant de la fonction qu'on vient de créer à `address` (suffixe : espace d'adresses du modèle). */
 	async #createdFunctionId(address: string): Promise<string> {
 		const value = Number.parseInt(address.replace(/^0x/i, ""), 16);
-		const activeId = this.#activeProjectId;
-		if (activeId && this.#engineOf(activeId) === "ghidra") {
-			const context = await this.#ghidraContext();
-			if (!(context instanceof Response)) return serviceFunctionId(context.model, value);
-		}
-		return functionLocation(value);
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return `/address/0x${value.toString(16)}`;
+		return serviceFunctionId(context.model, value);
 	}
 
 	/** Résolution pour une action d'édition : adresse normalisée + fonction éventuelle. */
@@ -6955,33 +5081,8 @@ export class UltravioletService {
 	async #stepHistory(direction: "undo" | "redo"): Promise<Response> {
 		const activeId = this.#activeProjectId;
 		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		if (this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const journal = this.#rzJournalLoad(activeId);
-			if (direction === "undo" && journal.cursor === 0) {
-				return apiError("nothing-to-undo", "There is nothing to undo.", 409);
-			}
-			if (direction === "redo" && journal.cursor >= journal.entries.length) {
-				return apiError("nothing-to-redo", "There is nothing to redo.", 409);
-			}
-			if (!journalStep(journal, direction)) {
-				return apiError(`nothing-to-${direction}`, `There is nothing to ${direction}.`, 409);
-			}
-			const cursor = direction === "undo" ? journal.cursor - 1 : journal.cursor + 1;
-			// Undo/redo = reconstruction + rejeu au nouveau curseur : l'état obtenu
-			// est identique à un rejeu à froid au même curseur, retype compris.
-			try {
-				await this.#rzRebuild(activeId, cursor);
-			} catch (error) {
-				return apiError("engine-down", `The rizin engine did not rebuild: ${(error as Error).message}`, 503);
-			}
-			this.#rzJournalSave(activeId, { entries: journal.entries, cursor });
-			this.#rzInvalidateLists(activeId);
-			return json(this.#rzEditState(activeId));
-		}
 
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -7011,42 +5112,7 @@ export class UltravioletService {
 				data,
 			});
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-			const model = await this.#rzModel(active);
-			const address = Number.parseInt(normalizeFunctionId(functionParam), 16);
-			const entry = model.functions.find((candidate) => candidate.address === address);
-			if (!entry) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-			const pdf = await this.#rzJson<{ ops?: Array<Record<string, unknown>> }>(
-				active,
-				`pdfj @ 0x${address.toString(16)}`,
-			);
-			const context = this.#rzContext(
-				model.functions.map((fn) => ({ address: fn.address, name: fn.name })),
-				active.path,
-				active.id,
-			);
-			const { callees, data: references, indirectSites } = calleesFromDisassembly({
-				ops: pdf.ops ?? [],
-				functions: model.functions,
-				strings: model.strings,
-				context,
-				imports: model.imports,
-			});
-			return json({
-				epoch: 0,
-				engine: "rizin",
-				function: functionLocation(address),
-				callees,
-				data: references,
-				// Sites d'appel indirect : aucune cible publiée (pas de pseudo-
-				// localisation `"indirect"`), ils sont comptés ici.
-				indirectSites,
-			});
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -7069,228 +5135,54 @@ export class UltravioletService {
 			const root = ghidraCallNode(context.model, context.map, functionParam, direction, depth);
 			return json({ epoch: 0, engine: "ghidra", root });
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const functionParam = url.searchParams.get("function");
-			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-			const direction = url.searchParams.get("direction") ?? "callees";
-			if (direction !== "callers" && direction !== "callees") {
-				return apiError("invalid-request", 'direction must be "callers" or "callees".', 400);
-			}
-			const depthParam = Number.parseInt(url.searchParams.get("depth") ?? "1", 10);
-			if (!Number.isFinite(depthParam) || depthParam < 1 || depthParam > CALLGRAPH_MAX_DEPTH) {
-				return apiError("invalid-request", `depth must be between 1 and ${CALLGRAPH_MAX_DEPTH}.`, 400);
-			}
-			const model = await this.#rzModel(active);
-			const wanted = Number.parseInt(normalizeFunctionId(functionParam), 16);
-			const entry = model.functions.find((candidate) => candidate.address === wanted);
-			if (!entry) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-			const context = this.#rzContext(
-				model.functions.map((fn) => ({ address: fn.address, name: fn.name })),
-				active.path,
-				active.id,
-			);
-			const cache = new Map<string, Array<{ target: string; name: string; kind: "function" | "import" }>>();
-			const neighbours = async (id: string, name: string) => {
-				const cachedEntry = cache.get(id);
-				if (cachedEntry) return cachedEntry;
-				let list: Array<{ target: string; name: string; kind: "function" | "import" }> = [];
-				if (direction === "callees") {
-					const address = Number.parseInt(id.replace(/^\/function\//, "").split(":")[0] ?? "", 16);
-					const pdf = await this.#rzJson<{ ops?: Array<Record<string, unknown>> }>(active, `pdfj @ 0x${address.toString(16)}`);
-					const { callees } = calleesFromDisassembly({
-						ops: pdf.ops ?? [],
-						functions: model.functions,
-						strings: model.strings,
-						context,
-						imports: model.imports,
-					});
-					list = callees
-						.filter((callee) => callee.kind === "function" && !callee.indirect)
-						.map((callee) => ({ target: callee.target, name: callee.name, kind: callee.kind }));
-				} else {
-					const raw = await this.#rzJson<Array<Record<string, unknown>>>(active, `axtj @ 0x${Number.parseInt(id.replace(/^\/function\//, "").split(":")[0] ?? "", 16).toString(16)}`);
-					list = namedCallers(raw, model.functions).map((caller) => ({
-						target: caller.function,
-						name: caller.name,
-						kind: "function" as const,
-					}));
-				}
-				void name;
-				cache.set(id, list);
-				return list;
-			};
-			const build = async (
-				target: string,
-				name: string,
-				remaining: number,
-				seen: Set<string>,
-			): Promise<Record<string, unknown>> => {
-				const node: Record<string, unknown> = { target, name };
-				if (seen.has(target)) return { ...node, cycle: true };
-				if (remaining <= 0) return { ...node, truncated: true };
-				const next = await neighbours(target, name);
-				const nested: Array<Record<string, unknown>> = [];
-				for (const child of next) {
-					nested.push(await build(child.target, child.name, remaining - 1, new Set([...seen, target])));
-				}
-				return { ...node, children: nested };
-			};
-			const rootId = functionLocation(wanted);
-			return json({
-				epoch: 0,
-				engine: "rizin",
-				direction,
-				depth: depthParam,
-				root: await build(rootId, entry.name, depthParam, new Set()),
-			});
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
-	/** `GET /api/uv/rz/disasm?function=` — désassemblage au format du contrat. */
-	async rzDisasm(functionParam: string | null): Promise<Response> {
-		if (this.activeEngine() === "ghidra") {
-			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-			const context = await this.#ghidraContext();
-			if (context instanceof Response) return context;
-			const disasm = ghidraDisasm(context.model, context.map, functionParam);
-			if (!disasm) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-			// G9 : commentaires d'adresse (cinq champs distincts), lus en direct ; session absente → champs absents.
-			const overlay = await this.#commentsOverlay(
-				context,
-				disasm.instructions.map((instruction) => ({
-					address: Number.parseInt(instruction.address.replace(/^0x/, ""), 16),
-					referenced: referencedAddresses(`${instruction.operands} ${instruction.target ?? ""}`),
-				})),
-			);
-			if (overlay.size === 0) return json(disasm);
-			return json({
-				...disasm,
-				instructions: disasm.instructions.map((instruction) => {
-					const extra = overlay.get(Number.parseInt(instruction.address.replace(/^0x/, ""), 16));
-					return extra ? { ...instruction, ...extra } : instruction;
-				}),
-			});
-		}
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
+	/** `GET /api/uv/code/disasm?function=` — désassemblage au format du contrat. */
+	async codeDisasm(functionParam: string | null): Promise<Response> {
 		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-		const functions = await this.#rzFunctions(active.id, active.engine);
-		const wanted = normalizeFunctionId(functionParam);
-		const address = Number.parseInt(wanted, 16);
-		const entry = functions.find((candidate) => candidate.address === address);
-		if (!entry) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-		const raw = await active.engine.command(active.id, `pdfj @ 0x${address.toString(16)}`, { expectData: true });
-		const start = raw.indexOf("{");
-		if (start < 0) return apiError("engine-down", `rizin did not return JSON for pdfj: ${raw.slice(0, 120)}`, 503);
-		const disassembly = formatDisassembly(
-			JSON.parse(raw.slice(start)) as Record<string, unknown>,
-			functionLocation(address),
-			entry.name,
-			{
-				...this.#rzContext(functions, active.path, active.id),
-				...(await this.#rzRefResolver(active)),
-			},
-			// Bornes de la fonction : au-delà, une cible n'est pas un bloc local.
-			{ start: address, end: address + Math.max(entry.size ?? 0, 1) },
-		);
-		return json(disassembly);
-	}
-
-	/** `GET /api/uv/rz/decompile?function=` — C de rz-ghidra, cache par génération. */
-	async rzDecompile(functionParam: string | null): Promise<Response> {
-		if (this.activeEngine() === "ghidra") {
-			if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-			const context = await this.#ghidraContext();
-			if (context instanceof Response) return context;
-			// Export allégé (G2) : le C d'une fonction pas encore décompilée est demandé à la session.
-			const wanted = ghidraFunction(context.model, context.map, functionParam);
-			if (wanted && !(await this.#ghidraEnsureDecompiled(context, wanted.fn.entry))) {
-				return apiError("engine-down", "The Ghidra decompiler did not answer for this function.", 503);
-			}
-			const decompile = ghidraDecompile(context.model, context.map, functionParam);
-			if (!decompile) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-			return json(decompile);
-		}
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
-		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
-		const functions = await this.#rzFunctions(active.id, active.engine);
-		const wanted = normalizeFunctionId(functionParam);
-		const address = Number.parseInt(wanted, 16);
-		const entry = functions.find((candidate) => candidate.address === address);
-		if (!entry) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-		await this.#rzEnsureOptions(active);
-		const key = `${active.id}:${address}:${this.#rzGeneration.get(active.id) ?? 0}`;
-		const cached = this.#rzCache.get(key);
-		if (cached) return new Response(cached, { headers: { "content-type": "application/json" } });
-		let raw: string;
-		try {
-			raw = await withTimeoutEither(
-				active.engine.command(active.id, `pdgj @ 0x${address.toString(16)}`, { expectData: true }),
-				RZ_DECOMPILE_TIMEOUT_MS,
-			);
-		} catch (error) {
-			return apiError("engine-timeout", `The decompiler did not answer in ${RZ_DECOMPILE_TIMEOUT_MS / 1000} s: ${(error as Error).message}`, 504);
-		}
-		const start = raw.indexOf("{");
-		if (start < 0) return apiError("engine-down", `rizin did not return JSON for pdgj: ${raw.slice(0, 120)}`, 503);
-		// Variables Rizin de la fonction : seules celles-là portent une cible
-		// d'édition `/rz-var/…` (les noms inventés par rz-ghidra n'en ont pas).
-		const rzVars = await this.#rzVariables(active, address).catch(() => new Map<string, string>());
-		const context = this.#rzContext(functions, active.path, active.id);
-		context.varTarget = makeVarTarget(address, rzVars);
-		const globals = await this.#rzGlobals(active).catch(() => new Map<number, { name: string; type: string }>());
-		const flags = await this.#rzFlagTable(active).catch(() => new Map<number, { name: string; kind: "data" | "function" }>());
-		const byName = new Map<string, number>();
-		for (const [globalAddress, global] of globals) {
-			byName.set(global.name, globalAddress);
-			byName.set(`_${global.name}`, globalAddress);
-		}
-		for (const [flagAddress, flag] of flags) {
-			byName.set(flag.name, flagAddress);
-			byName.set(`_${flag.name}`, flagAddress);
-			const short = flag.name.replace(/^(data|str)_/, "");
-			if (short !== flag.name) byName.set(short, flagAddress);
-		}
-		context.globalTarget = (text: string, offset: number | null) => {
-			if (offset !== null && offset > 0) return `/address/${hexAddress(offset)}`;
-			if (/^0x[0-9a-f]+$/i.test(text)) return `/address/${text.toLowerCase()}`;
-			const short = text.replace(/^_/, "");
-			const plain = short.replace(/^(obj|data|str|sym)\./, "");
-			const found = byName.get(text) ?? byName.get(short) ?? byName.get(plain);
-			return found === undefined ? null : `/address/${hexAddress(found)}`;
-		};
-		const typeIndex = await this.#rzTypeIndex(active).catch(() => new Map<string, string>());
-		const namedTypes = new Set(
-			[...typeIndex.entries()]
-				.filter(([, kind]) => kind === "struct" || kind === "union" || kind === "enum" || kind === "typedef")
-				.map(([name]) => name),
-		);
-		context.typeTarget = (text: string) => {
-			const name = text
-				.replace(/^_/, "")
-				.replace(/^(struct|union|enum)\s+/, "")
-				.replace(/[*\s]+$/, "");
-			return namedTypes.has(name) ? `/type/${name}` : null;
-		};
-		const decompile = formatDecompile(
-			JSON.parse(raw.slice(start)) as Record<string, unknown>,
-			functionLocation(address),
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const disasm = ghidraDisasm(context.model, context.map, functionParam);
+		if (!disasm) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+		// G9 : commentaires d'adresse (cinq champs distincts), lus en direct ; session absente → champs absents.
+		const overlay = await this.#commentsOverlay(
 			context,
+			disasm.instructions.map((instruction) => ({
+				address: Number.parseInt(instruction.address.replace(/^0x/, ""), 16),
+				referenced: referencedAddresses(`${instruction.operands} ${instruction.target ?? ""}`),
+			})),
 		);
-		const body = JSON.stringify(decompile);
-		this.#rzCache.set(key, body);
-		return new Response(body, { headers: { "content-type": "application/json" } });
+		if (overlay.size === 0) return json(disasm);
+		return json({
+			...disasm,
+			instructions: disasm.instructions.map((instruction) => {
+				const extra = overlay.get(Number.parseInt(instruction.address.replace(/^0x/, ""), 16));
+				return extra ? { ...instruction, ...extra } : instruction;
+			}),
+		});
 	}
 
-	/** `POST /api/uv/rz/rename` — renomme une fonction (persisté par `Ps`). */
-	async rzRename(request: Request): Promise<Response> {
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
+	/** `GET /api/uv/code/decompile?function=` — C décompilé par Ghidra. */
+	async codeDecompile(functionParam: string | null): Promise<Response> {
+		if (!functionParam) return apiError("invalid-request", "A function is required.", 400);
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		// Export allégé (G2) : le C d'une fonction pas encore décompilée est demandé à la session.
+		const wanted = ghidraFunction(context.model, context.map, functionParam);
+		if (wanted && !(await this.#ghidraEnsureDecompiled(context, wanted.fn.entry))) {
+			return apiError("engine-down", "The Ghidra decompiler did not answer for this function.", 503);
+		}
+		const decompile = ghidraDecompile(context.model, context.map, functionParam);
+		if (!decompile) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+		return json(decompile);
+	}
+
+	/** `POST /api/uv/code/rename` — renomme une fonction (même chemin que `POST /edits`, annulable). */
+	async codeRename(request: Request): Promise<Response> {
+		const activeId = this.#activeProjectId;
+		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		const body = await readJson(request);
 		if (body instanceof Response) return body;
 		const functionParam = typeof body.function === "string" ? body.function : null;
@@ -7299,31 +5191,19 @@ export class UltravioletService {
 		if (!name || !C_IDENTIFIER.test(name)) {
 			return apiError("invalid-name", "The name must be a C identifier ([A-Za-z_][A-Za-z0-9_]*).", 400);
 		}
-		const functions = await this.#rzFunctions(active.id, active.engine);
-		const address = Number.parseInt(normalizeFunctionId(functionParam), 16);
-		const entry = functions.find((candidate) => candidate.address === address);
-		if (!entry) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
-		if (functions.some((candidate) => candidate.name === name && candidate.address !== address)) {
-			return apiError("name-taken", `The name "${name}" is already used by another function.`, 409);
-		}
-		const applied = await this.#rzApplyOne(
-			active,
-			"rename",
-			functionLocation(address),
-			name,
-		);
-		if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-		this.#rzJournalSave(active.id, journalRecord(this.#rzJournalLoad(active.id), applied.entry));
-		await active.engine.persist(active.id);
-		this.#rzBump(active.id);
-		this.#rzInvalidateLists(active.id);
-		return json({ function: functionLocation(address), name });
+		const context = await this.#ghidraContext();
+		if (context instanceof Response) return context;
+		const found = ghidraFunction(context.model, context.map, functionParam);
+		if (!found) return apiError("unknown-function", `Unknown function "${functionParam}".`, 404);
+		const location = serviceFunctionId(context.model, found.address);
+		const applied = await this.#ghidraApply(activeId, "rename", location, name);
+		if (applied.status !== 200) return applied;
+		return json({ function: location, name });
 	}
 
-	/** `PUT /api/uv/rz/comment` — commentaire utilisateur, `text: ""` supprime. */
-	async rzComment(request: Request): Promise<Response> {
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
+	/** `PUT /api/uv/code/comment` — commentaire utilisateur, `text: ""` supprime. */
+	async codeComment(request: Request): Promise<Response> {
+		if (!this.#activeProjectId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
 		const body = await readJson(request);
 		if (body instanceof Response) return body;
 		const addressParam = typeof body.address === "string" ? body.address : null;
@@ -7333,25 +5213,9 @@ export class UltravioletService {
 		const address = parseAddress(addressParam);
 		if (address === null) return apiError("invalid-address", `"${addressParam}" is not an address.`, 400);
 		const target = `0x${address.toString(16)}`;
-		// Une donnée est une cible valide : le commentaire vit dans rizin (`CC`).
-		const applied = await this.#rzApplyOne(active, "comment", `/address/${target}`, text);
-		if (!applied.ok) return apiError(applied.code, applied.message, applied.status);
-		this.#rzJournalSave(active.id, journalRecord(this.#rzJournalLoad(active.id), applied.entry));
-		await active.engine.persist(active.id);
-		this.#rzBump(active.id);
+		const applied = await this.#symbolsCommentEdit(`/address/${target}`, text, "eol");
+		if (applied.status !== 200) return applied;
 		return json({ address: target, text });
-	}
-
-	/** Vrai si l'adresse tombe dans une fonction connue (bornes `aflj`). */
-	async #rzWithinCode(active: { id: string; engine: RizinEngine }, address: number): Promise<boolean> {
-		const functions = await this.#rzFunctions(active.id, active.engine);
-		// Les tailles viennent de `aflj` : on les redemande en une passe courte.
-		const raw = await active.engine.command(active.id, "aflj", { expectData: true });
-		const start = raw.indexOf("[");
-		if (start < 0) return false;
-		const parsed = JSON.parse(raw.slice(start)) as Array<{ offset: number; size: number }>;
-		return parsed.some((entry) => address >= entry.offset && address < entry.offset + Math.max(entry.size, 1)) ||
-			functions.some((entry) => entry.address === address);
 	}
 
 	/** `GET /api/uv/index/names` — fonctions, imports et chaînes. */
@@ -7362,13 +5226,7 @@ export class UltravioletService {
 			if (context instanceof Response) return context;
 			return json({ epoch: 0, engine: "ghidra", names: ghidraNames(context.model, context.map) });
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const model = await this.#rzModel(active);
-			return json({ epoch: 0, engine: "rizin", names: buildRizinNames(model) });
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -7379,20 +5237,6 @@ export class UltravioletService {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
 			return json({ epoch: 0, engine: "ghidra", exports: ghidraExports(context.model, context.map) });
-		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const rzActive = this.#rzActive();
-			if (rzActive instanceof Response) return rzActive;
-			const model = await this.#rzModel(rzActive);
-			return json({
-				epoch: 0,
-				engine: "rizin",
-				exports: model.exports.map((entry) => ({
-					name: entry.name,
-					address: `0x${entry.address.toString(16)}`,
-					...(entry.type === "FUNC" ? { target: functionLocation(entry.address) } : {}),
-				})),
-			});
 		}
 		const active = this.#activeBinary();
 		if (active instanceof Response) return active;
@@ -7414,26 +5258,7 @@ export class UltravioletService {
 			if (context instanceof Response) return context;
 			return json({ epoch: 0, engine: "ghidra", segments: ghidraSegments(context.model, context.map) });
 		}
-		if (activeId && this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const model = await this.#rzModel(active);
-			return json({
-				epoch: 0,
-				engine: "rizin",
-				segments: model.segments.map((entry) => ({
-					name: entry.name,
-					start: `0x${entry.start.toString(16)}`,
-					end: `0x${entry.end.toString(16)}`,
-					fileOffset: entry.fileOffset,
-					fileSize: entry.fileSize,
-					virtualSize: entry.memorySize,
-					perms: entry.perms,
-					functions: entry.functions,
-				})),
-			});
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -7441,7 +5266,7 @@ export class UltravioletService {
 	/**
 	 * Repli quand le désassembleur injecté n'expose pas `mapped` (tests) : les
 	 * sections ELF rebasées par `buildAddressMap().base`. Le vrai désassembleur
-	 * répond, lui, depuis rizin.
+	 * répond, lui, depuis la session Ghidra.
 	 */
 	#linearMappedFromSections(path: string, address: number): boolean {
 		const bytes = readWholeFile(path);
@@ -7476,27 +5301,11 @@ export class UltravioletService {
 	 * Plages des fonctions du moteur actif, **par moteur** : `[première adresse,
 	 * dernière adresse]` (bornes incluses).
 	 *
-	 * `size` ne suffit pas : l'index rizin n'en donne pas
-	 * toujours, et `entry0` de rizin n'en a pas du tout — d'où des instructions
-	 * du milieu de fonction sans propriétaire. rizin répond par ses **blocs**
-	 * (`afbj`, ce qui gère aussi les fonctions non contiguës), ghidra par
-	 * `entry + size`.
+	 * Ghidra répond par `entry + size`.
 	 */
 	async #linearRanges(activeId: string): Promise<Array<{ id: string; ranges: Array<[number, number]> }>> {
 		const engine = this.#engineOf(activeId);
 		if (this.#linearRangesInjected) return this.#linearRangesInjected(engine);
-		if (engine === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return [];
-			try {
-				return (await active.engine.functionRanges(activeId)).map((entry) => ({
-					id: entry.id,
-					ranges: entry.ranges.map(([start, end]) => [start, end - 1] as [number, number]),
-				}));
-			} catch {
-				return [];
-			}
-		}
 		if (engine === "ghidra") {
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return [];
@@ -7512,16 +5321,15 @@ export class UltravioletService {
 				})
 				.filter((entry): entry is { id: string; ranges: Array<[number, number]> } => entry !== null);
 		}
-		// Moteur retiré : rizin et ghidra ont répondu plus haut.
+		// Moteur retiré : aucune plage.
 		return [];
 	}
 
 	/**
 	 * `GET /api/uv/disasm/linear?address=0x…&before=&after=`
 	 *
-	 * Listing **linéaire** à n'importe quelle adresse, valable pour les trois
-	 * moteurs : rizin désassemble autour de l'adresse (sans analyse), et les
-	 * noms/fonctions viennent de l'index du moteur actif.
+	 * Listing **linéaire** à n'importe quelle adresse, désassemblé par la
+	 * session Ghidra autour de l'adresse, et les noms/fonctions viennent de l'index du moteur actif.
 	 */
 	async disasmLinear(params: URLSearchParams): Promise<Response> {
 		const activeId = this.#activeProjectId;
@@ -7547,10 +5355,8 @@ export class UltravioletService {
 		const path = `${this.#projectsDir}/${activeId}/${project.name}`;
 
 		// Hors segment chargé : 404, sans lancer quoi que ce soit.
-		// Adresse chargée ? Le moteur du projet répond : `iSj` de rizin pour un projet rizin, la session
-		// Ghidra (`mapped`) pour un projet Ghidra — aucun processus rizin n'est lancé pour ce dernier. Même
-		// réponse quel que soit le moteur.
-		const disassembler = this.#linearDisassembler(activeId);
+		// Adresse chargée ? La session Ghidra répond (`mapped`).
+		const disassembler = this.#linearDisassembler();
 		const mapped = disassembler.mapped
 			? await disassembler.mapped(activeId, path, address)
 			: this.#linearMappedFromSections(path, address);
@@ -7560,7 +5366,7 @@ export class UltravioletService {
 
 		let rawLines: LinearRawLine[];
 		try {
-			rawLines = await this.#linearDisassembler(activeId).lines(activeId, path, address, before, after);
+			rawLines = await this.#linearDisassembler().lines(activeId, path, address, before, after);
 		} catch (error) {
 			return apiError("engine-down", `The linear disassembler did not answer: ${(error as Error).message}`, 503);
 		}
@@ -7634,7 +5440,7 @@ export class UltravioletService {
 			});
 			return json({ epoch: 0, engine: "ghidra", function: disasm.function, lines });
 		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -7648,13 +5454,7 @@ export class UltravioletService {
 			if (context instanceof Response) return context;
 			return json({ engine: "ghidra", ...ghidraResolve(context.model, context.map, query) });
 		}
-		if (this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const model = await this.#rzModel(active);
-			return json({ engine: "rizin", ...resolveRizinModel(model, query) });
-		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
 	}
 
@@ -7665,34 +5465,8 @@ export class UltravioletService {
 		if (!addressParam) return apiError("invalid-request", "An address is required.", 400);
 		const parsed = parseAddress(addressParam);
 		if (parsed === null) return apiError("invalid-address", `"${addressParam}" is not an address.`, 400);
-		if (this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const model = await this.#rzModel(active);
-			const raw = await this.#rzJson<Array<Record<string, unknown>>>(active, `axtj @ 0x${parsed.toString(16)}`);
-			const refs = addressRefs(raw, model.functions, { instructionText: () => "" });
-			// Texte réel de l'instruction référente (`pdj` par site, sites peu nombreux).
-			for (const ref of refs) {
-				try {
-					const instruction = await this.#rzJson<Array<Record<string, unknown>>>(
-						active,
-						`pdj 1 @ ${ref.address}`,
-					);
-					const text = typeof instruction[0]?.disasm === "string" ? (instruction[0].disasm as string) : "";
-					ref.text = cleanRizinSymbols(text, {
-						nameAt: (address) =>
-							model.functions.find((entry) => entry.address === address)?.name ?? null,
-						functionAt: () => null,
-					});
-				} catch {
-					// texte indisponible : la référence reste valide.
-				}
-			}
-			return json({ epoch: 0, engine: "rizin", address: `0x${parsed.toString(16)}`, refs });
-		}
 		if (this.#engineOf(activeId) === "ghidra") {
-			// Même contrat `AddressRef` que rizin : le panneau Xrefs de
-			// l'interface n'a rien à savoir du moteur.
+			// Contrat `AddressRef` : le panneau Xrefs de l'interface n'a rien à savoir du moteur.
 			const context = await this.#ghidraContext();
 			if (context instanceof Response) return context;
 			const refs = ghidraAddressRefs(context.model, context.map, parsed);
@@ -7705,67 +5479,8 @@ export class UltravioletService {
 				refs: repeatable === undefined ? refs : refs.map((ref) => ({ ...ref, comment: repeatable })),
 			});
 		}
-		// rizin et ghidra ont répondu plus haut : il ne reste que le cas sans projet ouvert.
+		// Il ne reste que le cas sans projet ouvert.
 		return apiError("no-active-project", "No project is open. Open a project first.", 409);
-	}
-
-	#rzStoredOptions(projectId: string): Record<string, boolean | number> {
-		return this.#readProjectJson<Record<string, boolean | number>>(projectId, "rizin-options.json") ?? {};
-	}
-
-	/** Applique les options stockées au premier C après (re)démarrage du moteur. */
-	async #rzEnsureOptions(active: { id: string; engine: RizinEngine }): Promise<void> {
-		if (this.#rzOptionsApplied.has(active.id)) return;
-		const stored = this.#rzStoredOptions(active.id);
-		for (const command of optionCommands(stored)) {
-			await active.engine.command(active.id, command).catch(() => undefined);
-		}
-		this.#rzOptionsApplied.add(active.id);
-	}
-
-	/** `GET /api/uv/rizin/options` — valeurs effectives + bornes. */
-	async rizinOptions(): Promise<Response> {
-		const activeId = this.#activeProjectId;
-		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		// Ghidra a aussi des options (`/decompiler/options`, G8) : cette route-ci reste propre à Rizin.
-		if (this.#engineOf(activeId) !== "rizin" || !supports(this.#engineOf(activeId), "decompiler", "options")) {
-			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
-		}
-		const stored = this.#rzStoredOptions(activeId);
-		return json({
-			options: RZ_OPTION_SPECS.map((spec) => ({
-				...spec,
-				value: stored[spec.key] ?? spec.default,
-			})),
-		});
-	}
-
-	/** `PUT /api/uv/rizin/options` — `{ key, value }`, allowlist + bornes. */
-	async setRizinOption(request: Request): Promise<Response> {
-		const activeId = this.#activeProjectId;
-		if (!activeId) return apiError("no-active-project", "No project is open. Open a project first.", 409);
-		// Ghidra a aussi des options (`/decompiler/options`, G8) : cette route-ci reste propre à Rizin.
-		if (this.#engineOf(activeId) !== "rizin" || !supports(this.#engineOf(activeId), "decompiler", "options")) {
-			return apiError("unsupported-for-engine", "Decompiler options are only available for rizin projects.", 422);
-		}
-		let body: unknown;
-		try {
-			body = await request.json();
-		} catch {
-			return apiError("invalid-request", "The body must be a JSON object.", 400);
-		}
-		const { key, value } = (body ?? {}) as { key?: unknown; value?: unknown };
-		const validated = validateRzOption(key, value);
-		if (!validated.ok) return apiError(validated.code, validated.message, validated.status);
-		const active = this.#rzActive();
-		if (active instanceof Response) return active;
-		await active.engine.command(active.id, validated.command);
-		const stored = { ...this.#rzStoredOptions(activeId), [validated.key]: validated.value };
-		this.#writeProjectJson(activeId, "rizin-options.json", stored);
-		this.#rzOptionsApplied.add(activeId);
-		this.#rzBump(activeId);
-		this.#rzInvalidateLists(activeId);
-		return this.rizinOptions();
 	}
 
 	/** `GET /api/uv/display` — formats d'opérandes par projet. */
@@ -7842,51 +5557,6 @@ export class UltravioletService {
 				categories: result.categories ?? ["/"],
 			});
 		}
-		const activeIdForTypes = this.#activeProjectId;
-		if (activeIdForTypes && this.#engineOf(activeIdForTypes) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const primitives = [
-				"void", "char", "short", "int", "long", "long long", "int8_t", "int16_t", "int32_t",
-				"int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "size_t", "ssize_t",
-				"float", "double", "bool", "char *",
-			];
-			let declared: Array<{ name: string; kind: TypeEntry["kind"]; size?: number }> = [];
-			try {
-				const list = await this.#rzJson<Array<Record<string, unknown>>>(active, "tj");
-				declared = list
-					.filter((entry) => typeof entry.type === "string")
-					.map((entry) => {
-						const kind =
-							entry.kind === "struct" || entry.kind === "union" || entry.kind === "enum"
-								? entry.kind
-								: entry.kind === "typedef"
-									? "typedef"
-									: "primitive";
-						return {
-							name: entry.type as string,
-							kind: kind as TypeEntry["kind"],
-							...(typeof entry.size === "number" && entry.size > 0 ? { size: entry.size / 8 } : {}),
-						};
-					});
-			} catch {
-				declared = [];
-			}
-			const seen = new Set<string>();
-			const types: TypeEntry[] = [];
-			for (const entry of declared) {
-				if (seen.has(entry.name)) continue;
-				seen.add(entry.name);
-				types.push(entry);
-			}
-			for (const name of primitives) {
-				if (seen.has(name)) continue;
-				seen.add(name);
-				types.push({ name, kind: "primitive" });
-			}
-			types.sort((left, right) => left.name.localeCompare(right.name));
-			return json({ epoch: 0, engine: "rizin", types });
-		}
 		return apiError("not-implemented-for-engine", "Not implemented for this engine.", 501);
 	}
 
@@ -7939,29 +5609,6 @@ export class UltravioletService {
 			}
 			return json({ target, kind, type: value });
 		}
-		if (this.#engineOf(activeId) === "rizin") {
-			const active = this.#rzActive();
-			if (active instanceof Response) return active;
-			const parsed = this.#rzParseTarget(target);
-			if (!parsed) return apiError("unsupported-target", `The location "${target}" is not supported by the Rizin engine.`, 422);
-			if (parsed.kind === "var") {
-				const variables = await this.#rzVariables(active, parsed.functionAddress);
-				const type = variables.get(parsed.name);
-				if (type === undefined) return apiError("unsupported-target", `"${parsed.name}" is not a Rizin variable.`, 422);
-				return json({ target, name: parsed.name, type, kind: "variable" });
-			}
-			if (parsed.kind === "address") {
-				const comment = (await active.engine.command(active.id, `CC. @ 0x${parsed.address.toString(16)}`)).trim();
-				return json({ target, kind: "address", comment: comment.length > 0 ? comment : null });
-			}
-			const info = await this.#rzJson<Array<Record<string, unknown>>>(active, `afij @ 0x${parsed.address.toString(16)}`);
-			const name = typeof info[0]?.name === "string" ? (info[0].name as string) : null;
-			const rawSignature = typeof info[0]?.signature === "string" ? (info[0].signature as string) : "";
-			const prototype = rawSignature.replace(/;\s*$/, "").trim();
-			// afij n'a pas de type de retour : on ne l'invente pas (le client le lit dans le C)
-			const signature = prototype.length === 0 ? null : prototype;
-			return json({ target, name: displayName(name, parsed.address), kind: "function", ...(signature ? { signature } : {}) });
-		}
 		return apiError("not-implemented-for-engine", "Not implemented for this engine.", 501);
 	}
 
@@ -7984,26 +5631,22 @@ export class UltravioletService {
 		if (isRemovedEngine(project)) {
 			return {
 				...project,
-				engine: "rizin",
+				engine: "ghidra",
 				status: "failed",
 				error: ENGINE_REMOVED,
 				analysis: "default",
 			};
 		}
-		// `engine` est toujours `rizin` ou `ghidra` : l'interface n'a pas à deviner.
-		const engine = project.engine === "ghidra" ? "ghidra" : "rizin";
-		// `analysis` n'a de sens que pour ghidra : les autres moteurs n'en
-		// portent pas, et l'interface lit `default` comme « comme avant ».
-		const analysis: AnalysisMode =
-			engine !== "ghidra" ? "default" : project.analysis === "full" ? "full" : "default";
-		// G5 : un projet ghidra expose toujours son `loader` (`auto` pour ceux d'avant) ; rizin n'en porte pas.
+		// `analysis` : l'interface lit `default` comme « comme avant » pour les projets qui n'en portent pas.
+		const analysis: AnalysisMode = project.analysis === "full" ? "full" : "default";
+		// G5 : un projet expose toujours son `loader` (`auto` pour ceux d'avant).
 		const base: Project = {
 			...project,
-			engine,
+			engine: "ghidra",
 			analysis,
-			// G11 : les surcharges d'analyseurs de l'import, `{}` si aucune (et toujours pour les autres moteurs).
-			analyzers: engine === "ghidra" ? (project.analyzers ?? {}) : {},
-			...(engine === "ghidra" ? { loader: project.loader ?? "auto" } : {}),
+			// G11 : les surcharges d'analyseurs de l'import, `{}` si aucune.
+			analyzers: project.analyzers ?? {},
+			loader: project.loader ?? "auto",
 		};
 		if (project.status === "analyzing" && project.startedAt) {
 			return { ...base, elapsedMs: Date.now() - Date.parse(project.startedAt) };
@@ -8037,19 +5680,8 @@ export class UltravioletService {
 		project.startedAt = new Date().toISOString();
 		this.#store.put(project);
 
-		// Deux moteurs : rizin (analyse complète en arrière-plan puis cache de
-		// lecture sur le volume) et ghidra (`model.json` sur le volume).
-		const handle =
-			project.engine === "rizin"
-				? this.#rizinStarter
-					? this.#rizinStarter({
-							id,
-							name: project.name,
-							path: `${this.#projectsDir}/${id}/${project.name}`,
-							timeoutMs: project.timeoutMs,
-						})
-					: this.#startRizinPreload(project)
-				: this.#startGhidraAnalysis(project);
+		// Analyse Ghidra (`model.json` sur le volume).
+		const handle = this.#startGhidraAnalysis(project);
 		this.#current = { id, handle };
 
 		void handle.done.then((outcome) => {
@@ -8066,8 +5698,6 @@ export class UltravioletService {
 
 	/** Arrêt propre : analyse en cours annulée, moteurs arrêtés. */
 	async shutdown(): Promise<void> {
-		// Moteurs Rizin : aucun processus ne doit survivre à l'arrêt du service.
-		await this.#rizin?.stopAll();
 		for (const task of this.#analysisTasks.values()) task.stop();
 		this.#scriptRuns.abandon();
 		this.#diffRuns.abandon();
@@ -8111,24 +5741,6 @@ function projectImportOptions(project: Project): ImportOptions {
 
 /** Identifiant C valide pour un renommage. */
 const C_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/** Délai du décompilateur (contrat : 60 s par défaut, `504 engine-timeout`). */
-const RZ_DECOMPILE_TIMEOUT_MS = Number(process.env.UV_RZ_DECOMPILE_TIMEOUT_MS ?? 60_000);
-
-/** Course entre une promesse et un délai : le C peut être long. */
-const withTimeoutEither = async <T>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		return await Promise.race([
-			promise,
-			new Promise<never>((_resolve, reject) => {
-				timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
-			}),
-		]);
-	} finally {
-		if (timer) clearTimeout(timer);
-	}
-};
 
 /** Corps JSON d'une requête, ou une réponse 400. */
 const readJson = async (request: Request): Promise<Record<string, unknown> | Response> => {

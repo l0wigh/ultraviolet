@@ -1,5 +1,5 @@
 /**
- * G5 — multi-architecture, **vrai Ghidra**, zéro rizin : x86 32 bits, x86-64 (ELF et PE), ARM 32 bits
+ * G5 — multi-architecture, **vrai Ghidra** : x86 32 bits, x86-64 (ELF et PE), ARM 32 bits
  * (Thumb), AArch64 et firmware brut Cortex-M (loader `raw`).
  *
  * Désactivé par défaut (`UV_GHIDRA_IT=1`) ; tourne dans le conteneur de test :
@@ -8,8 +8,7 @@
  *
  * Service **dans le processus** sur un dossier jetable (`/tmp`), jamais sur le volume. Pour chaque binaire :
  * import, `main` (ou le gestionnaire de reset d'un firmware) trouvé, C non vide, renommage qui tient, patch
- * `asm` (assembleur G4), listing avec les registres de l'architecture en minuscules. Un échantillonneur `ps`
- * échoue au moindre processus `rizin` / `rz-*`.
+ * `asm` (assembleur G4), listing avec les registres de l'architecture en minuscules.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -62,23 +61,12 @@ const CASES: Case[] = [
 	},
 ];
 
-/** Processus `rizin` / `rz-*` vivants (hors `ps` et `grep`). */
-function rizinProcesses(): string[] {
-	return Bun.spawnSync(["ps", "-eo", "pid=,comm=,args="])
-		.stdout.toString()
-		.split("\n")
-		.filter((line) => /^\s*\d+\s+(rizin|rz-\S+)\s/.test(line));
-}
-
-describe.skipIf(!IT)("multi-architecture Ghidra sans rizin (Ghidra réel, UV_GHIDRA_IT=1)", () => {
+describe.skipIf(!IT)("multi-architecture Ghidra (Ghidra réel, UV_GHIDRA_IT=1)", () => {
 	const saved = { session: process.env.UV_GHIDRA_SESSION };
 	const dir = mkdtempSync(join(tmpdir(), "uv-g5-it-"));
-	const seen: string[] = [];
-	const sampler = setInterval(() => seen.push(...rizinProcesses()), 150);
 	process.env.UV_GHIDRA_SESSION = "1";
 
 	afterAll(() => {
-		clearInterval(sampler);
 		rmSync(dir, { recursive: true, force: true });
 		if (saved.session === undefined) delete process.env.UV_GHIDRA_SESSION;
 		else process.env.UV_GHIDRA_SESSION = saved.session;
@@ -143,7 +131,7 @@ describe.skipIf(!IT)("multi-architecture Ghidra sans rizin (Ghidra réel, UV_GHI
 					console.error(`[it] ${item.name} : ${target!.name} ${target!.id} (${target!.size} octets) language=${detected.language}`);
 
 					// ---- C non vide
-					const decompiled = await json<{ name: string; code: string }>(`/api/uv/rz/decompile?function=${encodeURIComponent(target!.id)}`);
+					const decompiled = await json<{ name: string; code: string }>(`/api/uv/code/decompile?function=${encodeURIComponent(target!.id)}`);
 					expect(decompiled.status).toBe(200);
 					expect(decompiled.body.code.trim().length).toBeGreaterThan(20);
 					console.error(`[it] C (${decompiled.body.code.split("\n").length} lignes) : ${decompiled.body.code.split("\n").find((l) => l.trim() !== "")}`);
@@ -186,7 +174,6 @@ describe.skipIf(!IT)("multi-architecture Ghidra sans rizin (Ghidra réel, UV_GHI
 				} finally {
 					await service.shutdown().catch(() => undefined);
 				}
-				expect(seen).toEqual([]); // jamais un processus rizin, de l'import à l'annulation
 			},
 			15 * 60_000,
 		);
@@ -221,7 +208,6 @@ describe.skipIf(!IT)("multi-architecture Ghidra sans rizin (Ghidra réel, UV_GHI
 				if (Date.now() - started > 5 * 60_000) throw new Error("trop long");
 				await Bun.sleep(500);
 			}
-			expect(seen).toEqual([]);
 		} finally {
 			await service.shutdown().catch(() => undefined);
 		}

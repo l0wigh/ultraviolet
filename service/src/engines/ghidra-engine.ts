@@ -1,6 +1,6 @@
 /**
  * `GhidraEngine` — moteur Ghidra, **analyse en une passe** (pas de processus
- * persistant, contrairement à Rizin) : `analyzeHeadless` importe le binaire,
+ * persistant) : `analyzeHeadless` importe le binaire,
  * lance `ExportModel.java` et écrit `model.json` dans le dossier du projet.
  * Le service lit ensuite ce fichier, comme il lit l'index de l'ancien moteur.
  *
@@ -502,7 +502,7 @@ export class GhidraEngine implements Engine {
 	/**
 	 * Requête brute à la session du projet, pour le listing linéaire (`GhidraLinear`) : `listing`,
 	 * `mapped`, `assemble`, `read-bytes`, `write-bytes`. `null` = pas de session utilisable ; un
-	 * projet Ghidra n'a **pas** de repli rizin, l'appelant remonte l'erreur.
+	 * projet Ghidra n'a **pas** de repli, l'appelant remonte l'erreur.
 	 */
 	sessionOp(
 		projectId: string,

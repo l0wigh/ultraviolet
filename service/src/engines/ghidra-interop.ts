@@ -11,7 +11,7 @@
 
 /** Message de l'échec d'import d'un `.gzf` illisible (`code: "invalid-gzf"`). */
 export const INVALID_GZF_MESSAGE = "This file is not a valid Ghidra archive.";
-/** Message du `422` quand une archive est envoyée avec le moteur Rizin (ou sans moteur). */
+/** Message du `422` quand une archive est envoyée sans le moteur Ghidra. */
 export const GZF_NEEDS_GHIDRA_MESSAGE = "Ghidra archives need the Ghidra engine.";
 /** Message du `422 unsupported-for-engine` des routes d'export et d'import d'annotations. */
 export const INTEROP_NEEDS_GHIDRA_MESSAGE = "Exporting and importing annotations are only available for ghidra projects.";

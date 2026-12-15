@@ -22,7 +22,7 @@ const project = {
   size: 4096,
   sha256: "a".repeat(64),
   status: "ready" as const,
-  engine: "rizin" as const,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
@@ -45,7 +45,11 @@ async function openWorkspace(options: { switchFunction?: boolean; listing?: bool
   fake = new FakeService({
     projects: [project],
     functionCount: 3,
-    disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
+    // 0xffc : début de fonction ; `g 0x1001846` vise une instruction au milieu (vue ASM)
+    disasmExtra: [
+      { address: "0xffc", mnemonic: "nop" },
+      { address: "0x1001846", mnemonic: "nop" },
+    ],
     // variante « changer de fonction » : `pc` appartient à 0x1010 ; par défaut
     // `pc` n'est dans aucune fonction connue, donc `g <pc>` ouvre le Listing
     resolveTo: options.listing

@@ -1,14 +1,13 @@
 /**
  * `GET /api/uv/capabilities` (G3, `docs/CONTRACT-capabilities.md`) et refus par moteur :
- * chaque branche de `service.ts` qui lisait `engine !== "rizin"` lit maintenant `supports()`,
- * et **répond exactement comme avant** (code HTTP, code d'erreur, message).
+ * chaque branche de `service.ts` qui refuse selon le moteur passe par `supports()`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CAPABILITIES } from "../src/capabilities";
-import { makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
+import { makeHarness } from "./helpers";
 
 type App = ReturnType<typeof import("../src/app").createApp>;
 
@@ -16,32 +15,6 @@ const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 });
-
-const STRLEN = { offset: 0x404870, name: "strlen_2", size: 0x1d0 };
-
-async function rizinApp(): Promise<App> {
-	const harness = makeHarness({ fake: "succeeding" });
-	await harness.service.shutdown();
-	const { UltravioletService } = await import("../src/service");
-	const service = new UltravioletService({
-		rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-caps-rizin-")), [STRLEN]),
-		analysisTimeoutMs: 5_000,
-		projectsDir: harness.projectsDir,
-		cacheDir: harness.cacheDir,
-		stateFile: harness.stateFile,
-	});
-	const { createApp } = await import("../src/app");
-	const app = createApp(service, `${harness.dir}/web`);
-	const response = await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "caps", "rizin"));
-	const { id } = (await response.json()) as { id: string };
-	await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-	await service.open(id);
-	cleanups.push(async () => {
-		await service.shutdown();
-		rmSync(harness.dir, { recursive: true, force: true });
-	});
-	return app;
-}
 
 /** Projet ghidra semé sur disque : aucun Ghidra n'est lancé, le modèle suffit. */
 async function ghidraApp(): Promise<App> {
@@ -108,12 +81,6 @@ describe("GET /api/uv/capabilities", () => {
 		expect(result.body).toEqual({ engine: "ghidra", actions: CAPABILITIES.ghidra });
 	});
 
-	test("projet rizin : la table rizin, telle quelle", async () => {
-		const result = await call(await rizinApp(), "GET", "/api/uv/capabilities");
-		expect(result.status).toBe(200);
-		expect(result.body).toEqual({ engine: "rizin", actions: CAPABILITIES.rizin });
-	});
-
 	test("aucun projet actif : 409 no-active-project, comme les autres routes de projet", async () => {
 		const harness = makeHarness({ fake: "succeeding" });
 		cleanups.push(async () => {
@@ -139,21 +106,9 @@ describe("GET /api/uv/capabilities", () => {
 	});
 });
 
-describe("refus sur un projet ghidra : codes et messages inchangés", () => {
-	const only = (what: string) => `${what} are only available for rizin projects.`;
-
-	test("GET /rizin/function (famille function, action info)", async () => {
-		const app = await ghidraApp();
-		refused(await call(app, "GET", "/api/uv/rizin/function?target=/address/0x404870"), 422, "unsupported-for-engine", only("Function attributes"));
-	});
-
-	test("GET /rizin/type (famille type, action info)", async () => {
-		const app = await ghidraApp();
-		refused(await call(app, "GET", "/api/uv/rizin/type?name=Foo"), 422, "unsupported-for-engine", only("Type definitions"));
-	});
-
+describe("refus sur un projet ghidra : codes et messages", () => {
 	// `set-cc`, `noreturn` et `clear-noreturn` ne sont plus refusés pour ghidra depuis G7 (session `function.set`) :
-	// voir `ghidra-function-routes.test.ts`. `inline` et `varargs` restent refusés pour rizin (même fichier).
+	// voir `ghidra-function-routes.test.ts`.
 
 	// `rename-global` et `rename-flag` passent par la session Ghidra depuis G9 (voir ghidra-symbols-routes.test.ts).
 	for (const action of ["create-global", "convert-global", "retype-global", "delete-global"]) {
@@ -163,7 +118,7 @@ describe("refus sur un projet ghidra : codes et messages inchangés", () => {
 				await call(app, "POST", "/api/uv/edits", { action, target: "/address/0x404870", value: "x" }),
 				422,
 				"unsupported-for-engine",
-				"Global/data edits are only available for rizin projects.",
+				"Global/data edits are not available for this engine.",
 			);
 		});
 	}
@@ -178,22 +133,6 @@ describe("refus sur un projet ghidra : codes et messages inchangés", () => {
 		});
 	}
 
-	test("POST /command mode rz (famille command, action rz)", async () => {
-		const app = await ghidraApp();
-		refused(await call(app, "POST", "/api/uv/command", { line: "afl", mode: "rz" }), 422, "unsupported-for-engine", "The rz> mode is only available for rizin projects.");
-	});
-
-	test("POST /command commande native (famille command, action native)", async () => {
-		const app = await ghidraApp();
-		refused(await call(app, "POST", "/api/uv/command", { line: "rz af @ 0x401000" }), 422, "unsupported-for-engine", "Native commands are only available for rizin projects.");
-	});
-
-	test("GET et PUT /rizin/options (famille decompiler, action options)", async () => {
-		const app = await ghidraApp();
-		refused(await call(app, "GET", "/api/uv/rizin/options"), 422, "unsupported-for-engine", only("Decompiler options"));
-		refused(await call(app, "PUT", "/api/uv/rizin/options", { key: "x", value: 1 }), 422, "unsupported-for-engine", only("Decompiler options"));
-	});
-
 	test("ce que la table accorde à ghidra n'est pas refusé par le moteur : disassemble passe le garde", async () => {
 		const app = await ghidraApp();
 		// cible invalide exprès : le garde du moteur est passé, le refus suivant est celui de la cible (400),
@@ -202,32 +141,4 @@ describe("refus sur un projet ghidra : codes et messages inchangés", () => {
 		expect(result.status).toBe(400);
 		expect(result.body.error?.code).toBe("invalid-address");
 	});
-});
-
-describe("refus sur un projet rizin : codes et messages inchangés", () => {
-	test("POST /edits disassemble (famille address)", async () => {
-		const app = await rizinApp();
-		refused(
-			await call(app, "POST", "/api/uv/edits", { action: "disassemble", target: "/address/0x404870", value: "" }),
-			422,
-			"unsupported-for-engine",
-			'"disassemble" is not available for the rizin engine.',
-		);
-	});
-
-	// (rizin/function et rename-global attendent des réponses que le faux rizin ne fournit pas :
-	// la table les accorde, `capabilities.test.ts` le prouve)
-	for (const request of [
-		{ name: "GET /rizin/options", method: "GET", path: "/api/uv/rizin/options", body: undefined },
-		{ name: "GET /rizin/type", method: "GET", path: "/api/uv/rizin/type?name=Foo", body: undefined },
-		{ name: "POST /edits set-cc", method: "POST", path: "/api/uv/edits", body: { action: "set-cc", target: "/function/0x404870", value: "cdecl" } },
-		{ name: "POST /edits create-type", method: "POST", path: "/api/uv/edits", body: { action: "create-type", target: "/type/Foo", value: "struct Foo { int a; };" } },
-		{ name: "POST /command mode rz", method: "POST", path: "/api/uv/command", body: { line: "afl", mode: "rz" } },
-	]) {
-		test(`ce que la table accorde à rizin n'est pas refusé : ${request.name}`, async () => {
-			const app = await rizinApp();
-			const result = await call(app, request.method, request.path, request.body);
-			expect(result.body.error?.code).not.toBe("unsupported-for-engine");
-		});
-	}
 });
