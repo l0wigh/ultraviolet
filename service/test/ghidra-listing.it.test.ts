@@ -1,5 +1,5 @@
 /**
- * G4 — listing linéaire, assembleur, hexdump et patch d'un projet Ghidra, **vrai Ghidra**, zéro rizin.
+ * G4 — listing linéaire, assembleur, hexdump et patch d'un projet Ghidra, **vrai Ghidra**.
  *
  * Désactivé par défaut (`UV_GHIDRA_IT=1`) ; tourne dans le conteneur de test :
  *
@@ -7,8 +7,6 @@
  *
  * Service **dans le processus** sur un dossier jetable (`/tmp`), jamais sur le volume ; le projet est
  * importé ici (`ls-x64` du corpus), les patchs ne touchent aucun projet existant.
- * Un échantillonneur `ps` tourne pendant tout le test : le moindre `rizin` / `rz-*` le fait échouer.
- * (La comparaison de format avec rizin, qui lance rizin, est dans `rizin-vs-ghidra-listing.it.test.ts`.)
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -29,26 +27,15 @@ interface Line {
 	kind: string;
 }
 
-/** Processus `rizin` / `rz-*` vivants (hors `ps` et `grep`). */
-function rizinProcesses(): string[] {
-	return Bun.spawnSync(["ps", "-eo", "pid=,comm=,args="])
-		.stdout.toString()
-		.split("\n")
-		.filter((line) => /^\s*\d+\s+(rizin|rz-\S+)\s/.test(line));
-}
-
-describe.skipIf(!IT)("listing / assembleur / patch Ghidra sans rizin (Ghidra réel, UV_GHIDRA_IT=1)", () => {
+describe.skipIf(!IT)("listing / assembleur / patch Ghidra (Ghidra réel, UV_GHIDRA_IT=1)", () => {
 	const saved = { session: process.env.UV_GHIDRA_SESSION };
 	const dir = mkdtempSync(join(tmpdir(), "uv-g4-it-"));
 	const projectsDir = join(dir, "projects");
 	let service: UltravioletService | null = null;
-	const seen: string[] = [];
-	const sampler = setInterval(() => seen.push(...rizinProcesses()), 150);
 
 	process.env.UV_GHIDRA_SESSION = "1";
 
 	afterAll(async () => {
-		clearInterval(sampler);
 		await service?.shutdown().catch(() => undefined);
 		rmSync(dir, { recursive: true, force: true });
 		if (saved.session === undefined) delete process.env.UV_GHIDRA_SESSION;
@@ -56,10 +43,9 @@ describe.skipIf(!IT)("listing / assembleur / patch Ghidra sans rizin (Ghidra ré
 	});
 
 	test(
-		"listing, mapped, hexdump, assemble `xor eax, eax` → 31c0, patch, relecture, annulation — 0 processus rizin",
+		"listing, mapped, hexdump, assemble `xor eax, eax` → 31c0, patch, relecture, annulation",
 		async () => {
 			mkdirSync(projectsDir, { recursive: true });
-			expect(rizinProcesses()).toEqual([]); // départ propre
 			service = new UltravioletService({
 				projectsDir,
 				cacheDir: join(dir, "cache"),
@@ -117,7 +103,7 @@ describe.skipIf(!IT)("listing / assembleur / patch Ghidra sans rizin (Ghidra ré
 			expect(at).toBeDefined();
 			expect(at.kind).toBe("code");
 			expect(at.function).toContain(entry);
-			// même format que rizin : octets en hexadécimal minuscule, mnémonique en minuscules, section nommée
+			// format de référence : octets en hexadécimal minuscule, mnémonique en minuscules, section nommée
 			for (const line of lines.filter((l) => l.kind === "code")) {
 				expect(line.bytes).toMatch(/^([0-9a-f]{2})+$/);
 				expect(line.disasm.split(" ")[0]).toBe(line.disasm.split(" ")[0]!.toLowerCase()); // les étiquettes (LAB_…) gardent leur casse, comme la vue ASM
@@ -163,7 +149,7 @@ describe.skipIf(!IT)("listing / assembleur / patch Ghidra sans rizin (Ghidra ré
 			const asm = await post("/api/uv/patches", { kind: "asm", address: victim.address, asm: "xor eax, eax" });
 			if (asm.status !== 200) console.error(`[it] asm refusé : ${JSON.stringify(asm.body)}`);
 			expect(asm.status).toBe(200);
-			// le service complète par des `nop` jusqu'à la fin de l'instruction remplacée (7 octets ici), comme avec rizin
+			// le service complète par des `nop` jusqu'à la fin de l'instruction remplacée (7 octets ici)
 			expect((asm.body.patch as { patched: string }).patched).toBe(`31c0${"90".repeat(victimLength - 2)}`);
 			reread = (await listing(victim.address, 0, 2)).body.lines;
 			expect(reread[0]).toMatchObject({ address: victim.address, bytes: "31c0", disasm: "xor eax,eax", kind: "code" });
@@ -183,10 +169,6 @@ describe.skipIf(!IT)("listing / assembleur / patch Ghidra sans rizin (Ghidra ré
 			reread = (await listing(victim.address, 0, 1)).body.lines;
 			expect(reread[0]).toMatchObject({ address: victim.address, bytes: victim.bytes, disasm: victim.disasm });
 
-			// ---- la preuve : pas un seul processus rizin pendant tout le test
-			clearInterval(sampler);
-			expect(rizinProcesses()).toEqual([]);
-			expect(seen).toEqual([]);
 		},
 		15 * 60_000,
 	);

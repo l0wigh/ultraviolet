@@ -8,7 +8,7 @@
  * Service **dans le processus** sur un dossier jetable (`/tmp`), jamais sur le volume.
  *
  *   1. aller-retour `.gzf` : export, import → mêmes noms et commentaires, sans ré-analyse ;
- *   2. SARIF : export, puis import sur une copie fraîche → annotations retrouvées ; Rizin → 422 ;
+ *   2. SARIF : export, puis import sur une copie fraîche → annotations retrouvées ;
  *   3. export C non vide ; `gcc -fsyntax-only` : critère souple (erreurs listées, jamais bloquantes).
  *
  * `UV_IT_OUT` (optionnel) : dossier où copier `.gzf`, `.sarif` et le zip C, pour inspection hors conteneur.

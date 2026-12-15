@@ -15,7 +15,6 @@ import {
 	refOfOperands,
 	stringRefResolver,
 } from "../src/engines/inline-refs";
-import { formatDisassembly } from "../src/engines/rizin-format";
 
 const map: AddressMap = {
 	delta: 0,
@@ -88,42 +87,6 @@ describe("helpers", () => {
 		});
 	});
 
-	test("rizin : `ptr` résout même quand l'opérande est symbolisé", () => {
-		const resolve = stringRefResolver(TABLES);
-		const disasm = formatDisassembly(
-			{
-				ops: [
-					{
-						offset: 0x10017df,
-						ptr: 0x1000636,
-						type: "lea",
-						disasm: "lea rdi, qword str.password:",
-						opcode: "lea rdi, qword [rip-0x11b0]",
-						bytes: "488d3d50eeffff",
-					},
-				],
-			},
-			"/function/0x10017c0:Code_x86_64",
-			"main",
-			context,
-		);
-		expect(disasm.instructions[0]!.ref).toEqual({ kind: "string", address: "0x1000636", text: "password: " });
-	});
-
-	test("pas de ref sur un saut direct : `target` suffit", () => {
-		const disasm = formatDisassembly(
-			{
-				ops: [
-					{ offset: 0x10017d7, jump: 0x10017df, type: "cjmp", disasm: "jl bb_0x10017df", opcode: "jl 0x10017df", bytes: "7c06" },
-				],
-			},
-			"/function/0x10017c0:Code_x86_64",
-			"main",
-			context,
-		);
-		expect("ref" in disasm.instructions[0]!).toBe(false);
-	});
-
 	test("un flag symbolisé est résolu par son suffixe hexadécimal", () => {
 		const resolve = stringRefResolver(TABLES);
 		// `data_10017c0` / `sub_10017c0` : l'adresse est dans le nom du flag.
@@ -154,94 +117,6 @@ describe("helpers", () => {
 		expect(refOfOperands("", resolve)).toBeNull();
 		expect(refOfOperands("eax, eax", resolve)).toBeNull();
 		expect(refOfOperands("rbp", resolve)).toBeNull();
-	});
-});
-
-/** `pdfj` minimal, à la forme réelle de revchall. */
-const PDFJ = {
-	ops: [
-		{
-			offset: 0x10017c0,
-			type: "push",
-			disasm: "push rbp",
-			bytes: "55",
-			opcode: "push rbp",
-		},
-		{
-			offset: 0x10017f0,
-			type: "lea",
-			disasm: "lea rdi, [0x1000636]",
-			bytes: "488d3d3feeffff",
-			opcode: "lea rdi, [0x1000636]",
-		},
-		{
-			offset: 0x1001800,
-			type: "xor",
-			disasm: "xor eax, eax",
-			bytes: "31c0",
-			opcode: "xor eax, eax",
-		},
-		{
-			offset: 0x1001810,
-			type: "mov",
-			disasm: "mov dword [0x1000620], eax",
-			bytes: "890520feffff",
-			opcode: "mov dword [0x1000620], eax",
-		},
-	],
-};
-
-const context = {
-	nameAt: () => null,
-	functionAt: () => null,
-	refAt: stringRefResolver(TABLES),
-};
-
-describe("rizin (formatDisassembly)", () => {
-	test("une instruction qui pointe une chaîne porte ref.kind string", () => {
-		const disasm = formatDisassembly(PDFJ, "/function/0x10017c0:Code_x86_64", "main", context);
-		const lea = disasm.instructions.find((entry) => entry.mnemonic === "lea")!;
-		expect(lea.ref).toEqual({ kind: "string", address: "0x1000636", text: "password: " });
-	});
-
-	test("un symbole de donnée porte ref.kind data", () => {
-		const disasm = formatDisassembly(PDFJ, "/function/0x10017c0:Code_x86_64", "main", context);
-		const mov = disasm.instructions.find((entry) => entry.mnemonic === "mov")!;
-		expect(mov.ref).toEqual({ kind: "data", address: "0x1000620", text: "expected" });
-	});
-
-	test("aucune ref sur les instructions sans opérande d'adresse, et pas de champ vide", () => {
-		const disasm = formatDisassembly(PDFJ, "/function/0x10017c0:Code_x86_64", "main", context);
-		for (const mnemonic of ["push", "xor"]) {
-			const instruction = disasm.instructions.find((entry) => entry.mnemonic === mnemonic)!;
-			expect(instruction.ref).toBeUndefined();
-			expect("ref" in instruction).toBe(false);
-		}
-	});
-
-	test("sans résolveur, le champ reste absent (rétrocompatible)", () => {
-		const disasm = formatDisassembly(PDFJ, "/function/0x10017c0:Code_x86_64", "main", {
-			nameAt: () => null,
-			functionAt: () => null,
-		});
-		expect(disasm.instructions.every((entry) => !("ref" in entry))).toBe(true);
-	});
-
-	test("le texte est échappé et tronqué", () => {
-		const disasm = formatDisassembly(
-			{
-				ops: [
-					{ offset: 0x10017f0, type: "lea", disasm: "lea rdi, [0x10005f0]", bytes: "48", opcode: "lea" },
-					{ offset: 0x1001800, type: "lea", disasm: "lea rsi, [0x1000700]", bytes: "48", opcode: "lea" },
-				],
-			},
-			"/function/0x10017c0:Code_x86_64",
-			"main",
-			context,
-		);
-		expect(disasm.instructions[0]!.ref!.text).toBe('line too long\\n\\t\\"quoted\\"');
-		expect(disasm.instructions[1]!.ref!.text.length).toBe(REF_TEXT_MAX + 1);
-		expect(disasm.instructions[1]!.ref!.text.endsWith("…")).toBe(true);
 	});
 });
 

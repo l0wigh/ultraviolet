@@ -41,7 +41,7 @@ describe.skipIf(!IT)("G7 — attributs de fonction et frame sur un vrai Ghidra (
 	const undo = () => post("/api/uv/edits/undo", {});
 	const hex = (n: number) => `0x${n.toString(16)}`;
 	const decompile = async (address: string): Promise<string> => {
-		const out = await json(`/api/uv/rz/decompile?function=${encodeURIComponent(`/function/${address}:ram`)}`);
+		const out = await json(`/api/uv/code/decompile?function=${encodeURIComponent(`/function/${address}:ram`)}`);
 		expect(out.status).toBe(200);
 		return String(out.body.code);
 	};
