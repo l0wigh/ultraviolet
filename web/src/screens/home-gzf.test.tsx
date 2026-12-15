@@ -32,11 +32,11 @@ describe("Accueil — archive Ghidra (.gzf)", () => {
     expect(isGzf(archive("gzf"))).toBe(false);
   });
 
-  it("le sélecteur accepte .gzf (sans exclure les binaires) et reste caché", async () => {
+  it("le sélecteur n'impose aucun filtre (tous fichiers, .gzf compris) et reste caché", async () => {
     await start();
     const input = screen.getByLabelText("Binary file") as HTMLInputElement;
-    expect(input.accept.split(",")).toContain(".gzf");
-    expect(input.accept.split(",")).toContain("*/*"); // `.gzf` s'ajoute, il ne restreint pas
+    // pas de `accept` : la boîte native s'ouvre sur « Tous les fichiers » (un `.gzf` explicite y créait un filtre « GZF » par défaut)
+    expect(input.getAttribute("accept")).toBeNull();
     expect(input.className).toBe("sr-only");
   });
 
