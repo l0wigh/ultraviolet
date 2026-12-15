@@ -29,6 +29,15 @@ describe("canDo", () => {
     expect(canDo(ghidra, "address", "disassemble")).toBe(true);
   });
 
+  it("G13 : l'interop (import .gzf, exports, import d'annotations) n'est accordée qu'à Ghidra", () => {
+    for (const action of ["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]) {
+      expect(canDo(ghidra, "interop", action), action).toBe(true);
+      expect(canDo(rizin, "interop", action), action).toBe(false);
+    }
+    expect(ghidra.actions.interop).toEqual(["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]);
+    expect(rizin.actions.interop).toEqual([]);
+  });
+
   it("G8 : le décompileur avancé n'est accordé qu'à Ghidra", () => {
     for (const action of ["options", "slice"]) expect(canDo(ghidra, "decompiler", action), action).toBe(true);
     for (const action of ["convert", "equate", "call-override"]) expect(canDo(ghidra, "address", action), action).toBe(true);

@@ -42,7 +42,7 @@ import {
 	type TranslationContext,
 } from "./edits";
 import { RizinEngine } from "./engines/rizin-engine";
-import { GhidraEngine } from "./engines/ghidra-engine";
+import { ARCHIVE_FILE, GhidraEngine, ORIGINAL_FILE } from "./engines/ghidra-engine";
 import { SessionError } from "./engines/ghidra-session";
 import {
 	SYMBOLS_ERROR_STATUS,
@@ -370,6 +370,20 @@ import { buildAddressMap, buildGhidraAddressMap } from "./engines/address-map";
 import { LanguageCatalog } from "./engines/ghidra-languages";
 import { UNKNOWN_FORMAT_MESSAGE, validateImportOptions, type ImportOptions } from "./engines/ghidra-import";
 import {
+	GZF_NEEDS_GHIDRA_MESSAGE,
+	IMPORT_SARIF_TIMEOUT_MS,
+	INTEROP_DIR,
+	INTEROP_NEEDS_GHIDRA_MESSAGE,
+	INVALID_GZF_MESSAGE,
+	INVALID_SARIF_MESSAGE,
+	MAX_SARIF_BYTES,
+	contentDisposition,
+	exportFileName,
+	isGzfName,
+	parseExportFormat,
+	readImportResult,
+} from "./engines/ghidra-interop";
+import {
 	buildNames,
 	buildSegments,
 	callgraph,
@@ -652,6 +666,11 @@ export class UltravioletService {
 		if (engineValue !== "rizin" && engineValue !== "ghidra") {
 			return apiError("invalid-engine", 'engine must be "rizin" or "ghidra"', 400);
 		}
+		// G13 : une archive Ghidra (`.gzf`) n'existe que pour ghidra (`docs/CONTRACT-interop.md` §1).
+		const archive = isGzfName(uploaded.name);
+		if (archive && !supports(engineValue, "interop", "import-gzf")) {
+			return apiError("unsupported-for-engine", GZF_NEEDS_GHIDRA_MESSAGE, 422);
+		}
 		// Profondeur d'analyse ghidra (`full` = analyseurs supplémentaires).
 		// Validée **toujours**, pour ne pas accepter silencieusement une valeur
 		// inconnue ; conservée pour ghidra seulement, ignorée sur les autres
@@ -661,6 +680,10 @@ export class UltravioletService {
 			typeof requestedAnalysis === "string" && requestedAnalysis.length > 0 ? requestedAnalysis : "default";
 		if (analysisValue !== "default" && analysisValue !== "full") {
 			return apiError("invalid-analysis", 'analysis must be "default" or "full"', 400);
+		}
+		// Archive `.gzf` : importée telle quelle, les options d'import et d'analyse sont ignorées sans erreur.
+		if (archive) {
+			return this.#createFromBytes(basename(uploaded.name || "binary"), new Uint8Array(await uploaded.arrayBuffer()), "ghidra", "default", undefined, {}, true);
 		}
 		// G5 : options d'import ghidra. Validées **toujours** (comme `analysis`), conservées pour ghidra
 		// seulement, ignorées sur rizin.
@@ -700,6 +723,7 @@ export class UltravioletService {
 		analysis: AnalysisMode,
 		importOptions?: ImportOptions,
 		analyzers: Record<string, boolean> = {},
+		archive = false,
 	): Response {
 		const id = this.#newId();
 		const dir = `${this.#projectsDir}/${id}`;
@@ -727,6 +751,8 @@ export class UltravioletService {
 			...(engine === "ghidra" ? { analysis } : {}),
 			...(engine === "ghidra" && importOptions ? importOptionsRecord(importOptions) : {}),
 			...(overrides ? { analyzers } : {}),
+			// G13 : archive Ghidra importée telle quelle, sans analyse.
+			...(archive ? { source: "gzf" as const } : {}),
 		};
 		// Le contrat impose un 201 avec le statut `queued` : on enregistre une copie
 		// (que la file fera passer à `analyzing`) et on répond avec l'instantané.
@@ -869,13 +895,29 @@ export class UltravioletService {
 		return file;
 	}
 
+	/**
+	 * G13 : une archive `.gzf` ne contient pas l'exécutable, mais Ghidra en garde les octets d'origine ; `ExtractOriginalFile.java` les
+	 * a écrits à côté. Le service lit `<dossier>/<nom>` (carte d'adresses, listing, hexdump) : on y met le fichier d'origine et on range
+	 * l'archive à côté (`archive.gzf`). Pas d'octets d'origine : l'archive reste en place.
+	 */
+	#adoptOriginalFile(path: string): void {
+		const original = join(dirname(path), ORIGINAL_FILE);
+		try {
+			if (!existsSync(original) || statSync(original).size === 0) return;
+			renameSync(path, join(dirname(path), ARCHIVE_FILE));
+			renameSync(original, path);
+		} catch (error) {
+			console.error(`[ghidra] fichier d'origine non adopté : ${(error as Error).message}`);
+		}
+	}
+
 	#startGhidraAnalysis(project: Project): AnalysisHandle {
 		const engine = this.#ghidraEngine();
 		const path = `${this.#projectsDir}/${project.id}/${project.name}`;
 		let cancelled = false;
 		const done = (async (): Promise<AnalysisOutcome> => {
 			try {
-				await engine.start(project.id, path, project.analysis ?? "default", projectImportOptions(project), this.#analyzersFile(project));
+				await engine.start(project.id, path, project.analysis ?? "default", projectImportOptions(project), this.#analyzersFile(project), project.source === "gzf");
 				if (cancelled) return { status: "cancelled" };
 				const finished = await Promise.race([
 					engine.completion(project.id),
@@ -884,6 +926,10 @@ export class UltravioletService {
 				if (cancelled) return { status: "cancelled" };
 				if (!finished) {
 					// Ghidra sort avec le code 0 même quand il refuse le fichier : seul son log le dit.
+					if (project.source === "gzf" && engine.invalidArchive(project.id)) {
+						await engine.stop(project.id);
+						return { status: "failed", error: INVALID_GZF_MESSAGE, code: "invalid-gzf" };
+					}
 					if (engine.unknownFormat(project.id)) {
 						await engine.stop(project.id);
 						return { status: "failed", error: UNKNOWN_FORMAT_MESSAGE, code: "unknown-format" };
@@ -891,6 +937,7 @@ export class UltravioletService {
 					await engine.stop(project.id);
 					return { status: "failed", error: "Ghidra analysis failed: model.json was not produced in time." };
 				}
+				if (project.source === "gzf") this.#adoptOriginalFile(path);
 				return { status: "ready" };
 			} catch (error) {
 				return { status: "failed", error: `Ghidra analysis failed: ${(error as Error).message}` };
@@ -2242,6 +2289,122 @@ export class UltravioletService {
 		await this.#analysisExport(context);
 		events.append({ source: "debug-info", level: "info", message: `DWARF applied: ${applied.functions} functions, ${applied.types} types` });
 		return json({ kind: "dwarf", applied });
+	}
+
+	// ---------------------------------------------------------------- interop Ghidra (G13, `docs/CONTRACT-interop.md`)
+	// Session : `interop.exportGzf` / `exportSarif` / `exportC` / `importSarif`. Fichiers : `<projet>/ghidra/interop/<run>/`.
+
+	/** Le projet existe, est ghidra et prêt ; sinon 404 / 422 / 409. */
+	#interopProject(id: string, action: string): { project: Project; path: string } | Response {
+		const project = this.#store.get(id);
+		if (!project) return apiError("project-not-found", "Project not found", 404);
+		if (!supports(this.#engineOf(id), "interop", action)) {
+			return apiError("unsupported-for-engine", INTEROP_NEEDS_GHIDRA_MESSAGE, 422);
+		}
+		return { project, path: `${this.#projectsDir}/${id}/${project.name}` };
+	}
+
+	/** Une analyse ou un script en cours : l'état est incohérent, `409` du code du verrou. */
+	#interopBusy(id: string): Response | null {
+		if (this.#scriptRuns.activeFor(id) || this.#ghidraEngine().writeLock(id) === "script-running") {
+			return apiError("script-running", "A script is running; try again when it has finished.", 409);
+		}
+		if (this.#analysisTasks.get(id)?.active || this.#ghidraEngine().writeLock(id) === "analysis-running") {
+			return apiError("analysis-running", "An analysis is running; try again when it has finished.", 409);
+		}
+		return null;
+	}
+
+	/** Dossier de travail d'une opération (supprimé ensuite par l'appelant). */
+	#interopWorkDir(id: string): string {
+		const dir = `${this.#projectsDir}/${id}/ghidra/${INTEROP_DIR}/${randomUUID().slice(0, 8)}`;
+		mkdirSync(dir, { recursive: true });
+		return dir;
+	}
+
+	/** `GET /api/uv/projects/:id/export?format=gzf|sarif|c` — télécharge l'état courant du programme. */
+	async exportProject(id: string, params: URLSearchParams): Promise<Response> {
+		const spec = parseExportFormat(params.get("format"));
+		const found = this.#interopProject(id, spec?.action ?? "export-gzf");
+		if (found instanceof Response) return found;
+		if (!spec) return apiError("invalid-format", "format must be gzf, sarif or c.", 400);
+		if (found.project.status !== "ready") return apiError("project-not-ready", "The project must be ready before it can be exported.", 409);
+		const busy = this.#interopBusy(id);
+		if (busy) return busy;
+
+		const engine = this.#ghidraEngine();
+		const dir = this.#interopWorkDir(id);
+		const fileName = exportFileName(found.project.name, spec);
+		const file = `${dir}/${fileName}`;
+		try {
+			// État courant : la session sauvegarde d'abord (ou s'ouvre pour la requête).
+			try {
+				await engine.sessionOp(id, found.path, "save", {}, undefined, true);
+			} catch (error) {
+				if (!(error instanceof SessionError)) throw error;
+			}
+			const result = await engine.sessionOp(id, found.path, spec.op, { path: file }, spec.timeoutMs);
+			if (!result || !existsSync(file)) return apiError("export-failed", "The export could not be completed. Try again.", 500);
+			const bytes = readFileSync(file);
+			return new Response(bytes, {
+				status: 200,
+				headers: {
+					"content-type": spec.contentType,
+					"content-disposition": contentDisposition(fileName),
+					"content-length": String(bytes.byteLength),
+				},
+			});
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			const { code, message } = error.body as Record<string, unknown>;
+			if (code === "analysis-running" || code === "script-running") return apiError(String(code), String(message), 409);
+			return apiError("export-failed", String(message || "The export could not be completed."), 500);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	/** `POST /api/uv/projects/:id/import-sarif` (multipart `file`) — applique des annotations au projet ouvert ; sans annulation possible. */
+	async importSarif(id: string, request: Request): Promise<Response> {
+		const found = this.#interopProject(id, "import-sarif");
+		if (found instanceof Response) return found;
+		if (found.project.status !== "ready" || this.#activeProjectId !== id) {
+			return apiError("project-not-ready", "The project must be ready and open to import annotations.", 409);
+		}
+		const busy = this.#interopBusy(id);
+		if (busy) return busy;
+		let form: { get(name: string): unknown };
+		try {
+			form = (await request.formData()) as unknown as { get(name: string): unknown };
+		} catch {
+			return apiError("missing-file", "Expected a multipart/form-data body with a `file` field", 400);
+		}
+		const uploaded = form.get("file") as { size: number; arrayBuffer(): Promise<ArrayBuffer> } | null | undefined;
+		if (!uploaded || typeof uploaded.arrayBuffer !== "function") return apiError("missing-file", "Missing `file` field", 400);
+		if (uploaded.size === 0) return apiError("empty-file", "Uploaded file is empty", 400);
+		if (uploaded.size > MAX_SARIF_BYTES) return apiError("file-too-large", "File exceeds the 256 MB limit", 413);
+
+		const context = { id, path: found.path };
+		const dir = this.#interopWorkDir(id);
+		const file = `${dir}/annotations.sarif`;
+		try {
+			writeFileSync(file, new Uint8Array(await uploaded.arrayBuffer()));
+			const result = await this.#ghidraEngine().sessionOp(id, found.path, "interop.importSarif", { path: file }, IMPORT_SARIF_TIMEOUT_MS);
+			if (!result) return apiError("import-failed", "The annotations could not be imported. Try again.", 500);
+			const imported = readImportResult(result);
+			if (!imported) return apiError("invalid-response", "The import returned an unreadable result.", 502);
+			// Le programme est déjà sauvegardé par la session : on refait le modèle et on fait avancer l'époque.
+			await this.#analysisExport(context);
+			return json({ imported: true, epoch: this.#ghidraEpochs.get(id) ?? 0, functions: imported.functions });
+		} catch (error) {
+			if (!(error instanceof SessionError)) throw error;
+			const { code, message } = error.body as Record<string, unknown>;
+			if (code === "analysis-running" || code === "script-running") return apiError(String(code), String(message), 409);
+			if (code === "invalid-sarif") return apiError("invalid-sarif", INVALID_SARIF_MESSAGE, 422);
+			return apiError("import-failed", String(message || "The annotations could not be imported."), 500);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	}
 
 	/** `GET /api/uv/analysis/log?source=&level=&limit=` — journal fusionné (import, session, événements, signets). */

@@ -24,7 +24,8 @@ G3 du plan Ghidra. Un seul endroit décrit ce que chaque moteur sait faire : la 
     "command": ["uv"],
     "symbols": ["tree", "bookmarks", "bookmark-add", "bookmark-delete", "reference-add", "reference-delete", "comment-kinds"],
     "search": ["bytes", "instruction", "scalar", "text", "strings"],
-    "analysis": ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"]
+    "analysis": ["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"],
+    "interop": ["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]
   }
 }
 ```
@@ -76,6 +77,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `symbols` (G9) | Ghidra : `tree` = `GET /api/uv/symbols/tree` ; `bookmarks` = `GET /api/uv/bookmarks` ; `bookmark-add` / `bookmark-delete` = `POST` / `DELETE /api/uv/bookmarks` ; `reference-add` / `reference-delete` = `POST` / `DELETE /api/uv/references` ; `comment-kinds` = `kind` (`eol`, `pre`, `post`, `plate`, `repeatable`) du `comment` d'adresse. Rizin : `[]` (`docs/CONTRACT-symbols.md`) |
 | `search` (G10) | Ghidra : un mode de `POST /api/uv/search` avec `mode` par action (`bytes`, `instruction`, `scalar`, `text`, `strings`) ; le `GET /api/uv/search` historique reste commun aux deux moteurs. Rizin : `[]` (`422 unsupported-for-engine` sur tout `POST` avec `mode`, `docs/CONTRACT-search.md`) |
 | `analysis` (G11) | Ghidra : `options` = `GET /api/uv/analysis/options` ; `set-options` = `PUT` ; `run` = `POST /api/uv/analysis/run` ; `cancel` ; `fid` = `POST /api/uv/analysis/fid` ; `fid-populate` ; `debug-info` = `POST /api/uv/projects/<id>/debug-info` ; `log` = `GET /api/uv/analysis/log`. Rizin : `[]` (`docs/CONTRACT-analysis.md` G11) |
+| `interop` (G13) | Ghidra : `import-gzf` = `POST /api/uv/projects` d'un fichier `.gzf` ; `export-gzf` / `export-sarif` / `export-c` = `GET /api/uv/projects/<id>/export?format=gzf\|sarif\|c` ; `import-sarif` = `POST /api/uv/projects/<id>/import-sarif`. Rizin : `[]` (`docs/CONTRACT-interop.md` G13) |
 | `address` / `create-name`, `delete-name`, `rename-flag` ; `global` / `rename-global`, `rename-flag` | Ghidra (G9) : labels, actions de `POST /api/uv/edits` (`docs/CONTRACT-symbols.md` §2.1) |
 | `address` / `convert`, `equate`, `call-override` ; `local-variable` / `split-var`, `merge-vars` | Ghidra (G8) : actions de `POST /api/uv/edits` (`docs/CONTRACT-decompiler-advanced.md`) |
 | `command` / `uv` | le langage `uv>` |
@@ -99,6 +101,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `symbols` | — |
 | `search` | — |
 | `analysis` | — |
+| `interop` | — |
 
 ### ghidra
 
@@ -115,6 +118,7 @@ Actions qui ne sont pas des `action` d'édition :
 | `symbols` | `tree`, `bookmarks`, `bookmark-add`, `bookmark-delete`, `reference-add`, `reference-delete`, `comment-kinds` |
 | `search` | `bytes`, `instruction`, `scalar`, `text`, `strings` |
 | `analysis` | `options`, `set-options`, `run`, `cancel`, `fid`, `fid-populate`, `debug-info`, `log` |
+| `interop` | `import-gzf`, `export-gzf`, `export-sarif`, `import-sarif`, `export-c` |
 
 `global` n'a pas les mêmes noms d'un moteur à l'autre : c'est le format du fil. Rizin édite une globale par `/address/…` avec `rename-global`, `retype-global`… ; ghidra par `/global/0x…` avec `rename` et `retype`. La table dit ce que chaque moteur **accepte**.
 

@@ -47,6 +47,8 @@ public class UvServer extends GhidraScript {
     private final UvDebugInfo debugInfo = new UvDebugInfo(this);
     // G12 (docs/CONTRACT-scripts.md §5) : scripts Ghidra utilisateur (thread), sortie en flux, annulation en bloc.
     private final UvScripts scripts = new UvScripts(this);
+    // G13 (docs/CONTRACT-interop.md §4) : archive .gzf, annotations SARIF, source C.
+    private final UvInterop interop = new UvInterop(this);
     /** Le vrai stdout, gardé avant tout run : le protocole (`UVRPC`) n'écrit que sur lui, même quand `System.out` est redirigé. */
     private final PrintStream protocolOut = System.out;
     /** Ops de lecture, servies pendant qu'une analyse tourne (toute autre op répond `analysis-running`). */
@@ -121,6 +123,8 @@ public class UvServer extends GhidraScript {
                     case "scripts.run": case "scripts.output": case "scripts.stop": case "scripts.undo": case "scripts.redo":
                         reply(id, true, scripts.run(op, req)); break;
                     case "fid.apply": case "fid.populate": reply(id, true, fid.run(op, req)); break;
+                    case "interop.exportGzf": case "interop.exportSarif": case "interop.importSarif": case "interop.exportC":
+                        reply(id, true, interop.run(op, req)); break;
                     case "debuginfo.dwarf": reply(id, true, debugInfo.run(op, req)); break;
                     case "quit": scripts.shutdown(); /* G12 : annule, attend et sauvegarde un script en cours */ analysis.shutdown(); /* G11 : annule et attend un run en cours, sauvegarde */ closeDecompiler(); reply(id, true, prop("bye", true)); return;
                     default: reply(id, false, error("unknown-op", op));
