@@ -37,6 +37,7 @@ import { DEFAULT_SPLIT, SPLIT_MAX, SPLIT_MIN, setLayoutPrefs, useCodeMetrics, us
 import { setExplainPreference, toggleExplainPreference, useExplainPreference } from "../lib/asm-explain-pref";
 import { PREVIEW_LINES } from "../lib/preview";
 import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-pref";
+import { displayAsmText, setAsmCase, useAsmCase } from "../lib/asm-case-pref";
 import { AsmGraph } from "./AsmGraph";
 import { buildCfg } from "../lib/cfg";
 import { CallsWindow } from "./CallsWindow";
@@ -349,6 +350,7 @@ export function CodeWorkspace({
   const [showBytes, setShowBytes] = useState(false);
   /** Flèches de saut dans la gouttière (préférence mémorisée, active par défaut). */
   const [showArrows, setShowArrows] = useState(() => readArrowsPreference());
+  const asmCase = useAsmCase();
   /**
    * Vue graphe : l'état est tenu par `Workspace` (il doit survivre aux
    * changements de fonction) ; repli local quand le composant est monté seul.
@@ -1742,7 +1744,7 @@ export function CodeWorkspace({
                         : undefined
                     }
                   >
-                    {token.text}
+                    {displayAsmText(token.text, token.token, asmCase)}
                   </span>
                 )
               ),
@@ -1751,7 +1753,7 @@ export function CodeWorkspace({
             <>
               <span data-asm-mnemonic>
               <span data-token="asm.mnemonic">
-                {instruction.mnemonic}
+                {displayAsmText(instruction.mnemonic, "asm.mnemonic", asmCase)}
               </span>
               {instruction.operands ? " " : null}
               </span>
@@ -2033,6 +2035,8 @@ export function CodeWorkspace({
       onExplain={setExplainPreference}
       showBytes={showBytes}
       onBytes={setShowBytes}
+      upperCase={asmCase === "upper"}
+      onUpperCase={(value) => setAsmCase(value ? "upper" : "lower")}
     />
   );
   const warningsNode = <>{optionsDrawer}{(decompiled?.warnings?.length ?? 0) > 0 && (view === "c" || split) ? (
