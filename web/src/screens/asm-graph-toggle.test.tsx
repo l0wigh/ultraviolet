@@ -7,9 +7,9 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Workspace } from "./Workspace";
 import type { CodeSource } from "../api/code";
 import type { FunctionSummary } from "../api/types";
@@ -129,4 +129,68 @@ it("le mode n'est pas mémorisé : un remontage repart en vue linéaire", async 
   // aucune trace persistée du mode graphe (la mise en page, elle, est mémorisée)
   const keys = Object.keys(window.localStorage);
   expect(keys.filter((key) => key.toLowerCase().includes("graph"))).toEqual([]);
+});
+
+describe("L4 : glisser le fond du graphe déplace la vue", () => {
+  const openGraph = async () => {
+    const { view, user } = await openAsm();
+    await user.click(screen.getByRole("button", { name: "CFG" }));
+    const graph = (await waitFor(() => {
+      const element = view.container.querySelector("[data-asm-graph]");
+      expect(element).toBeTruthy();
+      return element!;
+    })) as HTMLElement;
+    graph.scrollLeft = 200;
+    graph.scrollTop = 200;
+    return { graph, user };
+  };
+  // jsdom n'a pas PointerEvent : on passe par des événements `pointer*` portant les coordonnées
+  const pointer = (target: Element, type: string, x: number, y: number) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, { button: 0, clientX: x, clientY: y, pointerId: 1 });
+    fireEvent(target, event);
+  };
+
+  it("glisser le fond défile la vue", async () => {
+    const { graph } = await openGraph();
+    pointer(graph, "pointerdown", 300, 300);
+    pointer(graph, "pointermove", 250, 270);
+    expect(graph.scrollLeft).toBe(250);
+    expect(graph.scrollTop).toBe(230);
+    pointer(graph, "pointerup", 250, 270);
+    pointer(graph, "pointermove", 100, 100);
+    expect(graph.scrollLeft).toBe(250); // plus de glissé après le relâchement
+  });
+
+  it("un simple clic (moins de 3 px) ne déplace rien", async () => {
+    const { graph } = await openGraph();
+    pointer(graph, "pointerdown", 300, 300);
+    pointer(graph, "pointermove", 301, 301);
+    expect(graph.scrollLeft).toBe(200);
+    expect(graph.scrollTop).toBe(200);
+    pointer(graph, "pointerup", 301, 301);
+  });
+
+  it("partir d'un bloc ne glisse pas la vue (sélection de texte, clic sur ligne)", async () => {
+    const { graph } = await openGraph();
+    const line = graph.querySelector("[data-graph-line]") as HTMLElement;
+    pointer(line, "pointerdown", 300, 300);
+    pointer(line, "pointermove", 100, 100);
+    expect(graph.scrollLeft).toBe(200);
+    expect(graph.scrollTop).toBe(200);
+    pointer(line, "pointerup", 100, 100);
+    // le clic sur une ligne sélectionne toujours
+    fireEvent.click(line);
+    await waitFor(() => expect(line.className).toContain("bg-glass-white-04"));
+  });
+
+  it("le curseur indique le glissé", async () => {
+    const { graph } = await openGraph();
+    expect(graph.className).toContain("cursor-grab");
+    pointer(graph, "pointerdown", 300, 300);
+    pointer(graph, "pointermove", 280, 280);
+    await waitFor(() => expect(graph.getAttribute("data-panning")).toBe("true"));
+    pointer(graph, "pointerup", 280, 280);
+    await waitFor(() => expect(graph.getAttribute("data-panning")).toBeNull());
+  });
 });
