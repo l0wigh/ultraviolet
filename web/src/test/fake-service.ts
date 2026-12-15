@@ -8,6 +8,7 @@
  * transitions d'état (queued → analyzing → ready|failed|cancelled).
  */
 import capabilitiesFixture from "./capabilities.fixture.json";
+import { FakeDiff, type FakeDiffOptions } from "./fake-diff";
 import { FakeScripts } from "./fake-scripts";
 import type { Capabilities } from "../lib/capabilities";
 import type {
@@ -313,6 +314,13 @@ export class FakeService {
     json: (body, status) => this.json(body, status),
     error: (code, message, status) => this.error(code, message, status),
   });
+  /** Diff de versions (G14) : comparaison scriptable (`/api/uv/diff*`), configurée par `diffOptions`. */
+  diff: FakeDiff = new FakeDiff({}, { json: (body, status) => this.json(body, status), error: (code, message, status) => this.error(code, message, status) });
+  /** Remplace le scénario du diff (résultat, échec, durée…). */
+  configureDiff(options: FakeDiffOptions): FakeDiff {
+    this.diff = new FakeDiff(options, { json: (body, status) => this.json(body, status), error: (code, message, status) => this.error(code, message, status) });
+    return this.diff;
+  }
   private nextEditId = 1;
   private readonly indexOptions: NonNullable<FakeServiceOptions["index"]>;
   private stringsCalls = 0;
@@ -641,6 +649,12 @@ export class FakeService {
     const path = url.replace(/^https?:\/\/[^/]+/, "");
 
     if (path === "/api/uv/health") return this.json({ ok: true, version: "0.1.0", engine: "aaafb2bc" });
+
+    // ---- diff de versions (G14) : docs/CONTRACT-diff.md ----
+    if (path.startsWith("/api/uv/diff")) {
+      const response = this.diff.handle(method, path, init?.body ? JSON.parse(String(init.body)) : {});
+      if (response) return response;
+    }
 
     // ---- scripts Ghidra (G12) : docs/CONTRACT-scripts.md ----
     if (path.startsWith("/api/uv/scripts")) {
