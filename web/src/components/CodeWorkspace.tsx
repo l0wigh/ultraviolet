@@ -40,7 +40,7 @@ import { readArrowsPreference, writeArrowsPreference } from "../lib/asm-arrows-p
 import { AsmGraph } from "./AsmGraph";
 import { buildCfg } from "../lib/cfg";
 import { CallsWindow } from "./CallsWindow";
-import { followIntoView } from "../lib/follow";
+import { followIntoView, followRowIntoView } from "../lib/follow";
 import { editorTargetKind, editorTitle } from "../lib/editor-target";
 import { EditorModal } from "./EditorModal";
 import { InlineEditor } from "./InlineEditor";
@@ -760,11 +760,36 @@ export function CodeWorkspace({
     return true;
   });
 
+  /**
+   * Clic dans le C (split) : le volet ASM suit comme le C suit l'ASM (centrage seulement si la
+   * ligne sort de la vue). `asmFollow` compte les clics : un second clic sur la **même**
+   * instruction, après un défilement manuel de l'ASM, doit encore ramener la vue.
+   */
+  const [asmFollow, setAsmFollow] = useState(0);
+  const followFromC = useRef(false);
+  const selectFromC = useCallback((address: string) => {
+    followFromC.current = true;
+    setSelected(address);
+    setAsmFollow((count) => count + 1);
+  }, []);
+
   useEffect(() => {
     if (visualSelected < 0) return;
-    scrollVisualIntoView(visualSelected);
+    // un clic du C est géré (centré) par l'effet ci-dessous
+    if (!followFromC.current) scrollVisualIntoView(visualSelected);
     scroller.current?.focus({ preventScroll: true });
   }, [scrollVisualIntoView, visualSelected]);
+
+  useEffect(() => {
+    if (asmFollow === 0) return;
+    followFromC.current = false;
+    if (!split || graph || visualSelected < 0) return;
+    const nodes = [...document.querySelectorAll<HTMLElement>("[data-asm-scroller]")];
+    for (const element of nodes.length > 0 ? nodes : scroller.current ? [scroller.current] : []) {
+      followRowIntoView(element, visualSelected, ROW_HEIGHT);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement à chaque clic du C
+  }, [asmFollow]);
 
   /** Ligne C correspondant à une adresse (donnée par le service, aucune analyse). */
   const cLineFor = useCallback(
@@ -2152,7 +2177,7 @@ export function CodeWorkspace({
                       {links.length > 0 ? (
                         <button
                           type="button"
-                          onClick={() => setSelected(links[0])}
+                          onClick={() => selectFromC(links[0])}
                           className="w-full text-left"
                         >
                           {renderCodeLine(text, line)}
@@ -2205,6 +2230,7 @@ export function CodeWorkspace({
                 selected={selected}
                 focusAddress={emuPc ?? selected}
                 followStop={stopKey}
+                followTick={asmFollow}
                 takenEdge={takenEdge}
                 onSelect={setSelected}
               />
