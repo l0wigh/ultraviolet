@@ -76,7 +76,7 @@ export function applyNumberFormats(
 }
 
 /**
- * Pour le C Rizin, rendu en nœuds React : même règle, à partir de l'adresse
+ * Pour le C du décompilateur, rendu en nœuds React : même règle, à partir de l'adresse
  * d'instruction liée à la ligne (`lines[].addresses`).
  */
 export function renderCLiteral(

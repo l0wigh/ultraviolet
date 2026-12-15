@@ -1,9 +1,8 @@
 /**
  * Barre de commandes, en bas de l'espace de travail.
  *
- * Un seul point d'entrée (`POST /api/uv/command`) pour les deux modes : `uv`
- * (commun aux trois moteurs) et `rizin` (brut, sous liste blanche du service).
- * Toute sortie (uv> et rz>, erreurs comprises) et l'aide s'affichent dans un
+ * Un seul point d'entrée (`POST /api/uv/command`) : le prompt `uv>`.
+ * Toute sortie (erreurs comprises) et l'aide s'affichent dans un
  * seul popup flottant au-dessus du dock ; le dock ne garde qu'une ligne d'état
  * courte (clic = rouvre le dernier résultat). L'historique des lignes saisies
  * (↑/↓) est mémorisé par projet.
@@ -14,22 +13,16 @@ import type {
   CommandCompletion,
   CommandHelp,
   CommandHelpEntry,
-  CommandMode,
   CommandResult,
-  Engine,
   FunctionSummary,
-  RzHelpEntry,
 } from "../api/types";
 import { searchFunctions } from "../lib/fuzzy";
 import { service } from "../api/service";
-import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 
 /** Clé de mémorisation du panneau ouvert/plie. */
 /** Replié par défaut : nouvelle clé (« true » = déplié), l'ancienne valeur n'est pas reprise. */
 /** Clé d'historique, suffixée par projet. */
 export const commandHistoryKey = (projectId: string): string => `uv.commandHistory.${projectId}`;
-/** Mode du dock (`uv` ou `rz`), mémorisé par projet Rizin. */
-export const commandModeKey = (projectId: string): string => `uv.commandMode.${projectId}`;
 /** Debounce de la complétion pendant la frappe. */
 export const COMPLETION_DEBOUNCE_MS = 120;
 /** 200 entrées au maximum, la plus récente en dernier. */
@@ -37,17 +30,13 @@ export const HISTORY_LIMIT = 200;
 
 export interface CommandBarProps {
   projectId: string;
-  /** Moteur du projet : filtre l'aide (`entry.engines`). Ce que le moteur sait faire vient de `capabilities`. */
-  engine: Engine;
-  /** `rz>` et `Ctrl+.` n'existent que si la table accorde `command/rz` ; absent : rien n'est masqué. */
-  capabilities?: CapabilityGate;
   /** Fonctions connues, pour la complétion du 2ᵉ argument. */
   functions?: FunctionSummary[];
   /**
    * Exécute une ligne : le parent applique les effets (`navigate`,
    * `functionsChanged`, `reload`, `edit`) et renvoie la réponse du service.
    */
-  onRun: (line: string, mode: CommandMode) => Promise<CommandResult>;
+  onRun: (line: string) => Promise<CommandResult>;
   /** Reçoit le focus demandé par la touche `:` (ou un clic sur l'invite). */
   focusSignal?: number;
   /** Rend le focus à la vue (Échap, ou barre pliée). */
@@ -74,22 +63,11 @@ export interface CommandStatus {
   neutral?: boolean;
 }
 
-/** Dernière sortie (uv> ou rz>) montrée dans le popup. */
+/** Dernière sortie montrée dans le popup. */
 interface OutputEntry {
-  prompt: "uv" | "rz";
   line: string;
   output: string;
   error: boolean;
-  truncated: boolean;
-}
-
-function readMode(projectId: string, rzAvailable: boolean): CommandMode {
-  if (!rzAvailable) return "uv";
-  try {
-    return window.localStorage.getItem(commandModeKey(projectId)) === "rz" ? "rz" : "uv";
-  } catch {
-    return "uv";
-  }
 }
 
 /** Commandes fréquentes : la puce préremplit le champ, sans l'exécuter. */
@@ -97,8 +75,6 @@ export const COMMAND_CHIPS = ["g", "x", "help"] as const;
 
 export function CommandBar({
   projectId,
-  engine,
-  capabilities = PERMISSIVE_GATE,
   functions = [],
   onRun,
   focusSignal = 0,
@@ -111,12 +87,9 @@ export function CommandBar({
 }: CommandBarProps) {
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
-  // `rz>` n'existe que si le moteur du projet l'accorde (rizin) : ailleurs le dock reste en `uv>`
-  const rzAvailable = capabilities.can("command", "rz");
-  const [storedMode, setStoredMode] = useState<CommandMode>(() => readMode(projectId, rzAvailable));
   /** Popup flottant : aide cliquable ou dernière sortie. */
   const [drawer, setDrawer] = useState<"help" | "output" | null>(null);
-  const [rzEntry, setRzEntry] = useState<OutputEntry | null>(null);
+  const [outputEntry, setOutputEntry] = useState<OutputEntry | null>(null);
   /** Ligne d'état courte à droite du champ (« stdout », ou erreur en rouge). */
   const [status, setStatus] = useState<CommandStatus | null>(null);
   const [copied, setCopied] = useState(false);
@@ -124,9 +97,7 @@ export function CommandBar({
   const helpButtonRef = useRef<HTMLButtonElement | null>(null);
   const statusButtonRef = useRef<HTMLButtonElement | null>(null);
   const drawerId = useId();
-  const mode: CommandMode = rzAvailable ? storedMode : "uv";
   const [help, setHelp] = useState<CommandHelpEntry[] | null>(null);
-  const [rzList, setRzList] = useState<RzHelpEntry[]>([]);
   const [history, setHistory] = useState<string[]>(() => readHistory(projectId));
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   /** Popup d'autocomplétion de `/command/complete` (null = fermé). */
@@ -142,23 +113,10 @@ export function CommandBar({
   useEffect(() => {
     setHistory(readHistory(projectId));
     setHistoryIndex(null);
-    setStoredMode(readMode(projectId, rzAvailable));
     setDrawer(null);
-    setRzEntry(null);
+    setOutputEntry(null);
     setStatus(null);
-  }, [projectId, rzAvailable]);
-
-  const changeMode = useCallback(
-    (next: CommandMode) => {
-      setStoredMode(next);
-      try {
-        window.localStorage.setItem(commandModeKey(projectId), next);
-      } catch {
-        // quota plein : le mode vaut pour la session
-      }
-    },
-    [projectId],
-  );
+  }, [projectId]);
 
   // `:` (Workspace) : on donne le focus au champ.
   useEffect(() => {
@@ -174,7 +132,6 @@ export function CommandBar({
       .then((payload) => {
         if (cancelled) return;
         setHelp(payload.commands ?? []);
-        setRzList(payload.rizin ?? []);
       })
       .catch(() => {
         if (!cancelled) setHelp([]);
@@ -184,7 +141,7 @@ export function CommandBar({
     };
   }, [loadHelp]);
 
-  const prompt = mode === "uv" ? "uv" : "rz";
+  const prompt = "uv";
   const items = completion?.items ?? [];
   const popupOpen = items.length > 0;
   const currentHelp = completion?.current ?? null;
@@ -196,9 +153,7 @@ export function CommandBar({
    * annulée. Un échec ne montre rien et ne bloque jamais la saisie.
    */
   useEffect(() => {
-    const segment = mode === "rizin" ? (input.split(";").pop() ?? "") : input;
-    // `rz>` : liste blanche courte, l'aide du tiroir suffit (pas de complétion native)
-    if (mode === "rz" || segment.trim().length === 0) {
+    if (input.trim().length === 0) {
       setCompletion(null);
       setCompletionIndex(null);
       return;
@@ -206,7 +161,7 @@ export function CommandBar({
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       service
-        .completeCommand(segment, mode, controller.signal)
+        .completeCommand(input, controller.signal)
         .then((payload) => {
           if (controller.signal.aborted) return;
           setCompletion(payload);
@@ -223,7 +178,7 @@ export function CommandBar({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [input, mode]);
+  }, [input]);
 
   // l'entrée sélectionnée reste visible dans le popup (8 lignes max)
   useEffect(() => {
@@ -236,17 +191,12 @@ export function CommandBar({
   /** Insère `insert` à la place du dernier mot en cours de frappe. */
   const applyInsert = useCallback((insert: string) => {
     setInput((current) => {
-      // en mode rizin, on ne remplace que le segment après le dernier `;`
-      const cut = mode === "rizin" ? current.lastIndexOf(";") + 1 : 0;
-      const head = current.slice(0, cut);
-      const tail = current.slice(cut);
-      const replaced = tail.replace(/\S*$/, insert);
-      return `${head}${replaced}`;
+      return current.replace(/\S*$/, insert);
     });
     setCompletion(null);
     setCompletionIndex(null);
     inputRef.current?.focus();
-  }, [mode]);
+  }, []);
 
   const run = useCallback(
     async (raw: string) => {
@@ -263,15 +213,8 @@ export function CommandBar({
       setStatus(null);
       setCopied(false);
       try {
-        const reply = await onRun(line, mode);
+        const reply = await onRun(line);
         const output = reply.output ?? "";
-        if (mode === "rz") {
-          // `rz>` : toute sortie va dans le popup (stdout en monospace)
-          setRzEntry({ prompt: "rz", line, output, error: false, truncated: reply.truncated === true });
-          setDrawer("output");
-          setStatus({ text: "stdout", error: false });
-          return;
-        }
         // `goto` qui sélectionne une instruction : la vue a pris le focus, on ne
         // le reprend pas (règle C1 inchangée pour toutes les autres commandes)
         movedFocus = Boolean(reply.effects?.navigateAddress);
@@ -284,7 +227,7 @@ export function CommandBar({
           reply.runId != null;
         const text = output.trim();
         if (text.length > 0 && (!acted || text.includes("\n"))) {
-          setRzEntry({ prompt: "uv", line, output, error: false, truncated: false });
+          setOutputEntry({ line, output, error: false });
           setDrawer("output");
           setStatus({ text: "stdout", error: false });
         } else {
@@ -295,7 +238,7 @@ export function CommandBar({
       } catch (cause) {
         // `403 forbidden-command`, `400 invalid-command`, `422` : message du service
         const message = cause instanceof Error ? cause.message : String(cause);
-        setRzEntry({ prompt, line, output: message, error: true, truncated: false });
+        setOutputEntry({ line, output: message, error: true });
         setDrawer("output");
         setStatus({ text: message.split("\n")[0] ?? "error", error: true });
       } finally {
@@ -309,7 +252,7 @@ export function CommandBar({
         if (!movedFocus && !inPane) inputRef.current?.focus();
       }
     },
-    [mode, onRun, projectId, prompt],
+    [onRun, projectId],
   );
 
   /** Complétion : 1ᵉʳ mot = commande, 2ᵉ = nom de fonction. */
@@ -318,7 +261,7 @@ export function CommandBar({
     const parts = text.split(/\s+/);
     if (parts.length <= 1) {
       const prefix = (parts[0] ?? "").toLowerCase();
-      const names = (help ?? []).filter((entry) => entry.engines.includes(engine));
+      const names = (help ?? []);
       const match = names
         .flatMap((entry) => [entry.name, ...entry.aliases])
         .filter((name) => name.startsWith(prefix))
@@ -331,7 +274,7 @@ export function CommandBar({
     const prefix = parts[parts.length - 1] ?? "";
     const match = searchFunctions(functions, prefix, 1)[0];
     if (match) setInput([...parts.slice(0, -1), match.name].join(" "));
-  }, [engine, functions, help, input]);
+  }, [functions, help, input]);
 
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -398,18 +341,6 @@ export function CommandBar({
     [applyInsert, complete, completionIndex, history, historyIndex, input, items, onReleaseFocus, popupOpen, run],
   );
 
-  // `Ctrl+.` bascule uv ↔ rizin, et seulement pour un projet rizin.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key !== ".") return;
-      if (!rzAvailable) return;
-      event.preventDefault();
-      changeMode(mode === "rz" ? "uv" : "rz");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [changeMode, mode, rzAvailable]);
-
   const closeDrawer = useCallback(() => {
     setDrawer(null);
     setCopied(false);
@@ -459,7 +390,7 @@ export function CommandBar({
   }, []);
 
   const copyOutput = useCallback(() => {
-    const text = rzEntry?.output ?? "";
+    const text = outputEntry?.output ?? "";
     const done = () => {
       setCopied(true);
     };
@@ -468,39 +399,30 @@ export function CommandBar({
     } else {
       done();
     }
-  }, [rzEntry]);
-
-  const helpRows = useMemo(
-    () => (help ?? []).filter((entry) => entry.engines.includes(engine)),
-    [engine, help],
-  );
+  }, [outputEntry]);
 
   const helpList = useMemo(
     () =>
-      mode === "rz"
-        ? rzList.map((entry) => ({ key: entry.name, usage: entry.usage, note: entry.description ?? "", fill: `${entry.name} ` }))
-        : helpRows.map((entry) => ({
-            key: entry.name,
-            usage: entry.usage,
-            note: [entry.aliases.length > 0 ? `alias ${entry.aliases.join(", ")}` : "", entry.description ?? ""].filter(Boolean).join(" · "),
-            fill: `${entry.name} `,
-          })),
-    [helpRows, mode, rzList],
+      (help ?? []).map((entry) => ({
+        key: entry.name,
+        usage: entry.usage,
+        note: [entry.aliases.length > 0 ? `alias ${entry.aliases.join(", ")}` : "", entry.description ?? ""].filter(Boolean).join(" · "),
+        fill: `${entry.name} `,
+      })),
+    [help],
   );
-  const outputLines = useMemo(() => (rzEntry?.output ? rzEntry.output.replace(/\n$/, "").split("\n").length : 0), [rzEntry]);
+  const outputLines = useMemo(() => (outputEntry?.output ? outputEntry.output.replace(/\n$/, "").split("\n").length : 0), [outputEntry]);
   // un résultat posté par l'espace de travail (touches P/U/C/A) remplace l'état de la barre
   useEffect(() => {
     if (result) setStatus(null);
   }, [result]);
   const activeStatus = scriptStatus ? null : status;
   const shownResult = scriptStatus ?? status ?? result;
-  const toggleMode = () => changeMode(mode === "rz" ? "uv" : "rz");
 
   return (
     <section
       aria-label="Command bar"
       data-command-bar=""
-      data-command-mode={mode}
       className="relative shrink-0"
     >
       {drawer && typeof document !== "undefined"
@@ -517,18 +439,15 @@ export function CommandBar({
               <div className="flex h-[34px] shrink-0 items-center justify-between gap-2 border-b border-border bg-island-head px-3 text-[calc(11.5px*var(--uv-ui-scale))]">
                 <span className="flex min-w-0 items-center gap-2 font-mono font-semibold text-soft-quartz">
                   <span className="truncate">
-                    {drawer === "help" ? `${prompt}> help` : `${rzEntry?.prompt ?? prompt}> ${rzEntry?.line ?? ""}`}
+                    {drawer === "help" ? `${prompt}> help` : `${prompt}> ${outputEntry?.line ?? ""}`}
                   </span>
                   <span className="shrink-0 font-normal text-dim-fog">
                     {drawer === "help"
                       ? `${helpList.length} commands`
-                      : rzEntry?.error
+                      : outputEntry?.error
                         ? "error"
                         : `stdout · ${outputLines} line${outputLines === 1 ? "" : "s"}`}
                   </span>
-                  {drawer === "output" && rzEntry?.truncated ? (
-                    <span data-rz-truncated="" className="shrink-0 font-normal text-patch-amber">output truncated at 256 KiB</span>
-                  ) : null}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   {drawer === "output" ? (
@@ -576,28 +495,25 @@ export function CommandBar({
                 </div>
               ) : (
                 <pre
-                  data-rz-output=""
+                  data-command-output=""
                   aria-live="polite"
                   tabIndex={0}
                   className={[
                     "m-0 min-h-0 flex-1 overflow-auto px-3 py-[10px] font-mono text-[calc(11.5px*var(--uv-ui-scale))] leading-[19px]",
-                    rzEntry?.error ? "whitespace-pre-wrap break-words text-danger" : "whitespace-pre text-soft-quartz",
+                    outputEntry?.error ? "whitespace-pre-wrap break-words text-danger" : "whitespace-pre text-soft-quartz",
                   ].join(" ")}
                 >
-                  {rzEntry?.output === "" ? "(no output)" : rzEntry?.output}
+                  {outputEntry?.output === "" ? "(no output)" : outputEntry?.output}
                 </pre>
               )}
               <div className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-border px-3 text-[calc(10.5px*var(--uv-ui-scale))] text-dim-fog">
                 <span className="truncate">
                   {drawer === "help"
                     ? "Click any row to prefill, nothing runs"
-                    : rzEntry?.error
+                    : outputEntry?.error
                       ? "Command refused or failed"
-                      : rzEntry?.prompt === "rz"
-                        ? "Whitelisted rizin stdout · 256 KiB max"
-                        : "uv> command output"}
+                      : "uv> command output"}
                 </span>
-                {rzAvailable ? <span className="shrink-0">Ctrl+. switches uv&gt; / rz&gt;</span> : null}
               </div>
             </section>,
             document.body,
@@ -605,26 +521,11 @@ export function CommandBar({
         : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 min-[1100px]:flex-nowrap">
         <div className="flex min-w-0 flex-1 basis-[420px] items-center gap-2" data-dock-command="">
-          {rzAvailable ? (
-            <button
-              type="button"
-              aria-label={`Command mode: ${prompt}. Switch to ${mode === "rz" ? "uv" : "rz"} (Ctrl+.)`}
-              title="Ctrl+. switches uv> and rz>"
-              onClick={toggleMode}
-              className={[
-                "shrink-0 rounded-full border px-2 font-mono text-[calc(12px*var(--uv-ui-scale))] hover:text-soft-quartz",
-                mode === "rz" ? "border-horizon-glow text-soft-quartz" : "border-glass-white-10 text-lilac-beam",
-              ].join(" ")}
-            >
-              {prompt}&gt;
-            </button>
-          ) : (
-            <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam">{prompt}&gt;</span>
-          )}
+          <span className="shrink-0 font-mono text-[calc(12px*var(--uv-ui-scale))] text-lilac-beam">{prompt}&gt;</span>
           <button
             ref={helpButtonRef}
             type="button"
-            aria-label={`Help: ${mode === "rz" ? "rz" : "uv"} commands`}
+            aria-label="Help: uv commands"
             aria-haspopup="dialog"
             aria-expanded={drawer === "help"}
             aria-controls={drawer === "help" ? drawerId : undefined}
@@ -642,13 +543,7 @@ export function CommandBar({
           <input
             ref={inputRef}
             aria-label="Command line"
-            placeholder={
-              mode === "rz"
-                ? "Read-only rizin command, e.g. px 32 @ 0x401000"
-                : help
-                  ? "Type a command (help for the list)"
-                  : "Loading commands…"
-            }
+            placeholder={help ? "Type a command (help for the list)" : "Loading commands…"}
             value={input}
             readOnly={isRunning}
             aria-busy={isRunning}
@@ -665,8 +560,8 @@ export function CommandBar({
                 ref={statusButtonRef}
                 type="button"
                 data-command-result={shownResult.error ? "error" : "ok"}
-                title={activeStatus && rzEntry ? `${shownResult.text} — click to reopen the last output` : shownResult.text}
-                disabled={!(activeStatus && rzEntry)}
+                title={activeStatus && outputEntry ? `${shownResult.text} — click to reopen the last output` : shownResult.text}
+                disabled={!(activeStatus && outputEntry)}
                 onClick={() => setDrawer("output")}
                 className={[
                   "min-w-0 truncate text-[calc(11px*var(--uv-ui-scale))] enabled:hover:underline",
@@ -678,8 +573,7 @@ export function CommandBar({
               </button>
             ) : null}
           </span>
-          {mode === "uv"
-            ? COMMAND_CHIPS.map((chip) => (
+          {COMMAND_CHIPS.map((chip) => (
                 <button
                   key={chip}
                   type="button"
@@ -693,8 +587,7 @@ export function CommandBar({
                 >
                   {chip}
                 </button>
-              ))
-            : null}
+              ))}
           {isRunning ? (
             <span role="status" className="text-[calc(11px*var(--uv-ui-scale))] text-lilac-beam">
               Running…

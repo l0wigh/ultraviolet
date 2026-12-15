@@ -6,14 +6,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ghidraSymbols, notifySymbolsChanged } from "../api/ghidra-symbols";
-import type { Engine } from "../api/types";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 import { flashRow, useBookmarkShortcut, type BookmarkTarget } from "../lib/use-bookmark-shortcut";
 import { normalizeAddress, useBookmarks } from "../lib/use-bookmarks";
 import { BookmarkPopover, type BookmarkDraft } from "./BookmarkPopover";
 
 interface Props {
-  engine?: Engine;
   capabilities?: CapabilityGate;
   /** Change à chaque projet/epoch. */
   epochToken?: string | number;
@@ -28,8 +26,8 @@ interface Open {
 
 const errorText = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
-export function BookmarkQuickAdd({ engine = "rizin", capabilities = PERMISSIVE_GATE, epochToken = 0 }: Props) {
-  const enabled = engine === "ghidra" && capabilities.can("symbols", "bookmark-add");
+export function BookmarkQuickAdd({ capabilities = PERMISSIVE_GATE, epochToken = 0 }: Props) {
+  const enabled = capabilities.can("symbols", "bookmark-add");
   const { byAddress } = useBookmarks(enabled, epochToken);
   const [open, setOpen] = useState<Open | null>(null);
   const [saving, setSaving] = useState(false);

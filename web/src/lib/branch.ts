@@ -1,12 +1,12 @@
 /**
- * Modèle de ligne ASM commun aux trois moteurs : type de saut et cible.
+ * Modèle de ligne ASM : type de saut et cible.
  *
- * rizin et ghidra fournissent `kind`/`target` (`RzInstruction`) ; le PTML ne
+ * Le service fournit `kind`/`target` (`CodeInstruction`) ; le PTML ne
  * donne que le texte et la référence PTML, d'où la dérivation par mnémonique.
  * Les bibliothèques des blocs V2 (flèches) et V3 (blocs) travaillent sur ce
  * modèle, jamais sur les deux formats natifs.
  */
-import type { RzInstruction } from "../api/types";
+import type { CodeInstruction } from "../api/types";
 import { lastAddressIn, normalizeAddress } from "./disasm";
 
 export type BranchKind = "call" | "jump" | "cjump" | "ret" | "other";
@@ -32,17 +32,17 @@ export function branchKindOf(mnemonic: string): BranchKind {
   return "other";
 }
 
-/** Ce que l'adaptateur lit d'une instruction rizin/ghidra (le reste est ignoré). */
-interface RzLineInput {
+/** Ce que l'adaptateur lit d'une instruction du service (le reste est ignoré). */
+interface CodeLineInput {
   address: string;
   mnemonic?: string;
-  kind?: RzInstruction["kind"];
+  kind?: CodeInstruction["kind"];
   target?: string | null;
   targetFunction?: string | null;
 }
 
-/** Adaptateur rizin / ghidra : `kind` et `target` sont déjà fournis par le service. */
-export function fromRzInstruction<T extends RzLineInput>(instruction: T): AsmLine {
+/** Adaptateur : `kind` et `target` sont déjà fournis par le service. */
+export function fromCodeInstruction<T extends CodeLineInput>(instruction: T): AsmLine {
   return {
     address: instruction.address.toLowerCase(),
     mnemonic: (instruction.mnemonic ?? "").toLowerCase(),

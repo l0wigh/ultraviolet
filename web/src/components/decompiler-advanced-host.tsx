@@ -1,6 +1,6 @@
 /**
  * Raccord G8 de la vue C Ghidra : menus variable / appel, slice (`Shift+S`) avec barre et surlignage.
- * Tout le code neuf vit ici ; `RizinWorkspace` n'en garde que des appels (même découpage que
+ * Tout le code neuf vit ici ; `CodeWorkspace` n'en garde que des appels (même découpage que
  * `function-panel-host.tsx`).
  *
  * - variable (`/function/<id>/local/<nom>`) : Split out as new variable, Merge variables…, Slice forward / backward ;
@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ghidraDecompiler, type SliceDirection } from "../api/ghidra-decompiler";
 import { notifyFunctionChanged } from "../api/ghidra-function";
-import type { RzDecompile, RzSpan } from "../api/types";
+import type { CodeDecompile, CodeSpan } from "../api/types";
 import type { CapabilityGate } from "../lib/capabilities";
 import { clearSliceHighlight, rangesForTokens, setSliceHighlight } from "../lib/slice-highlight";
 import { CallOverridePopover } from "./CallOverridePopover";
@@ -22,7 +22,7 @@ import { MergeVariablePicker } from "./MergeVariablePicker";
 import { SliceBar } from "./SliceBar";
 
 /** Un équate nommé (`c.constant`) porte aussi une cible `/local/` : seuls les jetons variable / paramètre sont des variables. */
-const isVariableToken = (span: RzSpan): boolean => span.token === "c.variable" || span.token === "c.function_parameter";
+const isVariableToken = (span: CodeSpan): boolean => span.token === "c.variable" || span.token === "c.function_parameter";
 
 /** `/function/<id>/local/<nom>` ou `/function/<id>/param/<n>` : la variable que vise un jeton. */
 export function variableOf(target: string | undefined): { kind: "local" | "param"; name: string } | null {
@@ -31,12 +31,12 @@ export function variableOf(target: string | undefined): { kind: "local" | "param
 }
 
 /** Texte affiché d'un span (positions du service sur la ligne de C). */
-export function spanText(code: string, span: RzSpan): string {
+export function spanText(code: string, span: CodeSpan): string {
   return code.split("\n")[span.line]?.slice(span.start, span.end) ?? "";
 }
 
 /** Noms des variables locales de la fonction, sans doublon, dans l'ordre d'apparition. */
-export function localVariableNames(spans: readonly RzSpan[]): string[] {
+export function localVariableNames(spans: readonly CodeSpan[]): string[] {
   const names: string[] = [];
   for (const span of spans) {
     if (span.token !== "c.variable") continue; // une constante nommée par un equate porte aussi une cible /local/
@@ -47,7 +47,7 @@ export function localVariableNames(spans: readonly RzSpan[]): string[] {
 }
 
 /** Un appel : jeton fonction vers une autre fonction, sur une ligne qui porte l'adresse de l'instruction. */
-export function callSiteAddress(decompiled: RzDecompile, span: RzSpan): string | null {
+export function callSiteAddress(decompiled: CodeDecompile, span: CodeSpan): string | null {
   const isFunction = span.token === "c.function" || span.kind === "function";
   if (!isFunction || !span.target?.startsWith("/function/") || span.line === 0) return null;
   return decompiled.lines[span.line]?.addresses[0] ?? null;
@@ -55,7 +55,7 @@ export function callSiteAddress(decompiled: RzDecompile, span: RzSpan): string |
 
 export interface DecompilerAdvancedOptions {
   functionId: string;
-  decompiled: RzDecompile | null;
+  decompiled: CodeDecompile | null;
   capabilities: CapabilityGate;
   /** Seul le moteur Ghidra expose ces actions. */
   ghidra: boolean;
@@ -105,7 +105,7 @@ export function useDecompilerAdvanced(options: DecompilerAdvancedOptions): Decom
 
   const spans = decompiled?.spans;
   const byId = useMemo(() => {
-    const map = new Map<string, RzSpan>();
+    const map = new Map<string, CodeSpan>();
     for (const span of spans ?? []) if (span.id) map.set(span.id, span);
     return map;
   }, [spans]);
@@ -136,7 +136,7 @@ export function useDecompilerAdvanced(options: DecompilerAdvancedOptions): Decom
   useEffect(() => clearSliceHighlight, []);
 
   const runSlice = useCallback(
-    async (span: RzSpan, direction: SliceDirection) => {
+    async (span: CodeSpan, direction: SliceDirection) => {
       if (!span.id || !decompiled) return;
       const tokenId = span.id;
       const name = spanText(decompiled.code, span);
@@ -164,7 +164,7 @@ export function useDecompilerAdvanced(options: DecompilerAdvancedOptions): Decom
   );
 
   /** Variable ciblée par `Shift+S` : survolée, sinon sélectionnée. */
-  const slicedSpan = useCallback((): RzSpan | null => {
+  const slicedSpan = useCallback((): CodeSpan | null => {
     const hover = hovered.current ? byId.get(hovered.current) : undefined;
     if (hover && isVariableToken(hover) && variableOf(hover.target)) return hover;
     if (selectedSpan && variableOf(selectedSpan)) return (spans ?? []).find((span) => span.target === selectedSpan && span.id) ?? null;

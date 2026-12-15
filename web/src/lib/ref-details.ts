@@ -5,8 +5,7 @@
  *  - `GET /index/names`     → genre du symbole à cette adresse (global, import…) ;
  *  - `GET /index/segments`  → section et décalage dans le fichier (« Show in Hex ») ;
  *  - `GET /xrefs/address`   → références croisées vers l'adresse ;
- *  - `GET /edits/current?target=/global/<addr>` → type d'une globale (Ghidra seulement,
- *    Rizin répond 422 : le champ est alors absent).
+ *  - `GET /edits/current?target=/global/<addr>` → type d'une globale (le champ est absent si le service refuse).
  *
  * Une source qui échoue ne casse rien : son champ reste `null` et le popover
  * le masque. Aucune valeur n'est inventée.

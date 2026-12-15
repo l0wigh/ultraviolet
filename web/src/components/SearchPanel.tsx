@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SEARCH_MODES } from "../api/ghidra-search";
 import type { IndexSource } from "../api/indexSource";
-import type { Engine, SearchHit } from "../api/types";
+import type { SearchHit } from "../api/types";
 import { PERMISSIVE_GATE, type CapabilityGate } from "../lib/capabilities";
 import { highlightParts } from "../lib/fuzzy";
 import { useIndex } from "../lib/useIndex";
@@ -11,12 +11,11 @@ interface Props {
   index: IndexSource;
   /** Change à chaque epoch : relance la recherche après une édition. */
   epochToken: string | number;
-  /** Recherche historique (Rizin) : ouvre la fonction du résultat. */
+  /** Recherche historique : ouvre la fonction du résultat. */
   onOpenHit: (hit: SearchHit) => void;
   onClose: () => void;
   /** Projet courant : clé de l'historique des recherches (Ghidra). */
   projectId?: string;
-  engine?: Engine;
   /** Famille `search` : les modes que le moteur accorde. */
   capabilities?: CapabilityGate;
   /** Résultat « C » d'une fonction connue (Ghidra). */
@@ -26,11 +25,11 @@ interface Props {
 }
 
 /**
- * Panneau Search (`Ctrl+Shift+F`). Projet Ghidra dont la table accorde au moins un mode de la
- * famille `search` : panneau à 5 modes (`GhidraSearchPanel`). Sinon (Rizin) : recherche historique.
+ * Panneau Search (`Ctrl+Shift+F`). Projet dont la table accorde au moins un mode de la
+ * famille `search` : panneau à 5 modes (`GhidraSearchPanel`). Sinon : recherche historique.
  */
-export function SearchPanel({ capabilities = PERMISSIVE_GATE, engine, projectId, onSelectFunction, onGotoAddress, ...legacy }: Props) {
-  if (engine === "ghidra" && projectId !== undefined && SEARCH_MODES.some((mode) => capabilities.can("search", mode))) {
+export function SearchPanel({ capabilities = PERMISSIVE_GATE, projectId, onSelectFunction, onGotoAddress, ...legacy }: Props) {
+  if (projectId !== undefined && SEARCH_MODES.some((mode) => capabilities.can("search", mode))) {
     return (
       <GhidraSearchPanel
         projectId={projectId}
@@ -45,7 +44,7 @@ export function SearchPanel({ capabilities = PERMISSIVE_GATE, engine, projectId,
 }
 
 /**
- * Recherche dans le code (comportement historique, Rizin) : résultats groupés par fonction,
+ * Recherche dans le code (comportement historique) : résultats groupés par fonction,
  * terme surligné dans l'extrait, `Indexing… N / M functions` pendant la
  * construction de l'index, `Showing first N results` quand le service tronque.
  */

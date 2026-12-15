@@ -18,16 +18,15 @@ export interface DecompileProgress {
 /**
  * Progression de la décompilation à la demande (`decompiled` dans `index/status`).
  *
- * Rend `null` hors moteur ghidra, quand le service n'envoie pas `decompiled`
- * (rizin, anciens modèles) et une fois `done === total`. L'interrogation
+ * Rend `null` quand le service n'envoie pas `decompiled`
+ * (anciens modèles) et une fois `done === total`. L'interrogation
  * s'arrête dès que c'est fini, au démontage et au changement de projet.
  */
-export function useDecompileProgress(projectId: string, engine: string): DecompileProgress | null {
+export function useDecompileProgress(projectId: string): DecompileProgress | null {
   const [progress, setProgress] = useState<DecompileProgress | null>(null);
 
   useEffect(() => {
     setProgress(null);
-    if (engine !== "ghidra") return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -59,7 +58,7 @@ export function useDecompileProgress(projectId: string, engine: string): Decompi
       controller.abort();
       if (timer !== null) clearTimeout(timer);
     };
-  }, [projectId, engine]);
+  }, [projectId]);
 
   return progress;
 }

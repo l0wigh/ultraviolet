@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { isDefaultStubName, isHiddenRelay, relaySuffix } from "../lib/relays";
 import type {
   AddressRef,
-  Engine,
   ExportEntry,
   FunctionSummary,
   ImportEntry,
@@ -96,8 +95,6 @@ function refCountLabel(count: number | undefined): string {
 interface Props {
   /** Ce que le moteur sait faire (`docs/CONTRACT-capabilities.md`) ; absent : rien n'est masqué. */
   capabilities?: CapabilityGate;
-  /** Moteur du projet : en Rizin, imports/names/exports/segments sont indisponibles. */
-  engine?: Engine;
   functions: FunctionSummary[];
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -180,14 +177,13 @@ export function SidePanel({
   exportDifHref,
   loadingFunctions,
   errorFunctions,
-  engine = "rizin",
   onOpenType,
   onGoToAddress,
 }: Props) {
   const [tab, setTab] = useState<SideTab>("functions");
-  const typesEnabled = engine === "ghidra" && capabilities.can("type", "list");
-  const bookmarksEnabled = engine === "ghidra" && capabilities.can("symbols", "bookmarks");
-  const treeEnabled = engine === "ghidra" && capabilities.can("symbols", "tree");
+  const typesEnabled = capabilities.can("type", "list");
+  const bookmarksEnabled = capabilities.can("symbols", "bookmarks");
+  const treeEnabled = capabilities.can("symbols", "tree");
   const tabs = bookmarksEnabled ? [...(typesEnabled ? SIDE_TABS_WITH_TYPES : SIDE_TABS), BOOKMARKS_TAB] : typesEnabled ? SIDE_TABS_WITH_TYPES : SIDE_TABS;
   const [typesCount, setTypesCount] = useState<number | null>(null);
   const [bookmarksCount, setBookmarksCount] = useState<number | null>(null);
@@ -473,7 +469,6 @@ export function SidePanel({
       </div>
 
       {tab === "functions" || tab === "names" ? (
-        engine !== "rizin" ? (
   <label className="flex min-w-0 items-center gap-1 border-b border-glass-white-10 px-2 py-1 text-[calc(10px*var(--uv-ui-scale))] text-dim-fog">
             <input
               type="checkbox"
@@ -491,7 +486,6 @@ export function SidePanel({
             />
             Show PLT stubs
           </label>
-        ) : null
       ) : null}
 
       {tab === "types" ? <TypesPanel epochToken={epochToken} capabilities={capabilities} onOpenType={(path) => onOpenType?.(path)} onCount={setTypesCount} /> : null}

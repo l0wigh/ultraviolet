@@ -106,7 +106,7 @@ export function actionFamily(action: string, target: string): string {
     default:
       break;
   }
-  if (/^\/rz-var\//.test(target) || /\/(local|param|return)(\/|$)/.test(target)) return "local-variable";
+  if (/\/(local|param|return)(\/|$)/.test(target)) return "local-variable";
   if (/^\/global\//.test(target)) return "global";
   if (/^\/segment\//.test(target)) return "segment";
   if (/^\/address\//.test(target)) return "address";

@@ -33,19 +33,18 @@ import type { Patch } from "../api/types";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import type { ScrollPosition } from "../lib/scroll";
 import { HexView } from "../components/HexView";
-import { RizinWorkspace } from "../components/RizinWorkspace";
+import { CodeWorkspace } from "../components/CodeWorkspace";
 import { onTypesChanged } from "../api/ghidra-types";
 import { onFunctionChanged } from "../api/ghidra-function-events";
 import { notifyFunctionChanged } from "../api/ghidra-function";
 import { DECOMPILER_CHANGED_EVENT } from "../api/ghidra-decompiler";
-import { serviceRizinSource, type RizinSource } from "../api/rizin";
+import { serviceCodeSource, type CodeSource } from "../api/code";
 import type { DisplayStore } from "../components/useNumberFormats";
 import { serviceDisasmSource, type DisasmSource } from "../api/disasm";
 import { serviceNavSource, type NavSource } from "../api/nav";
 import { serviceBinarySource } from "../api/binary";
 import type { IndexSource } from "../api/indexSource";
-import type { EditAction, Engine, SearchHit } from "../api/types";
-import { ENGINE_LABEL } from "../api/types";
+import type { EditAction, SearchHit } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
 import { ExportMenu } from "../components/ExportMenu";
 import { SECONDARY_CLASS } from "../components/InlineRefPopover";
@@ -101,10 +100,8 @@ interface Props {
   disasm?: DisasmSource;
   /** Source de navigation : appels, arbre, noms, exports, segments. */
   nav?: NavSource;
-  /** Moteur du projet ouvert (`default` si absent). */
-  engine?: Engine;
-  /** Source Rizin (injectable dans les tests). */
-  rizin?: RizinSource;
+  /** Source `code/*` : désassemblage, décompilation (injectable dans les tests). */
+  source?: CodeSource;
   /** Délai de la reprise automatique (les tests le raccourcissent). */
   autoRetryDelayMs?: number;
 }
@@ -147,8 +144,7 @@ export function Workspace({
   onFunctionsChanged,
   disasm = serviceDisasmSource,
   nav = serviceNavSource,
-  engine = "rizin",
-  rizin = serviceRizinSource,
+  source = serviceCodeSource,
 }: Props) {
   /** Mise en page (L1/L2/L3) : barre latérale, split, polices. */
   const layout = useLayoutPrefs();
@@ -289,16 +285,15 @@ export function Workspace({
   const previousFocus = useRef<HTMLElement | null>(null);
   /** Patchs d'octets du projet et état de synchronisation du moteur. */
   const [patches, setPatches] = useState<Patch[]>([]);
-  /** Bandeau « patch pas dans le C » fermé pour la session (par projet et moteur). */
-  const [bannerDismissed, setBannerDismissed] = useState(() => readBannerDismissed(projectId, engine));
-  useEffect(() => setBannerDismissed(readBannerDismissed(projectId, engine)), [projectId, engine]);
+  /** Bandeau « patch pas dans le C » fermé pour la session (par projet). */
+  const [bannerDismissed, setBannerDismissed] = useState(() => readBannerDismissed(projectId));
+  useEffect(() => setBannerDismissed(readBannerDismissed(projectId)), [projectId]);
   const patchBanner = (
     <PatchBanner
-      engine={engine}
       patchCount={patches.length}
       dismissed={bannerDismissed}
       onDismiss={() => {
-        writeBannerDismissed(projectId, engine);
+        writeBannerDismissed(projectId);
         setBannerDismissed(true);
       }}
     />
@@ -309,9 +304,8 @@ export function Workspace({
    *  éditions et les commandes sont toujours actives. */
   const demo = false;
   /** Pastille d'état du moteur : rien en fonctionnement normal. */
-  // (rizin et ghidra rendent leur propre vue : un échec du chemin PTML de l'ancien moteur ne les concerne pas)
-  /** Décompilation à la demande (ghidra) : « Decompiling 312/840 » dans la même pastille. */
-  const decompile = useDecompileProgress(projectId, engine);
+  /** Décompilation à la demande : « Decompiling 312/840 » dans la même pastille. */
+  const decompile = useDecompileProgress(projectId);
   const engineBadge: { text: string; tone: "info" | "error"; decompile?: boolean } | null =
     error || status?.ok === false
     ? { text: "Engine stopped", tone: "error" }
@@ -462,13 +456,13 @@ export function Workspace({
    */
   const capabilityStore = useMemo(() => new CapabilityStore(), [projectId]);
   const capabilityGate = useMemo(() => createCapabilityGate(capabilities, capabilityStore), [capabilities, capabilityStore]);
-  const scriptsEnabled = engine === "ghidra" && !demo && capabilityGate.can("scripts", "list");
+  const scriptsEnabled = !demo && capabilityGate.can("scripts", "list");
   scriptsAvailable.current = scriptsEnabled;
   /** Menu Export (Ghidra, G13) : au moins une action d'interop accordée. */
   const interopEnabled =
-    engine === "ghidra" && !demo && ["export-gzf", "export-sarif", "export-c", "import-sarif"].some((action) => capabilityGate.can("interop", action));
+    !demo && ["export-gzf", "export-sarif", "export-c", "import-sarif"].some((action) => capabilityGate.can("interop", action));
   /** Bouton `Compare` (G14) : Ghidra et `diff.compare` accordé. */
-  const compareEnabled = engine === "ghidra" && !demo && capabilityGate.can("diff", "compare");
+  const compareEnabled = !demo && capabilityGate.can("diff", "compare");
   /** Statut court de la barre de commandes, alimenté par le suivi du run (tiroir ou `script <nom>`). */
   const scriptStatus = useMemo<CommandStatus | null>(() => {
     const run = scriptRunner.run;
@@ -485,7 +479,7 @@ export function Workspace({
     }
   }, [dismissedScriptRun, scriptRunner.run]);
   // signets (G9) : le type le plus grave par adresse alimente la gouttière de l'ASM (Listing et C/ASM)
-  const bookmarkFeed = useBookmarks(engine === "ghidra" && capabilityGate.can("symbols", "bookmarks"), `${projectId}:${status?.epoch ?? 0}:${reloadTick}`);
+  const bookmarkFeed = useBookmarks(capabilityGate.can("symbols", "bookmarks"), `${projectId}:${status?.epoch ?? 0}:${reloadTick}`);
   const bookmarkTypes = useMemo(() => addressTypeMap(bookmarkFeed.typeByAddress), [bookmarkFeed.typeByAddress]);
 
   /** `ensureSelectedStillExists`, défini plus bas : les éditions qui suppriment la fonction affichée l'appellent. */
@@ -714,7 +708,7 @@ export function Workspace({
    * `POST /api/uv/command` ; le service décrit les effets, l'UI les applique.
    */
   const runLine = useCallback(
-    async (line: string, mode: "uv" | "rizin" | "rz" = "uv", fromBar = false) => {
+    async (line: string, fromBar = false) => {
       /** Depuis le dock, la barre affiche elle-même l'état et la sortie (popup). */
       const notice = (text: string | null, error = true) => {
         if (!fromBar) setCommandNotice(text, error);
@@ -748,13 +742,13 @@ export function Workspace({
             notice("OK", false);
             return neutral;
           }
-          // pas de fonction (rizin sur un binaire strippé : `resolve` rend une
+          // pas de fonction (binaire strippé : `resolve` rend une
           // donnée) : repli sur le Listing à l'adresse demandée, comme avant la
           // conservation d'onglet — c'est lui qui sait afficher une adresse
           // quelconque et la sélectionner
           openListing(resolved?.address ?? address, { mode: "pane" });
         }
-        const result = await service.runCommand(line, mode);
+        const result = await service.runCommand(line);
         if (result.runId) {
           // `script <nom> [args]` : le run est suivi comme celui du tiroir
           const target = line.trim().split(/\s+/)[1] ?? "";
@@ -1152,7 +1146,6 @@ export function Workspace({
   const renderListing = (sidePane: boolean, at: string) => (
     <LinearListing
       capabilities={capabilityGate}
-      engine={engine}
       bookmarkTypes={bookmarkTypes}
       sidePane={sidePane}
                     emuPc={emu.active && emu.state?.status === "paused" ? (emu.state.pc ?? null) : null}
@@ -1261,10 +1254,6 @@ export function Workspace({
           {current ? (
             <span className="max-[1399px]:hidden shrink-0 rounded-sm bg-elevated px-[6px] font-mono text-[calc(11px*var(--uv-ui-scale))] text-iris-soft">{current.address}</span>
           ) : null}
-          {/* texte discret ; la pastille ne sert qu'aux états anormaux (arrêt, démarrage, démo) */}
-          <span data-engine-label="" className="shrink-0 max-[1599px]:hidden text-[calc(11px*var(--uv-ui-scale))] text-t3">
-            {ENGINE_LABEL[engine]}
-          </span>
           {analysis === "full" ? (
             <span
               title="Full analysis: Decompiler Parameter ID, Aggressive Instruction Finder, Condense Filler Bytes"
@@ -1403,7 +1392,7 @@ export function Workspace({
               {historyNotice}
             </span>
           ) : null}
-            {engine === "ghidra" && capabilityGate.can("analysis", "options") ? (
+            {capabilityGate.can("analysis", "options") ? (
               <button
                 type="button"
                 onClick={() => setAnalysisOpen((open) => !open)}
@@ -1524,7 +1513,6 @@ export function Workspace({
             >
         <SidePanel
           capabilities={capabilityGate}
-          engine={engine}
           onOpenType={(path) => setStructEditor({ path })}
           demo={demo}
           functions={functions}
@@ -1583,13 +1571,13 @@ export function Workspace({
           {/* rangée stable : ouvrir le volet Listing ne remonte jamais la vue courante */}
           <div className="flex min-h-0 flex-1 gap-(--uv-gutter)">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {/* rizin **et** ghidra passent par `RizinWorkspace` (routes `rz/*`). */}
+            {/* les onglets C et Disassembly passent par `CodeWorkspace` (routes `code/*`). */}
             {tab === "listing" && listingAddress ? (
               <WorkIsland title="Listing" meta={listingAddress} aside={codeTools}>
               {renderListing(false, listingAddress)}
 </WorkIsland>
             ) : current && (tab === "c" || tab === "disassembly") ? (
-              <RizinWorkspace
+              <CodeWorkspace
                 capabilities={capabilityGate}
                 bookmarkTypes={bookmarkTypes}
                 graph={graph}
@@ -1620,7 +1608,7 @@ export function Workspace({
                 projectId={projectId}
                 functionId={current.id}
                 functionName={current.name}
-                rizin={rizin}
+                source={source}
                 nav={nav}
                 indexSource={index}
                 onEdit={demo ? undefined : applyEdit}
@@ -1631,11 +1619,9 @@ export function Workspace({
                 onSwitchView={(next) => setTab(next)}
                 requestedAddress={disasmTarget}
                 onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
-                engineLabel={ENGINE_LABEL[engine]}
                 cHeaderExtra={patchBanner}
                 codeTools={codeTools}
-                engine={engine}
-                onOpenListing={(address) => openListing(address, { mode: "pane", focus: true })}
+                      onOpenListing={(address) => openListing(address, { mode: "pane", focus: true })}
                 onCommand={demo ? undefined : (line: string) => runLine(line).then(() => undefined)}
                 patches={patches}
                 onPatchAsm={demo ? undefined : patchAsm}
@@ -1695,7 +1681,7 @@ export function Workspace({
       </div>
 
       {/* Ctrl+D : popover de signet (Ghidra) */}
-      <BookmarkQuickAdd engine={engine} capabilities={capabilityGate} epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`} />
+      <BookmarkQuickAdd capabilities={capabilityGate} epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`} />
 
       {/* Tiroir Scripts (G12) : plein-largeur, au-dessus de la barre de commandes */}
       {compareOpen && compareEnabled ? (
@@ -1717,12 +1703,10 @@ export function Workspace({
       {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}
       <div data-dock="" className="uv-island relative min-h-9 shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible", borderRadius: "var(--radius-lg)" }}>
       <CommandBar
-        capabilities={capabilityGate}
         actions={<PatchBar target={patchTarget} />}
         result={commandResult}
         scriptStatus={scriptStatus}
         projectId={projectId}
-        engine={engine}
         functions={functions}
         onRun={
           demo
@@ -1732,7 +1716,7 @@ export function Workspace({
                 output: "",
                 effects: { reload: false, functionsChanged: false, navigate: null },
               })
-            : (line, mode) => runLine(line, mode, true)
+            : (line) => runLine(line, true)
         }
         focusSignal={commandFocus}
         onReleaseFocus={() => {
@@ -1768,7 +1752,6 @@ export function Workspace({
           index={index}
           epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`}
           projectId={projectId}
-          engine={engine}
           capabilities={capabilityGate}
           onSelectFunction={onSelect}
           onGotoAddress={goToSymbolAddress}
@@ -1780,7 +1763,7 @@ export function Workspace({
         />
       ) : null}
 
-      {analysisOpen && engine === "ghidra" ? (
+      {analysisOpen ? (
         <AnalysisDrawer projectId={projectId} capabilities={capabilityGate} onGotoAddress={goToSymbolAddress} onClose={() => setAnalysisOpen(false)} />
       ) : null}
 
