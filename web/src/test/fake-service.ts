@@ -8,6 +8,7 @@
  * transitions d'état (queued → analyzing → ready|failed|cancelled).
  */
 import capabilitiesFixture from "./capabilities.fixture.json";
+import { FakeScripts } from "./fake-scripts";
 import type { Capabilities } from "../lib/capabilities";
 import type {
   AddressXrefs,
@@ -292,6 +293,26 @@ export class FakeService {
   uploadFields: Record<string, string>[] = [];
   /** Prochaine erreur d'undo/redo à renvoyer (consommée une fois). */
   nextHistoryError: { status: number; code: string; message: string } | null = null;
+  /** Scripts Ghidra (G12) : bibliothèque et exécutions simulées (`/api/uv/scripts*`). */
+  readonly scripts: FakeScripts = new FakeScripts({
+    engine: () => this.projects.find((project) => project.id === this.activeProjectId)?.engine ?? null,
+    recordModification: (runId, label) => {
+      const engine = this.activeEngine() ?? this.engineFor("__none__");
+      engine.undo.push({
+        id: `e${this.nextEditId++}`,
+        action: "script-run",
+        target: `/script/${runId}`,
+        label,
+        before: `script:${runId}`,
+        after: `script:${runId}`,
+      } as Edit);
+      engine.redo = [];
+      engine.epoch += 1;
+      return engine.epoch;
+    },
+    json: (body, status) => this.json(body, status),
+    error: (code, message, status) => this.error(code, message, status),
+  });
   private nextEditId = 1;
   private readonly indexOptions: NonNullable<FakeServiceOptions["index"]>;
   private stringsCalls = 0;
@@ -620,6 +641,20 @@ export class FakeService {
     const path = url.replace(/^https?:\/\/[^/]+/, "");
 
     if (path === "/api/uv/health") return this.json({ ok: true, version: "0.1.0", engine: "aaafb2bc" });
+
+    // ---- scripts Ghidra (G12) : docs/CONTRACT-scripts.md ----
+    if (path.startsWith("/api/uv/scripts")) {
+      const response = this.scripts.handle(method, path, init?.body ? JSON.parse(String(init.body)) : {});
+      if (response) return response;
+    }
+    // garde d'écriture : pendant un run, undo/redo et les éditions sont refusés (comme `analysis-running`)
+    if (
+      this.scripts.running() &&
+      method === "POST" &&
+      (path === "/api/uv/edits" || path === "/api/uv/edits/undo" || path === "/api/uv/edits/redo")
+    ) {
+      return this.error("script-running", "A script is running.", 409);
+    }
 
     // ---- émulation (mode Debug) : contrat docs/CONTRACT-emu.md ----
     if (path.startsWith("/api/uv/emu")) {
@@ -992,6 +1027,14 @@ export class FakeService {
             { name: "str", aliases: ["a"], usage: "a <addr>", engines: ["rizin", "ghidra"] },
             { name: "xrefs", aliases: ["x"], usage: "x <addr|name>", engines: ["rizin", "ghidra"] },
             { name: "rz", aliases: [], usage: "rz <commande rizin>", engines: ["rizin"] },
+            {
+              name: "script",
+              aliases: [],
+              usage: "script <name> [args]",
+              engines: ["ghidra"],
+              description: "Run a Ghidra or user script in the active session",
+              example: "script RenameMain main entry_main",
+            },
           ],
           rizin: [
             { name: "afl", usage: "afl", description: "List functions" },
@@ -1798,6 +1841,18 @@ export class FakeService {
     const items = (entries: { insert: string; usage: string; description: string }[]) =>
       entries.map((entry) => ({ ...entry, allowed: true }));
 
+    if (head === "script" && (tokens.length === 2 || (tokens.length === 1 && /\s$/.test(line)))) {
+      const typed = tokens[1] ?? "";
+      return {
+        items: this.scripts.names(typed).map((name) => ({
+          insert: `script ${name} `,
+          usage: `script ${name} [args]`,
+          description: "Run a Ghidra or user script in the active session",
+          allowed: true,
+        })),
+        current: { usage: "script <name> [args]", description: "Run a Ghidra or user script in the active session", example: "script RenameMain" },
+      };
+    }
     if (tokens.length <= 1) {
       const catalogue = items([
         { insert: "af ", usage: "af @ <addr>", description: "Analyze function at address" },
@@ -1923,6 +1978,18 @@ export class FakeService {
     const [verb, ...rest] = line.trim().split(/\s+/);
     const address = rest[0] ?? "0x10017c0";
     switch (verb) {
+      case "script": {
+        const started = this.scripts.start(rest[0] ?? "", rest.slice(1));
+        if (started instanceof Response) return started;
+        const name = (rest[0] ?? "").endsWith(".java") ? rest[0] : `${rest[0]}.java`;
+        return this.json({
+          ok: true,
+          command: "script",
+          output: `Started ${name}`,
+          runId: started.runId,
+          effects: { reload: false, functionsChanged: false, navigate: null, navigateAddress: null },
+        });
+      }
       case "p": {
         // fonction réellement créée : elle entre dans l'index et undoing la
         // supprime (cas de l'écran noir quand elle était affichée)

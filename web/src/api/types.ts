@@ -302,6 +302,8 @@ export interface CommandResult {
   ok: true;
   command: string;
   output: string;
+  /** `script <nom>` : identifiant du run lancé (G12), suivi par `GET /scripts/run/<id>/output`. */
+  runId?: string;
   /** `rz>` : la sortie a été coupée à 256 Kio. */
   truncated?: boolean;
   effects: CommandEffects;
@@ -337,7 +339,9 @@ export type EditAction =
 	| "bookmark-add"
 	| "bookmark-delete"
 	| "reference-add"
-	| "reference-delete";
+	| "reference-delete"
+	// G12 : une exécution de script qui a modifié le programme (une seule entrée de journal)
+	| "script-run";
 
 /** État d'une fonction rizin pour le menu contextuel (T3). */
 export interface RzFunctionInfo {
@@ -782,4 +786,54 @@ export interface RzDecompile {
   /** Jetons du C (`c.*`), à défaut `spans`. */
   tokens?: { text: string; token: string }[];
   spans?: RzSpan[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Contrat Scripts Ghidra (G12) — /api/uv/scripts
+ * ------------------------------------------------------------------ */
+
+export interface ScriptInfo {
+  /** `path` : stable et unique. */
+  id: string;
+  /** Nom de fichier sans dossier (`RenameMain.java`). */
+  name: string;
+  /** `scripts/<Nom>.java` (user) ou `ghidra_scripts/<Feature>/….java` (builtin). */
+  path: string;
+  category: string;
+  origin: "user" | "builtin";
+  description: string;
+  readOnly: boolean;
+}
+
+export interface ScriptSource {
+  path: string;
+  source: string;
+  readOnly: boolean;
+}
+
+export interface ScriptRunStarted {
+  runId: string;
+  startedAt: string;
+}
+
+export interface ScriptChunk {
+  seq: number;
+  /** 1 = stdout du script, 2 = stderr / trace. */
+  fd: 1 | 2;
+  /** UTF-8 encodé en base64. */
+  b64: string;
+}
+
+export type ScriptRunState = "running" | "done" | "failed" | "stopped";
+
+export interface ScriptOutput {
+  chunks: ScriptChunk[];
+  state: ScriptRunState;
+  done: boolean;
+  exitCode?: number;
+  durationMs?: number;
+  programModified?: boolean;
+  epoch?: number;
+  undoable?: boolean;
+  error?: string;
 }

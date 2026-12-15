@@ -16,7 +16,7 @@
  *   le service relit ses propres fichiers sans problème de droits. Le dossier
  *   `ghidra/` est créé par le service avant le lancement.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type Subprocess } from "bun";
 import { readWholeFile } from "../binary";
@@ -56,12 +56,22 @@ const READ_ONLY_SESSION_OPS = new Set([
 	"search.bytes", "search.instruction", "search.scalar", "search.strings", "search.text", "quit",
 	// `analysis.*` : seules la lecture et le contrôle du run passent ; `setOptions` / `run` sont des écritures.
 	"analysis.options", "analysis.status", "analysis.cancel", "analysis.log",
+	// `scripts.*` (G12) : seuls le suivi (`output`) et l'arrêt d'un run passent ; `run` / `undo` / `redo` sont des écritures.
+	"scripts.output", "scripts.stop",
 ]);
 export const isReadOnlySessionOp = (op: string): boolean => READ_ONLY_SESSION_OPS.has(op);
 
+/** Ce qui verrouille les écritures d'un projet : une analyse (G11) ou un script (G12). */
+export type WriteLock = "analysis-running" | "script-running";
+
+const LOCK_MESSAGES: Readonly<Record<WriteLock, string>> = {
+	"analysis-running": "An analysis is running; try again when it has finished.",
+	"script-running": "A script is running; try again when it has finished.",
+};
+
 /** L'erreur de garde : même corps qu'une erreur de la session (`{code, message}`), donc même traitement. */
-export const analysisRunningError = (): SessionError =>
-	new SessionError({ code: "analysis-running", message: "An analysis is running; try again when it has finished." });
+export const writeLockError = (code: WriteLock): SessionError => new SessionError({ code, message: LOCK_MESSAGES[code] });
+export const analysisRunningError = (): SessionError => writeLockError("analysis-running");
 
 /** Profondeur d'analyse ghidra (contrat `docs/CONTRACT-analysis.md`). */
 export type AnalysisMode = "default" | "full";
@@ -234,7 +244,8 @@ export class GhidraEngine implements Engine {
 		before: string | null;
 		after: string | null;
 	}> {
-		if (this.#writesLocked.has(projectId)) throw analysisRunningError();
+		const locked = this.#writesLocked.get(projectId);
+		if (locked) throw writeLockError(locked);
 		const work = this.#workDir(projectId, binaryPath);
 		const intentPath = join(work, "edit-intent.json");
 		const outDir = join(work, "edit-out");
@@ -438,7 +449,8 @@ export class GhidraEngine implements Engine {
 	): Promise<Record<string, unknown> | null> {
 		// G11 : tant qu'une analyse tourne, seules les lectures et le contrôle du run passent
 		// (`internal` : le service lui-même, qui sauvegarde à la fin du run).
-		if (!internal && this.#writesLocked.has(projectId) && !isReadOnlySessionOp(op)) throw analysisRunningError();
+		const locked = this.#writesLocked.get(projectId);
+		if (!internal && locked && !isReadOnlySessionOp(op)) throw writeLockError(locked);
 		let session: SessionLike | null;
 		try {
 			session = await this.openSession(projectId, binaryPath);
@@ -459,7 +471,7 @@ export class GhidraEngine implements Engine {
 			// `function.*` (G7) : même règle (`function-not-found`, `invalid-value`, `variable-exists`…).
 			// `decompiler.*` (G8) : même règle (`token-not-found`, `invalid-signature`, `cannot-split`…).
 			// `symbols.*` (G9) : même règle (`label-not-found`, `address-not-mapped`, `not-manual`…).
-			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.") || op.startsWith("analysis.") || op.startsWith("fid.") || op.startsWith("debuginfo.")) && error instanceof SessionError) throw error;
+			if ((op.startsWith("types.") || op.startsWith("function.") || op.startsWith("decompiler.") || op.startsWith("symbols.") || op.startsWith("search.") || op.startsWith("analysis.") || op.startsWith("scripts.") || op.startsWith("fid.") || op.startsWith("debuginfo.")) && error instanceof SessionError) throw error;
 			this.#log(`session ghidra défaillante pour ${projectId} (${message}) : repli sur un processus par requête`);
 			if (this.#session?.session === session) this.#clearSession();
 			session.kill();
@@ -487,15 +499,22 @@ export class GhidraEngine implements Engine {
 
 	// ------------------------------------------------ garde d'écriture (G11)
 
-	/** Projets dont l'analyse tourne (`running` / `exporting`) : toute écriture répond `analysis-running`. */
-	readonly #writesLocked = new Set<string>();
+	/** Projets dont l'analyse (`running` / `exporting`) ou un script tourne : toute écriture répond avec le code du verrou. */
+	readonly #writesLocked = new Map<string, WriteLock>();
 
-	lockWrites(projectId: string): void {
-		this.#writesLocked.add(projectId);
+	lockWrites(projectId: string, code: WriteLock = "analysis-running"): void {
+		this.#writesLocked.set(projectId, code);
 	}
 
-	unlockWrites(projectId: string): void {
+	/** Lève la garde ; avec `code`, seulement si c'est la sienne (une analyse ne lève pas la garde d'un script). */
+	unlockWrites(projectId: string, code?: WriteLock): void {
+		if (code && this.#writesLocked.get(projectId) !== code) return;
 		this.#writesLocked.delete(projectId);
+	}
+
+	/** Le code du verrou en place (`null` : aucune garde). */
+	writeLock(projectId: string): WriteLock | null {
+		return this.#writesLocked.get(projectId) ?? null;
 	}
 
 	writesLocked(projectId: string): boolean {
@@ -835,6 +854,54 @@ export class GhidraEngine implements Engine {
 
 	modelPath(projectId: string, binaryPath: string): string {
 		return join(this.#workDir(projectId, binaryPath), "model.json");
+	}
+
+	/**
+	 * Annulation d'un script (G12). `Program.save()` vide la pile d'annulation de Ghidra et le ré-export ferme la session :
+	 * l'étape `uv-script:<runId>` n'y survit pas. L'annulation en bloc repose donc sur une copie du projet (`.gpr`) prise
+	 * avant le run, **échangée** avec l'état courant à chaque annulation / rétablissement (un seul dossier, deux états).
+	 */
+	scriptSnapshotDir(projectId: string, binaryPath: string, runId: string): string {
+		return join(dirname(this.gprDir(projectId, binaryPath)), "script-snapshots", runId);
+	}
+
+	/** Ferme la session (elle sauvegarde), copie le projet. Les plus anciennes copies au-delà de `keep` sont supprimées. */
+	async snapshotScriptState(projectId: string, binaryPath: string, runId: string, keep = 5): Promise<void> {
+		await this.closeSession(projectId);
+		const source = this.gprDir(projectId, binaryPath);
+		const target = this.scriptSnapshotDir(projectId, binaryPath, runId);
+		rmSync(target, { recursive: true, force: true });
+		mkdirSync(dirname(target), { recursive: true });
+		cpSync(source, target, { recursive: true });
+		const root = dirname(target);
+		const dirs = readdirSync(root)
+			.map((name) => ({ name, at: statSync(join(root, name)).mtimeMs }))
+			.sort((a, b) => b.at - a.at);
+		for (const old of dirs.slice(keep)) rmSync(join(root, old.name), { recursive: true, force: true });
+	}
+
+	/** Run sans modification : la copie ne sert à rien. */
+	discardScriptSnapshot(projectId: string, binaryPath: string, runId: string): void {
+		rmSync(this.scriptSnapshotDir(projectId, binaryPath, runId), { recursive: true, force: true });
+	}
+
+	/** Échange le projet et la copie. `false` : plus de copie (écartée ou jamais prise). Le modèle exporté est à refaire par l'appelant. */
+	async swapScriptSnapshot(projectId: string, binaryPath: string, runId: string): Promise<boolean> {
+		const snapshot = this.scriptSnapshotDir(projectId, binaryPath, runId);
+		if (!existsSync(snapshot)) return false;
+		await this.closeSession(projectId);
+		const current = this.gprDir(projectId, binaryPath);
+		const parked = `${snapshot}.swap`;
+		rmSync(parked, { recursive: true, force: true });
+		renameSync(current, parked);
+		try {
+			renameSync(snapshot, current);
+		} catch (error) {
+			renameSync(parked, current);
+			throw error;
+		}
+		renameSync(parked, snapshot);
+		return true;
 	}
 
 	/** Dossier qui contient le `.gpr` (projet Ghidra persistant). */

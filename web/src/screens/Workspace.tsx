@@ -46,6 +46,9 @@ import type { IndexSource } from "../api/indexSource";
 import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
+import { ScriptsDrawer } from "../components/ScriptsDrawer";
+import { scriptNameOf, useScriptRun } from "../lib/use-script-run";
+import type { CommandStatus } from "../components/CommandBar";
 import { addressTypeMap, useBookmarks } from "../lib/use-bookmarks";
 import { BookmarkQuickAdd } from "../components/BookmarkQuickAdd";
 import { useDecompileProgress } from "../lib/useDecompileProgress";
@@ -152,6 +155,15 @@ export function Workspace({
   const [searchOpen, setSearchOpen] = useState(false);
   /** Tiroir Analysis (Ghidra, G11). */
   const [analysisOpen, setAnalysisOpen] = useState(false);
+  /** Tiroir Scripts (Ghidra, G12) ; le suivi du run vit ici, il survit à la fermeture du tiroir. */
+  const [scriptsOpen, setScriptsOpen] = useState(false);
+  const scriptRunner = useScriptRun();
+  /** Run dont le statut a déjà été remplacé par une autre commande de la barre. */
+  const [dismissedScriptRun, setDismissedScriptRun] = useState<string | null>(null);
+  const scriptRunRef = useRef(scriptRunner.run);
+  scriptRunRef.current = scriptRunner.run;
+  /** Lu par l'écouteur clavier (créé une fois) : Ctrl+J n'existe que si le tiroir est disponible. */
+  const scriptsAvailable = useRef(false);
   /** Ligne à mettre en évidence après un résultat de recherche. */
   /** Offset demandé par « Show in hex » depuis l'onglet Strings. */
   const [hexTarget, setHexTarget] = useState<number | null>(null);
@@ -343,6 +355,12 @@ export function Workspace({
         setSearchOpen(true);
         return;
       }
+      // Ctrl+J : tiroir Scripts (Ghidra) ; ignoré quand la capacité n'est pas déclarée
+      if (key === "j" && !event.shiftKey && !event.altKey && scriptsAvailable.current) {
+        event.preventDefault();
+        setScriptsOpen((open) => !open);
+        return;
+      }
       // Ctrl+B : barre latérale (palette Ctrl+P, recherche Ctrl+Shift+F ; B est libre)
       if (key === "b" && !event.shiftKey) {
         event.preventDefault();
@@ -438,6 +456,23 @@ export function Workspace({
    */
   const capabilityStore = useMemo(() => new CapabilityStore(), [projectId]);
   const capabilityGate = useMemo(() => createCapabilityGate(capabilities, capabilityStore), [capabilities, capabilityStore]);
+  const scriptsEnabled = engine === "ghidra" && !demo && capabilityGate.can("scripts", "list");
+  scriptsAvailable.current = scriptsEnabled;
+  /** Statut court de la barre de commandes, alimenté par le suivi du run (tiroir ou `script <nom>`). */
+  const scriptStatus = useMemo<CommandStatus | null>(() => {
+    const run = scriptRunner.run;
+    if (!run || run.runId === dismissedScriptRun) return null;
+    switch (run.phase) {
+      case "running":
+        return { text: "Running...", error: false, neutral: true };
+      case "done":
+        return { text: `script finished · ${run.durationMs ?? 0} ms`, error: false };
+      case "failed":
+        return { text: "script failed", error: true };
+      case "stopped":
+        return { text: "Stopped", error: false, neutral: true };
+    }
+  }, [dismissedScriptRun, scriptRunner.run]);
   // signets (G9) : le type le plus grave par adresse alimente la gouttière de l'ASM (Listing et C/ASM)
   const bookmarkFeed = useBookmarks(engine === "ghidra" && capabilityGate.can("symbols", "bookmarks"), `${projectId}:${status?.epoch ?? 0}:${reloadTick}`);
   const bookmarkTypes = useMemo(() => addressTypeMap(bookmarkFeed.typeByAddress), [bookmarkFeed.typeByAddress]);
@@ -709,6 +744,14 @@ export function Workspace({
           openListing(resolved?.address ?? address, { mode: "pane" });
         }
         const result = await service.runCommand(line, mode);
+        if (result.runId) {
+          // `script <nom> [args]` : le run est suivi comme celui du tiroir
+          const target = line.trim().split(/\s+/)[1] ?? "";
+          scriptRunner.attach(result.runId, scriptNameOf(target.endsWith(".java") ? target : `${target}.java`));
+        } else if (scriptRunRef.current && scriptRunRef.current.phase !== "running") {
+          // une autre commande prend la place du statut du dernier run terminé
+          setDismissedScriptRun(scriptRunRef.current.runId);
+        }
         // `effects.edit` : Undo/Redo à jour sans second appel
         if (result.effects.edit) setEdits(normalizeEditState(result.effects.edit));
         // `goto` rend l'identifiant interne de la vue (`/function/0x…:Code_x86_64`)
@@ -781,6 +824,12 @@ export function Workspace({
     },
     [afterEdit, editBusy],
   );
+
+  /** Bandeau « Program modified » du tiroir Scripts : même annulation que le bouton Undo du pied. */
+  const undoScriptChange = useCallback(async () => {
+    afterEdit(await service.undoEdit());
+    void ensureSelectedStillExists();
+  }, [afterEdit, ensureSelectedStillExists]);
 
   // Ctrl/Cmd+Z et Ctrl/Cmd+Shift+Z, ignorés dans un champ de saisie.
   useEffect(() => {
@@ -1354,6 +1403,17 @@ export function Workspace({
                 Analysis
               </button>
             ) : null}
+            {scriptsEnabled ? (
+              <button
+                type="button"
+                onClick={() => setScriptsOpen((open) => !open)}
+                aria-pressed={scriptsOpen}
+                title="Run and edit Ghidra scripts (Ctrl+J)"
+                className={`inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[calc(11.5px*var(--uv-ui-scale))] font-medium transition hover:text-t1 ${scriptsOpen ? "bg-elevated text-iris-soft" : "text-t2 hover:bg-elevated"}`}
+              >
+                Scripts
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void stepHistory("undo")}
@@ -1620,6 +1680,11 @@ export function Workspace({
       {/* Ctrl+D : popover de signet (Ghidra) */}
       <BookmarkQuickAdd engine={engine} capabilities={capabilityGate} epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`} />
 
+      {/* Tiroir Scripts (G12) : plein-largeur, au-dessus de la barre de commandes */}
+      {scriptsOpen && scriptsEnabled ? (
+        <ScriptsDrawer capabilities={capabilityGate} runner={scriptRunner} onUndo={undoScriptChange} onClose={() => setScriptsOpen(false)} />
+      ) : null}
+
       {/* Dock du bas : un seul îlot `--dock-bg` (barre de patch + ligne de commande) */}
       {/* `overflow: visible` : le tiroir flottant sort de l'îlot, au-dessus de la barre */}
       <div data-dock="" className="uv-island relative min-h-9 shrink-0" style={{ background: "var(--color-dock-bg)", overflow: "visible", borderRadius: "var(--radius-lg)" }}>
@@ -1627,6 +1692,7 @@ export function Workspace({
         capabilities={capabilityGate}
         actions={<PatchBar target={patchTarget} />}
         result={commandResult}
+        scriptStatus={scriptStatus}
         projectId={projectId}
         engine={engine}
         functions={functions}

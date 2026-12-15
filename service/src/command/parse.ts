@@ -36,6 +36,8 @@ export type Command =
 			register?: string;
 			value?: string;
 	  }
+	// Scripts Ghidra (G12) : `args` reste le texte brut, découpé par le service.
+	| { kind: "script"; name: string; args: string }
 	| { kind: "native"; engine: "rizin"; line: string };
 
 export type ParseResult = { ok: true; command: Command } | { ok: false; message: string };
@@ -93,6 +95,7 @@ export const SPECS: Spec[] = [
 		validate: (a) => (parseEmu(a[0] ?? "") === null ? "Usage: emu start|step|cont|bp|bc|regs|set|x|stop" : null),
 		build: (a) => parseEmu(a[0] ?? "")!,
 	},
+	{ name: "script", aliases: [], usage: "script <name> [args]", min: 1, rest: false, build: (a) => ({ kind: "script", name: a[0]!, args: "" }) },
 	{ name: "reload", aliases: [], usage: "reload", min: 0, rest: false, build: () => ({ kind: "reload" }) },
 	{ name: "undo", aliases: [], usage: "undo", min: 0, rest: false, build: () => ({ kind: "undo" }) },
 	{ name: "redo", aliases: [], usage: "redo", min: 0, rest: false, build: () => ({ kind: "redo" }) },
@@ -168,6 +171,13 @@ export function parseCommand(line: string, mode: "uv" | "rizin"): ParseResult {
 	const spec = SPECS.find((s) => s.name === head.toLowerCase() || s.aliases.includes(head.toLowerCase()));
 	if (!spec) return { ok: false, message: `Unknown command "${head}". Type \`help\`.` };
 
+	// `script <nom> [args]` : le nom est le premier mot, le reste (guillemets compris) part tel quel.
+	if (spec.name === "script") {
+		const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(tail);
+		if (!match) return { ok: false, message: `Usage: ${spec.usage}` };
+		return { ok: true, command: { kind: "script", name: match[1]!, args: (match[2] ?? "").trim() } };
+	}
+
 	const args: string[] = [];
 	let rest = tail;
 	while (rest !== "") {
@@ -212,7 +222,9 @@ export const COMMAND_DOCS: Record<string, { description: string; example: string
 	invert: { description: "Invert a conditional jump at an address", example: "invert 0x1001846" },
 	unpatch: { description: "Remove the patch that covers an address, or all of them", example: "unpatch 0x1001846" },
 	patches: { description: "List the patches of the project", example: "patches" },
-	export: { description: "URL of the patched binary (or of its .dif)", example: "export dif" },	emu: {
+	export: { description: "URL of the patched binary (or of its .dif)", example: "export dif" },
+	script: { description: "Run a Ghidra or user script in the active session", example: "script RenameMain main entry_main" },
+	emu: {
 		description: "Emulation: start|step [n]|cont|bp <addr> [cond]|bc <addr>|regs|set <reg> <val>|x <addr> [n]|stop",
 		example: "emu start AAAA",
 	},
@@ -224,7 +236,7 @@ export function commandHelp(): Array<{ name: string; aliases: string[]; usage: s
 			name: spec.name,
 			aliases: spec.aliases,
 			usage: spec.usage,
-			engines: ["ghidra", "rizin"],
+			engines: spec.name === "script" ? ["ghidra"] : ["ghidra", "rizin"],
 			description: COMMAND_DOCS[spec.name]?.description ?? "",
 			example: COMMAND_DOCS[spec.name]?.example ?? "",
 		})),
