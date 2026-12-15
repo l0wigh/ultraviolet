@@ -3,16 +3,6 @@ import { parseAddress, type AddressRef, type StringEntry } from "./read-index";
 /** Nombre de références par adresse visée, calculé en une passe. */
 export type RefCounts = Map<number, number>;
 
-/** Rizin : `axlj` (`[{from, to, type}]`) liste toutes les références ; on les groupe par cible. */
-export function countRizinRefs(raw: Array<Record<string, unknown>>): RefCounts {
-	const counts: RefCounts = new Map();
-	for (const entry of raw) {
-		if (typeof entry.from !== "number" || typeof entry.to !== "number") continue;
-		counts.set(entry.to, (counts.get(entry.to) ?? 0) + 1);
-	}
-	return counts;
-}
-
 /** Sans comptes (échec ou calcul en cours), les chaînes restent sans `refs`. */
 export function withRefCounts(strings: StringEntry[], counts: RefCounts | null): StringEntry[] {
 	if (counts === null) return strings;

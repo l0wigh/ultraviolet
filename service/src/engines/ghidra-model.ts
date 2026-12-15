@@ -1,11 +1,10 @@
 /**
- * Lecture de `model.json` produit par `service/ghidra-scripts/ExportModel.java`
- * (miroir de `rizin-model.ts`). Le fichier est écrit **en une fois** par le
+ * Lecture de `model.json` produit par `service/ghidra-scripts/ExportModel.java`. Le fichier est écrit **en une fois** par le
  * script (renommage atomique), donc sa présence implique un contenu complet.
  *
  * Adresses : Ghidra charge le binaire à sa propre base (`imageBase` du modèle).
- * On les ramène dans **notre** espace avec la même `AddressMap` que les autres
- * moteurs : `service = ghidra - imageBase + map.base`. Sur `/bin/ls` (PIE),
+ * On les ramène dans **notre** espace avec l'`AddressMap` :
+ * `service = ghidra - imageBase + map.base`. Sur `/bin/ls` (PIE),
  * `imageBase = 0x100000` et `map.base = 0x400000`, donc `+0x300000` : `main`
  * sort bien en `0x404d10` comme le reste du service.
  */
@@ -206,7 +205,7 @@ export function parseGhidraModel(text: string): GhidraModel | null {
 
 /**
  * Adresse Ghidra → adresse du service. `imageBase` vient du modèle (mesuré,
- * jamais supposé) et `base` de l'`AddressMap` (la même que Rizin).
+ * jamais supposé) et `base` de l'`AddressMap` (celle du service).
  */
 export function toServiceAddress(model: GhidraModel, map: AddressMap, address: number): number {
 	const imageBase = parseHex(model.imageBase) ?? 0;
@@ -272,7 +271,7 @@ export function ghidraFunctions(model: GhidraModel, map: AddressMap): EngineFunc
 // ---------------------------------------------------------------------------
 // Bloc B — lecteurs des routes simples (`index/imports|exports|segments|names|
 // strings`). Toutes les adresses passent par `toServiceAddress` : le service ne
-// manipule qu'un seul espace, comme avant et Rizin.
+// manipule qu'un seul espace, comme avant.
 // ---------------------------------------------------------------------------
 
 /** Segment `MemoryMap` de Ghidra (permissions réelles, bloc initialisé ou non). */
@@ -497,7 +496,7 @@ export function ghidraStrings(
 
 // ---------------------------------------------------------------------------
 // Bloc C — navigation (`xrefs`, `xrefs/from`, `callgraph`, `search`).
-// Mêmes formes de sortie que l'ancien moteur et Rizin (`service/src/nav.ts`,
+// Mêmes formes de sortie que l'ancien moteur (`service/src/nav.ts`,
 // `service/src/read-index.ts`), mêmes identifiants `/function/0x…:<espace>` (`serviceFunctionId`),
 // et toutes les adresses passent par `toServiceAddress`.
 // ---------------------------------------------------------------------------
@@ -507,7 +506,6 @@ export function ghidraStrings(
  *
  * C'est **le seul** endroit qui écrit ce suffixe pour un projet Ghidra : l'espace d'adresses de code
  * vient du modèle (`addressSpace`, `getDefaultSpace().getName()`), jamais d'un nom d'architecture.
- * Rizin garde son propre identifiant (`functionLocation`, `engine.ts`).
  */
 export function serviceFunctionId(model: Pick<GhidraModel, "addressSpace">, address: number): string {
 	return `/function/0x${address.toString(16)}:${addressSpaceOf(model)}`;
@@ -892,7 +890,7 @@ const SEARCH_LINE_LENGTH = 200;
 // d'offset fichier), les adresses sont rebasées comme partout.
 // ---------------------------------------------------------------------------
 
-/** Résolution nom ↔ adresse (`GET /resolve`), formes de `resolveRizinModel`. */
+/** Résolution nom ↔ adresse (`GET /resolve`), même forme que l'ancien moteur. */
 export function ghidraResolve(
 	model: GhidraModel,
 	map: AddressMap,
@@ -1016,7 +1014,7 @@ export function ghidraStringAt(
 // d'adresse et n'en inventent pas.
 // ---------------------------------------------------------------------------
 
-/** Type de jeton C, mêmes valeurs que le contrat (`rizin-format.ts`). */
+/** Type de jeton C, mêmes valeurs que le contrat. */
 /**
  * Instantané d'une fonction écrit par `ApplyEdit` juste après une édition. Il
  * remplace **tous** les champs par fonction exportés par `ExportModel` : sans
@@ -1146,7 +1144,7 @@ export function appliedMemberValue(
 
 /**
  * État d'édition (`GET /api/uv/edits`) pour un projet ghidra, tiré du journal
- * `edits.json` — même forme que la réponse l'ancien moteur/rizin : `undo` ordonné du plus
+ * `edits.json` — même forme que la réponse l'ancien moteur : `undo` ordonné du plus
  * ancien au plus récent, `redo` du plus récent au plus ancien.
  */
 export function ghidraEditState(history: { undo: Edit[]; redo: Edit[] }): Record<string, unknown> {
@@ -1273,7 +1271,7 @@ const GHIDRA_PRIMITIVES = new Set([
  *
  * Le modèle ne donne que des **noms affichés** (`char`, `size_t`, `_IO_FILE *`,
  * `char[1536]`, `struct foo *`) : on déclare `primitive` ce qui est un primitif
- * C connu, et `typedef` le reste — même repli que rizin, jamais un `struct`/`enum`
+ * C connu, et `typedef` le reste — même repli que l'ancien moteur, jamais un `struct`/`enum`
  * inventé. Aucune taille n'est annoncée faute de source fiable.
  */
 export function ghidraTypeEntries(names: Iterable<string>): TypeEntry[] {
@@ -1312,7 +1310,7 @@ export type GhidraCToken =
 	| "c.field"
 	| "c.goto_label";
 
-/** Forme `RzDecompile` : `code`, `lines[].addresses`, `spans[]`. */
+/** Forme `CodeDecompile` : `code`, `lines[].addresses`, `spans[]`. */
 export interface GhidraDecompile {
 	function: string;
 	name: string;
@@ -1323,7 +1321,7 @@ export interface GhidraDecompile {
 	warnings: string[];
 }
 
-/** Forme `RzDisasm` : instructions avec mnémonique, opérandes, octets. */
+/** Forme `CodeDisasm` : instructions avec mnémonique, opérandes, octets. */
 export interface GhidraDisasm {
 	function: string;
 	name: string;
@@ -1737,7 +1735,7 @@ export function ghidraDecompile(model: GhidraModel, map: AddressMap, functionPar
 		previousText = token.text;
 		spans.push({
 			id: `t${tokenIndex}`,
-			// `spans[].line` est **0-based** (contrat `RzDecompile` : l'UI compare
+			// `spans[].line` est **0-based** (contrat `CodeDecompile` : l'UI compare
 			// `span.line === index` sur `code.split("\n")`). Le script Ghidra
 			// fournit des lignes 1-based ; `line` est déjà l'index 0-based utilisé
 			// pour découper le texte, c'est celui qu'il faut publier.
@@ -1790,7 +1788,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 			? line.flow
 			: line.isCall || xref?.isCall ? "call" : mnemonicKind(line.mnemonic);
 		const to = xref?.to ?? null;
-		// Adresses d'opérandes dans **notre** espace, comme avant et rizin :
+		// Adresses d'opérandes dans **notre** espace, comme avant :
 		// sinon l'utilisateur lit des adresses qui n'existent nulle part ailleurs
 		// (`G` échoue, xrefs et hex ne correspondent pas).
 		const rebased = rebaseOperandAddresses(model, map, line.operands ?? "");
@@ -1809,7 +1807,7 @@ export function ghidraDisasm(model: GhidraModel, map: AddressMap, functionParam:
 			mnemonic,
 			operands,
 			// L'interface colore sur `tokens` : la tokenisation vient de
-			// `rizin-format` (référence partagée), pas d'une copie.
+			// `instruction-tokens` (référence partagée), pas d'une copie.
 			// Jetons recalculés sur les opérandes **rebasés** : l'invariant
 			// `tokens.join("") === mnemonic + " " + operands` reste vrai.
 			tokens: tokenizeInstruction(mnemonic, operands, context),

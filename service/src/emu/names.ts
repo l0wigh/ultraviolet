@@ -2,11 +2,11 @@
  * Noms des adresses émulées (`pcSymbol`, `symbol` des entrées de pile).
  *
  * Le démon ne connaît que des adresses ; les noms viennent de l'**index du
- * moteur courant**. Chaque moteur a sa forme d'index, d'où trois adaptateurs
- * purs (testables sans démon) qui rendent la même liste `EmuSymbol`, et deux
- * fonctions de rendu communes.
+ * moteur courant**. L'index Ghidra est converti en une liste `EmuSymbol` par un
+ * adaptateur pur (testable sans démon), puis deux fonctions de rendu communes
+ * nomment les adresses.
  *
- * Convention de nommage, identique aux trois moteurs :
+ * Convention de nommage :
  *   - `pcSymbol` = `main+0x46` quand l'adresse est **dans** une fonction connue,
  *     et simplement `main` quand elle en est le point d'entrée ;
  *   - `symbol` d'une entrée de pile = `main` (sans décalage : une valeur de
@@ -26,19 +26,6 @@ function sorted(symbols: EmuSymbol[]): EmuSymbol[] {
 	return symbols
 		.filter((entry) => entry.name.length > 0 && Number.isFinite(entry.start))
 		.sort((left, right) => left.start - right.start);
-}
-
-/** Index rizin : fonctions `aflj` déjà parsées (adresses numériques). */
-export function symbolsFromRizin(
-	functions: readonly { address: number; name: string; size?: number }[],
-): EmuSymbol[] {
-	return sorted(
-		functions.map((entry) => ({
-			start: entry.address,
-			name: entry.name,
-			...(typeof entry.size === "number" && entry.size > 0 ? { end: entry.address + entry.size } : {}),
-		})),
-	);
 }
 
 /**
@@ -84,7 +71,7 @@ export const PC_SYMBOL_FALLBACK = 0x1000;
  * `main+0x46` (ou `main` sur le point d'entrée), `null` si rien ne contient
  * l'adresse.
  *
- * **Repli** : quand aucune fonction ne contient l'adresse (cas de rizin, où
+ * **Repli** : quand aucune fonction ne contient l'adresse (cas où
  * `main` n'est pas une fonction connue), on nomme le symbole connu **le plus
  * proche en dessous**, mais seulement s'il est à moins de 4 Kio — au-delà, un
  * nom serait une invention.

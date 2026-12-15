@@ -12,10 +12,11 @@ export interface Project {
 	sha256: string;
 	status: ProjectStatus;
 	/**
-	 * Moteur du projet, choisi à l'import. Absent ou inconnu : projet d'un moteur
+	 * Moteur du projet, choisi à l'import. Absent ou autre que `ghidra` (valeur héritée lue sur
+	 * le disque, conservée telle quelle par le store) : projet d'un moteur
 	 * retiré, présenté `failed` et qui ne s'ouvre plus (`engine-removed`).
 	 */
-	engine?: "rizin" | "ghidra";
+	engine?: "ghidra" | (string & {});
 	/**
 	 * Profondeur d'analyse **ghidra**, choisie à l'import (contrat
 	 * `docs/CONTRACT-analysis.md`). Absent = `default` : c'est le cas de tous

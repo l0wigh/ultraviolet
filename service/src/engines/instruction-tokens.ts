@@ -52,7 +52,7 @@ const SIZE_HELPERS = new Set([
  * `tokens.map((t) => t.text).join("") === mnemonic + (operands ? " " + operands : "")`.
  * Aucun caractère n'est perdu : tout ce qui n'a pas de couleur sort en `""`.
  *
- * Les registres viennent du **profil de Rizin** (`arj`), passé dans le contexte :
+ * Les registres viennent du **profil du moteur**, passé dans le contexte :
  * une architecture sans `rax` n'aura pas `rax` reconnu, et inversement.
  */
 export function tokenizeInstruction(mnemonic: string, operands: string, context: AsmNameContext): AsmToken[] {
