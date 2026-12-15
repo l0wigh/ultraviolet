@@ -5,7 +5,7 @@
  * `scrollIntoView` espionné, pour vérifier *quand* la vue opposée défile.
  */
 import { describe, expect, it, vi } from "vitest";
-import { followIntoView } from "./follow";
+import { followIntoView, followRowIntoView } from "./follow";
 
 function makeElement(top: number, bottom: number): HTMLElement {
   const element = document.createElement("div");
@@ -44,5 +44,33 @@ describe("followIntoView", () => {
     const scroll = vi.fn();
     expect(followIntoView(makeElement(0, 100), null, scroll)).toEqual({ scrolled: false, reason: "missing" });
     expect(scroll).not.toHaveBeenCalled();
+  });
+});
+
+describe("followRowIntoView (liste virtualisée, hauteur de ligne fixe)", () => {
+  const box = (scrollTop: number, clientHeight = 400) => {
+    const el = document.createElement("div");
+    Object.defineProperty(el, "clientHeight", { value: clientHeight, configurable: true });
+    el.scrollTop = scrollTop;
+    return el;
+  };
+  it("centre une ligne hors de la vue", () => {
+    const el = box(0);
+    expect(followRowIntoView(el, 100, 20)).toEqual({ scrolled: true, reason: "nearest" });
+    expect(el.scrollTop).toBe(2000 - (400 - 20) / 2);
+  });
+  it("ne bouge pas une ligne entièrement visible", () => {
+    const el = box(1900);
+    expect(followRowIntoView(el, 100, 20)).toEqual({ scrolled: false, reason: "already-visible" });
+    expect(el.scrollTop).toBe(1900);
+  });
+  it("centre aussi une ligne au-dessus de la vue, sans passer sous 0", () => {
+    const el = box(5000);
+    expect(followRowIntoView(el, 2, 20).reason).toBe("center");
+    expect(el.scrollTop).toBe(0);
+  });
+  it("ignore un conteneur ou un index absent", () => {
+    expect(followRowIntoView(null, 3, 20)).toEqual({ scrolled: false, reason: "missing" });
+    expect(followRowIntoView(box(0), -1, 20)).toEqual({ scrolled: false, reason: "missing" });
   });
 });

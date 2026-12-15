@@ -30,6 +30,8 @@ export interface AsmGraphProps {
    * (suivi de la sélection), il recentre comme avant quand le bloc sort de la vue.
    */
   followStop?: string | number | null;
+  /** Compteur de « suis la sélection » : un clic du C sur le **même** bloc doit recadrer la vue. */
+  followTick?: number;
   /** Issue du dernier saut (bloc A) : épaissit l'arête qui va être suivie. */
   takenEdge?: { from: string; outcome: "taken" | "not-taken" } | null;
   onSelect: (address: string) => void;
@@ -61,6 +63,7 @@ export function AsmGraph({
   selected,
   focusAddress,
   followStop,
+  followTick,
   takenEdge = null,
   onSelect,
   metrics,
@@ -242,7 +245,7 @@ export function AsmGraph({
   useEffect(() => {
     if (followStop != null) return;
     revealRef.current();
-  }, [followStop, focusBlock, layout, scale]);
+  }, [followStop, focusBlock, layout, scale, followTick]);
   // Debug : une seule fois par arrêt, jamais sur un rafraîchissement ni un zoom
   useFollowStop(followStop ?? null, () => revealRef.current());
 

@@ -77,3 +77,27 @@ export function followRectIntoView(
   container.scrollTop += centered;
   return { scrolled: true, reason: target.top < view.top ? "center" : "nearest" };
 }
+
+/**
+ * Suit une **ligne de hauteur fixe** d'une liste virtualisée (le désassemblage linéaire) : la
+ * ligne n'est pas forcément dans le DOM, sa position se calcule (`index * rowHeight`). Même règle
+ * que les autres suivis : rien ne bouge si la ligne est entièrement visible, sinon elle est
+ * **centrée** (jamais collée au bord). Seul `scrollTop` du conteneur est modifié.
+ */
+export function followRowIntoView(
+  container: HTMLElement | null | undefined,
+  index: number,
+  rowHeight: number,
+  fallbackViewport = 400,
+): FollowResult {
+  if (!container || index < 0 || !(rowHeight > 0)) return { scrolled: false, reason: "missing" };
+  const viewport = container.clientHeight > 0 ? container.clientHeight : fallbackViewport;
+  const top = index * rowHeight;
+  const bottom = top + rowHeight;
+  if (top >= container.scrollTop && bottom <= container.scrollTop + viewport) {
+    return { scrolled: false, reason: "already-visible" };
+  }
+  const above = top < container.scrollTop;
+  container.scrollTop = Math.max(0, top - (viewport - rowHeight) / 2);
+  return { scrolled: true, reason: above ? "center" : "nearest" };
+}
