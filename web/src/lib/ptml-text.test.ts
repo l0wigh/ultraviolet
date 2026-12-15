@@ -90,7 +90,7 @@ describe("PTML stylesheet", () => {
   const css = readFileSync(resolve(__dirname, "../index.css"), "utf8");
   it("does not turn PTML divs into blocks (which would break indentation)", () => {
     // la règle exclut les lignes du désassembleur (`[data-row]`), celles du C
-    // rizin (`[data-c-line]`) et les conteneurs de la vue ASM (`[data-asm-layout]`)
+    // (`[data-c-line]`) et les conteneurs de la vue ASM (`[data-asm-layout]`)
     const rule = css.match(/\.ptml div:not\(\[data-row\]\)[^{]*\{[^}]*\}/);
     expect(rule, "expected a .ptml div rule").toBeTruthy();
     expect(rule![0]).toContain("display: contents");

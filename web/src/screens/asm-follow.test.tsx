@@ -37,8 +37,24 @@ const JUMPS = [
   { address: "0x100196f", mnemonic: "nop" },
 ];
 
-async function openAsm(engine: "rizin" | "ghidra") {
-  const service = new FakeService({ projects: [{ ...project, engine }], functionCount: 2, disasmExtra: JUMPS }).install();
+/** Fonction simulée : un appel en 0x1008 vers la fonction 0x1010, puis les sauts internes. */
+const INSTRUCTIONS = [
+  { address: "0x1000", mnemonic: "endbr64" },
+  { address: "0x1004", mnemonic: "push", operands: "r15" },
+  {
+    address: "0x1008",
+    mnemonic: "call",
+    operands: "helper",
+    kind: "call" as const,
+    target: "0x1010",
+    targetFunction: "/function/0x1010:Code_x86_64",
+  },
+  { address: "0x100c", mnemonic: "ret", kind: "ret" as const },
+  ...JUMPS,
+];
+
+async function openAsm() {
+  const service = new FakeService({ projects: [{ ...project, engine: "ghidra" as const }], functionCount: 2, codeInstructions: INSTRUCTIONS }).install();
   fake = service;
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -61,8 +77,8 @@ function selectedAddress(container: HTMLElement): string | null {
   return container.querySelector('[data-row][data-selected="true"]')?.getAttribute("data-row") ?? null;
 }
 
-it("rizin : Entrée sur un saut interne sélectionne la cible et met l'URL à jour", async () => {
-  const { view, user, pane } = await openAsm("rizin");
+it("Entrée sur un saut interne sélectionne la cible et met l'URL à jour", async () => {
+  const { view, user, pane } = await openAsm();
   const source = row(view.container, "0x1001846");
   expect(source).toBeTruthy();
   await user.click(source!);
@@ -75,8 +91,8 @@ it("rizin : Entrée sur un saut interne sélectionne la cible et met l'URL à jo
   expect(window.location.hash).toMatch(/\/at\/0x100196f$/);
 });
 
-it("rizin : Échap revient sur l'instruction de départ", async () => {
-  const { view, user, pane } = await openAsm("rizin");
+it("Échap revient sur l'instruction de départ", async () => {
+  const { view, user, pane } = await openAsm();
   await user.click(row(view.container, "0x1001846")!);
   pane.focus();
   fireEvent.keyDown(window, { key: "Enter" });
@@ -88,8 +104,8 @@ it("rizin : Échap revient sur l'instruction de départ", async () => {
   expect(window.location.hash).toMatch(/\/at\/0x1001846$/);
 });
 
-it("rizin : Entrée sur un appel ouvre la fonction appelée", async () => {
-  const { view, user, pane } = await openAsm("rizin");
+it("Entrée sur un appel ouvre la fonction appelée", async () => {
+  const { view, user, pane } = await openAsm();
   await user.click(row(view.container, "0x1008")!);
   pane.focus();
   fireEvent.keyDown(window, { key: "Enter" });
@@ -97,17 +113,8 @@ it("rizin : Entrée sur un appel ouvre la fonction appelée", async () => {
   await waitFor(() => expect(window.location.hash).toContain(encodeURIComponent("/function/0x1010")));
 });
 
-it("ghidra : le même suivi fonctionne", async () => {
-  const { view, user, pane } = await openAsm("ghidra");
-  await user.click(row(view.container, "0x1001846")!);
-  pane.focus();
-  fireEvent.keyDown(window, { key: "Enter" });
-  await waitFor(() => expect(selectedAddress(view.container)).toBe("0x100196f"));
-  expect(window.location.hash).toMatch(/\/at\/0x100196f$/);
-});
-
 it("un clic direct sur une instruction ne crée pas d'entrée d'historique", async () => {
-  const { view, user } = await openAsm("rizin");
+  const { view, user } = await openAsm();
   await user.click(row(view.container, "0x1001846")!);
   await user.click(row(view.container, "0x1001922")!);
   expect(selectedAddress(view.container)).toBe("0x1001922");
@@ -115,8 +122,8 @@ it("un clic direct sur une instruction ne crée pas d'entrée d'historique", asy
   expect(window.location.hash).not.toContain("/at/");
 });
 
-it("rizin : les flèches de saut sont montées dans la vue ASM", async () => {
-  const { view } = await openAsm("rizin");
+it("les flèches de saut sont montées dans la vue ASM", async () => {
+  const { view } = await openAsm();
   const svg = await waitFor(() => {
     const element = view.container.querySelector("svg[data-jump-arrows]") as SVGSVGElement | null;
     expect(element).toBeTruthy();
@@ -132,7 +139,7 @@ it("rizin : les flèches de saut sont montées dans la vue ASM", async () => {
 });
 
 it("les labels de bloc et les séparateurs sont rendus, et les flèches visent l'instruction", async () => {
-  const { view } = await openAsm("rizin");
+  const { view } = await openAsm();
   const label = await waitFor(() => {
     const element = view.container.querySelector('[data-block-label="loc_100196f"]') as HTMLElement | null;
     expect(element).toBeTruthy();
@@ -161,8 +168,8 @@ it("les labels de bloc et les séparateurs sont rendus, et les flèches visent l
 
 
 
-it("rizin : Échap après Entrée sur un appel revient sur l'appel", async () => {
-  const { view, user, pane } = await openAsm("rizin");
+it("Échap après Entrée sur un appel revient sur l'appel", async () => {
+  const { view, user, pane } = await openAsm();
   await user.click(row(view.container, "0x1008")!);
   pane.focus();
   fireEvent.keyDown(window, { key: "Enter" });
@@ -173,36 +180,34 @@ it("rizin : Échap après Entrée sur un appel revient sur l'appel", async () =>
   await waitFor(() => expect(selectedAddress(view.container)).toBe("0x1008"));
 });
 
-/* --- point 5 : la bulle d'aperçu doit sortir aussi sur rizin et ghidra ---- */
+/* --- point 5 : la bulle d'aperçu doit sortir ---- */
 
-for (const engine of ["rizin", "ghidra"] as const) {
-  it(`${engine} : survoler une ligne qui saute affiche l'aperçu de la cible`, async () => {
-    const { view } = await openAsm(engine);
-    const rowElement = row(view.container, "0x1001846")!;
-    // la ligne rendue est survolable et connue du modèle (elle porte une cible)
-    expect(rowElement.getAttribute("data-row")).toBe("0x1001846");
+it("survoler une ligne qui saute affiche l'aperçu de la cible", async () => {
+  const { view } = await openAsm();
+  const rowElement = row(view.container, "0x1001846")!;
+  // la ligne rendue est survolable et connue du modèle (elle porte une cible)
+  expect(rowElement.getAttribute("data-row")).toBe("0x1001846");
 
-    fireEvent.mouseOver(rowElement);
-    const bubble = await waitFor(
-      () => {
-        const element = view.container.querySelector("[data-target-preview]") as HTMLElement | null;
-        expect(element).toBeTruthy();
-        return element!;
-      },
-      { timeout: 2000 },
-    );
-    expect(bubble.textContent).toContain("0x100196f");
-    expect(bubble.querySelectorAll("li").length).toBeGreaterThan(0);
+  fireEvent.mouseOver(rowElement);
+  const bubble = await waitFor(
+    () => {
+      const element = view.container.querySelector("[data-target-preview]") as HTMLElement | null;
+      expect(element).toBeTruthy();
+      return element!;
+    },
+    { timeout: 2000 },
+  );
+  expect(bubble.textContent).toContain("0x100196f");
+  expect(bubble.querySelectorAll("li").length).toBeGreaterThan(0);
 
-    fireEvent.mouseOut(rowElement);
-    await waitFor(() => expect(view.container.querySelector("[data-target-preview]")).toBeNull());
-  });
-}
+  fireEvent.mouseOut(rowElement);
+  await waitFor(() => expect(view.container.querySelector("[data-target-preview]")).toBeNull());
+});
 
 /* --- Échap après un `call` suivi depuis une ligne cliquée ----------------- */
 
-it("rizin : clic sur un call, Entrée, Échap revient sur le call (pas sur l'at précédent)", async () => {
-  const { view, user, pane } = await openAsm("rizin");
+it("clic sur un call, Entrée, Échap revient sur le call (pas sur l'at précédent)", async () => {
+  const { view, user, pane } = await openAsm();
   // 1. saut interne : l'URL porte /at/0x100196f
   await user.click(row(view.container, "0x1001846")!);
   pane.focus();
@@ -226,7 +231,7 @@ it("rizin : clic sur un call, Entrée, Échap revient sur le call (pas sur l'at 
 
 
 it("clic sur une flèche : l'origine est l'instruction qui saute", async () => {
-  const { view } = await openAsm("rizin");
+  const { view } = await openAsm();
   const arrow = view.container.querySelector('[data-arrow-from="0x1001846"]') as SVGPathElement;
   expect(arrow).toBeTruthy();
   const before = window.location.hash;
@@ -242,7 +247,7 @@ it("changer de fonction ET d'adresse à la fois sélectionne la ligne visée", a
     projects: [{ ...project, engine: "ghidra" }],
     functionCount: 2,
     // les instructions de la fonction cible arrivent après le changement d'URL
-    rzDisasmDelayMs: 120,
+    codeDisasmDelayMs: 120,
     disasmExtra: [{ address: "0x1001846", mnemonic: "nop" }],
   }).install();
   fake = service;

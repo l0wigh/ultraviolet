@@ -26,7 +26,7 @@ interface FakeRun {
 
 /** Ce que le faux service met à disposition des routes (journal d'édition, réponses). */
 export interface FakeScriptsHost {
-  engine(): "ghidra" | "rizin" | null;
+  engine(): "ghidra" | null;
   /** Une exécution qui modifie le programme : une entrée de journal + epoch +1. Rend l'epoch. */
   recordModification(runId: string, label: string): number;
   json(body: unknown, status?: number): Response;
@@ -214,9 +214,6 @@ export class FakeScripts {
   /** `null` : la route ne concerne pas les scripts. */
   handle(method: string, path: string, body: unknown): Response | null {
     if (!path.startsWith("/api/uv/scripts")) return null;
-    if (this.host.engine() === "rizin") {
-      return this.host.error("unsupported-for-engine", "Scripts are available for Ghidra projects only.", 422);
-    }
     const [route, query = ""] = path.split("?");
     const params = new URLSearchParams(query);
 

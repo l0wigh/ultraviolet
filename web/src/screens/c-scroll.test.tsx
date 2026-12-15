@@ -43,8 +43,8 @@ const historyEntry = {
   at: "2026-01-01T10:00:00.000Z",
 };
 
-async function openProject(engine: "rizin" | "ghidra") {
-  const project = { ...base, id: "p1", name: "ls", engine };
+async function openProject() {
+  const project = { ...base, id: "p1", name: "ls", engine: "ghidra" as const };
   const service = new FakeService({
     projects: [project],
     functionCount: 3,
@@ -69,26 +69,24 @@ async function undo(user: ReturnType<typeof userEvent.setup>, service: FakeServi
   );
 }
 
-for (const engine of [ "rizin", "ghidra"] as const) {
-  it(`garde le défilement du C après une édition (${engine})`, async () => {
-    const { service, view, user } = await openProject(engine);
-    const pane = view.container.querySelector('[data-pane="c"]') as HTMLElement;
-    pane.scrollTop = 140;
-    pane.scrollLeft = 12;
+it("garde le défilement du C après une édition", async () => {
+  const { service, view, user } = await openProject();
+  const pane = view.container.querySelector('[data-pane="c"]') as HTMLElement;
+  pane.scrollTop = 140;
+  pane.scrollLeft = 12;
 
-    await undo(user, service);
+  await undo(user, service);
 
-    // le contenu a bien été rechargé…
-    await waitFor(() => expect(service.calls.some((call) => call.url.includes("/edits/undo"))).toBe(true));
-    // …et la vue est restée où elle était
-    const after = view.container.querySelector('[data-pane="c"]') as HTMLElement;
-    expect(after.scrollTop).toBe(140);
-    expect(after.scrollLeft).toBe(12);
-  });
-}
+  // le contenu a bien été rechargé…
+  await waitFor(() => expect(service.calls.some((call) => call.url.includes("/edits/undo"))).toBe(true));
+  // …et la vue est restée où elle était
+  const after = view.container.querySelector('[data-pane="c"]') as HTMLElement;
+  expect(after.scrollTop).toBe(140);
+  expect(after.scrollLeft).toBe(12);
+});
 
 it("changer de fonction remet le défilement du C en haut", async () => {
-  const { view, user } = await openProject("ghidra");
+  const { view, user } = await openProject();
   const pane = view.container.querySelector('[data-pane="c"]') as HTMLElement;
   pane.scrollTop = 140;
 
@@ -106,7 +104,7 @@ it("changer de fonction remet le défilement du C en haut", async () => {
 });
 
 it("garde le défilement du désassemblage après une édition", async () => {
-  const { service, view, user } = await openProject("ghidra");
+  const { service, view, user } = await openProject();
   await user.click(screen.getByRole("button", { name: "ASM" }));
   const pane = await waitFor(() => {
     const element = view.container.querySelector('[data-pane="asm"]') as HTMLElement | null;

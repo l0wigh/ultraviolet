@@ -21,20 +21,20 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-const project = (engine: "ghidra" | "rizin", id = "p1") => ({
+const project = (id = "p1") => ({
   id,
   name: "revchall",
   size: 1000,
   sha256: "e".repeat(64),
   status: "ready" as const,
-  engine,
+  engine: "ghidra" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 30 * 60 * 1000,
   elapsedMs: 10,
 });
 
-async function open(engine: "ghidra" | "rizin" = "ghidra") {
-  const service = new FakeService({ projects: [project(engine)], functionCount: 2 }).install();
+async function open() {
+  const service = new FakeService({ projects: [project()], functionCount: 2 }).install();
   fake = service;
   window.location.hash = "#/project/p1";
   const view = render(<App />);
@@ -67,7 +67,7 @@ it("Entrée envoie le bon corps", async () => {
   await waitFor(() => {
     const call = service.calls.find((entry) => entry.method === "POST" && entry.url === "/api/uv/command");
     expect(call).toBeTruthy();
-    expect(JSON.parse(String(call!.body))).toEqual({ line: "p 0x10017c0", mode: "uv" });
+    expect(JSON.parse(String(call!.body))).toEqual({ line: "p 0x10017c0" });
   });
   // plus de journal en bas du dock : état court seulement, jamais de zone de sortie
   await waitFor(() => expect(document.querySelector("[data-command-result]")).toBeTruthy());
@@ -88,7 +88,7 @@ it("↑ rappelle la commande précédente, et l'historique est par projet", asyn
 });
 
 it("une erreur 403 s'affiche avec le message du service", async () => {
-  const { service, user } = await open("rizin");
+  const { service, user } = await open();
   service.nextCommandError = {
     status: 403,
     code: "forbidden-command",
@@ -98,27 +98,18 @@ it("une erreur 403 s'affiche avec le message du service", async () => {
   await user.type(input, "!id{Enter}");
 
   await waitFor(() => {
-    const output = document.querySelector("[data-rz-output]") as HTMLElement;
+    const output = document.querySelector("[data-command-output]") as HTMLElement;
     expect(output.textContent).toContain('Command "!id" is not allowed.');
     expect(output.className).toContain("text-danger");
   });
   expect(document.querySelector("[data-command-result='error']")).toBeTruthy();
 });
 
-it("pas de bascule uv/rz sur un projet ghidra, présente sur rizin", async () => {
-  const ghidra = await open("ghidra");
+it("pas de bascule de mode : la barre n'a qu'un seul mode (uv>)", async () => {
+  await open();
   expect(screen.queryByLabelText(/^Command mode/)).toBeNull();
-  ghidra.view.unmount();
-  fake?.uninstall();
-  window.localStorage.clear();
-
-  const rizin = await open("rizin");
-  expect(screen.getByLabelText(/^Command mode: uv/)).toBeTruthy();
-  // Ctrl+. bascule uv ↔ rz
   fireEvent.keyDown(window, { key: ".", ctrlKey: true });
-  await waitFor(() => expect(screen.getByLabelText(/^Command mode: rz/)).toBeTruthy());
-  expect(screen.getByText("rz>")).toBeTruthy();
-  expect(rizin.service.calls.length).toBeGreaterThan(0);
+  expect(screen.getByText("uv>")).toBeTruthy();
 });
 
 it("Running… et saisie désactivée pendant une requête différée", async () => {
@@ -161,7 +152,7 @@ it("Tab complète « fu » en « func »", async () => {
 });
 
 it("la barre est un champ seul par défaut : un champ seul, sans message permanent", async () => {
-  await open("rizin");
+  await open();
   const bar = document.querySelector("[data-command-bar]") as HTMLElement;
   expect(screen.getByLabelText("Command line")).toBeTruthy();
   expect(document.querySelector("[data-command-output]")).toBeNull();
@@ -170,7 +161,7 @@ it("la barre est un champ seul par défaut : un champ seul, sans message permane
 });
 
 it("aucun bouton de repli : le popup est le seul panneau", async () => {
-  await open("rizin");
+  await open();
   expect(screen.queryByRole("button", { name: /command bar/i })).toBeNull();
   expect(window.localStorage.getItem("uv.commandBar.expanded")).toBeNull();
 });
@@ -247,7 +238,7 @@ it("le focus reste dans la barre après une erreur", async () => {
   const input = await focusBar();
   await user.type(input, "!id{Enter}");
 
-  await waitFor(() => expect(document.querySelector("[data-rz-output]")).toBeTruthy());
+  await waitFor(() => expect(document.querySelector("[data-command-output]")).toBeTruthy());
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
 });
 
@@ -260,48 +251,48 @@ it("le focus reste dans la barre quand la commande navigue vers une fonction", a
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Command line")));
 });
 
-it("le popup apparaît sur « af », ↓ puis Tab insère l'entrée", async () => {
-  const { user } = await open("rizin");
+it("le popup apparaît sur « re », ↓ puis Tab insère l'entrée", async () => {
+  const { user } = await open();
   const input = await focusBar();
-  await user.type(input, "af");
+  await user.type(input, "re");
 
   const list = await waitPopup();
   const options = within(list).getAllByRole("option");
   expect(options.length).toBeGreaterThan(1);
-  // aucune sélection : ↓ sélectionne « af », un second ↓ passe à « afn »
+  // aucune sélection : ↓ sélectionne « rename », un second ↓ passe à « redo »
   fireEvent.keyDown(input, { key: "ArrowDown" });
   await waitFor(() => expect(options[0].getAttribute("aria-selected")).toBe("true"));
   fireEvent.keyDown(input, { key: "ArrowDown" });
   await waitFor(() => expect(options[1].getAttribute("aria-selected")).toBe("true"));
   fireEvent.keyDown(input, { key: "Tab" });
 
-  await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("afn "));
+  await waitFor(() => expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("redo "));
   // le popup s'est fermé et le focus est resté dans la barre
   expect(document.querySelector('[aria-label="Command completions"]')).toBeNull();
   expect(document.activeElement).toBe(screen.getByLabelText("Command line"));
 });
 
 it("la ligne d'aide de la commande courante s'affiche", async () => {
-  const { user } = await open("rizin");
+  const { user } = await open();
   const input = await focusBar();
-  await user.type(input, "af");
+  await user.type(input, "re");
 
   await waitFor(() => {
     const help = document.querySelector("[data-completion-help]") as HTMLElement | null;
-    expect(help?.textContent).toContain("af @ <addr>");
+    expect(help?.textContent).toContain("n <address|name> <new name>");
   });
   // elle reste pendant la frappe des arguments
-  await user.type(input, " @ 0x10019a0");
+  await user.type(input, " main");
   await waitFor(() => {
     const help = document.querySelector("[data-completion-help]") as HTMLElement | null;
-    expect(help?.textContent).toContain("afn <new name> @ <addr>");
+    expect(help?.textContent).toContain("n <address|name> <new name>");
   });
 });
 
 it("Échap ferme le popup sans perdre le focus, le second le rend à la vue", async () => {
-  const { user } = await open("rizin");
+  const { user } = await open();
   const input = await focusBar();
-  await user.type(input, "af");
+  await user.type(input, "re");
   await waitPopup();
 
   fireEvent.keyDown(input, { key: "Escape" });
@@ -332,22 +323,22 @@ it("popup fermé, ↑ rappelle l'historique", async () => {
 });
 
 it("une erreur de /complete ne montre rien et ne bloque pas la saisie", async () => {
-  const { service, user } = await open("rizin");
+  const { service, user } = await open();
   service.completeFails = true;
   const input = await focusBar();
-  await user.type(input, "af");
+  await user.type(input, "re");
   await new Promise((resolve) => setTimeout(resolve, 250));
 
   expect(document.querySelector('[aria-label="Command completions"]')).toBeNull();
   expect(document.querySelector("[data-completion-help]")).toBeNull();
-  expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("af");
+  expect((screen.getByLabelText("Command line") as HTMLInputElement).value).toBe("re");
   expect(document.querySelectorAll('[role="alert"]')).toHaveLength(0);
 });
 
 it("le popup est borné à 8 lignes et garde l'entrée sélectionnée visible", async () => {
-  const { user } = await open("rizin");
+  const { user } = await open();
   const input = await focusBar();
-  await user.type(input, "af");
+  await user.type(input, "re");
   const list = await waitPopup();
 
   // hauteur bornée + défilement interne
@@ -365,7 +356,7 @@ it("le popup est borné à 8 lignes et garde l'entrée sélectionnée visible", 
 });
 
 it("le 2ᵉ Échap rend le focus au panneau C quand aucune vue ne l'avait", async () => {
-  await open("ghidra");
+  await open();
   await focusBar();
   // aucune vue n'avait le focus avant `:` : repli sur le panneau C
   fireEvent.keyDown(screen.getByLabelText("Command line"), { key: "Escape" });

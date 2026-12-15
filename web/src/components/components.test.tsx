@@ -89,7 +89,7 @@ describe("workspace status bar", () => {
 
 
 describe("Ultraviolet identity", () => {
-  it("home carries the product name and a single engine credit", () => {
+  it("home carries the product name", () => {
     const { container } = render(<Home onOpen={() => {}} />);
 
     // l'accroche marketing a laissé la place au logo ASCII du README, en SVG
@@ -147,9 +147,6 @@ describe("Ultraviolet identity", () => {
     // ce test ne vérifie que la coquille de l'espace de travail
     // le hash d'image n'est plus affiché : seulement en info-bulle
     expect(container.textContent).not.toContain("sha256");
-    // les moteurs nommés sont Rizin et Ghidra
-    expect(container.textContent ?? "").toContain("Rizin");
-    expect(container.textContent ?? "").toContain("Ghidra");
   });
 
   it("workspace shows »ultraviolet« and no former name", () => {
@@ -168,10 +165,5 @@ describe("Ultraviolet identity", () => {
     );
     const header = container.querySelector("header");
     expect(header?.querySelector('button[aria-label="Projects"]')?.textContent).toBe("U");
-    // Le nom d'ancien produit est écrit avec une classe de caractères : le
-    // garde-fou reste aussi large (insensible à la casse), sans réintroduire le
-    // littéral dans le dépôt après renommage.
-    // Le nom affiché du moteur est désormais Rizin.
-    expect(header?.textContent ?? "").toContain("Rizin");
   });
 });

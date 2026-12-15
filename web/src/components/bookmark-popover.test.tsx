@@ -87,7 +87,7 @@ describe("Ctrl+D", () => {
     const posts: unknown[] = [];
     mockService(posts);
     mountAsm();
-    render(<BookmarkQuickAdd engine="ghidra" />);
+    render(<BookmarkQuickAdd />);
     const event = ctrlD();
     expect(event.defaultPrevented).toBe(true);
     expect(await screen.findByRole("dialog", { name: "Bookmark" })).toBeTruthy();
@@ -102,17 +102,17 @@ describe("Ctrl+D", () => {
   it("erreur du service : message précis, popover ouvert", async () => {
     mockService([], "Address 0x401004 is not mapped");
     mountAsm();
-    render(<BookmarkQuickAdd engine="ghidra" />);
+    render(<BookmarkQuickAdd />);
     ctrlD();
     fireEvent.click(await screen.findByRole("button", { name: "Save bookmark" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Address 0x401004 is not mapped");
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("`d` seul, Ctrl+Maj+D, et la saisie dans un champ ne l'ouvrent pas ; Rizin non plus", async () => {
+  it("`d` seul, Ctrl+Maj+D, et la saisie dans un champ ne l'ouvrent pas", async () => {
     mockService([]);
     mountAsm();
-    render(<BookmarkQuickAdd engine="ghidra" />);
+    render(<BookmarkQuickAdd />);
     const plain = ctrlD({ ctrlKey: false });
     expect(plain.defaultPrevented).toBe(false);
     expect(ctrlD({ shiftKey: true }).defaultPrevented).toBe(false);
@@ -123,10 +123,6 @@ describe("Ctrl+D", () => {
     input.dispatchEvent(typed);
     expect(typed.defaultPrevented).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
-    cleanup();
-    mountAsm();
-    render(<BookmarkQuickAdd engine="rizin" />);
-    expect(ctrlD().defaultPrevented).toBe(false);
   });
 });
 

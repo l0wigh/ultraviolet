@@ -1,13 +1,13 @@
 /**
  * G8 (sous-bloc C) à travers `Workspace` : le tiroir « Decompiler options » et le menu
- * « Convert constant » d'un projet Ghidra rechargent le C ; Rizin ne change pas.
+ * « Convert constant » d'un projet Ghidra rechargent le C.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Workspace } from "./Workspace";
-import type { RizinSource } from "../api/rizin";
-import type { Engine, FunctionSummary } from "../api/types";
+import type { CodeSource } from "../api/code";
+import type { FunctionSummary } from "../api/types";
 import { CAPABILITIES_FIXTURE } from "../test/fake-service";
 import { installFetch, type RecordedCall } from "../components/types-struct-fetch";
 
@@ -19,14 +19,14 @@ const OPTIONS = {
   limits: { maxInstructions: { min: 1, max: 10_000_000 } },
 };
 
-function source(): { rizin: RizinSource; decompile: ReturnType<typeof vi.fn> } {
+function source(): { code: CodeSource; decompile: ReturnType<typeof vi.fn> } {
   const decompile = vi.fn(async () => ({
     function: FUNCTION_ID,
     code: CODE,
     lines: [{ addresses: ["0x1000"] }, { addresses: [] }, { addresses: ["0x1004"] }, { addresses: [] }],
     spans: [{ line: 2, start: 9, end: 13, token: "c.constant" as const }],
   }));
-  const rizin = {
+  const code = {
     disasm: async () => ({
       function: FUNCTION_ID,
       name: "f",
@@ -50,8 +50,8 @@ function source(): { rizin: RizinSource; decompile: ReturnType<typeof vi.fn> } {
     decompile,
     comment: async (address: string, text: string) => ({ address, text }),
     rename: async (functionId: string, name: string) => ({ function: functionId, name }),
-  } as unknown as RizinSource;
-  return { rizin, decompile };
+  } as unknown as CodeSource;
+  return { code, decompile };
 }
 
 let restore: (() => void) | null = null;
@@ -81,15 +81,14 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-function renderWorkspace(engine: Engine, rizin: RizinSource) {
+function renderWorkspace(code: CodeSource) {
   const functions = [{ id: FUNCTION_ID, name: "f", address: "0x1000" } as unknown as FunctionSummary];
   return render(
     <Workspace
       projectId="p1"
-      engine={engine}
-      capabilities={engine === "ghidra" ? CAPABILITIES_FIXTURE.ghidra : CAPABILITIES_FIXTURE.rizin}
+      capabilities={CAPABILITIES_FIXTURE.ghidra}
       index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
-      rizin={rizin}
+      source={code}
       functions={functions}
       selectedId={FUNCTION_ID}
       status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "f", epoch: 3 }}
@@ -114,8 +113,8 @@ const editCalls = () => calls.filter((call) => call.method === "POST" && call.ur
 
 describe("G8 C — Ghidra", () => {
   it("clic droit sur une constante du C : Convert constant ; Hexadecimal envoie convert et recharge le C", async () => {
-    const { rizin, decompile } = source();
-    renderWorkspace("ghidra", rizin);
+    const { code, decompile } = source();
+    renderWorkspace(code);
     const user = userEvent.setup();
     const constant = await openC(user);
     fireEvent.contextMenu(constant);
@@ -137,8 +136,8 @@ describe("G8 C — Ghidra", () => {
   });
 
   it("Set equate… : le nom part en action equate sur le même opérande", async () => {
-    const { rizin } = source();
-    renderWorkspace("ghidra", rizin);
+    const { code } = source();
+    renderWorkspace(code);
     const user = userEvent.setup();
     fireEvent.contextMenu(await openC(user));
     await user.click(await screen.findByRole("menuitem", { name: "Set equate…" }));
@@ -153,8 +152,8 @@ describe("G8 C — Ghidra", () => {
   });
 
   it("Enum… charge les énumérations (GET /types?kind=enum) et envoie enum:<type>", async () => {
-    const { rizin } = source();
-    renderWorkspace("ghidra", rizin);
+    const { code } = source();
+    renderWorkspace(code);
     const user = userEvent.setup();
     fireEvent.contextMenu(await openC(user));
     await user.click(await screen.findByRole("menuitem", { name: "Enum…" }));
@@ -164,8 +163,8 @@ describe("G8 C — Ghidra", () => {
   });
 
   it("immédiat du désassemblage : même action, adresse de l'instruction", async () => {
-    const { rizin } = source();
-    renderWorkspace("ghidra", rizin);
+    const { code } = source();
+    renderWorkspace(code);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "ASM" }));
     const immediate = await waitFor(() => {
@@ -185,8 +184,8 @@ describe("G8 C — Ghidra", () => {
   });
 
   it("bouton Decompiler options : tiroir replié par défaut, Apply recharge le C", async () => {
-    const { rizin, decompile } = source();
-    renderWorkspace("ghidra", rizin);
+    const { code, decompile } = source();
+    renderWorkspace(code);
     const user = userEvent.setup();
     await openC(user);
     expect(screen.queryByRole("region", { name: "Decompiler options" })).toBeNull();
@@ -204,16 +203,15 @@ describe("G8 C — Ghidra", () => {
   });
 
   it("sans la capacité decompiler/options : pas de bouton", async () => {
-    const { rizin } = source();
+    const { code } = source();
     const table = { engine: "ghidra", actions: { ...CAPABILITIES_FIXTURE.ghidra.actions, decompiler: [] } };
     const functions = [{ id: FUNCTION_ID, name: "f", address: "0x1000" } as unknown as FunctionSummary];
     render(
       <Workspace
         projectId="p1"
-        engine="ghidra"
         capabilities={table}
         index={{ functions: () => ({ status: "ready", value: [] }), strings: () => ({ status: "ready", value: [] }) } as never}
-        rizin={rizin}
+        source={code}
         functions={functions}
         selectedId={FUNCTION_ID}
         status={{ kind: "index", label: "Local engine", detail: "", ok: true, binary: "f", epoch: 3 }}
@@ -226,18 +224,5 @@ describe("G8 C — Ghidra", () => {
     const user = userEvent.setup();
     await openC(user);
     expect(screen.queryByRole("button", { name: "Decompiler options" })).toBeNull();
-  });
-});
-
-describe("G8 C — Rizin inchangé", () => {
-  it("menu Number format (display), pas de tiroir ni d'equate", async () => {
-    const { rizin } = source();
-    renderWorkspace("rizin", rizin);
-    const user = userEvent.setup();
-    fireEvent.contextMenu(await openC(user));
-    expect(await screen.findByRole("menu", { name: "Number format" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Set equate…" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Decompiler options" })).toBeNull();
-    expect(editCalls()).toHaveLength(0);
   });
 });

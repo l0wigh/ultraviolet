@@ -106,7 +106,7 @@ async function openC(capabilities: Capabilities = withG8()) {
   fake = new FakeService({ projects: [project], functionCount: 3, artifactDelayMs: 0, capabilities }).install();
   const overlay = overlayFetch((call) => {
     const url = new URL(call.url, "http://uv.test");
-    if (call.method === "GET" && url.pathname === "/api/uv/rz/decompile") {
+    if (call.method === "GET" && url.pathname === "/api/uv/code/decompile") {
       return { body: { function: url.searchParams.get("function"), code: CODE.join("\n"), lines: LINES, spans: SPANS } };
     }
     if (call.method === "GET" && url.pathname === "/api/uv/decompile/slice") {

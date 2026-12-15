@@ -23,13 +23,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const project = (id: string, name: string, engine: "ghidra" | "rizin" = "ghidra"): Project => ({
+const project = (id: string, name: string): Project => ({
   id,
   name,
   size: 1000,
   sha256: "a".repeat(64),
   status: "ready",
-  engine,
+  engine: "ghidra",
   createdAt: "2026-01-01T10:00:00.000Z",
   timeoutMs: 1800000,
   elapsedMs: 10,
@@ -421,13 +421,6 @@ describe("Point d'entrée — accueil", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Compare" })).toBeNull());
   });
 
-  it("table sans diff.compare (Rizin) : bouton absent", async () => {
-    fake = new FakeService({ projects: [] }).install();
-    render(<Home onOpen={() => {}} capabilities={CAPABILITIES_FIXTURE.rizin} />);
-    await screen.findByText(/No projects yet/i);
-    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
-  });
-
   it("table Ghidra : bouton présent", async () => {
     fake = new FakeService({ projects: [] }).install();
     render(<Home onOpen={() => {}} capabilities={CAPABILITIES_FIXTURE.ghidra} />);
@@ -436,9 +429,9 @@ describe("Point d'entrée — accueil", () => {
 });
 
 describe("Point d'entrée — workspace", () => {
-  async function openWorkspace(engine: "ghidra" | "rizin", capabilities?: Capabilities) {
+  async function openWorkspace(capabilities?: Capabilities) {
     fake = new FakeService({
-      projects: [project("p1", "app-v1", engine), project("p2", "app-v2", engine)],
+      projects: [project("p1", "app-v1"), project("p2", "app-v2")],
       functionCount: 3,
       ...(capabilities ? { capabilities } : {}),
     }).install();
@@ -449,7 +442,7 @@ describe("Point d'entrée — workspace", () => {
   }
 
   it("Ghidra : bouton Compare dans la barre du haut ; il ouvre l'écran avec le projet courant en source", async () => {
-    await openWorkspace("ghidra");
+    await openWorkspace();
     const button = await screen.findByRole("button", { name: "Compare" });
     expect(button.closest("[data-topbar-block]")).toBeTruthy();
     await userEvent.setup().click(button);
@@ -458,13 +451,8 @@ describe("Point d'entrée — workspace", () => {
     expect((within(dialog).getByLabelText("Destination") as HTMLSelectElement).value).toBe("p2");
   });
 
-  it("Rizin : pas de bouton Compare", async () => {
-    await openWorkspace("rizin");
-    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
-  });
-
   it("capacité diff.compare retirée : pas de bouton Compare", async () => {
-    await openWorkspace("ghidra", { engine: "ghidra", actions: { ...CAPABILITIES_FIXTURE.ghidra.actions, diff: ["apply"] } });
+    await openWorkspace({ engine: "ghidra", actions: { ...CAPABILITIES_FIXTURE.ghidra.actions, diff: ["apply"] } });
     await screen.findByRole("button", { name: "Analysis" });
     expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
   });

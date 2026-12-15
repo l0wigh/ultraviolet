@@ -17,7 +17,7 @@ afterEach(() => {
   window.location.hash = "#/";
 });
 
-async function openAsm(engine: "rizin" | "ghidra", split = false) {
+async function openAsm(split = false) {
   if (split) window.localStorage.setItem("ultraviolet.split", "1");
   fake = new FakeService({
     projects: [
@@ -27,7 +27,7 @@ async function openAsm(engine: "rizin" | "ghidra", split = false) {
         size: 4096,
         sha256: "a".repeat(64),
         status: "ready" as const,
-        engine,
+        engine: "ghidra" as const,
         createdAt: "2026-01-01T10:00:00.000Z",
         timeoutMs: 30 * 60 * 1000,
         elapsedMs: 10,
@@ -45,13 +45,12 @@ async function openAsm(engine: "rizin" | "ghidra", split = false) {
 }
 
 const CASES = [
-  { label: "Ghidra", engine: "ghidra", split: false },
-  { label: "Rizin", engine: "rizin", split: false },
-  { label: "Rizin, mode split", engine: "rizin", split: true },
+  { label: "Ghidra", split: false },
+  { label: "Ghidra, mode split", split: true },
 ] as const;
 
-it.each(CASES)("le conteneur ASM ($label) n'a pas de title natif et porte aria-description", async ({ engine, split }) => {
-  const pane = await openAsm(engine, split);
+it.each(CASES)("le conteneur ASM ($label) n'a pas de title natif et porte aria-description", async ({ split }) => {
+  const pane = await openAsm(split);
   expect(pane.hasAttribute("title")).toBe(false);
   expect((pane.getAttribute("aria-description") ?? "").trim()).not.toBe("");
 });

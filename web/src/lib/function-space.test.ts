@@ -1,11 +1,11 @@
 /**
  * G5 : l'espace d'adresses d'un identifiant de fonction est celui du langage
- * (`Code_x86_64` pour Rizin, `ram` pour Ghidra, `mem`, `Code`… selon l'architecture) :
+ * (`ram` pour x86 Ghidra, `Code_x86_64`, `mem`, `Code`… selon l'architecture) :
  * rien ne doit attendre `Code_x86_64`.
  */
 import { describe, expect, it } from "vitest";
 import { isFunctionId } from "../api/functions";
-import { editableActions } from "../components/RizinWorkspace";
+import { editableActions } from "../components/CodeWorkspace";
 import { fromDisasmRow } from "./branch";
 import { normalizeAddress, lastAddressIn } from "./disasm";
 import { explainMnemonic } from "./mnemonic-help";
