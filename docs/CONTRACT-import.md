@@ -1,6 +1,6 @@
 # Contrat : import Ghidra multi-architecture (G5)
 
-Source de vérité : `_artifacts/g5/CONTRACT-G5.md`. Ghidra seul ; rizin ignore ces champs.
+Source de vérité : `_artifacts/g5/CONTRACT-G5.md`. Ghidra seul.
 
 ## 1. `POST /api/uv/projects` (multipart)
 
@@ -16,11 +16,11 @@ Champs facultatifs, en plus de `file`, `engine`, `analysis` :
 Arguments `analyzeHeadless`, juste après `-import <fichier>` : raw = `-processor L [-cspec C] -loader BinaryLoader [-loader-baseAddr B]` ; auto + `language` = `-processor L [-cspec C]` ; sinon rien.
 
 Erreurs, toutes `400` `{ "error": { "code", "message" } }` (messages en anglais) :
-`invalid-loader` · `language-required` (raw sans language, ou compiler sans language) · `invalid-base-address` · `raw-base-address-only` · `unknown-language` · `unknown-compiler` (cspec absent des compilers du langage). Validés toujours ; ignorés (non stockés) sur rizin.
+`invalid-loader` · `language-required` (raw sans language, ou compiler sans language) · `invalid-base-address` · `raw-base-address-only` · `unknown-language` · `unknown-compiler` (cspec absent des compilers du langage). Toujours validés.
 
 ## 2. Vue projet
 
-`GET /api/uv/projects[/:id]` et la réponse `201` exposent pour ghidra : `loader` (toujours, `auto` pour les projets d'avant), `language`, `compiler`, `baseAddress` (si demandés). Pas ces champs sur rizin.
+`GET /api/uv/projects[/:id]` et la réponse `201` exposent pour ghidra : `loader` (toujours, `auto` pour les projets d'avant), `language`, `compiler`, `baseAddress` (si demandés).
 
 ## 3. `unknown-format`
 
@@ -30,7 +30,7 @@ Loader `auto` et fichier non reconnu : `analyzeHeadless` **sort avec le code 0**
 
 `modelVersion` = **11** (le service n'accepte que 11 ; un modèle plus ancien est ré-exporté). Champs : `language`, `compiler`, `addressSpace`, `registers: [{name,bits}]`, `flow` par instruction (`call|jump|cjump|ret|other`, `isCall` conservé), `segments`, `format`.
 
-- Id de fonction ghidra : `/function/0x<hex>:<addressSpace>` (`serviceFunctionId(model, address)`), l'espace peut contenir des espaces. Tous les analyseurs d'id acceptent n'importe quel suffixe. Rizin garde `:Code_x86_64` (`rizin-location.ts`).
+- Id de fonction ghidra : `/function/0x<hex>:<addressSpace>` (`serviceFunctionId(model, address)`), l'espace peut contenir des espaces. Tous les analyseurs d'id acceptent n'importe quel suffixe.
 - Registres : tokenisation, minuscules/majuscules d'opérandes et assembleur G4 lisent `registers` ; repli x86-64 si absent. L'assembleur produit d'abord la casse du langage (x86 majuscules, ARM/AArch64 minuscules), puis l'original.
 - Kinds du désassemblage : champ `flow` ; ancien comportement (mnémonique x86) seulement si `flow` absent.
 - Sections/segments d'un projet ghidra : `segments` du modèle (plus de `binary.ts`) ; `format` du modèle.

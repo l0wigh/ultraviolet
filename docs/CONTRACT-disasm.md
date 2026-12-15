@@ -78,7 +78,7 @@ type DisasmLine = {
 };
 type AddressRef = {
   kind: "call" | "jump" | "data";
-  function: string;         // location complète : "/function/0x404d10:ram" (ghidra, espace du modèle) ou "…:Code_x86_64" (rizin)
+  function: string;         // location complète : "/function/0x404d10:ram" (espace d'adresses du modèle)
   address: string;          // adresse de l'instruction qui référence
   text: string;             // texte réel de cette instruction, balises retirées :
                             // "lea rdi, [rip + offset_to(0x419c8b)]"
@@ -111,8 +111,8 @@ type InlineRef = {
 ```
 
 Porté par :
-- `GET /api/uv/rz/disasm?function=` → sur chaque `RzInstruction` (rizin **et** ghidra) ;
-- `GET /api/uv/disasm/lines?function=` → sur chaque `DisasmLine` (rizin et ghidra).
+- `GET /api/uv/code/disasm?function=` → sur chaque `CodeInstruction` ;
+- `GET /api/uv/disasm/lines?function=` → sur chaque `DisasmLine`.
 
 Règles :
 - **une seule** `ref` par instruction : la **première** opérande d'adresse qui se résout, dans l'ordre
@@ -124,20 +124,13 @@ Règles :
 - `kind: "data"` / `"function"` : `text` = nom du symbole (mêmes échappement et troncature) ;
 - une instruction **sans opérande d'adresse** (`ret`, `xor eax, eax`, `push rbp`) n'a jamais de `ref`.
 
-Sources par moteur :
-| moteur | chaînes | symboles | fonctions |
-|---|---|---|---|
-| rizin | `izj` du modèle, **déjà en cache** (`/index/strings`) — `izj` n'est jamais relancé par fonction | `isj`, mis en cache une fois par génération | `aflj` du modèle |
-| ghidra | `strings` du modèle (`ExportModel`) | `names` + `globals` du modèle | `functions` du modèle |
+Sources (Ghidra) : chaînes = `strings` du modèle (`ExportModel`), symboles = `names` + `globals` du modèle, fonctions = `functions` du modèle.
 
-**Limite mesurée** : une référence ne se résout que si l'adresse de l'opérande est dans **notre**
-espace d'adresses. Sur `/bin/ls`, le désassemblage écrit
-`lea rdi, [rip + offset_to(0x41d0c2)]` et l'adresse est la bonne : `main` porte 69 `ref`
-(chaînes comprises). Sur `revchall`, il écrit `offset_to(0x1002996)` pour la chaîne située à
-`0x1000636` — un autre espace — donc **aucune** `ref` ne se résout sur ce binaire. Le service ne
-rebase pas ce champ à l'aveugle et ne relance pas de désassemblage : `ref` reste absent, ce qui est
-le comportement prévu par le contrat. Une fonction nommée seulement par son adresse ne produit pas
-de `ref` de type `function` (le texte répéterait `address`).
+**Limite** : une référence ne se résout que si l'adresse de l'opérande est dans **notre**
+espace d'adresses. Le service ne rebase pas ce champ à l'aveugle et ne relance pas de
+désassemblage : `ref` reste absent, ce qui est le comportement prévu par le contrat. Une
+fonction nommée seulement par son adresse ne produit pas de `ref` de type `function` (le
+texte répéterait `address`).
 
 ## Listing linéaire (B3)
 
@@ -168,28 +161,24 @@ de `ref` de type `function` (le texte répéterait `address`).
 ```
 
 - `Line` a **la même forme** que les lignes de `/api/uv/disasm/lines` (`address`, `section`,
-  `bytes`, `comment?`), plus `disasm` (texte rendu par rizin), `function` (id de la fonction qui
+  `bytes`, `comment?`), plus `disasm` (texte rendu par le désassembleur), `function` (id de la fonction qui
   contient la ligne, `null` si aucune) et `kind` (`code`, `data` ou `undefined`).
-- **Valable pour les deux moteurs** : rizin désassemble autour de l'adresse dans un processus
-  `-q0` **sans analyse** (donc les adresses hors fonction sont visibles), et les noms/fonctions
+- Le désassemblage se fait autour de l'adresse **sans analyse** (donc les adresses hors fonction sont visibles), et les noms/fonctions
   viennent de l'index du moteur actif — la même source que `/api/uv/index/names`. Les adresses
   citées dans `disasm` sont **superposées** avec ces noms (`call 0x1001a10` → `call printf`).
 - Erreurs : `400 invalid-address` (pas un `0x…`), `404 address-not-mapped` (hors segment chargé),
   `409 no-active-project`, `503 engine-down` (le processus de listing n'a pas répondu).
-- Ce processus ne reçoit **jamais** de commande utilisateur : les deux commandes envoyées sont
-  construites par le service à partir d'entiers validés. Il n'y a pas de `cfg.sandbox` dans rizin
-  0.9.1 (spike R0.5) — c'est pourquoi la garde de la barre de commandes (B4) est une liste blanche
-  côté service.
+- Le désassembleur ne reçoit **jamais** de commande utilisateur : les opérations envoyées sont
+  construites par le service à partir d'entiers validés.
 - Coût : démarrage **sans analyse**, mesuré dans la PR ; il ne dépend pas de la taille des
   fonctions analysées par le moteur du projet.
 
-## Listing linéaire sans rizin — moteur ghidra (G4)
+## Listing linéaire par la session Ghidra (G4)
 
-**Principe.** Un projet ghidra ne lance **jamais** rizin. `GET /api/uv/disasm/linear`, la commande `x` et le patch
+**Principe.** `GET /api/uv/disasm/linear`, la commande `x` et le patch
 (`assemble` / `instructionsAt` / `applyBytes` de `LinearDisassembler`) passent par la **session persistante**
 (`docs/CONTRACT-ghidra-session.md`) : cinq opérations en plus de `ping`/`apply`/`save`/`quit`, implémentées par
-`service/ghidra-scripts/UvServer.java`. Un projet rizin est **inchangé** (processus `-q0` sans analyse). Le choix se
-fait **par moteur du projet actif**, à chaque appel.
+`service/ghidra-scripts/UvServer.java`.
 
 Enveloppe : celle de la session (`{"id","op",…}` → `UVRPC {"id","ok","body"}`). Les cinq opérations sont
 **synchrones et dans l'ordre**, comme les autres. Un échec **métier** de `assemble` est `ok:true` (`assembled:false`).
@@ -305,17 +294,3 @@ commentaires restent **inchangés**. Même règle que `/api/uv/disasm/lines`.
   port `127.0.0.1`. **Jamais** `ultraviolet:local`, `ultraviolet` (7777), `uv-integ` (7778) ni leurs volumes. Tout est
   supprimé à la fin, image comprise.
 - Agent interface : pas de Docker, `web/` uniquement, aucun serveur laissé en écoute.
-
-### Inventaire des chemins `rizin` / `rz-*` pour un projet Ghidra (G4)
-
-| Chemin | Verdict |
-|---|---|
-| `engines/linear-disasm.ts` (`RizinLinear`, 6 appels) | Jamais choisi pour un projet Ghidra : `service.ts#linearDisassembler` prend `GhidraLinear`. |
-| `service.ts` listing, `x`, patch (`assemble` / `instructionsAt` / `applyBytes`) | Passent par `#linearDisassembler(projectId)` → session Ghidra. |
-| `service.ts` mode `rz>` et commandes `native` (`command/rizin-raw.ts`, `command/rizin-guard.ts`) | **Refusés** (422 `unsupported-for-engine`, table `CAPABILITIES`, G3) : ils ne démarrent rien. |
-| `emu/session.ts` | Démon Python (`python3 + démon d'émulation`), **pas rizin** : aucun processus rizin. Ouvert seulement sur demande (Debug). |
-| `inline-refs.ts` | Calcul pur sur le modèle, aucun processus. |
-| `engines/address-map.ts` | Calcul pur sur le binaire (ELF/PE), aucun processus ; ne fait que **nommer** la base `-B` de rizin. |
-| `engines/rizin-engine.ts` | Seulement pour un projet rizin (`#rzActive` refuse les projets Ghidra). |
-
-Preuve : `ps aux | grep -c [r]izin` = 0 pendant `test/ghidra-listing.it.test.ts` (Ghidra réel, import `ls-x64`).

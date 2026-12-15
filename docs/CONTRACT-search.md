@@ -1,7 +1,6 @@
 # Contrat — recherche multi-modes, Ghidra (bloc G10)
 
-**Fait foi** pour les 3 sous-agents (A Java `UvSearch.java`, B service, C panneau Search). Moteur : **ghidra uniquement**
-(Rizin : `422 unsupported-for-engine` sur tout `POST` avec `mode`). Textes d'erreur en anglais. Adresses : le service parle
+**Fait foi** pour les 3 sous-agents (A Java `UvSearch.java`, B service, C panneau Search). Moteur : **ghidra**. Textes d'erreur en anglais. Adresses : le service parle
 en adresses du service (`0x401234`), la session Java en adresses **Ghidra** (`0x101234`). Design :
 `design/ultraviolet/search-panel/SPEC.md`. La recherche est **en lecture seule** : pas de transaction, pas de journal,
 pas d'epoch.
@@ -127,11 +126,10 @@ interface Hit {
 
 ## 3. `CAPABILITIES`
 
-Famille `search`, ghidra : `["bytes", "instruction", "scalar", "text", "strings"]` ; Rizin : `[]`. La famille entre dans
+Famille `search`, ghidra : `["bytes", "instruction", "scalar", "text", "strings"]`. La famille entre dans
 `CapabilityFamily`, dans `docs/CONTRACT-capabilities.md` et dans le miroir web (`web/src/lib/capabilities.ts`).
 
 ## 4. Web (panneau Search, `Ctrl+Shift+F`)
 
-Client : `web/src/api/ghidra-search.ts` (écrit avec ce contrat). Le panneau garde le comportement de recherche
-historique pour un projet Rizin (appel `GET`) ; pour Ghidra il propose les 5 modes (`Segmented`). Historique par projet
+Client : `web/src/api/ghidra-search.ts` (écrit avec ce contrat). Le panneau propose les 5 modes (`Segmented`). Historique par projet
 (`localStorage`, 5 entrées affichées, clé `uv-search-history:<projectId>`). Validation `bytes` côté client avant envoi.

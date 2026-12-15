@@ -98,11 +98,7 @@ Construire avec `UV_IMAGE=ultraviolet:<agent>-types`, son propre conteneur, son 
 
 # Section ghidra — Data Type Manager (bloc G6)
 
-Cette section **fait foi** pour G6 (service, session Java, web). Les routes `rizin/*` ci-dessus restent propres
-à Rizin ; Ghidra a ses propres routes `/api/uv/types…`. Elle lève les refus `422 unsupported-for-engine` de
-`service.ts` pour la famille `type`. Design : `design/ultraviolet/types-manager/SPEC.md`.
-Tout projet **rizin** répond `422 unsupported-for-engine` à ces routes (sauf `GET /api/uv/types`, inchangé :
-autocomplétion).
+Cette section **fait foi** pour G6 (service, session Java, web). Ghidra a ses routes `/api/uv/types…`. Design : `design/ultraviolet/types-manager/SPEC.md`.
 
 ## Conventions
 - **Adresses** : le service parle en adresses du service (`0x406920`). La session Java parle en adresses
@@ -247,7 +243,7 @@ Pour que les entrées de menu et l'`InlineEditor` existants marchent sans change
 
 ## Capacités
 `CAPABILITIES.ghidra.type = ["list", "get", "create-type", "edit-type", "delete-type", "apply-type", "auto-struct", "import-header", "archives"]`
-(pas de `info` : `GET /api/uv/rizin/type` reste propre à Rizin). La fixture
+(pas de `info`). La fixture
 `web/src/test/capabilities.fixture.json` suit la table.
 
 ## Session Java (`docs/CONTRACT-ghidra-session.md`, opérations `types.*`)
@@ -282,4 +278,4 @@ et côté « après »). Rejouer un `delta` = `types.define` (replace) des `afte
 - Le journal garde des **cibles du service** (`/global/0x406920`) ; la conversion vers Ghidra se fait au rejeu.
 - Une écriture qui ne change rien (delta vide, p. ex. archive déjà appliquée) ne laisse ni entrée de journal ni ré-export.
 - `POST /api/uv/edits` `delete-type` sur ghidra équivaut à `DELETE /api/uv/types/<path>` **sans** `force`.
-- Les routes `/api/uv/types/*` d'un projet rizin répondent `422 unsupported-for-engine` ; sans projet actif `409 no-active-project`.
+- Sans projet actif, les routes `/api/uv/types/*` répondent `409 no-active-project`.

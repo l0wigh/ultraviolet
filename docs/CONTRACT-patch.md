@@ -73,17 +73,13 @@ pour ne jamais laisser une instruction coupée.
 ## Par moteur
 | | Listing / Hex / export | C et ASM du moteur | Coût mesuré (P0) |
 |---|---|---|---|
-| rizin | ✔ | ✔ à chaud (`wx` seul suffit au C ; rebuild pour l'index) | rebuild 50 ms (revchall), 790–870 ms (`/bin/ls`) |
 | Ghidra | ✔ | ✔ (patch-bytes + ré-export) — mais **le C ne suit pas un patch de flux** (cible d'échec partagée, P0.3) | ~10,2 s par aller-retour (mesuré) |
 
-## Mesures de P0 (source : `docs/PATCH-SPIKES.md`)
+## Mesures de P0 (source : `docs/archive/PATCH-SPIKES.md`)
 
 | point | mesure | conséquence sur ce contrat |
 |---|---|---|
-| `pa` | `jmp` proche = **2 octets** (`eb`), lointain = 5 (`e9`) | un patch assembleur est presque toujours plus court que l'instruction recouverte : le complément en `0x90` est la **règle**, pas l'exception |
-| `pa` en échec | sortie **standard vide**, `exit 0`, message sur stderr (`Cannot assemble '<texte>' at line N`) | `assemble-failed` se détecte sur la sortie, et `message` reprend le texte de stderr |
-| `wx` + `pdg` | après `wx` dans la session, le C de rizin reflète le patch **sans** `af-`/`af` | le rebuild ne sert qu'à l'index ; il reste fait après chaque patch pour la réapplication au démarrage |
-| rebuild | 50 ms (revchall), 790–870 ms (`/bin/ls`) | utilisable à chaque patch |
+| assembleur | `jmp` proche = **2 octets** (`eb`), lointain = 5 (`e9`) | un patch assembleur est presque toujours plus court que l'instruction recouverte : le complément en `0x90` est la **règle**, pas l'exception |
 | Ghidra | `setBytes` OK sur un bloc adossé au fichier ; le C suit une **donnée** (`0xc` → `0xd`) mais **pas** un saut | l'aperçu C n'est pas promis pour `invert`/`nop` ; la preuve Ghidra (P2) portera sur le Listing, le Hex et l'export |
 
 **Recette de référence** (revchall, adresses de l'espace du service, offsets de fichier `0x846` et

@@ -18,7 +18,6 @@ curl -F "file=@./ls" -F "engine=ghidra" -F "analysis=full" \
 - `"default"` : analyse Ghidra telle quelle, **exactement comme avant** ce champ.
 - `"full"` : analyseurs supplémentaires activés **avant** l'analyse (voir § Analyseurs).
 - Valeur inconnue → `400 invalid-analysis` (`analysis must be "default" or "full"`).
-- Le champ est **ignoré** sur `rizin` (§ Choix) : le projet reste `default`.
 - Aucune migration : les projets existants n'ont pas le champ et restent `default`,
   sans ré-analyse.
 
@@ -67,23 +66,13 @@ allonge l'analyse (mesures dans la PR) : le service applique un plancher de
 **60 min** (`FULL_ANALYSIS_TIMEOUT_MS`) quand `analysis = "full"`, sans toucher
 au délai des projets `default`.
 
-## Choix : option ignorée hors ghidra
-
-Sur `rizin`, le champ est **accepté mais ignoré** (aucune erreur, aucune
-persistance). Justification : `analysis` décrit un réglage d'analyse ghidra ; un
-client qui envoie le même formulaire quel que soit le moteur ne doit pas être
-cassé, et la réponse `analysis: "default"` dit explicitement que rien n'a été
-appliqué. Une valeur **invalide** reste refusée (`400`) quel que soit le moteur,
-pour ne pas laisser passer une faute de frappe.
-
 ---
 
-# G11 — Contrôle de l'analyse (Ghidra uniquement)
+# G11 — Contrôle de l'analyse
 
-**Fait foi** pour les sous-agents A1/A2/A3 (Java), B (service), C (web). Moteur : **ghidra** ; Rizin : `422 unsupported-for-engine`
-sur toutes les routes ci-dessous. Textes d'erreur en anglais. Le service parle en adresses du service (`0x401234`), la session Java
+**Fait foi** pour les sous-agents A1/A2/A3 (Java), B (service), C (web). Moteur : **ghidra**. Textes d'erreur en anglais. Le service parle en adresses du service (`0x401234`), la session Java
 en adresses Ghidra (`0x101234`) : conversion à la frontière du service (même décalage d'image que G10).
-Famille `CAPABILITIES` : **`analysis`** = `["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"]` (Ghidra), `[]` (Rizin).
+Famille `CAPABILITIES` : **`analysis`** = `["options", "set-options", "run", "cancel", "fid", "fid-populate", "debug-info", "log"]` (Ghidra).
 
 ## 1. Analyseurs
 
@@ -102,7 +91,7 @@ interface AnalyzerList { engine: "ghidra"; source: "program" | "catalog"; analyz
   `422 unknown-analyzer` (`{names:[…]}`), `409 analysis-running`. Pas d'entrée de journal d'annulation, pas d'epoch.
 - **Import** : `POST /api/uv/projects` (multipart) gagne `analyzers` = JSON `{ "<nom>": bool }` (surcharges). `analysis` (`default`|`full`) **reste** : c'est un
   préréglage appliqué d'abord (`SetFullAnalysisOptions`), puis les surcharges (`SetAnalyzerOptions.java`, `-preScript` suivant, argument = chemin d'un JSON
-  `<dossier projet>/analyzers.json`). Champ invalide → `400 invalid-analyzers` (quel que soit le moteur) ; ignoré sur Rizin. Un nom inconnu du programme est
+  `<dossier projet>/analyzers.json`). Champ invalide → `400 invalid-analyzers`. Un nom inconnu du programme est
   journalisé (`SetAnalyzerOptions: ABSENT …`) et ignoré. `GET /projects[/:id]` renvoie `analyzers` (surcharges, `{}` par défaut). `full` impose toujours le délai de 60 min.
   Dans l'interface, la case « Full analysis » coche les 3 analyseurs du préréglage dans la liste ; la liste décide du reste.
 
