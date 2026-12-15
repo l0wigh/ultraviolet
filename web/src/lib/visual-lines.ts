@@ -18,7 +18,7 @@ export type VisualRow =
   | { type: "sep"; key: string; after: string };
 
 /**
- * @param labelOf label fourni par le moteur pour cette adresse (`RzInstruction.label`,
+ * @param labelOf label fourni par le moteur pour cette adresse (`CodeInstruction.label`,
  *   `asm.label` du PTML l'ancien moteur) ; s'il existe, on n'ajoute pas de `loc_…`.
  */
 export function visualRows(

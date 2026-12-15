@@ -1,6 +1,6 @@
 /**
  * Cibles des actions de type du C (G6) : touche `T`, glisser-déposer d'un type, « Auto create structure ».
- * Fonctions pures, sans état : la logique d'écran vit dans `RizinWorkspace`.
+ * Fonctions pures, sans état : la logique d'écran vit dans `CodeWorkspace`.
  */
 
 /** Cible sur laquelle `POST /types/apply` sait poser un type (CONTRACT-types § 5). */

@@ -1,6 +1,6 @@
 /**
  * Liste des fonctions du projet ouvert, sans le relais du daemon : elle vient de
- * `GET /api/uv/index/functions`, que le service sert pour rizin **et** Ghidra
+ * `GET /api/uv/index/functions`, que le service sert pour Ghidra
  * (même logique que l'ancienne source daemon, sortie de `daemon.ts`).
  */
 import { fetchFunctions } from "./reads";
@@ -18,7 +18,7 @@ export class IndexBuildingError extends Error {
 
 /**
  * Identifiant d'une fonction définie : `/function/0x<adresse>:<espace>` où l'espace est celui du
- * langage (`Code_x86_64` pour Rizin, `ram` pour Ghidra, `mem`… selon l'architecture). Tout le reste
+ * langage (`ram`, `mem`, `Code`… selon l'architecture). Tout le reste
  * (`/dynamic-function/…`, adresse sans espace) est un import.
  */
 export function isFunctionId(id: string): boolean {

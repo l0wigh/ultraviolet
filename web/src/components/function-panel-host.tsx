@@ -1,9 +1,9 @@
 /**
  * Raccord Ghidra du panneau Function (G7) : hébergement + touche `F`, et entrées du menu contextuel
  * (convention d'appel, noreturn, « Create function here… », « Function… »). Tout le code neuf vit ici ;
- * `RizinWorkspace` n'en garde que des appels.
+ * `CodeWorkspace` n'en garde que des appels.
  *
- * Sur Ghidra, la table de capacités n'accorde pas `function.info` (lecture `rizin/function`) : l'état de la
+ * Sur Ghidra, la table de capacités n'accorde pas `function.info` : l'état de la
  * fonction du menu vient de `GET /functions/<id>/attributes`, lu à l'ouverture du menu.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -104,7 +104,7 @@ const sameAddress = (a: string, b: string): boolean => {
   }
 };
 
-/** Vrai quand ce moteur lit l'état de la fonction du menu par `attributes` (Ghidra) et non par `rizin/function`. */
+/** Vrai quand ce moteur lit l'état de la fonction du menu par `attributes` (Ghidra) et non par `function.info`. */
 export function readsAttributes(capabilities: CapabilityGate): boolean {
   return !capabilities.can("function", "info") && capabilities.can("function", "attributes");
 }
@@ -112,7 +112,7 @@ export function readsAttributes(capabilities: CapabilityGate): boolean {
 /**
  * État de la fonction visée par le menu ouvert : `function` (attributs lus), `none` (adresse qui n'est pas
  * une entrée de fonction : `404 function-not-found` ou autre adresse), `error`, `loading`. `null` : rien à lire
- * (menu fermé, cible sans adresse, ou moteur Rizin / table sans `attributes`).
+ * (menu fermé, cible sans adresse, ou table sans `attributes`).
  */
 export function useGhidraFunctionMenu(target: string | null, capabilities: CapabilityGate): GhidraMenuState | null {
   const entry = target ? functionEntryOf(target) : null;

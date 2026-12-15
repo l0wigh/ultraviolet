@@ -170,7 +170,6 @@ function ProjectWorkspace({
     <Workspace
       functions={functions}
       projectId={projectId}
-      engine={project?.engine ?? "rizin"}
       analysis={project?.analysis ?? "default"}
       capabilities={capabilities}
       status={status}

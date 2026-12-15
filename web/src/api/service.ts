@@ -15,7 +15,6 @@ import type {
   PatchMutation,
   PatchPreview,
   PatchRequest,
-  CommandMode,
   CommandResult,
   CurrentValue,
   EditAction,
@@ -27,9 +26,6 @@ import type {
   UvLanguage,
   TypesPayload,
   Engine,
-  RzFunctionInfo,
-  RzTypeInfo,
-  RzOptionsPayload,
   ScriptInfo,
   ScriptOutput,
   ScriptRunStarted,
@@ -82,7 +78,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export interface Health {
   ok: boolean;
   version: string;
-  engines: { rizin: string; ghidra: string };
+  engines: { ghidra: string };
 }
 
 export interface OpenResult {
@@ -90,13 +86,13 @@ export interface OpenResult {
 }
 
 export interface UploadOptions {
-  /** Moteur d'analyse demandé (`ancien moteur` par défaut, comme le contrat). */
+  /** Moteur d'analyse demandé (`ghidra`, seul moteur du contrat). */
   engine?: Engine;
-  /** Profondeur d'analyse (ghidra seulement) ; ignorée par les autres moteurs. */
+  /** Profondeur d'analyse. */
   analysis?: "default" | "full";
   /** Surcharges d'analyseurs Ghidra (`{ nom: bool }`, G11) appliquées après le préréglage ; vide ou absent : rien n'est envoyé. */
   analyzers?: Record<string, boolean>;
-  /** Langage Ghidra (`ARM:LE:32:v8`), ghidra seulement ; absent : détecté par le loader. */
+  /** Langage Ghidra (`ARM:LE:32:v8`) ; absent : détecté par le loader. */
   language?: string;
   /** Compilateur du langage (`default`, `gcc`…). */
   compiler?: string;
@@ -127,9 +123,9 @@ export const service = {
   async upload(file: File, options: UploadOptions = {}): Promise<Project> {
     const body = new FormData();
     body.append("file", file, file.name);
-    // le service choisit le moteur d'analyse à l'import (`default` ou `rizin`)
-    body.append("engine", options.engine ?? "rizin");
-    // `analysis` n'est envoyé que si l'appelant le demande (ghidra)
+    // champ du contrat d'upload : le seul moteur est Ghidra
+    body.append("engine", options.engine ?? "ghidra");
+    // `analysis` n'est envoyé que si l'appelant le demande
     if (options.analysis) body.append("analysis", options.analysis);
     if (options.analyzers && Object.keys(options.analyzers).length > 0) body.append("analyzers", JSON.stringify(options.analyzers));
     // options d'import avancées (G5) : chacune n'est envoyée que si l'appelant la fixe
@@ -158,11 +154,11 @@ export const service = {
    * `POST /api/uv/command` — une seule porte pour les touches P/U/C/D/A et la
    * barre de commandes : le service parse, applique et décrit les effets.
    */
-  runCommand(line: string, mode: CommandMode = "uv", signal?: AbortSignal): Promise<CommandResult> {
+  runCommand(line: string, signal?: AbortSignal): Promise<CommandResult> {
     return request<CommandResult>("/command", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ line, mode }),
+      body: JSON.stringify({ line }),
       signal,
     });
   },
@@ -171,8 +167,8 @@ export const service = {
    * `GET /api/uv/command/complete` — suggestions et aide de la ligne en cours.
    * Ne bloque jamais la saisie : l'appelant ignore les erreurs.
    */
-  completeCommand(line: string, mode: CommandMode = "uv", signal?: AbortSignal): Promise<CommandCompletion> {
-    const params = new URLSearchParams({ line, mode });
+  completeCommand(line: string, signal?: AbortSignal): Promise<CommandCompletion> {
+    const params = new URLSearchParams({ line });
     return request<CommandCompletion>(`/command/complete?${params.toString()}`, { signal });
   },
 
@@ -262,31 +258,6 @@ export const service = {
   /** `GET /api/uv/types` — types applicables, pour l'autocomplétion. */
   getTypes(signal?: AbortSignal): Promise<TypesPayload> {
     return request<TypesPayload>("/types", { signal });
-  },
-
-  /** `GET /api/uv/rizin/function?target=…` — état du menu fonctions (T3). */
-  rizinFunctionInfo(target: string, signal?: AbortSignal): Promise<RzFunctionInfo> {
-    return request<RzFunctionInfo>(`/rizin/function?target=${encodeURIComponent(target)}`, { signal });
-  },
-
-  /** `GET /api/uv/rizin/type?name=…` — définition et usages d'un type (T5). */
-  rizinTypeInfo(name: string, signal?: AbortSignal): Promise<RzTypeInfo> {
-    return request<RzTypeInfo>(`/rizin/type?name=${encodeURIComponent(name)}`, { signal });
-  },
-
-  /** `GET /api/uv/rizin/options` — options décompilateur rizin (T6). */
-  rizinOptions(signal?: AbortSignal): Promise<RzOptionsPayload> {
-    return request<RzOptionsPayload>("/rizin/options", { signal });
-  },
-
-  /** `PUT /api/uv/rizin/options` — `{ key, value }` validé par le service. */
-  setRizinOption(key: string, value: boolean | number, signal?: AbortSignal): Promise<RzOptionsPayload> {
-    return request<RzOptionsPayload>("/rizin/options", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key, value }),
-      signal,
-    });
   },
 
   /** `GET /api/uv/edits/current?target=…` — nom et type courants d'une cible. */

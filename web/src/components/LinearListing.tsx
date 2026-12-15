@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { MenuGroups, MenuItem } from "./MenuItem";
 import { patchMenuItems } from "./PatchMenu";
 import { useCodeMetrics } from "../lib/layout-prefs";
-import type { Engine, LinearLine } from "../api/types";
+import type { LinearLine } from "../api/types";
 // G9 : gouttière de signets, éditeurs de commentaire / label / référence (Ghidra)
 import type { BookmarkType } from "../api/ghidra-symbols";
 import { AddressEditors, type AddressEditor, type AddressEditorChange } from "./AddressEditors";
@@ -32,10 +32,8 @@ import { EditorModal } from "./EditorModal";
 import { replaceLinesRange, useListingTypeActions } from "./types-target-actions";
 import { keyZone } from "../lib/focus";
 import { InlineEditor } from "./InlineEditor";
-import { service } from "../api/service";
 import { useFollowStop } from "../lib/use-follow-stop";
 import { useMenuEscape } from "../lib/use-menu-escape";
-import type { RzFunctionInfo, TypeEntry } from "../api/types";
 
 /** Taille des pages du défilement infini (bornes du contrat : 200 / 2000). */
 export const PAGE_AFTER = 500;
@@ -67,8 +65,6 @@ export interface LinearListingProps {
    * masquent les actions que la table n'accorde pas. Absent : rien n'est masqué.
    */
   capabilities?: CapabilityGate;
-  /** G9 : moteur du projet ; les commentaires à 5 types, labels et références manuelles sont propres à Ghidra. */
-  engine?: Engine;
   /** G9 : type du signet par adresse (gouttière de 18 px, toujours réservée). */
   bookmarkTypes?: ReadonlyMap<string, BookmarkType>;
   /** Actions « fonctions » du clic droit (T3), construites par le service. */
@@ -135,7 +131,6 @@ export function LinearListing({
   onCommand,
   onEdit,
   capabilities = PERMISSIVE_GATE,
-  engine = "rizin",
   bookmarkTypes,
   load,
   loadType,
@@ -164,7 +159,6 @@ export function LinearListing({
   // G9 (Ghidra) : éditeur d'adresse ouvert (`;` commentaire, `N` label, « Add reference… ») et ligne qui clignote
   const [addressEditor, setAddressEditor] = useState<AddressEditor | null>(null);
   const [flashed, setFlashed] = useState<string | null>(null);
-  const ghidra = engine === "ghidra";
   const onAddressEditorDone = useCallback((change: AddressEditorChange) => {
     setAddressEditor(null);
     if (change.type === "comment") {
@@ -189,7 +183,6 @@ export function LinearListing({
     address: string;
     isFunction: boolean;
     confirmDelete: boolean;
-    info: RzFunctionInfo | null;
     disasm: string;
   } | null>(null);
 
@@ -205,19 +198,10 @@ export function LinearListing({
         address,
         isFunction: Boolean(line.function),
         confirmDelete: false,
-        info: null,
         disasm: line.disasm,
       });
-      // attributs rizin : seulement si la table les accorde (jamais d'appel voué au 422)
-      if (!onEdit || !capabilities.can("function", "info")) return;
-      void service
-        .rizinFunctionInfo(`/address/${address}`)
-        .then((info) => {
-          setFunctionMenu((current) => (current && current.address === address ? { ...current, info } : current));
-        })
-        .catch(() => undefined);
     },
-    [capabilities, onEdit],
+    [],
   );
 
   const [functionNameEditor, setFunctionNameEditor] = useState<{
@@ -226,83 +210,6 @@ export function LinearListing({
     saving: boolean;
     error: string | null;
   } | null>(null);
-
-  const [globalEditor, setGlobalEditor] = useState<{
-    kind: "create-name" | "create-type" | "rename-global" | "retype-global" | "rename-flag" | "convert-global";
-    address: string;
-    value: string;
-    name?: string;
-    saving: boolean;
-    error: string | null;
-    types: TypeEntry[];
-  } | null>(null);
-
-  const loadTypes = useCallback(
-    async () => service.getTypes().then((payload) => payload.types).catch(() => [] as TypeEntry[]),
-    [],
-  );
-
-  const openGlobalEditor = useCallback(
-    async (
-      kind: "create-name" | "rename-global" | "retype-global" | "rename-flag" | "convert-global",
-      address: string,
-      info: RzFunctionInfo,
-    ) => {
-      const types = kind === "retype-global" || kind === "convert-global" ? await loadTypes() : [];
-      const value =
-        kind === "create-name"
-          ? `g_${address.replace(/^0x/, "")}`
-          : kind === "rename-global" || kind === "rename-flag"
-            ? info.globalName ?? ""
-            : info.globalType ?? "int";
-      setGlobalEditor({ kind, address, value, saving: false, error: null, types });
-    },
-    [loadTypes],
-  );
-
-  const submitGlobal = useCallback(async () => {
-    if (!globalEditor || !onEdit) return;
-    if (globalEditor.kind === "create-name") {
-      const name = globalEditor.value.trim();
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-        setGlobalEditor({ ...globalEditor, error: "A C identifier is required." });
-        return;
-      }
-      setGlobalEditor({ ...globalEditor, kind: "create-type", name, value: "int", error: null, types: await loadTypes() });
-      return;
-    }
-    const action =
-      globalEditor.kind === "create-type"
-        ? "create-global"
-        : globalEditor.kind === "convert-global"
-          ? "convert-global"
-          : globalEditor.kind === "retype-global"
-            ? "retype-global"
-            : globalEditor.kind === "rename-flag"
-              ? "rename-flag"
-              : "rename-global";
-    const value =
-      globalEditor.kind === "create-type"
-        ? JSON.stringify({ name: globalEditor.name, type: globalEditor.value.trim() })
-        : globalEditor.value.trim();
-    setGlobalEditor((current) => (current ? { ...current, saving: true, error: null } : current));
-    try {
-      await onEdit(action, `/address/${globalEditor.address}`, value);
-      setGlobalEditor(null);
-    } catch (cause) {
-      setGlobalEditor((current) =>
-        current ? { ...current, saving: false, error: cause instanceof Error ? cause.message : String(cause) } : current,
-      );
-    }
-  }, [globalEditor, loadTypes, onEdit]);
-
-  const removeGlobal = useCallback(
-    (address: string) => {
-      if (!onEdit) return;
-      void onEdit("delete-global", `/address/${address}`, "").catch(() => undefined);
-    },
-    [onEdit],
-  );
 
   const createFunction = useCallback((address: string) => {
     setFunctionMenu(null);
@@ -544,9 +451,8 @@ export function LinearListing({
     return () => window.removeEventListener("keydown", onKey);
   }, [capabilities, openTypeEditor, typeEditor]);
 
-  /** G9 : `;` ouvre l'éditeur de commentaire (5 types), `N` le label — Ghidra, ligne sélectionnée, jamais dans un champ. */
+  /** G9 : `;` ouvre l'éditeur de commentaire (5 types), `N` le label — ligne sélectionnée, jamais dans un champ. */
   useEffect(() => {
-    if (!ghidra) return;
     const onKey = (event: KeyboardEvent) => {
       if (keyZone() === "view" || (sidePane && keyZone() !== "listing")) return;
       if (event.ctrlKey || event.metaKey || event.altKey || addressEditor) return;
@@ -564,7 +470,7 @@ export function LinearListing({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [addressEditor, capabilities, ghidra, lines, selected, sidePane]);
+  }, [addressEditor, capabilities, lines, selected, sidePane]);
 
   const submitType = useCallback(async () => {
     if (!typeEditor) return;
@@ -653,23 +559,21 @@ export function LinearListing({
             </div>
           );
         }
-        if (ghidra) {
-          if (capabilities.can("address", "comment")) edition.push(
-            <MenuItem key="g9-comment" shortcut=";" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "comment", address: fm.address }); }}>
-              Edit comment…
-            </MenuItem>,
-          );
-          if (capabilities.can("address", "create-name")) edition.push(
-            <MenuItem key="g9-label" shortcut="N" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "label", address: fm.address, name: fm.info?.name ?? null }); }}>
-              {fm.info?.globalKind === "flag" || fm.isFunction ? "Rename label…" : "Create label…"}
-            </MenuItem>,
-          );
-          if (capabilities.can("symbols", "reference-add")) edition.push(
-            <MenuItem key="g9-reference" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "reference", address: fm.address, anchor: { x: fm.x, y: fm.y } }); }}>
-              Add reference…
-            </MenuItem>,
-          );
-        }
+        if (capabilities.can("address", "comment")) edition.push(
+          <MenuItem key="g9-comment" shortcut=";" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "comment", address: fm.address }); }}>
+            Edit comment…
+          </MenuItem>,
+        );
+        if (capabilities.can("address", "create-name")) edition.push(
+          <MenuItem key="g9-label" shortcut="N" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "label", address: fm.address, name: null }); }}>
+            {fm.isFunction ? "Rename label…" : "Create label…"}
+          </MenuItem>,
+        );
+        if (capabilities.can("symbols", "reference-add")) edition.push(
+          <MenuItem key="g9-reference" onClick={() => { setFunctionMenu(null); setAddressEditor({ type: "reference", address: fm.address, anchor: { x: fm.x, y: fm.y } }); }}>
+            Add reference…
+          </MenuItem>,
+        );
         if (fm.isFunction) {
           if (capabilities.can("function", "delete-function")) destructive.push(
             fm.confirmDelete ? (
@@ -701,43 +605,6 @@ export function LinearListing({
           edition.push(
             <MenuItem key="create-fn" shortcut="P" onClick={() => createFunction(fm.address)}>
               Create function here…
-            </MenuItem>,
-          );
-        }
-        if (!fm.isFunction && fm.info?.globalKind === "global") {
-          const info = fm.info;
-          if (capabilities.can("global", "rename-global")) edition.push(
-            <MenuItem key="rename-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("rename-global", fm.address, info); }}>
-              Rename global…
-            </MenuItem>,
-          );
-          if (capabilities.can("global", "retype-global")) edition.push(
-            <MenuItem key="retype-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("retype-global", fm.address, info); }}>
-              Change global type…
-            </MenuItem>,
-          );
-          if (capabilities.can("global", "delete-global")) destructive.push(
-            <MenuItem key="remove-global" danger onClick={() => { setFunctionMenu(null); removeGlobal(fm.address); }}>
-              Remove global
-            </MenuItem>,
-          );
-        } else if (!fm.isFunction && fm.info?.globalKind === "flag") {
-          const info = fm.info;
-          if (capabilities.can("global", "rename-flag")) edition.push(
-            <MenuItem key="rename-flag" onClick={() => { setFunctionMenu(null); void openGlobalEditor("rename-flag", fm.address, info); }}>
-              Rename…
-            </MenuItem>,
-          );
-          if (capabilities.can("global", "convert-global")) edition.push(
-            <MenuItem key="convert-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("convert-global", fm.address, info); }}>
-              Convert to typed global…
-            </MenuItem>,
-          );
-        } else if (!fm.isFunction && fm.info?.globalKind === "none" && capabilities.can("global", "create-global")) {
-          const info = fm.info;
-          edition.push(
-            <MenuItem key="create-global" onClick={() => { setFunctionMenu(null); void openGlobalEditor("create-name", fm.address, info); }}>
-              Create global variable…
             </MenuItem>,
           );
         }
@@ -876,31 +743,6 @@ export function LinearListing({
             onChange={(value) => setFunctionNameEditor((current) => (current ? { ...current, value } : current))}
             onSubmit={() => void submitFunctionName()}
             onCancel={() => setFunctionNameEditor(null)}
-          />
-        </EditorModal>
-      ) : null}
-      {globalEditor ? (
-        <EditorModal label="Global editor" data-global-editor={globalEditor.kind} onCancel={() => setGlobalEditor(null)}>
-          <InlineEditor
-            action={globalEditor.kind === "retype-global" || globalEditor.kind === "convert-global" || globalEditor.kind === "create-type" ? "retype" : "rename"}
-            label={
-              globalEditor.kind === "create-name"
-                ? "Global name"
-                : globalEditor.kind === "rename-flag"
-                  ? "New flag name"
-                  : globalEditor.kind === "rename-global"
-                    ? "New global name"
-                    : "Global type"
-            }
-            variant="inline"
-            value={globalEditor.value}
-            error={globalEditor.error}
-            saving={globalEditor.saving}
-            disabled={globalEditor.saving}
-            types={globalEditor.types}
-            onChange={(value) => setGlobalEditor((current) => (current ? { ...current, value } : current))}
-            onSubmit={() => void submitGlobal()}
-            onCancel={() => setGlobalEditor(null)}
           />
         </EditorModal>
       ) : null}
