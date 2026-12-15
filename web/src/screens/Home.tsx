@@ -3,6 +3,7 @@ import { service, ServiceError, type ImportLoader, type Project, type UvLanguage
 import { ENGINE_LABEL, UNKNOWN_FORMAT_CODE, type Engine } from "../api/types";
 import { AnalyzerList } from "../components/AnalyzerList";
 import { CANCEL_CLASS, fieldBorder } from "../components/InlineEditor";
+import { SECONDARY_CLASS } from "../components/InlineRefPopover";
 import { LanguagePicker, type Arch } from "../components/LanguagePicker";
 import { Segmented } from "../components/Segmented";
 import { ThemeSelect } from "../components/ThemeSelect";
@@ -10,10 +11,17 @@ import { WarezLogo } from "../components/WarezLogo";
 import { useBackdropPaused } from "../lib/backdrop-pref";
 import { useImportAnalyzers } from "../lib/use-import-analyzers";
 import { formatBytes, formatDate, formatDuration } from "../lib/format";
+import { canDo, CapabilityStore, createCapabilityGate, type Capabilities } from "../lib/capabilities";
+import { CompareScreen } from "./CompareScreen";
 
 interface Props {
   /** Ouvre l'espace de travail du projet (le `POST /open` est fait ici). */
   onOpen: (projectId: string) => void;
+  /**
+   * Table de capacités connue (G14) : `diff.compare` accorde le bouton `Compare`. L'accueil n'a pas de projet
+   * actif, donc en général pas de table (`null` : rien n'est masqué).
+   */
+  capabilities?: Capabilities | null;
 }
 
 /** Intervalle de suivi d'une analyse en cours. */
@@ -93,7 +101,10 @@ const ENGINES: { id: Engine; label: string }[] = [
  * rien en cours ; la durée affichée vient du service (`elapsedMs`), jamais d'un
  * chronomètre local qui finirait par diverger.
  */
-export function Home({ onOpen }: Props) {
+export function Home({ onOpen, capabilities = null }: Props) {
+  /** Écran Compare (G14) ouvert depuis la barre du haut. */
+  const [compareOpen, setCompareOpen] = useState(false);
+  const compareGate = useMemo(() => createCapabilityGate(capabilities, new CapabilityStore()), [capabilities]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -382,6 +393,11 @@ export function Home({ onOpen }: Props) {
           </label>
 
           <div className="uv-cluster justify-self-end">
+            {canDo(capabilities, "diff", "compare") ? (
+              <button type="button" onClick={() => setCompareOpen(true)} title="Compare two versions of a binary" className={SECONDARY_CLASS}>
+                Compare
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={toggleBackdrop}
@@ -778,6 +794,7 @@ export function Home({ onOpen }: Props) {
           </div>
         </div>
       </div>
+      {compareOpen ? <CompareScreen capabilities={compareGate} onClose={() => setCompareOpen(false)} /> : null}
     </main>
   );
 }

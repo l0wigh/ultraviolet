@@ -27,11 +27,13 @@ interface Props {
    * déjà le cadre (bloc `views` de la barre du haut). Évite le double bord.
    */
   bare?: boolean;
+  /** Tous les segments inactifs (chargement en cours). */
+  disabled?: boolean;
 }
 
 import { useRovingTabindex } from "../lib/use-roving-tabindex";
 
-export function Segmented({ label, segments, size = "md", fill = false, bare = false }: Props) {
+export function Segmented({ label, segments, size = "md", fill = false, bare = false, disabled = false }: Props) {
   const text = size === "sm" ? "text-[calc(11px*var(--uv-ui-scale))]" : "text-[calc(12px*var(--uv-ui-scale))]";
   // Dans un cadre déjà posé (barre du haut), des segments plus compacts laissent
   // tenir les cinq vues et les actions sur une seule ligne dès 1000 px.
@@ -59,6 +61,7 @@ export function Segmented({ label, segments, size = "md", fill = false, bare = f
           type="button"
           {...roving.itemProps(index)}
           onClick={segment.onClick}
+          disabled={disabled || undefined}
           aria-pressed={segment.pressed}
           aria-label={segment.ariaLabel}
           title={segment.title}
@@ -71,6 +74,7 @@ export function Segmented({ label, segments, size = "md", fill = false, bare = f
             segment.pressed
               ? "bg-elevated text-t1"
               : "text-t2 hover:bg-island-head hover:text-t1",
+            disabled ? "opacity-50" : "",
             segment.live ? "text-emu-pc" : "",
           ].join(" ")}
         >

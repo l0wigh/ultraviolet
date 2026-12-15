@@ -36,6 +36,7 @@ import { HexView } from "../components/HexView";
 import { RizinWorkspace } from "../components/RizinWorkspace";
 import { onTypesChanged } from "../api/ghidra-types";
 import { onFunctionChanged } from "../api/ghidra-function-events";
+import { notifyFunctionChanged } from "../api/ghidra-function";
 import { DECOMPILER_CHANGED_EVENT } from "../api/ghidra-decompiler";
 import { serviceRizinSource, type RizinSource } from "../api/rizin";
 import type { DisplayStore } from "../components/useNumberFormats";
@@ -47,6 +48,8 @@ import type { EditAction, Engine, SearchHit } from "../api/types";
 import { ENGINE_LABEL } from "../api/types";
 import { focusIsEditable } from "../lib/focus";
 import { ExportMenu } from "../components/ExportMenu";
+import { SECONDARY_CLASS } from "../components/InlineRefPopover";
+import { CompareScreen } from "./CompareScreen";
 import { ScriptsDrawer } from "../components/ScriptsDrawer";
 import { scriptNameOf, useScriptRun } from "../lib/use-script-run";
 import type { CommandStatus } from "../components/CommandBar";
@@ -158,6 +161,8 @@ export function Workspace({
   const [analysisOpen, setAnalysisOpen] = useState(false);
   /** Tiroir Scripts (Ghidra, G12) ; le suivi du run vit ici, il survit à la fermeture du tiroir. */
   const [scriptsOpen, setScriptsOpen] = useState(false);
+  /** Écran Compare (G14, Ghidra) ouvert par-dessus le workspace. */
+  const [compareOpen, setCompareOpen] = useState(false);
   const scriptRunner = useScriptRun();
   /** Run dont le statut a déjà été remplacé par une autre commande de la barre. */
   const [dismissedScriptRun, setDismissedScriptRun] = useState<string | null>(null);
@@ -462,6 +467,8 @@ export function Workspace({
   /** Menu Export (Ghidra, G13) : au moins une action d'interop accordée. */
   const interopEnabled =
     engine === "ghidra" && !demo && ["export-gzf", "export-sarif", "export-c", "import-sarif"].some((action) => capabilityGate.can("interop", action));
+  /** Bouton `Compare` (G14) : Ghidra et `diff.compare` accordé. */
+  const compareEnabled = engine === "ghidra" && !demo && capabilityGate.can("diff", "compare");
   /** Statut court de la barre de commandes, alimenté par le suivi du run (tiroir ou `script <nom>`). */
   const scriptStatus = useMemo<CommandStatus | null>(() => {
     const run = scriptRunner.run;
@@ -1419,6 +1426,11 @@ export function Workspace({
               </button>
             ) : null}
             {interopEnabled ? <ExportMenu projectId={projectId} capabilities={capabilityGate} /> : null}
+            {compareEnabled ? (
+              <button type="button" onClick={() => setCompareOpen(true)} title="Compare two versions of a binary" className={SECONDARY_CLASS}>
+                Compare
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void stepHistory("undo")}
@@ -1686,6 +1698,17 @@ export function Workspace({
       <BookmarkQuickAdd engine={engine} capabilities={capabilityGate} epochToken={`${projectId}:${status?.epoch ?? 0}:${reloadTick}`} />
 
       {/* Tiroir Scripts (G12) : plein-largeur, au-dessus de la barre de commandes */}
+      {compareOpen && compareEnabled ? (
+        <CompareScreen
+          initialSource={projectId}
+          capabilities={capabilityGate}
+          onApplied={(destinationId) => {
+            if (destinationId === projectId) notifyFunctionChanged();
+          }}
+          onClose={() => setCompareOpen(false)}
+        />
+      ) : null}
+
       {scriptsOpen && scriptsEnabled ? (
         <ScriptsDrawer capabilities={capabilityGate} runner={scriptRunner} onUndo={undoScriptChange} onClose={() => setScriptsOpen(false)} />
       ) : null}
