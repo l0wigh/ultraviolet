@@ -13,7 +13,7 @@
  * | GET /projects/:id/export?format=sarif                | service.ts exportProject    | save, interop.exportSarif | « export »        |
  * | GET /projects/:id/export?format=c                    | service.ts exportProject    | save, interop.exportC | « export »            |
  * | POST /projects/:id/import-sarif                      | service.ts importSarif      | interop.importSarif   | « import-sarif »      |
- * | capacités, Rizin 422                                 | capabilities.ts             | —                     | « capacités, rizin »  |
+ * | capacités                                            | capabilities.ts             | —                     | « capacités »         |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +25,6 @@ import { GhidraEngine } from "../src/engines/ghidra-engine";
 import {
 	EXPORT_C_TIMEOUT_MS,
 	EXPORT_TIMEOUT_MS,
-	GZF_NEEDS_GHIDRA_MESSAGE,
 	INVALID_GZF_MESSAGE,
 	INVALID_SARIF_MESSAGE,
 	contentDisposition,
@@ -37,7 +36,7 @@ import {
 	readImportResult,
 } from "../src/engines/ghidra-interop";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, projectJson, waitFor, type Harness } from "./helpers";
+import { makeHarness, projectJson, waitFor, type Harness } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -159,7 +158,7 @@ if (!args.includes("UvServer.java")) {
 
 const QUIET_SCRIPT = "//@category Ultraviolet\n//@description Does nothing.\nclass Quiet {}\n";
 
-/** Service + application sur des projets prêts : `p1` ghidra (ouvert), `p2` rizin, `p3` ghidra pas prêt. */
+/** Service + application sur des projets prêts : `p1` ghidra (ouvert), `p3` ghidra pas prêt. */
 async function ghidra(options: { open?: boolean; name?: string } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "uv-interop-svc-"));
 	cleanup.push(dir);
@@ -176,8 +175,6 @@ async function ghidra(options: { open?: boolean; name?: string } = {}) {
 	const modelJson = JSON.stringify(model());
 	writeFileSync(join(projectsDir, "p1", "ghidra", "model.json"), modelJson);
 	writeFileSync(join(dir, "model-fixture.json"), modelJson);
-	mkdirSync(join(projectsDir, "p2"), { recursive: true });
-	writeFileSync(join(projectsDir, "p2", "ls"), readFileSync("/bin/ls"));
 	mkdirSync(join(projectsDir, "p3"), { recursive: true });
 	writeFileSync(join(projectsDir, "p3", "ls"), readFileSync("/bin/ls"));
 	const base = { size: 151336, sha256: "0".repeat(64), createdAt: new Date().toISOString(), timeoutMs: 1800000 };
@@ -187,7 +184,6 @@ async function ghidra(options: { open?: boolean; name?: string } = {}) {
 			version: 1,
 			projects: [
 				{ id: "p1", name, status: "ready", engine: "ghidra", analysis: "default", ...base },
-				{ id: "p2", name: "ls", status: "ready", engine: "rizin", ...base },
 				{ id: "p3", name: "ls", status: "analyzing", engine: "ghidra", analysis: "default", ...base },
 			],
 		}),
@@ -198,7 +194,7 @@ async function ghidra(options: { open?: boolean; name?: string } = {}) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(sessionFile)} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -334,34 +330,20 @@ describe("ghidra-interop.ts : validation et nommage", () => {
 	});
 });
 
-describe("capacités, rizin", () => {
-	test("table : ghidra a les 5 actions, rizin aucune", () => {
+describe("capacités", () => {
+	test("table : ghidra a les 5 actions", () => {
 		expect(CAPABILITIES.ghidra.interop).toEqual(["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]);
-		expect(CAPABILITIES.rizin.interop).toEqual([]);
 		for (const action of CAPABILITIES.ghidra.interop) {
 			expect(supports("ghidra", "interop", action), action).toBe(true);
-			expect(supports("rizin", "interop", action), action).toBe(false);
 		}
 		expect(capabilitiesFor("ghidra").actions.interop).toEqual([...CAPABILITIES.ghidra.interop]);
-		expect(capabilitiesFor("rizin").actions.interop).toEqual([]);
 	});
 
-	test("GET /capabilities annonce interop pour ghidra (projet ouvert) et le vide pour rizin", async () => {
+	test("GET /capabilities annonce interop pour ghidra (projet ouvert)", async () => {
 		const h = await ghidra();
 		const response = await h.get("/api/uv/capabilities");
 		expect(response.status).toBe(200);
 		expect(response.body.actions.interop).toEqual(["import-gzf", "export-gzf", "export-sarif", "import-sarif", "export-c"]);
-	});
-
-	test("rizin : 422 unsupported-for-engine sur les deux routes, quel que soit le format, sans appeler la session", async () => {
-		const h = await ghidra();
-		for (const format of ["gzf", "sarif", "c", "nope", ""]) {
-			const response = await h.get(`/api/uv/projects/p2/export?format=${format}`);
-			expect(errorOf(response), format).toEqual([422, "unsupported-for-engine"]);
-		}
-		expect(errorOf(await h.get("/api/uv/projects/p2/export"))).toEqual([422, "unsupported-for-engine"]);
-		expect(errorOf(await h.importSarif("p2", h.sarifForm(SARIF_TEXT)))).toEqual([422, "unsupported-for-engine"]);
-		expect(h.calls().filter((call) => call.op.startsWith("interop."))).toEqual([]);
 	});
 });
 
@@ -684,19 +666,6 @@ describe("import gzf", () => {
 		const response = await h.service.create(gzfForm({ engine: "ghidra", analysis: "deep" }));
 		expect(response.status).toBe(400);
 		expect(((await response.json()) as Json).error.code).toBe("invalid-analysis");
-		expect(await (await h.service.list()).json()).toEqual([]);
-	});
-
-	test("rizin (explicite ou par défaut) → 422 unsupported-for-engine, message du contrat, rien n'est créé", async () => {
-		const h = harness();
-		for (const fields of [{ engine: "rizin" }, {}] as Array<Record<string, string>>) {
-			const response = await h.service.create(gzfForm(fields));
-			expect(response.status).toBe(422);
-			const body = (await response.json()) as Json;
-			expect(body.error.code).toBe("unsupported-for-engine");
-			expect(body.error.message).toBe(GZF_NEEDS_GHIDRA_MESSAGE);
-		}
-		expect(GZF_NEEDS_GHIDRA_MESSAGE).toBe("Ghidra archives need the Ghidra engine.");
 		expect(await (await h.service.list()).json()).toEqual([]);
 	});
 

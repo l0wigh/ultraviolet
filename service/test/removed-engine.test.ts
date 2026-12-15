@@ -5,8 +5,8 @@
  * qui n'existe plus). Il n'est **pas migré** : il apparaît en échec, ne s'ouvre
  * pas, et se supprime.
  *
- * La détection ne nomme **pas** le moteur : `engine` doit être `"rizin"` ou
- * `"ghidra"`, tout le reste est « retiré ».
+ * La détection ne nomme **pas** le moteur : seul `engine === "ghidra"` est
+ * vivant, tout le reste (champ absent ou autre valeur) est « retiré ».
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -43,19 +43,17 @@ describe("projet d'un moteur retiré", () => {
 	test("il est listé failed, avec le message du contrat", async () => {
 		const { service } = seedOld();
 		// `GET /api/uv/projects` rend un **tableau** (forme actuelle, inchangée).
-		const body = (await (await service.list()).json()) as Array<{ status: string; error?: string; engine: string }>;
+		const body = (await (await service.list()).json()) as Array<{ status: string; error?: string }>;
 		const project = body[0]!;
 		expect(project.status).toBe("failed");
-		expect(project.error).toBe("Engine removed. Delete this project and import the binary again.");
-		expect(project.engine).toBe("rizin");
+		expect(project.error).toMatch(/ projects are no longer supported, delete and re-import$/);
 	});
 
 	test("GET /api/uv/projects/:id donne la même vue", async () => {
 		const { service, id } = seedOld();
-		const body = (await (await service.get(id)).json()) as { status: string; error?: string; engine: string };
+		const body = (await (await service.get(id)).json()) as { status: string; error?: string };
 		expect(body.status).toBe("failed");
-		expect(body.error).toContain("Engine removed");
-		expect(body.engine).toBe("rizin");
+		expect(body.error).toMatch(/ projects are no longer supported, delete and re-import$/);
 	});
 
 	test("l'ouvrir répond 409 engine-removed", async () => {
@@ -64,7 +62,7 @@ describe("projet d'un moteur retiré", () => {
 		expect(response.status).toBe(409);
 		const body = (await response.json()) as { error: { code: string; message: string } };
 		expect(body.error.code).toBe("engine-removed");
-		expect(body.error.message).toContain("Engine removed");
+		expect(body.error.message).toMatch(/ projects are no longer supported, delete and re-import$/);
 	});
 
 	test("il se supprime normalement", async () => {

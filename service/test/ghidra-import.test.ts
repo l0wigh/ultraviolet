@@ -204,19 +204,6 @@ describe("POST /api/uv/projects — options d'import", () => {
 		expect(created.baseAddress).toBeUndefined();
 	});
 
-	test("rizin : les options sont ignorées (comme `analysis`)", async () => {
-		const harness = makeHarness({ fake: "sleeping", ghidraHome: HOME });
-		harnesses.push(harness);
-		const data = new FormData();
-		data.set("file", new File([new Uint8Array(4)], "x"));
-		data.set("engine", "rizin");
-		data.set("language", "ARM:LE:32:v8");
-		const response = await harness.service.create(new Request("http://x/api/uv/projects", { method: "POST", body: data }));
-		const created = (await response.json()) as Record<string, unknown>;
-		expect(created.language).toBeUndefined();
-		expect(created.loader).toBeUndefined();
-	});
-
 	test("les arguments atteignent analyzeHeadless", async () => {
 		const harness = makeHarness({ fake: "sleeping", ghidraHome: HOME });
 		harnesses.push(harness);

@@ -1,10 +1,9 @@
 /**
  * G4 — listing linéaire, assembleur, octets et patch d'un projet **Ghidra** par la session
- * persistante, sans aucun processus rizin (docs/CONTRACT-disasm.md § « moteur ghidra »).
+ * persistante (docs/CONTRACT-disasm.md § « moteur ghidra »).
  *
  * Aucun Ghidra : `UV_GHIDRA_ANALYZE` est un faux `analyzeHeadless` qui parle le protocole de session
- * (`test/fake-ghidra-session.ts`, avec un petit programme en mémoire). Le binaire `rizin` du service
- * est un **piège** : s'il est lancé une seule fois, il écrit `rizin-trap.log`, et chaque test le vérifie.
+ * (`test/fake-ghidra-session.ts`, avec un petit programme en mémoire).
  * Les preuves avec un vrai Ghidra sont dans `ghidra-listing.it.test.ts`.
  *
  * Adresses : le modèle a `imageBase 0x100000` et `/bin/ls` est PIE (`map.base 0x400000`), donc
@@ -17,7 +16,6 @@ import { join } from "node:path";
 import { GhidraLinear, formatHexdump } from "../src/engines/ghidra-linear";
 import { upperAsmInstruction } from "../src/engines/ghidra-model";
 import { UltravioletService } from "../src/service";
-import { fakeRizinStarter } from "./helpers";
 
 const cleanup: string[] = [];
 const savedEnv = { session: process.env.UV_GHIDRA_SESSION, analyze: process.env.UV_GHIDRA_ANALYZE };
@@ -93,19 +91,13 @@ function harness() {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(join(import.meta.dir, "fake-ghidra-session.ts"))} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	// Piège : tout lancement de rizin (`rizin -q0`, `rz-asm`, …) laisse une trace.
-	const trap = join(dir, "rizin-trap.sh");
-	writeFileSync(trap, `#!/bin/sh\necho "$@" >> ${JSON.stringify(join(dir, "rizin-trap.log"))}\nexit 1\n`);
-	chmodSync(trap, 0o755);
 	const service = new UltravioletService({
-		rizinBin: trap,
-		rizinStarter: fakeRizinStarter(),
 		projectsDir,
 		cacheDir: join(dir, "cache"),
 		stateFile: join(dir, "state.json"),
 	});
 	const log = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").split("\n").filter(Boolean) : []);
-	return { service, dir, calls: () => log("calls.log"), applies: () => log("applies.log"), rizinLaunches: () => log("rizin-trap.log") };
+	return { service, dir, calls: () => log("calls.log"), applies: () => log("applies.log") };
 }
 
 const linear = (service: UltravioletService, query: Record<string, string>) => service.disasmLinear(new URLSearchParams(query));
@@ -148,7 +140,6 @@ describe("listing linéaire — projet ghidra", () => {
 			// une donnée garde sa casse : seul le code passe en minuscules
 			{ address: "0x40100d", section: ".text", bytes: "686900", disasm: 'ds "hi"', function: fn, kind: "data" },
 		]);
-		expect(h.rizinLaunches()).toEqual([]);
 		await h.service.shutdown();
 	});
 
@@ -160,18 +151,16 @@ describe("listing linéaire — projet ghidra", () => {
 		const lines = ((await response.json()) as { lines: Line[] }).lines;
 		expect(lines.map((line) => line.address)).toEqual(["0x401000", "0x401001", "0x401004", "0x401006"]);
 		expect(h.calls().filter((entry) => entry.startsWith("listing"))).toEqual(["listing 0x101005 2 2"]);
-		expect(h.rizinLaunches()).toEqual([]);
 		await h.service.shutdown();
 	});
 
-	test("une adresse hors segment répond 404 address-not-mapped, sans rizin", async () => {
+	test("une adresse hors segment répond 404 address-not-mapped", async () => {
 		const h = harness();
 		await h.service.open("p1");
 		const response = await linear(h.service, { address: "0x700000", before: "0", after: "2" });
 		expect(response.status).toBe(404);
 		expect(((await response.json()) as { code?: string; error?: { code: string } }).error?.code ?? "").toBe("address-not-mapped");
 		expect(h.calls()).toContain("mapped 00400000");
-		expect(h.rizinLaunches()).toEqual([]);
 		await h.service.shutdown();
 	});
 
@@ -200,7 +189,7 @@ describe("listing linéaire — projet ghidra", () => {
 });
 
 describe("commande x — projet ghidra", () => {
-	test("`x 0x401000 16` lit les octets dans la session (patchs compris), jamais par rizin", async () => {
+	test("`x 0x401000 16` lit les octets dans la session (patchs compris)", async () => {
 		const h = harness();
 		await h.service.open("p1");
 		const run = async (line: string) =>
@@ -220,7 +209,6 @@ describe("commande x — projet ghidra", () => {
 		expect((await post(h.service, { kind: "bytes", address: "0x401004", bytes: "90" })).status).toBe(200);
 		const after = (await (await run("x 0x401000 16")).json()) as { output: string };
 		expect(after.output).toContain("5548 89e5 90c0 e8f5");
-		expect(h.rizinLaunches()).toEqual([]);
 		await h.service.shutdown();
 	});
 });
@@ -236,7 +224,7 @@ describe("upperAsmInstruction — écriture que l'assembleur de Ghidra accepte",
 	});
 });
 
-describe("formatHexdump — même mise en page que `px` de rizin", () => {
+describe("formatHexdump — mise en page du hexdump", () => {
 	test("ligne pleine, ligne courte à nombre impair d'octets, caractères non imprimables", () => {
 		const bytes = Uint8Array.from([0x00, 0x41, 0x7f, 0x20, 0x7e, 0x80, 0xff, 0x10, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x61, 0x62, 0x63]);
 		expect(formatHexdump(0x401003, bytes)).toBe(
@@ -279,7 +267,6 @@ describe("patch d'un projet ghidra — assembleur, relecture, annulation", () =>
 		const undone = await h.service.patchDelete(patched.patch.id);
 		expect(undone.status).toBe(200);
 		expect(h.applies().filter((entry) => JSON.parse(entry).action === "patch-bytes")).toHaveLength(3);
-		expect(h.rizinLaunches()).toEqual([]);
 		await h.service.shutdown();
 	});
 
@@ -290,39 +277,6 @@ describe("patch d'un projet ghidra — assembleur, relecture, annulation", () =>
 		expect(response.status).toBe(400);
 		expect(h.applies().filter((entry) => JSON.parse(entry).action === "patch-bytes")).toHaveLength(0);
 		expect(h.calls().filter((entry) => entry.startsWith("write-bytes"))).toEqual([]);
-		expect(h.rizinLaunches()).toEqual([]);
 		await h.service.shutdown();
-	});
-});
-
-describe("choix du listing par moteur", () => {
-	test("un projet rizin garde RizinLinear : le piège est lancé, la session ghidra jamais", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "uv-g4-rz-"));
-		cleanup.push(dir);
-		const projectsDir = join(dir, "projects");
-		mkdirSync(join(projectsDir, "p2"), { recursive: true });
-		writeFileSync(join(projectsDir, "p2", "ls"), readFileSync("/bin/ls"));
-		writeFileSync(
-			join(dir, "state.json"),
-			JSON.stringify({
-				version: 1,
-				projects: [{ id: "p2", name: "ls", size: 151336, sha256: "0".repeat(64), status: "ready", createdAt: new Date().toISOString(), timeoutMs: 1800000, engine: "rizin" }],
-			}),
-		);
-		const trap = join(dir, "rizin-trap.sh");
-		writeFileSync(trap, `#!/bin/sh\necho "$@" >> ${JSON.stringify(join(dir, "rizin-trap.log"))}\nexit 1\n`);
-		chmodSync(trap, 0o755);
-		const service = new UltravioletService({
-			rizinBin: trap,
-			rizinStarter: fakeRizinStarter(),
-			projectsDir,
-			cacheDir: join(dir, "cache"),
-			stateFile: join(dir, "state.json"),
-		});
-		await service.open("p2");
-		await linear(service, { address: "0x401000", before: "0", after: "2" });
-		expect(existsSync(join(dir, "rizin-trap.log"))).toBe(true);
-		expect(existsSync(join(dir, "calls.log"))).toBe(false);
-		await service.shutdown();
 	});
 });

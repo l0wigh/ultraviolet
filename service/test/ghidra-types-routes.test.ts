@@ -23,7 +23,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
 
 type App = ReturnType<typeof createApp>;
 type Json = Record<string, any>;
@@ -95,7 +94,7 @@ async function ghidra(options: { open?: boolean } = {}) {
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(join(import.meta.dir, "fake-ghidra-session.ts"))} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -554,7 +553,7 @@ describe("journal et EditState partagés avec les éditions existantes", () => {
 	});
 });
 
-describe("projet absent ou rizin", () => {
+describe("projet absent", () => {
 	test("aucun projet actif → 409 no-active-project sur chaque route", async () => {
 		const h = await ghidra({ open: false });
 		const results = [
@@ -570,40 +569,5 @@ describe("projet absent ou rizin", () => {
 		];
 		for (const result of results.slice(1)) expect([result.status, result.body.error.code]).toEqual([409, "no-active-project"]);
 		expect(results[0]!.body.error ? results[0]!.body.error.code : "").not.toBe("unsupported-for-engine");
-	});
-
-	test("projet rizin → 422 unsupported-for-engine sur chaque route de types ghidra", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		await harness.service.shutdown();
-		const service = new UltravioletService({
-			rizinBin: writeFakeRizinStateful(mkdtempSync(join(tmpdir(), "uv-types-rizin-")), [{ offset: 0x404870, name: "strlen_2", size: 0x1d0 }]),
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-		});
-		closers.push(async () => {
-			await service.shutdown();
-			rmSync(harness.dir, { recursive: true, force: true });
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		const { id } = (await (await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "types", "rizin"))).json()) as { id: string };
-		await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-		await service.open(id);
-		const c = client(app);
-		const results = [
-			await c.get("/api/uv/types/ctx_t"),
-			await c.post("/api/uv/types", { declaration: CTX }),
-			await c.del("/api/uv/types/ctx_t"),
-			await c.post("/api/uv/types/apply", { target: "/global/0x406920", type: "int" }),
-			await c.post("/api/uv/types/auto-struct", { function: "0x406e80", variable: "param_1" }),
-			await c.post("/api/uv/types/parse-header", { source: CTX }),
-			await c.get("/api/uv/types/archives"),
-			await c.post("/api/uv/types/archives/apply", { name: "generic_clib" }),
-		];
-		for (const result of results) expect([result.status, result.body.error.code]).toEqual([422, "unsupported-for-engine"]);
-		// `GET /api/uv/types` reste la liste d'autocomplétion de rizin, jamais le refus de ghidra
-		const list = await c.get("/api/uv/types");
-		expect(list.body.error?.code).not.toBe("unsupported-for-engine");
 	});
 });

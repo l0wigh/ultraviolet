@@ -6,10 +6,11 @@
  * (« Interrupted by restart ») — sinon elle resterait `analyzing` pour toujours.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProjectStore } from "../src/store";
-import { makeHarness, projectJson, uploadRequest, waitFor, type Harness, fakeRizinStarter, fakeRizinWiring } from "./helpers";
+import { makeHarness, projectJson, uploadRequest, waitFor, type Harness } from "./helpers";
 import { UltravioletService } from "../src/service";
 
 const dirs: string[] = [];
@@ -99,10 +100,21 @@ describe("redémarrage du service", () => {
 	test("les projets survivent ; l'analyse en cours devient failed", async () => {
 		const harness = makeHarness({ fake: "succeeding", analysisTimeoutMs: 5_000 });
 		const stateFile = join(harness.dir, "state-restart.json");
+		// Faux `analyzeHeadless` : écrit un modèle vide (dernier argument) puis sort.
+		const scratch = mkdtempSync(join(tmpdir(), "uv-store-"));
+		dirs.push(scratch);
+		const fake = join(scratch, "analyze.sh");
+		writeFileSync(join(scratch, "model.json"), JSON.stringify({ program: "ok", modelVersion: 11, imageBase: "0x100000", functions: [], imports: [], exports: [], segments: [], strings: [], names: [], literals: [], calls: [], xrefs: [], disasm: [] }));
+		writeFileSync(
+			fake,
+			`#!/bin/sh\nfor a; do case "$p" in ExportModel.java) last=$a;; esac; p=$a; done\nmkdir -p "$(dirname "$last")"\ncat "${join(scratch, "model.json")}" > "$last"\n`,
+		);
+		chmodSync(fake, 0o755);
+		const previous = process.env.UV_GHIDRA_ANALYZE;
+		process.env.UV_GHIDRA_ANALYZE = fake;
 
 		// 1. Un projet analysé jusqu'au bout.
 		const first = new UltravioletService({
-		...fakeRizinWiring(),
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
 			stateFile,
@@ -127,14 +139,13 @@ describe("redémarrage du service", () => {
 			createdAt: "2026-11-25T10:00:00.000Z",
 			startedAt: "2026-11-25T10:00:01.000Z",
 			timeoutMs: 60_000,
-			// Projet rizin : sans `engine`, il passerait pour un projet d'un
-			// moteur retiré et l'erreur testée serait « Engine removed ».
-			engine: "rizin",
+			// Projet ghidra : sans `engine`, il passerait pour un projet d'un
+			// moteur retiré et l'erreur testée serait celle du refus.
+			engine: "ghidra",
 		});
 
 		// 3. « Redémarrage » : nouvelle instance sur le même état.
 		const restarted = new UltravioletService({
-		...fakeRizinWiring(),
 			projectsDir: harness.projectsDir,
 			cacheDir: harness.cacheDir,
 			stateFile,
@@ -146,5 +157,7 @@ describe("redémarrage du service", () => {
 		expect((await projectJson(restarted, "interrupted")).status).toBe("failed");
 		expect((await projectJson(restarted, "interrupted")).error).toBe("Interrupted by restart");
 		await restarted.shutdown();
+		if (previous === undefined) delete process.env.UV_GHIDRA_ANALYZE;
+		else process.env.UV_GHIDRA_ANALYZE = previous;
 	});
 });

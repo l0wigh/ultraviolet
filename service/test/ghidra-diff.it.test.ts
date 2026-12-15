@@ -9,8 +9,7 @@
  *
  *   1. comparaison : une seule fonction `changed` (`compute`, sans symbole : `FUN_0010113d`), toutes les autres `identical`, progression, dossier du run nettoyé ;
  *   2. C d'une paire (`GET /diff/function`) ;
- *   3. transfert des noms : renommer dans v1, `apply`, retrouver le nom dans v2, puis undo ;
- *   4. Rizin : 422.
+ *   3. transfert des noms : renommer dans v1, `apply`, retrouver le nom dans v2, puis undo.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -186,12 +185,4 @@ describe.skipIf(!IT)("G14 — diff de versions sur un vrai Ghidra (hello-v1 / he
 		expect(after).toContain(pair.destinationFunction);
 		expect(after).not.toContain(NEW);
 	}, 20 * 60_000);
-
-	test("Rizin : 422 unsupported-for-engine", async () => {
-		const rz = await create("hello-v1", "rizin");
-		await waitReady(rz);
-		const out = await post("/api/uv/diff", { source: rz, destination: v2 });
-		expect(out.status).toBe(422);
-		expect(out.body.error?.code ?? out.body.code).toBe("unsupported-for-engine");
-	}, 10 * 60_000);
 });

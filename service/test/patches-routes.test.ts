@@ -1,16 +1,16 @@
 /**
- * Routes de patching (P1) — sur un projet **rizin** avec le faux moteur
- * complet : la couche commune, le Hex, l'export et le `.dif` ne dépendent
- * d'aucun moteur réel.
+ * Routes de patching (P1) — sur un projet **ghidra** avec un faux
+ * `analyzeHeadless` (il écrit un `model.json` réduit) : la couche commune, le
+ * Hex, l'export et le `.dif` ne dépendent d'aucun moteur réel.
  *
- * Les chemins qui ont besoin de rizin (`invert`, `nop`, `asm`) sont prouvés sur
- * le conteneur (7779) et dans la PR.
+ * Les chemins qui ont besoin de Ghidra (`invert`, `nop`, `asm`) sont prouvés
+ * sur le conteneur (7779) et dans la PR.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeRichHarness, uploadRequest, waitFor, type Harness } from "./helpers";
+import { makeHarness, uploadRequest, waitFor, type Harness } from "./helpers";
 
 interface Context {
 	harness: Harness;
@@ -35,21 +35,74 @@ const OFFSET = 0x4870;
 /** Octets réels du fichier à l'offset 4, pour ne pas coder en dur un binaire. */
 const ORIGINAL_HEX = Buffer.from(BINARY.slice(OFFSET, OFFSET + 2)).toString("hex");
 
+/**
+ * Modèle Ghidra réduit : une fonction à `ADDRESS` (image `0x400000`, comme
+ * `/bin/ls` lu ici).
+ */
+const MODEL = {
+	program: "sample",
+	modelVersion: 11,
+	imageBase: "0x400000",
+	functions: [
+		{
+			entry: "00404870",
+			name: "target",
+			size: 0x10,
+			signature: "void target(void)",
+			c: "void target(void){}",
+			tokens: [],
+			params: [],
+			locals: [],
+			highvars: [],
+		},
+	],
+	imports: [],
+	exports: [],
+	segments: [],
+	strings: [],
+	names: [],
+	literals: [],
+	calls: [],
+	xrefs: [],
+	disasm: [],
+};
+
 async function setup(): Promise<Context> {
-	// Faux rizin complet : `overwritten` et le listing linéaire ont besoin de
-	// `iSj`/`pdj`, que le faux minimal laissait sans réponse (20 s d'attente).
-	const harness = makeRichHarness({ fake: "succeeding" });
+	// Faux `analyzeHeadless` : écrit le modèle (dernier argument) puis sort.
+	const scratch = mkdtempSync(join(tmpdir(), "uv-patches-"));
+	const fake = join(scratch, "analyze.sh");
+	const fixturePath = join(scratch, "model.json");
+	writeFileSync(fixturePath, JSON.stringify(MODEL));
+	// Le script `ApplyEdit` répond par la ligne de succès d'un patch d'octets ;
+	// `ExportModel` recopie le modèle (le chemin du modèle est son dernier argument).
+	writeFileSync(
+		fake,
+		[
+			"#!/bin/sh",
+			'for a; do if [ "$p" = ExportModel.java ]; then model="$a"; fi; p="$a"; done',
+			`case "$*" in *ApplyEdit.java*) echo "ApplyEdit: UV-PATCH 00404870 2" ;; esac`,
+			`case "$*" in *ExportModel.java*) mkdir -p "$(dirname "$model")"; cat "${fixturePath}" > "$model" ;; esac`,
+			"exit 0",
+			"",
+		].join("\n"),
+	);
+	chmodSync(fake, 0o755);
+	const previous = process.env.UV_GHIDRA_ANALYZE;
+	process.env.UV_GHIDRA_ANALYZE = fake;
+	const harness = makeHarness();
 	const { createApp } = await import("../src/app");
 	const app = createApp(harness.service, `${harness.dir}/web`);
-	const response = await harness.service.create(uploadRequest(BINARY, "sample", "rizin"));
-	const { id } = (await response.json()) as { id: string };
-	await waitFor(async () => JSON.parse(await (await harness.service.get(id)).text()).status === "ready");
-	await harness.service.open(id);
-
 	cleanups.push(async () => {
 		await harness.service.shutdown();
 		rmSync(harness.dir, { recursive: true, force: true });
+		rmSync(scratch, { recursive: true, force: true });
+		if (previous === undefined) delete process.env.UV_GHIDRA_ANALYZE;
+		else process.env.UV_GHIDRA_ANALYZE = previous;
 	});
+	const response = await harness.service.create(uploadRequest(BINARY, "sample", "ghidra"));
+	const { id } = (await response.json()) as { id: string };
+	await waitFor(async () => JSON.parse(await (await harness.service.get(id)).text()).status === "ready");
+	await harness.service.open(id);
 	return { harness, app, projectId: id };
 }
 
@@ -118,11 +171,10 @@ describe("POST", () => {
 			dryRun: true,
 		});
 		expect(response.status).toBe(200);
-		// `overwritten` vient du listing linéaire : le faux rizin répond à `pdj`
-		// par une instruction `nop` à cette adresse (avant, le pipe ne répondait
-		// rien et le champ restait vide).
+		// `overwritten` vient du listing linéaire (session Ghidra) : absente ici,
+		// le champ est vide mais l'aperçu reste possible.
 		expect(await response.json()).toEqual({
-			preview: { address: ADDRESS, original: ORIGINAL_HEX, patched: "7420", size: 2, overwritten: ["nop"] },
+			preview: { address: ADDRESS, original: ORIGINAL_HEX, patched: "7420", size: 2, overwritten: [] },
 		});
 		const list = (await (await get(context, "/api/uv/patches")).json()) as { patches: unknown[] };
 		expect(list.patches).toHaveLength(0);

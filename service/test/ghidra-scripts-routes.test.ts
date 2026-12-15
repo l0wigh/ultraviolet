@@ -1,5 +1,5 @@
 /**
- * Scripts Ghidra (bloc G12) : bibliothèque, exécution, sortie, journal, annulation, garde d'écriture, capacités, Rizin.
+ * Scripts Ghidra (bloc G12) : bibliothèque, exécution, sortie, journal, annulation, garde d'écriture, capacités.
  *
  * Contrat : `docs/CONTRACT-scripts.md`. Session simulée : un script qui parle le protocole de la session
  * (`scripts.run|output|stop|undo|redo`, contrat §5) d'après des fichiers d'état écrits par le test ; le reste (réexport)
@@ -16,7 +16,7 @@
  * | POST /scripts/run/<id>/stop                          | ScriptTask.requestStop    | scripts.stop             | « stop »             |
  * | POST /edits/undo|redo (entrée script-run)            | service.ts #scriptStep    | scripts.undo / redo      | « annuler »          |
  * | garde d'écriture 409 script-running                  | ghidra-engine.ts          | —                        | « garde »            |
- * | capacités, Rizin                                     | capabilities.ts           | —                        | « capacités, rizin » |
+ * | capacités                                            | capabilities.ts           | —                        | « capacités »        |
  * | commande `script`, complétion, aide                  | command/*, service.ts     | scripts.run              | « commande »         |
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -40,7 +40,7 @@ import {
 	type ScriptTaskHost,
 } from "../src/engines/ghidra-scripts";
 import { UltravioletService } from "../src/service";
-import { fakeRizinWiring, makeHarness, uploadRequest, waitFor, writeFakeRizinStateful } from "./helpers";
+import { waitFor } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -185,7 +185,7 @@ async function ghidra(options: { open?: boolean; scripts?: Record<string, string
 	writeFileSync(script, `#!/bin/sh\nexec bun ${JSON.stringify(sessionFile)} ${JSON.stringify(dir)} "$@"\n`);
 	chmodSync(script, 0o755);
 	process.env.UV_GHIDRA_ANALYZE = script;
-	const service = new UltravioletService({ ...fakeRizinWiring(), projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
+	const service = new UltravioletService({ projectsDir, cacheDir: join(dir, "cache"), stateFile: join(dir, "state.json") });
 	closers.push(() => service.shutdown());
 	if (options.open !== false) expect((await service.open("p1")).status).toBe(200);
 	const app = createApp(service, join(dir, "web"));
@@ -748,53 +748,12 @@ describe("garde d'écriture pendant un run", () => {
 	});
 });
 
-describe("capacités, rizin", () => {
-	test("CAPABILITIES : famille scripts (5 actions) pour ghidra, vide pour rizin ; la route la publie", async () => {
+describe("capacités", () => {
+	test("CAPABILITIES : famille scripts (5 actions) pour ghidra ; la route la publie", async () => {
 		const actions = ["list", "read", "write", "run", "stop"];
 		expect(CAPABILITIES.ghidra.scripts).toEqual(actions);
-		expect(CAPABILITIES.rizin.scripts).toEqual([]);
 		const h = await ghidra();
 		expect((await h.get("/api/uv/capabilities")).body.actions.scripts).toEqual(actions);
-	});
-
-	test("projet rizin : toutes les routes → 422 unsupported-for-engine", async () => {
-		const harness = makeHarness({ fake: "succeeding" });
-		await harness.service.shutdown();
-		const dir = mkdtempSync(join(tmpdir(), "uv-scripts-rizin-"));
-		process.env.UV_SCRIPTS_DIR = join(dir, "scripts");
-		process.env.UV_GHIDRA_HOME = join(dir, "home");
-		const service = new UltravioletService({
-			rizinBin: writeFakeRizinStateful(dir, [{ offset: 0x404870, name: "strlen_2", size: 0x1d0 }]),
-			analysisTimeoutMs: 5_000,
-			projectsDir: harness.projectsDir,
-			cacheDir: harness.cacheDir,
-			stateFile: harness.stateFile,
-		});
-		closers.push(async () => {
-			await service.shutdown();
-			rmSync(harness.dir, { recursive: true, force: true });
-			rmSync(dir, { recursive: true, force: true });
-		});
-		const app = createApp(service, `${harness.dir}/web`);
-		const { id } = (await (await service.create(uploadRequest(new Uint8Array([4, 5, 6]), "an", "rizin"))).json()) as { id: string };
-		await waitFor(async () => JSON.parse(await (await service.get(id)).text()).status === "ready");
-		await service.open(id);
-		const call = async (method: string, path: string, body?: unknown) => {
-			const response = await app.fetch(new Request(`http://127.0.0.1:7777${path}`, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
-			return { status: response.status, body: (await response.json()) as Json };
-		};
-		for (const [method, path, body] of [
-			["GET", "/api/uv/scripts"],
-			["GET", "/api/uv/scripts/source?path=scripts/A.java"],
-			["PUT", "/api/uv/scripts", { path: "scripts/A.java", source: "x" }],
-			["POST", "/api/uv/scripts/run", { path: "scripts/A.java" }],
-			["GET", "/api/uv/scripts/run/abc/output"],
-			["POST", "/api/uv/scripts/run/abc/stop", {}],
-			["POST", "/api/uv/command", { line: "script A" }],
-		] as Array<[string, string, unknown?]>) {
-			expect(errorOf(await call(method, path, body)), `${method} ${path}`).toEqual([422, "unsupported-for-engine"]);
-		}
-		expect(existsSync(join(dir, "scripts"))).toBe(false);
 	});
 });
 
@@ -850,9 +809,9 @@ describe("commande script", () => {
 		const entry = commandHelp().find((command) => command.name === "script");
 		expect(entry).toMatchObject({ name: "script", usage: "script <name> [args]", engines: ["ghidra"] });
 		expect(entry?.description.length).toBeGreaterThan(0);
-		expect(parseCommand('script RenameMain main "entry point"', "uv")).toEqual({ ok: true, command: { kind: "script", name: "RenameMain", args: 'main "entry point"' } });
-		expect(parseCommand("script Quiet", "uv")).toEqual({ ok: true, command: { kind: "script", name: "Quiet", args: "" } });
-		expect(parseCommand("script", "uv").ok).toBe(false);
+		expect(parseCommand('script RenameMain main "entry point"')).toEqual({ ok: true, command: { kind: "script", name: "RenameMain", args: 'main "entry point"' } });
+		expect(parseCommand("script Quiet")).toEqual({ ok: true, command: { kind: "script", name: "Quiet", args: "" } });
+		expect(parseCommand("script").ok).toBe(false);
 	});
 });
 

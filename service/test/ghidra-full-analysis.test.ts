@@ -104,15 +104,6 @@ describe("option `analysis` à la création de projet", () => {
 		const body = (await response.json()) as { error: { code: string } };
 		expect(body.error.code).toBe("invalid-analysis");
 	});
-
-	test("sur rizin l'option est ignorée : le projet reste `default`", async () => {
-		const harness = makeHarness({ fake: "sleeping", analysisTimeoutMs: 60_000 });
-		harnesses.push(harness);
-		const response = await harness.service.create(uploadRequest(new Uint8Array([1, 2, 3]), "ls", "rizin", "full"));
-		expect(response.status).toBe(201);
-		const created = (await response.json()) as { id: string; analysis?: string };
-		expect(created.analysis).toBe("default");
-	});
 });
 
 describe("délai d'analyse pour `full`", () => {
