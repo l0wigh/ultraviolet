@@ -50,7 +50,7 @@ it("Ctrl+X ouvre la fenêtre Calls sur les appelés", async () => {
 
   await user.keyboard("{Control>}x{/Control}");
   const panel = await screen.findByLabelText("Calls");
-  expect(panel.textContent).toContain("callees of");
+  expect(within(panel).getByRole("button", { name: "Callees" }).getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(within(panel).getByText("demo_helper")).toBeTruthy());
   expect(within(panel).getByText("strlen")).toBeTruthy();
 });
@@ -99,6 +99,44 @@ it("affiche l'arbre d'appels, plie et déplie, et marque les cycles", async () =
   await waitFor(() => expect(panel.querySelectorAll("[data-calls-row]").length).toBeLessThan(rowsBefore));
   await user.keyboard("{ArrowRight}");
   await waitFor(() => expect(panel.querySelectorAll("[data-calls-row]").length).toBe(rowsBefore));
+});
+
+it("la carte Calls : un seul sélecteur Callers/Callees/Tree, pleine largeur, titre sans majuscules espacées", async () => {
+  const { user } = await openDisasm();
+
+  await user.keyboard("{Control>}x{/Control}");
+  const panel = await screen.findByLabelText("Calls");
+  await waitFor(() => expect(within(panel).getByText("demo_helper")).toBeTruthy());
+
+  // un seul groupe segmenté pour la vue : trois segments, dont Tree (plus de bouton bordé à part)
+  const view = within(panel).getByRole("group", { name: "Calls view" });
+  expect(within(view).getAllByRole("button").map((b) => b.textContent)).toEqual(["Callers", "Callees", "Tree"]);
+  expect(within(panel).queryByRole("group", { name: "Calls direction" })).toBeNull();
+  // la profondeur n'apparaît qu'en mode Tree
+  expect(within(panel).queryByRole("group", { name: "Tree depth" })).toBeNull();
+  await user.click(within(view).getByRole("button", { name: "Tree" }));
+  expect(within(panel).getByRole("group", { name: "Tree depth" })).toBeTruthy();
+  expect(within(view).getByRole("button", { name: "Tree" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(view).getByRole("button", { name: "Callees" }).getAttribute("aria-pressed")).toBe("false");
+
+  // largeur : suit l'îlot, plus de colonne fixe de 340 px
+  expect(panel.className).toContain("w-full");
+  expect(panel.className).not.toContain("340px");
+  // en-tête d'îlot standard, titre en casse normale (ni uppercase ni tracking)
+  const head = panel.querySelector("[data-island-head]") as HTMLElement;
+  expect(head.className).toContain("uv-island-head");
+  expect(head.textContent).toContain("Calls");
+  expect(panel.innerHTML).not.toMatch(/uppercase|tracking-\[/);
+});
+
+it("la carte Calls : l'état vide est structuré (titre + aide)", async () => {
+  const { user } = await openDisasm({ index: { xrefs: { "/function/0x1000:Code_x86_64": [] } } });
+
+  await user.keyboard("{Control>}x{/Control}");
+  const panel = await screen.findByLabelText("Calls");
+  await user.click(within(panel).getByRole("button", { name: "Callers" }));
+  await waitFor(() => expect(within(panel).getByText(/No (caller|callee) found/)).toBeTruthy());
+  expect(within(panel).getByText(/Nothing in this binary calls|does not call anything/)).toBeTruthy();
 });
 
 it("Ctrl+X n'agit pas quand le focus est dans un champ", async () => {
