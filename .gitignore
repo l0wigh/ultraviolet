@@ -22,6 +22,10 @@ spike/bin/*
 !emu/test/fixtures/*.exe
 !emu/test/fixtures/*.elf
 !emu/test/fixtures/*.bin
+# Corpus de l'IT service (`service/test/fixtures/corpus/README.md`) : `hello.exe` et `raw-arm.bin`
+# sont des fixtures versionnées, régénérables par `build-corpus.sh`.
+!service/test/fixtures/corpus/*.exe
+!service/test/fixtures/corpus/*.bin
 
 # ultraviolet.ps1 : emplacement des données choisi (local)
 ultraviolet.config.json
