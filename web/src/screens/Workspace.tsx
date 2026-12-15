@@ -1633,7 +1633,11 @@ export function Workspace({
                 view={tab === "c" ? "c" : "disassembly"}
                 onSwitchView={(next) => setTab(next)}
                 requestedAddress={disasmTarget}
-                onNavigate={(id, address, from) => openFunctionAt(id, address, from)}
+                onNavigate={(id, address, from, options) => {
+                  // clic de xref : la vue reste (C, ASM, Graphe, Split) et l'instruction est mise en valeur dans le C
+                  if (options?.keepView && address) setRefMark({ id, address: address.toLowerCase() });
+                  openFunctionAt(id, address, from, options?.keepView === true);
+                }}
                 cHeaderExtra={patchBanner}
                 codeTools={codeTools}
                       onOpenListing={(address) => openListing(address, { mode: "pane", focus: true })}

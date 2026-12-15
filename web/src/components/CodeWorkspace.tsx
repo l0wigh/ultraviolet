@@ -167,7 +167,12 @@ export interface CodeWorkspaceProps {
   source: CodeSource;
   epochToken: string | number;
   /** Ouvre une autre fonction. */
-  onNavigate: (functionId: string, address?: string, from?: string) => void;
+  /**
+   * Navigation vers une fonction, éventuellement sur une instruction (`address`).
+   * `options.keepView` : la vue courante (C, ASM, Graphe, Split) est conservée au lieu de
+   * basculer sur le désassemblage ; posé par les clics de **xref** (voir `followXref`).
+   */
+  onNavigate: (functionId: string, address?: string, from?: string, options?: { keepView?: boolean }) => void;
   /** Retour à l'instruction précédente (Échap, quand rien n'est à fermer). */
   onBack?: () => void;
   /** Nom d'une cible connue (fonction), pour le titre de l'aperçu. */
@@ -1219,6 +1224,12 @@ export function CodeWorkspace({
    * projet, navigation vers les références croisées. Un chargeur par projet et
    * par époque d'index : `names` et `segments` ne sont lus qu'une fois.
    */
+  /** Clic sur une xref : on va à la fonction/instruction **dans la vue où l'on est** (C, ASM, Graphe, Split). */
+  const followXref = useCallback(
+    (functionId: string, address: string) => onNavigate(functionId, address, undefined, { keepView: true }),
+    [onNavigate],
+  );
+
   const refInspector = useMemo<InlineRefInspector>(() => {
     const load = createRefDetailsLoader({
       names: nav ? () => nav.names() : undefined,
@@ -1236,7 +1247,7 @@ export function CodeWorkspace({
       onShowHex: onShowInHex,
       onNavigateXref: (xref) => {
         if (xref.function?.startsWith("/")) {
-          if (xref.function !== functionId) onNavigate(xref.function, xref.address);
+          if (xref.function !== functionId) followXref(xref.function, xref.address);
           else setSelected(xref.address);
         } else {
           // l'instruction n'appartient à aucune fonction connue : le Listing sait l'afficher
@@ -1245,7 +1256,7 @@ export function CodeWorkspace({
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nav, projectId, epochToken, functionId, onNavigate, onOpenData, onShowInHex, previewName]);
+  }, [nav, projectId, epochToken, functionId, onNavigate, followXref, onOpenData, onShowInHex, previewName]);
 
   /** Surligne les occurrences d'une cible (ou du texte si pas de cible). */
   const highlightOccurrences = useCallback((target: string | null, text: string) => {
@@ -1395,7 +1406,7 @@ export function CodeWorkspace({
           event.preventDefault();
           const ref = addressXrefs.refs[xrefIndex];
           if (ref) {
-            if (ref.function && ref.function !== functionId) onNavigate(ref.function, ref.address);
+            if (ref.function && ref.function !== functionId) followXref(ref.function, ref.address);
             else setSelected(ref.address);
             setAddressXrefs(null);
             scroller.current?.focus({ preventScroll: true });
@@ -1572,6 +1583,7 @@ export function CodeWorkspace({
     move,
     numbers,
     onNavigate,
+    followXref,
     onBack,
     openAddressXrefs,
     registerHighlight,
@@ -2373,7 +2385,7 @@ export function CodeWorkspace({
                 <button
                   type="button"
                   onClick={() => {
-                    if (ref.function && ref.function !== functionId) onNavigate(ref.function, ref.address);
+                    if (ref.function && ref.function !== functionId) followXref(ref.function, ref.address);
                     else setSelected(ref.address);
                   }}
                   className="w-full text-left hover:text-soft-quartz"
