@@ -365,6 +365,89 @@ describe("invalidation par une édition", () => {
 		await engine.closeSession();
 	});
 
+	// 0x104200 (taille 40) appelle 0x104100 à 0x104210 ; 0x104000 la référence par pointeur (0x104008) ; 0x104300 n'y touche pas.
+	const callerModel = () =>
+		lightModel({
+			xrefs: [
+				{ from: "00104210", to: "00104100", type: "UNCONDITIONAL_CALL", isCall: true, targetFunction: "00104100" },
+				{ from: "00104008", to: "00104100", type: "DATA", isCall: false, targetFunction: null },
+				{ from: "00104310", to: "00104000", type: "UNCONDITIONAL_CALL", isCall: true, targetFunction: "00104000" },
+			],
+			calls: [{ entry: "00104200", callees: [{ site: "00104210", to: "00104100", name: "FUN_00104100" }] }],
+		});
+
+	test("renommer une fonction invalide le C de ses appelants (références du modèle), pas celui des autres", async () => {
+		const p = project(callerModel());
+		const session = fakeSession();
+		const engine = engineFor(p, session);
+		for (const entry of ["00104000", "00104100", "00104200", "00104300"]) await engine.ensureDecompiled("p1", p.binary, entry);
+		const result = await engine.applyEdit("p1", p.binary, { action: "rename", target: "/function/0x104100", value: "b" });
+		expect(result.ok).toBe(true);
+		expect(existsSync(join(p.decomp, "00104100.json"))).toBe(false); // la fonction elle-même
+		expect(existsSync(join(p.decomp, "00104200.json"))).toBe(false); // appelant (xref d'appel + calls[])
+		expect(existsSync(join(p.decomp, "00104000.json"))).toBe(false); // référence par pointeur
+		expect(existsSync(join(p.decomp, "00104300.json"))).toBe(true); // 0x104300 n'y fait pas référence
+		expect((await decompiledOf(engine, p, "00104200")).decompiled).toBe(false);
+		expect((await decompiledOf(engine, p, "00104300")).decompiled).toBe(true);
+		// la prochaine lecture de l'appelant redécompile (le nouveau nom est dans le jeton)
+		await engine.ensureDecompiled("p1", p.binary, "00104200");
+		expect(session.requests.filter((r) => r.op === "decompile").map((r) => r.payload.address).slice(-1)).toEqual(["00104200"]);
+		await engine.closeSession();
+	});
+
+	test("la cible du service porte un suffixe d'espace (`:ram`) : les appelants sont invalidés quand même", async () => {
+		const p = project(callerModel());
+		const engine = engineFor(p, fakeSession());
+		for (const entry of ["00104100", "00104200"]) await engine.ensureDecompiled("p1", p.binary, entry);
+		await engine.applyEdit("p1", p.binary, { action: "rename", target: "/function/0x104100:ram", value: "b" });
+		expect(existsSync(join(p.decomp, "00104200.json"))).toBe(false);
+		await engine.closeSession();
+	});
+
+	test("un renommage de membre (paramètre, locale) ou un commentaire ne touche pas les appelants", async () => {
+		const p = project(callerModel());
+		const engine = engineFor(p, fakeSession());
+		for (const entry of ["00104100", "00104200"]) await engine.ensureDecompiled("p1", p.binary, entry);
+		await engine.applyEdit("p1", p.binary, { action: "rename", target: "/function/0x104100/param/0", value: "x" });
+		await engine.applyEdit("p1", p.binary, { action: "comment", target: "/function/0x104100", value: "x" });
+		expect(existsSync(join(p.decomp, "00104200.json"))).toBe(true);
+		await engine.closeSession();
+	});
+
+	test("changer la signature d'une fonction invalide aussi ses appelants (arguments, retour)", async () => {
+		const p = project(callerModel());
+		const engine = engineFor(p, fakeSession());
+		for (const entry of ["00104100", "00104200"]) await engine.ensureDecompiled("p1", p.binary, entry);
+		await engine.applyEdit("p1", p.binary, { action: "signature", target: "/function/0x104100", value: "int b(int)" });
+		expect(existsSync(join(p.decomp, "00104200.json"))).toBe(false);
+		await engine.closeSession();
+	});
+
+	test("un résultat de l'appelant demandé avant le renommage et rendu après est jeté, puis redemandé", async () => {
+		const p = project(callerModel());
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		let gated = false;
+		const session = fakeSession({
+			gate: (entry) => {
+				if (entry === "00104200" && !gated) {
+					gated = true;
+					return held;
+				}
+				return undefined;
+			},
+		});
+		const engine = engineFor(p, session);
+		const pending = engine.ensureDecompiled("p1", p.binary, "00104200"); // C d'avant le renommage, retenu
+		await until(() => session.requests.some((r) => r.op === "decompile"));
+		await engine.applyEdit("p1", p.binary, { action: "rename", target: "/function/0x104100", value: "b" });
+		release();
+		await pending;
+		const decompiles = session.requests.filter((r) => r.op === "decompile" && r.payload.address === "00104200");
+		expect(decompiles).toHaveLength(2); // le résultat périmé n'a pas été gardé
+		await engine.closeSession();
+	});
+
 	test("une adresse à l'intérieur d'une fonction (commentaire d'instruction) invalide la fonction qui la contient", async () => {
 		const p = project();
 		const engine = engineFor(p, fakeSession());

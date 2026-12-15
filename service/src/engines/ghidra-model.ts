@@ -1065,6 +1065,85 @@ export function syncFunctionNameCopies(
 	return changed;
 }
 
+/** Cible d'une **fonction entière** (`/function/0x…` ou `/function/0x…:ram`), sans `/param/`, `/local/`, `/return`. */
+export const FUNCTION_TARGET = /^\/function\/0x[0-9a-fA-F]+(?::[^/]*)?$/;
+
+/** Sous-ensemble du modèle dont la recherche des appelants a besoin (le modèle typé et le JSON brut le satisfont). */
+export interface CallerIndexModel {
+	functions?: Array<{ entry?: unknown; size?: unknown }>;
+	xrefs?: Array<{ from?: unknown; to?: unknown; targetFunction?: unknown }>;
+	calls?: Array<{ entry?: unknown; callees?: Array<{ to?: unknown }> }>;
+}
+
+/** Forme d'une entrée dans le modèle : minuscules, 8 chiffres (`0010b3f0`). */
+function entryKey(value: unknown): string {
+	return typeof value === "string" ? value.toLowerCase().replace(/^0x/, "").padStart(8, "0") : "";
+}
+
+/**
+ * Entrées des fonctions dont le **C** nomme `entryHex` : celles qui contiennent une référence vers
+ * elle (appel direct, appel dans `calls[]`, pointeur de fonction), elle-même exclue. Le C d'un
+ * appelant porte le nom dans ses jetons : un renommage le rend périmé, et la cible du lien
+ * (`c.function`) est résolue **par ce nom**, donc perdue. O((xrefs + calls) · log fonctions).
+ */
+export function functionCallerEntries(model: CallerIndexModel, entryHex: string): string[] {
+	const wanted = entryKey(entryHex);
+	const ranges: Array<{ start: number; end: number; entry: string }> = [];
+	for (const fn of model.functions ?? []) {
+		const start = Number.parseInt(entryKey(fn.entry), 16);
+		if (!Number.isFinite(start)) continue;
+		const size = typeof fn.size === "number" ? fn.size : 1;
+		ranges.push({ start, end: start + Math.max(size, 1), entry: entryKey(fn.entry) });
+	}
+	ranges.sort((a, b) => a.start - b.start);
+	const enclosing = (address: number): string | null => {
+		let low = 0;
+		let high = ranges.length - 1;
+		while (low <= high) {
+			const mid = (low + high) >> 1;
+			const range = ranges[mid]!;
+			if (address < range.start) high = mid - 1;
+			else if (address >= range.end) low = mid + 1;
+			else return range.entry;
+		}
+		return null;
+	};
+	const callers = new Set<string>();
+	for (const xref of model.xrefs ?? []) {
+		if (entryKey(xref.to) !== wanted && entryKey(xref.targetFunction) !== wanted) continue;
+		const from = Number.parseInt(entryKey(xref.from), 16);
+		const owner = Number.isFinite(from) ? enclosing(from) : null;
+		if (owner) callers.add(owner);
+	}
+	for (const call of model.calls ?? []) {
+		if (!(call.callees ?? []).some((callee) => entryKey(callee.to) === wanted)) continue;
+		const owner = entryKey(call.entry);
+		if (owner) callers.add(owner);
+	}
+	callers.delete(wanted);
+	return [...callers].sort();
+}
+
+/**
+ * Marque ces fonctions « à redécompiler » dans un modèle **allégé** (`decompileOnDemand`) : C et jetons
+ * vidés, `decompiled:false`, `attempted` retiré. Sans cela, un appelant déjà fusionné dans `model.json`
+ * (édité plus tôt) resservirait l'ancien nom. Renvoie le nombre de fonctions marquées.
+ */
+export function markFunctionsStale(model: { decompileOnDemand?: boolean; functions?: Array<Record<string, unknown>> }, entries: string[]): number {
+	if (model.decompileOnDemand !== true) return 0;
+	const wanted = new Set(entries.map(entryKey));
+	let marked = 0;
+	for (const fn of model.functions ?? []) {
+		if (!wanted.has(entryKey(fn.entry))) continue;
+		fn.c = "";
+		fn.tokens = [];
+		fn.decompiled = false;
+		delete fn.attempted;
+		marked += 1;
+	}
+	return marked;
+}
+
 /**
  * Réconciliation au chargement : un modèle écrit avant le correctif peut avoir des copies périmées.
  * Une passe, en O(names + callees), sans effet sur un modèle déjà cohérent.
