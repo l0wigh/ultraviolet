@@ -90,6 +90,8 @@ async function setup(): Promise<Context> {
 	const previous = process.env.UV_GHIDRA_ANALYZE;
 	process.env.UV_GHIDRA_ANALYZE = fake;
 	const harness = makeHarness();
+	// `makeHarness` pointe sur son propre faux analyseur : on impose celui de ce fichier.
+	process.env.UV_GHIDRA_ANALYZE = fake;
 	const { createApp } = await import("../src/app");
 	const app = createApp(harness.service, `${harness.dir}/web`);
 	cleanups.push(async () => {

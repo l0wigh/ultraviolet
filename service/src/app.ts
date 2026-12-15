@@ -13,6 +13,67 @@ import { apiError, json } from "./types";
 
 const RESERVED_TYPE_SEGMENTS = new Set(RESERVED_SEGMENTS);
 
+/**
+ * Moteur ghidra : lecture (`index/*`) et **navigation** (`xrefs`, `xrefs/from`,
+ * `callgraph`, `search`) sont couvertes, au même format que l'ancien moteur. Tout le
+ * reste répond `501 not-implemented-for-engine`.
+ */
+const GH_COVERED = new Set([
+	"/api/uv/health",
+	"/api/uv/projects",
+	"/api/uv/languages",
+	"/api/uv/index/functions",
+	"/api/uv/index/status",
+	"/api/uv/index/imports",
+	"/api/uv/index/exports",
+	"/api/uv/index/segments",
+	"/api/uv/index/names",
+	"/api/uv/index/strings",
+	"/api/uv/xrefs",
+	"/api/uv/xrefs/from",
+	"/api/uv/callgraph",
+	"/api/uv/search",
+	"/api/uv/binary/info",
+	"/api/uv/binary/bytes",
+	"/api/uv/binary/locate",
+	"/api/uv/resolve",
+	"/api/uv/edits",
+	"/api/uv/edits/current",
+	"/api/uv/edits/undo",
+	"/api/uv/edits/redo",
+	"/api/uv/types",
+	// Décompileur avancé (G8) : propre à ghidra.
+	"/api/uv/decompiler/options",
+	"/api/uv/decompile/slice",
+	// Symboles, signets et références manuelles (G9) : propres à ghidra.
+	"/api/uv/symbols/tree",
+	"/api/uv/bookmarks",
+	"/api/uv/references",
+	"/api/uv/capabilities",
+	"/api/uv/code/decompile",
+	"/api/uv/code/disasm",
+	"/api/uv/code/rename",
+	"/api/uv/code/comment",
+	// S1 : formats de nombres et références vers une adresse. Les deux handlers
+	// sont agnostiques du moteur (`display.json`, modèle Ghidra) : seul le
+	// garde-fou 501 les bloquait.
+	"/api/uv/display",
+	"/api/uv/xrefs/address",
+	// `DisasmLines` (adresse, section, octets) : servi aussi depuis le modèle
+	// Ghidra, sinon la console de l'interface affichait un 501 pendant
+	// l'ouverture d'une fonction.
+	"/api/uv/disasm/lines",
+	// Listing linéaire : valable sans analyse préalable.
+	"/api/uv/disasm/linear",
+	"/api/uv/command",
+	"/api/uv/command/help",
+	"/api/uv/command/complete",
+	"/api/uv/patches",
+	"/api/uv/patches/export",
+	// Émulation : routes agnostiques du moteur (voir le bloc `/api/uv/emu/` plus bas).
+	"/api/uv/emu",
+]);
+
 const PROJECT_ROUTE = /^\/api\/uv\/projects\/([^/]+)(?:\/(cancel|open|debug-info|export|import-sarif))?$/;
 
 const MIME: Record<string, string> = {
@@ -203,6 +264,32 @@ export function createApp(service: UltravioletService, webRoot: string) {
 			const method = request.method;
 
 			// --- moteur ghidra : ni daemon, ni index de lecture dans ce bloc
+			if (
+				service.activeEngine() === "ghidra" &&
+				path.startsWith("/api/uv/") &&
+				!GH_COVERED.has(path) &&
+				!path.startsWith("/api/uv/projects/") &&
+				!path.startsWith("/api/uv/patches") &&
+				// Data Type Manager (G6).
+				!path.startsWith("/api/uv/types/") &&
+				// Attributs de fonction et frame (G7).
+				!path.startsWith("/api/uv/functions/") &&
+				// Contrôle de l'analyse (G11).
+				!path.startsWith("/api/uv/analysis/") &&
+				// Scripts Ghidra (G12), servis sans projet.
+				!path.startsWith("/api/uv/scripts") &&
+				// Diff de versions (G14), servi sans projet actif.
+				!path.startsWith("/api/uv/diff") &&
+				// Émulation : agnostique du moteur (démon Qiling).
+				!path.startsWith("/api/uv/emu")
+			) {
+				return apiError(
+					"not-implemented-for-engine",
+					"Not implemented for the ghidra engine in this block.",
+					501,
+				);
+			}
+
 			// --- API du service
 			// --- émulation (contrat `docs/CONTRACT-emu.md`)
 			if (path === "/api/uv/emu" || path.startsWith("/api/uv/emu/")) {

@@ -819,7 +819,15 @@ export class UltravioletService {
 				return { status: "failed", error: `Ghidra analysis failed: ${(error as Error).message}` };
 			}
 		})();
-		return { pid: 0, done, cancel: () => { cancelled = true; } };
+		return {
+			pid: 0,
+			done,
+			// L'annulation tue aussi le processus : sans cela `done` attendrait la fin de l'analyse (ou son délai).
+			cancel: () => {
+				cancelled = true;
+				void engine.stop(project.id);
+			},
+		};
 	}
 
 	/**

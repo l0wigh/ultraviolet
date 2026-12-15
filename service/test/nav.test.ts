@@ -198,6 +198,8 @@ async function setup() {
 	const previous = process.env.UV_GHIDRA_ANALYZE;
 	process.env.UV_GHIDRA_ANALYZE = env;
 	const harness = makeHarness();
+	// `makeHarness` pointe sur son propre faux analyseur : on impose celui de ce fichier (modèle réduit ci-dessus).
+	process.env.UV_GHIDRA_ANALYZE = env;
 	const service = harness.service;
 	const app = createApp(service, `${harness.dir}/web`);
 	cleanups.push(async () => {
