@@ -15,6 +15,20 @@
 # `analyzeHeadless`, sans shell).
 FROM blacktop/ghidra@sha256:206756a6efabd18a4acc9e3c424ede3efe87abc0839e8fc1cbdc070d81ed2696 AS ghidra-runtime
 
+# Bac à sable de code utilisateur (UV-002, bloc U0) : `uv-sandbox`, lanceur en C
+# (NO_NEW_PRIVS + Landlock + seccomp + rlimits + délai). Compilé en statique dans une
+# étape à part : l'image finale n'a pas besoin de ses sources, et un binaire statique
+# ne dépend ni de ld.so ni de la libc que le code utilisateur peut voir.
+FROM blacktop/ghidra@sha256:206756a6efabd18a4acc9e3c424ede3efe87abc0839e8fc1cbdc070d81ed2696 AS sandbox-build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY service/sandbox/uv-sandbox.c /src/uv-sandbox.c
+RUN gcc -O2 -Wall -Wextra -Werror -static -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
+        -o /uv-sandbox /src/uv-sandbox.c \
+ && strip /uv-sandbox \
+ && /uv-sandbox --phase run --run-dir /tmp -- /bin/true || test $? -eq 78
+
 # Base finale : l'image Ghidra. Son décompilateur natif est lié à une glibc
 # récente (GLIBC_2.38, GLIBCXX_3.4.32) : une base plus ancienne ne peut pas
 # l'exécuter (`decompile: version GLIBC_2.38 not found`, mesuré). La
@@ -86,6 +100,22 @@ RUN apt-get update \
  && /opt/uv-emu/bin/pip install --no-cache-dir --no-deps -r /app/emu/requirements.txt \
  && /opt/uv-emu/bin/pip install --no-cache-dir 'pytest==9.2.0' \
  && rm -rf /var/lib/apt/lists/*
+
+# Compilateur C (UV-002 U0) : gcc + libc-dev, utilisés **uniquement** dans le bac à
+# sable (`uv-sandbox --phase compile`). Couche séparée pour mesurer son poids.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+# Paquets Python du bac à sable (UV-002 U0) dans le même venv que l'émulateur.
+# Budget : <= 120 Mo et <= 60 s ; au-delà, retirer z3-solver (voir service/sandbox/README.md).
+# `bin/z3` (CLI de 30 Mo) est inutile : l'API Python charge libz3.so.
+COPY service/sandbox/requirements.txt /app/sandbox-requirements.txt
+RUN /opt/uv-emu/bin/pip install --no-cache-dir --no-deps -r /app/sandbox-requirements.txt \
+ && rm -f /opt/uv-emu/bin/z3
+
+# Lanceur du bac à sable.
+COPY --from=sandbox-build /uv-sandbox /usr/local/bin/uv-sandbox
 
 # Rootfs minimal x86-64 Linux : ld.so + libc + libm de l'image (LGPL), copié en
 # lecture seule dans un dossier temporaire au début de chaque session.
